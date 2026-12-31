@@ -105,7 +105,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             SentenceAbout = GlucoseFields,
             Context = context,
             Omitted = omitted,
-            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("basalRate", data.BasalSeries.Select(p => (p.Rate, p.IsMomentary))),
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("basalRate", data.BasalSeries.Select(p => (p.BasalRate, p.IsMomentary))),
             Thresholds = ReportThresholds.Of(thresholds, request.UseMmol),
             Resolution = new ReportResolution(1, interval, data.GlucoseData.Count, sampled.Count, sampled.Count < data.GlucoseData.Count),
         };
@@ -173,7 +173,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             ["targetHigh"] = high,
             ["iob"] = AtOrBefore(iob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 2) : null),
             ["cob"] = AtOrBefore(cob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 1) : null),
-            ["basalRate"] = AtOrBefore(basal, r.Time, p => p.Timestamp, p => p.Rate is { } rate ? ScaledRounding.Round(rate, 3) : null),
+            ["basalRate"] = AtOrBefore(basal, r.Time, p => p.Timestamp, p => p.BasalRate),
         })];
     }
 

@@ -1703,7 +1703,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 treatment.Id = identity;
         }
 
-        if (db.IsShareContext)
+        if (_repositories.Reader.IsShare)
             treatments.ForEach(TempBasalToTreatmentMapper.WithholdScheduledRate);
 
         return treatments;

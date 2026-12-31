@@ -8,6 +8,18 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// <summary>The GET endpoints of the API, for a test that holds for every read.</summary>
 internal static class ReadEndpoints
 {
+    private static IEnumerable<RouteEndpoint> Gets(IServiceProvider services) =>
+        services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true);
+
+    /// <summary>The routes <see cref="Urls"/> leaves out, since they have a parameter that <paramref name="values"/> does not name.</summary>
+    public static List<string> LeftOut(IServiceProvider services, IReadOnlyDictionary<string, string> values) =>
+        [.. Gets(services)
+            .Where(e => !e.RoutePattern.Parameters.All(p => values.ContainsKey(p.Name)))
+            .Select(e => e.RoutePattern.RawText!.TrimStart('/'))
+            .Distinct()
+            .Order(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>
     /// The address of each GET over <c>[from, to]</c>: a parameter that is a time gets one of the two by its name, and one
     /// that <paramref name="values"/> names gets that value. A route with a parameter no value is given for is left out.
@@ -16,9 +28,8 @@ internal static class ReadEndpoints
         IServiceProvider services, DateTimeOffset from, DateTimeOffset to, IReadOnlyDictionary<string, string>? values = null)
     {
         values ??= new Dictionary<string, string>();
-        return [.. services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.Parameters.All(p => values.ContainsKey(p.Name))
-                && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true)
+        return [.. Gets(services)
+            .Where(e => e.RoutePattern.Parameters.All(p => values.ContainsKey(p.Name)))
             .Select(e => $"/{RouteOf(e)}?{string.Join('&', QueryOf(e))}")
             .Distinct()];
 

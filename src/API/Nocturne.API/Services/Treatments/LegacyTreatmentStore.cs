@@ -1348,6 +1348,8 @@ internal sealed class LegacyTreatmentStore(
             if (group?.PrimaryId == tempBasal.Id)
                 treatment.Id = group.Copies.ServedId;
             treatment.Copies = group?.Copies;
+            if (_repositories.Reader.IsShare)
+                TempBasalToTreatmentMapper.WithholdScheduledRate(treatment);
             return treatment;
         }
 

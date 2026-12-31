@@ -109,7 +109,9 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             SentenceAbout = series.Count == 0 ? null : ["delivered"],
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(series.Count(p => p.Rate is not null), "rate change")}.",
             Omitted = omitted,
-            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("delivered", series.Select(p => (p.BasalRate, p.IsMomentary))),
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima(
+                ("delivered", series.Select(p => (p.BasalRate, p.IsMomentary))),
+                ("extended_bolus", series.Select(p => (p.ExtendedBolusRate, p.IsMomentary)))),
             Resolution = new ReportResolution(1, interval, series.Count, rows.Count, rows.Count < series.Count),
         };
     }

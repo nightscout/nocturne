@@ -77,9 +77,9 @@ public sealed class CurrentBasalReader(
     /// <summary>
     /// The temp basal the pump runs at <paramref name="at"/>: the piece <see cref="ReadAsync(long, CancellationToken)"/>
     /// serves, without its fallbacks to an enacted command and the schedule, which are no record of a temp basal.
-    /// A piece whose record has no scheduled rate gets the schedule's at <paramref name="at"/>, as
-    /// <see cref="ScheduledBasal.Under"/> serves it. Throws when the records cannot be read; a schedule that cannot be
-    /// read leaves only the scheduled rate null.
+    /// A piece whose record has no scheduled rate gets the schedule's, as <see cref="ScheduledBasal.Under"/> serves it: at
+    /// its start for an extended bolus, else at <paramref name="at"/>. Throws when the records cannot be read, the rate
+    /// under an extended bolus among them; any other schedule that cannot be read leaves only the scheduled rate null.
     /// </summary>
     public async Task<RunningTempBasal> ReadRunningAsync(DateTime at, CancellationToken cancellationToken)
     {

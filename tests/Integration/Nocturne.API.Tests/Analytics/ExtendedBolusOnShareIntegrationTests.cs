@@ -18,8 +18,8 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// and through a share link: all three get the same basal and bolus, and no answer to the link has the schedule in it.
 /// </summary>
 /// <remarks>
-/// The schedule is <see cref="Elsewhere"/> U/h but for the two hours of the bolus, where it is <see cref="Under"/>, so a
-/// number that goes out says which part of the schedule it is.
+/// The schedule is <see cref="Under"/> U/h in the hours of an extended bolus and <see cref="Elsewhere"/> in all others.
+/// The rate under such a bolus is its basal part, which every reader gets, so the search is for the rest of the schedule.
 /// </remarks>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -48,7 +48,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         await using var conn = await OpenPostgresAsync();
         using var member = await AuthTestHelpers.CreateTokenClientAsync(
             Fixture, conn, "Reports member", Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
-        using var share = await CreateShareClientAsync(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
+        using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
 
         var owner = await FiguresAsync(AuthenticatedClient);
 
@@ -61,45 +61,87 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         (await FiguresAsync(share)).Should().Equal(owner);
     }
 
-    [Fact]
-    public async Task No_answer_to_a_share_link_has_the_schedule_in_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task No_answer_to_a_share_link_has_the_schedule_in_it(bool fullHistory)
     {
         var temp = await SeedAsync();
-        using var share = await CreateShareClientAsync([.. ShareDataCategories.GoverningScopes, Scope.ReportsRead]);
+        await SeedOtherKindsAsync();
+        using var share = await CreateShareClientAsync([.. ShareDataCategories.GoverningScopes, Scope.ReportsRead], fullHistory);
+        var day = _start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string Mills(DateTimeOffset at) => at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         var values = new Dictionary<string, string>
         {
-            ["id"] = temp, ["date"] = _start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["time"] = _start.AddHours(1).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
-            ["count"] = "100", ["limit"] = "100", ["hours"] = "24",
+            ["id"] = temp, ["correlationId"] = temp, ["foodId"] = temp, ["date"] = day, ["year"] = day[..4], ["prefix"] = day[..7],
+            ["time"] = Mills(_start.AddHours(1)), ["timestamp"] = Mills(_start.AddHours(4)), ["lastModified"] = Mills(_start.AddDays(-1)),
+            ["count"] = "100", ["limit"] = "100", ["hours"] = "24", ["storage"] = "treatments", ["spec"] = "treatments",
+            ["echo"] = "treatments", ["model"] = "treatments", ["field"] = "created_at", ["type"] = "Temp%20Basal", ["regex"] = ".",
+            ["propertyPath"] = "basal",
         };
-        var from = _start.AddHours(-3);
-        var urls = ReadEndpoints.Urls(Fixture.Services, from, _start.AddHours(4), values)
+        using var owner = await CreateOwnerAsync();
+        var clock = (string)(await PostAsync("/api/v4/clockfaces", JsonNode.Parse(
+            """{ "name": "Kitchen", "config": { "rows": [ { "elements": [ { "type": "basal" }, { "type": "chart" } ] } ] } }""")!, owner))!["id"]!;
+        var urls = ReadEndpoints.Urls(Fixture.Services, _start.AddHours(-4), DateTimeOffset.UtcNow, values)
+            .Select(url => url.Contains("/loop-analysis/", StringComparison.Ordinal) ? $"{url}&startDate={day}&endDate={day}"
+                : url.Contains("/year-overview/", StringComparison.Ordinal) ? $"{url}&year={day[..4]}" : url)
             .Concat((await TemplateIdsAsync()).Select(id => $"/api/v4/reports/custom/templates/{id}/run?hours=24"))
+            .Concat(new[] { "data", "chart" }.Select(part => $"/api/v4/clockfaces/{clock}/{part}"))
+            .Concat(new[] { "/api/v1/treatments.json", "/api/v3/treatments" }.SelectMany(list => new[] { $"{list}?find[_id]={temp}", $"{list}?identifier$eq={temp}" }))
             .ToList();
 
-        var (answered, leaks, limited, ownersOwn) = (new List<string>(), new List<string>(), new List<string>(), 0);
+        // Where the v3 history without a time in its path starts
+        share.DefaultRequestHeaders.TryAddWithoutValidation("Last-Modified", _start.AddDays(-1).ToString("R", CultureInfo.InvariantCulture));
+
+        var (answered, leaks, failed) = (new List<string>(), new List<string>(), new List<string>());
         ClearCaches();
         foreach (var url in urls)
         {
-            if (await JsonAsync(share, url, limited) is not { } answer)
+            if (await JsonAsync(share, url, failed) is not { } answer)
                 continue;
             answered.Add(url);
             leaks.AddRange(ScheduleIn(answer, "$").Select(found => $"{url}: {found}"));
-            if (await JsonAsync(AuthenticatedClient, url, limited) is { } full && ScheduleIn(full, "$").Any())
-                ownersOwn++;
         }
 
-        limited.Should().BeEmpty("a refused read proves nothing");
         leaks.Should().BeEmpty();
-        ownersOwn.Should().BeGreaterThan(5, "the search has to find the schedule where it is served");
-        foreach (var read in new[]
-        {
-            "/api/v4/ChartData/dashboard", "/api/v4/ChartData/basal-series", "/api/v4/insulin/temp-basals?", "/api/v4/insulin/temp-basals/",
-            "/api/v1/treatments", "/api/v3/treatments", "/api/v4/Statistics/basal-analysis", "/api/v4/Statistics/insulin-delivery-stats",
-            "/api/v4/summary", "/api/v4/reports/custom/templates/",
-        })
+        failed.Where(url => !ServeNoDose.Any(route => url.StartsWith(route, StringComparison.OrdinalIgnoreCase)))
+            .Should().BeEmpty("a read that is refused for its parameters proves nothing");
+        ReadEndpoints.LeftOut(Fixture.Services, values)
+            .Where(route => !ServeNoDose.Any(known => $"/{route}".StartsWith(known, StringComparison.OrdinalIgnoreCase)))
+            .Should().BeEmpty("a route with a new parameter gets a value above, or a place in the list of those that serve no dose");
+        foreach (var read in ReadsOfADose)
             answered.Should().Contain(url => url.StartsWith(read, StringComparison.OrdinalIgnoreCase), read);
+
+        ClearCaches();
+        var summary = await share.GetFromJsonAsync<JsonNode>("/api/v4/summary");
+        ((double)summary!["basal"]!["rate"]!).Should().BeApproximately(Under + Extended, 1e-9, "an extended bolus runs now");
+        foreach (var list in new[] { "/api/v1/treatments.json", "/api/v3/treatments" })
+            ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>($"{list}?find[_id]={temp}"), "$")
+                .Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
     }
+
+    /// <summary>Reads that must have answered for the search to mean anything.</summary>
+    private static readonly string[] ReadsOfADose =
+    [
+        "/api/v1/treatments?", "/api/v1/treatments/", "/api/v1/treatments.json?find", "/api/v3/treatments?", "/api/v3/treatments/",
+        "/api/v3/treatments/history?", "/api/v3/treatments/history/", "/api/v2/ddata", "/api/v2/properties", "/api/v2/summary", "/pebble", "/api/v4/insulin/temp-basals?",
+        "/api/v4/insulin/temp-basals/", "/api/v4/summary", "/api/v4/ChartData/dashboard", "/api/v4/ChartData/basal-series",
+        "/api/v4/ChartData/basal-delivery-spans", "/api/v4/Retrospective/at", "/api/v4/Retrospective/timeline",
+        "/api/v4/Retrospective/basal-timeline", "/api/v4/Statistics/basal-analysis", "/api/v4/Statistics/insulin-delivery-stats",
+        "/api/v4/Statistics/hourly-insulin-delivery", "/api/v4/Statistics/daily-basal-bolus-ratios", "/api/v4/Statistics/periods",
+        "/api/v4/Statistics/punch-card", "/api/v4/Statistics/period-comparison", "/api/v4/loop-analysis/daily-profile",
+        "/api/v4/year-overview/daily-summary", "/api/v4/year-overview/summary", "/api/v4/reports/custom/templates/",
+        "/api/v4/clockfaces/",
+    ];
+
+    /// <summary>Routes that serve no dose: sign-in, the server's own settings and lists, conversions, and two sensors compared.</summary>
+    private static readonly string[] ServeNoDose =
+    [
+        "/api/auth/", "/api/oauth/", "/api/v2/authorization/", "/api/v4/admin/", "/api/v4/alert-invites/", "/api/v4/chat-identity/",
+        "/api/v4/connectors/config/", "/api/v4/devices/catalog/", "/api/v4/insulins/catalog/", "/api/v4/me/teams/", "/api/v4/setup/",
+        "/api/v4/cgm-comparison?", "/api/v4/Statistics/clinical-targets/", "/api/v4/Statistics/convert/", "/api/v4/Statistics/estimated-a1c/", "/api/v4/Statistics/gmi/",
+    ];
+
 
     /// <summary>
     /// Where <paramref name="node"/> has the profile's name, a scheduled rate under any name, or a rate of the schedule
@@ -141,11 +183,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         }
     }
 
-    private static async Task<JsonNode?> JsonAsync(HttpClient client, string url, List<string> limited)
+    private static async Task<JsonNode?> JsonAsync(HttpClient client, string url, List<string> failed)
     {
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-        if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError)
-            limited.Add($"{url}: {(int)response.StatusCode}");
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
+            failed.Add($"{url}: {(int)response.StatusCode}");
         return response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) == true
             ? JsonNode.Parse(await response.Content.ReadAsStringAsync())
             : null;
@@ -189,7 +231,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     private async Task<string> SeedAsync()
     {
         JsonArray Flat(double value) => [new JsonObject { ["time"] = "00:00", ["timeAsSeconds"] = 0, ["value"] = value }];
-        JsonObject At(int hour, double value) => new() { ["time"] = $"{hour:00}:00", ["timeAsSeconds"] = hour * 3600, ["value"] = value };
+        var under = new[] { _start.AddHours(-2), _start, _start.AddHours(1), _start.AddHours(3), Running, Running.AddHours(1) }.Select(at => at.UtcDateTime.Hour).ToHashSet();
+        var byHour = Enumerable.Range(0, 24).Select(hour => (JsonNode)new JsonObject
+        {
+            ["time"] = $"{hour:00}:00", ["timeAsSeconds"] = hour * 3600, ["value"] = under.Contains(hour) ? Under : Elsewhere,
+        });
         await PostAsync("/api/v1/profile", new JsonObject
         {
             ["defaultProfile"] = ProfileName,
@@ -200,16 +246,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                 {
                     ["dia"] = 4, ["units"] = "mg/dl", ["timezone"] = "UTC", ["carbratio"] = Flat(10), ["sens"] = Flat(50),
                     ["target_low"] = Flat(80), ["target_high"] = Flat(120),
-                    ["basal"] = new JsonArray(At(0, Elsewhere), At(_start.UtcDateTime.Hour, Under), At(_start.UtcDateTime.Hour + 2, Elsewhere)),
+                    ["basal"] = new JsonArray([.. byHour]),
                 },
             },
         });
-        await PostAsync("/api/v3/treatments", new JsonObject
-        {
-            ["eventType"] = "Temp Basal", ["app"] = "AAPS", ["device"] = "openaps://phone", ["identifier"] = Guid.NewGuid().ToString(),
-            ["date"] = _start.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["isValid"] = true, ["type"] = "FAKE_EXTENDED",
-            ["rate"] = Under + Extended, ["absolute"] = Under + Extended, ["duration"] = 120, ["durationInMilliseconds"] = 7_200_000,
-        });
+        await PostExtendedAsync(_start, minutes: 120);
         await PostAsync("/api/v4/glucose/sensor", new JsonObject { ["timestamp"] = _start.AddHours(1).ToString("O"), ["mgdl"] = 140, ["utcOffset"] = 0 });
         var temp = await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
         {
@@ -218,26 +259,65 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         return (string)temp!["id"]!;
     }
 
-    private async Task<JsonNode?> PostAsync(string url, JsonNode body)
+    /// <summary>When the extended bolus that still runs began.</summary>
+    private DateTimeOffset Running { get; } = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds());
+
+    /// <summary>
+    /// The other shapes a dose over the schedule is stored in: an extended bolus that runs now, one that another source
+    /// reports as a bolus too, one given beside the basal, a temp basal in percent, and one above its schedule for an hour.
+    /// </summary>
+    private async Task SeedOtherKindsAsync()
     {
-        using var response = await AuthenticatedClient.PostAsJsonAsync(url, body);
+        await PostExtendedAsync(Running, minutes: 60);
+        await PostExtendedAsync(_start.AddHours(-2), minutes: 60);
+        await PostAsync("/api/v4/insulin/boluses", new JsonObject
+        {
+            ["timestamp"] = _start.AddHours(-2).ToString("O"), ["insulin"] = Extended, ["bolusType"] = "Square", ["duration"] = 60,
+            ["utcOffset"] = 0, ["dataSource"] = "glooko-connector",
+        });
+        await PostAsync("/api/v1/treatments", new JsonArray(
+            new JsonObject
+            {
+                ["eventType"] = "Combo Bolus", ["created_at"] = _start.AddHours(3).ToString("O"), ["enteredinsulin"] = 2, ["duration"] = 30,
+                ["splitNow"] = 0, ["splitExt"] = 100, ["relative"] = 4, ["enteredBy"] = "Loop",
+            },
+            new JsonObject { ["eventType"] = "Temp Basal", ["created_at"] = _start.AddHours(-1).ToString("O"), ["percent"] = -40, ["duration"] = 30 }));
+        await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
+        {
+            ["timestamp"] = _start.AddHours(-3).ToString("O"), ["rate"] = 2.2, ["scheduledRate"] = OnTheRecord, ["durationMinutes"] = 60, ["utcOffset"] = 0,
+        });
+    }
+
+    /// <summary>An extended bolus as AAPS sends it: a temp basal at the schedule and the bolus together.</summary>
+    private Task PostExtendedAsync(DateTimeOffset at, int minutes) => PostAsync("/api/v3/treatments", new JsonObject
+    {
+        ["eventType"] = "Temp Basal", ["app"] = "AAPS", ["device"] = "openaps://phone", ["identifier"] = Guid.NewGuid().ToString(),
+        ["date"] = at.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["isValid"] = true, ["type"] = "FAKE_EXTENDED",
+        ["rate"] = Under + Extended, ["absolute"] = Under + Extended, ["duration"] = minutes, ["durationInMilliseconds"] = minutes * 60_000,
+    });
+
+    private async Task<JsonNode?> PostAsync(string url, JsonNode body, HttpClient? client = null)
+    {
+        using var response = await (client ?? AuthenticatedClient).PostAsJsonAsync(url, body);
         var text = await response.Content.ReadAsStringAsync();
         response.IsSuccessStatusCode.Should().BeTrue($"{url} answered {(int)response.StatusCode}: {text}");
         return text.Length > 0 ? JsonNode.Parse(text) : null;
     }
 
-    private async Task<HttpClient> CreateShareClientAsync(params string[] scopes)
+    private async Task<HttpClient> CreateShareClientAsync(string[] scopes, bool fullHistory = true)
     {
-        using var owner = AuthTestHelpers.CreateBearerClient(
-            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        using var owner = await CreateOwnerAsync();
         var link = await (await owner.PostAsync("/api/v4/share/rotate", null))
             .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ShareLinkDto>();
         (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes })).EnsureSuccessStatusCode();
-        (await owner.PutAsJsonAsync("/api/v4/share/full-history", new { fullHistory = true })).EnsureSuccessStatusCode();
+        (await owner.PutAsJsonAsync("/api/v4/share/full-history", new { fullHistory })).EnsureSuccessStatusCode();
         var client = Fixture.CreateApexClient();
         client.DefaultRequestHeaders.Host = new Uri(link!.Url!).Authority;
         return client;
     }
+
+    private async Task<HttpClient> CreateOwnerAsync() =>
+        AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
     private void ClearCaches() => ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
 }
