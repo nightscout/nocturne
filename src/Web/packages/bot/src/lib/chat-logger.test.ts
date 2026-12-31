@@ -5,6 +5,7 @@ import type { Adapter } from "chat";
 import { createBot } from "../bot.js";
 import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
 import { PLATFORMS } from "../platforms/registry.js";
+import type { PlatformCredentials } from "../platforms/platform.js";
 import { createChatLogger } from "./chat-logger.js";
 import { createLogger } from "./logger.js";
 
@@ -38,11 +39,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CREDENTIALS: Record<string, Record<string, string>> = {
-  discord: { botToken: "t", publicKey: "a".repeat(64), applicationId: "app" },
-  slack: { botToken: "xoxb-t", signingSecret: "s" },
-  telegram: { botToken: "1:t", webhookSecretToken: "w" },
-  whatsapp: { accessToken: "t", appSecret: "s", phoneNumberId: "7001002003", verifyToken: "v" },
+const CREDENTIALS: Record<string, PlatformCredentials> = {
+  discord: { enabled: true, botToken: "t", publicKey: "a".repeat(64), applicationId: "app" },
+  slack: { enabled: true, botToken: "xoxb-t", signingSecret: "s" },
+  telegram: { enabled: true, botToken: "1:t", webhookSecretToken: "w" },
+  whatsapp: {
+    enabled: true,
+    accessToken: "t",
+    appSecret: "s",
+    phoneNumberId: "7001002003",
+    verifyToken: "v",
+  },
 };
 
 const adapterOf = (name: string): Adapter => {
@@ -151,7 +158,7 @@ describe("a chat adapter's own log", () => {
     const bot = createBot({
       platforms: { telegram: CREDENTIALS["telegram"] },
       postgresUrl: "postgres://localhost/none",
-    } as Parameters<typeof createBot>[0]);
+    });
     written = "";
 
     bot.getLogger("sub").error("Message processing error", {

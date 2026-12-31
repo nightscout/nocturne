@@ -44,9 +44,7 @@ export function unaddressedFields(fields: Record<string, unknown>): Record<strin
   const clean = (text: string) =>
     quoted.reduce((shown, threadId) => unaddressed(shown, { threadId }), unaddressed(text, {}));
 
-  const shownOf = (value: unknown, key: string, depth: number): unknown => {
-    if (ADDRESS_KEYS.has(key) && isId(value))
-      return unaddressed(String(value), { destination: String(value) });
+  const shownOf = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") return clean(value);
     if (typeof value === "number" || typeof value === "bigint") {
       const text = clean(String(value));
@@ -55,12 +53,12 @@ export function unaddressedFields(fields: Record<string, unknown>): Record<strin
     if (typeof value !== "object" || value === null) return value;
     if (value instanceof Error) return clean(errorText(value));
     if (depth > DEEPEST) return "(more)";
-    if (Array.isArray(value)) return value.map((item: unknown) => shownOf(item, key, depth + 1));
+    if (Array.isArray(value)) return value.map((item: unknown) => shownOf(item, depth + 1));
     if (!isPlain(value)) return clean(String(value));
     return shownFields(value, depth + 1);
   };
   const shownFields = (held: object, depth: number) =>
-    Object.fromEntries(Object.entries(held).map(([key, item]) => [key, shownOf(item, key, depth)]));
+    Object.fromEntries(Object.entries(held).map(([key, item]) => [key, shownOf(item, depth)]));
 
   return shownFields(fields, 0);
 }
