@@ -49,9 +49,7 @@ describe("where setup opens for a browser that kept nothing", () => {
     [
       "an import that left something out",
       {
-        history: [
-          { ...run(MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 },
-        ],
+        history: [{ ...run(MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 }],
         connectors: nightscout,
       },
       { step: "finish", path: "migration", importResult: "partial", nightscout: true },

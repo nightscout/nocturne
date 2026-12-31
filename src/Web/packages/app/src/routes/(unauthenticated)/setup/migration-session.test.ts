@@ -71,10 +71,7 @@ describe("startOrResumeMigration", () => {
   });
 
   it.each([
-    [
-      "one that runs",
-      [run("kept", MigrationJobState.Running), copiedNothing("first")],
-    ],
+    ["one that runs", [run("kept", MigrationJobState.Running), copiedNothing("first")]],
     [
       "one that left something out",
       [{ ...run("kept", MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 }],

@@ -16,14 +16,12 @@ export async function lastMigration(): Promise<{ id: string; stopped: boolean } 
   return last ? { id: last, stopped: true } : undefined;
 }
 
-const usefulMigration = async () =>
-  findUsefulImport(await fresh(migrationRemote.getHistory()))?.id;
+const usefulMigration = async () => findUsefulImport(await fresh(migrationRemote.getHistory()))?.id;
 
 /**
  * The import this setup goes on with, started from the saved connector when there is none, or when
- * the last one copied nothing: the API secret can be another one since. The
- * server runs one import at a time, so when another browser starts it in the same moment, this one
- * follows that import.
+ * the last one copied nothing: the API secret can be another one since. The server runs one import
+ * at a time, so when another browser starts it in the same moment, this one follows that import.
  */
 export async function startOrResumeMigration(connectorName: string): Promise<string | undefined> {
   const existing = await usefulMigration();
