@@ -78795,3 +78795,11 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "Glucose readings and the Reports section. They do not see alerts and cannot change anything."
 msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "An account for a person at school or childcare"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account for a school"
+msgstr ""
