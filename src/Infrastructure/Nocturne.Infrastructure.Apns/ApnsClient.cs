@@ -29,8 +29,8 @@ public interface IApnsClient
 /// <para>
 /// A push without an answer is sent a second time. Apple can have taken the first one, with only its answer lost, and
 /// the device then gets the same push twice: an alert can sound twice. <see cref="ApnsPush.CollapseId"/> makes the
-/// second one replace the first on the screen, but it can still sound again. A push that must not come twice carries
-/// an id of its own in the payload, for the app to know it by. An answer from Apple, whatever it says, is not tried
+/// second one replace the first on the screen, but it can still sound again. A push that must not come twice has
+/// <see cref="ApnsPush.SendsOnce"/>, or carries an id of its own in the payload, for the app to know it by. An answer from Apple, whatever it says, is not tried
 /// again here: when to do that is for the caller to decide, by <see cref="ApnsResult.Reason"/> and
 /// <see cref="ApnsResult.RetryAfter"/>.
 /// </para>
@@ -118,8 +118,9 @@ public sealed class ApnsClient : IApnsClient, IDisposable
                 Detail: "the private key is not a PKCS #8 key on the P-256 curve, as in Apple's .p8 file");
         }
 
-        var met = new List<string>(Attempts);
-        for (var attempt = 0; attempt < Attempts; attempt++)
+        var attempts = push.SendsOnce ? 1 : Attempts;
+        var met = new List<string>(attempts);
+        for (var attempt = 0; attempt < attempts; attempt++)
         {
             using var limit = new CancellationTokenSource(AttemptTimeout, _time);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
