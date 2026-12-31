@@ -55,6 +55,9 @@ public class AlertFollowerTests : IAsyncLifetime
         public List<Guid> Removed { get; } = [];
         public void Save(SiteLink link) { }
         public void Remove(Guid person) => Removed.Add(person);
+        public IReadOnlyCollection<Guid> Hidden { get; private set; } = [];
+        public IReadOnlyCollection<Guid> HiddenOf(Guid person) => Hidden;
+        public void KeepHidden(Guid person, IReadOnlyCollection<Guid> alerts) => Hidden = alerts;
     }
 
     private sealed class Signal : ISiteSignal
@@ -131,6 +134,29 @@ public class AlertFollowerTests : IAsyncLifetime
         (_site.Down, _site.Active) = (false, false);
         _signal.Changed.Release();
         RunUntil(() => View().Cards.Count == 0);
+    }
+
+    [Fact]
+    public async Task A_hidden_alert_is_kept_for_the_next_start_until_it_ends()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+        _screen.Press(RemoteKey.Back, DateTimeOffset.UtcNow.AddSeconds(2));
+
+        await _follower.DoAsync(_screen.TakeRequests().OfType<ReportSeen>().Single());
+        _links.Hidden.Should().Equal(Alert);
+
+        var next = new AlertScreen(new AlertScreenSettings());
+        await using (var restarted = new AlertFollower(next, _links, () => DateTimeOffset.UtcNow, _posted.Add))
+        {
+            restarted.Follow(new SiteClient(new HttpClient(_site), Link, _links, () => _now), new Signal());
+            RunUntil(() => next.People(DateTimeOffset.UtcNow).Single().InContact);
+            next.View(DateTimeOffset.UtcNow).Cards.Should().BeEmpty();
+            _links.Hidden.Should().Equal(Alert);
+        }
+
+        _site.Active = false;
+        _signal.Changed.Release();
+        RunUntil(() => _links.Hidden.Count == 0);
     }
 
     [Fact]

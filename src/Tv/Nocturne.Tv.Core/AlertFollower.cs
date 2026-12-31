@@ -8,7 +8,7 @@ namespace Nocturne.Tv.Core;
 /// Follows every linked site: brings its alerts to the screen, and the screen's reports back to it.
 /// </summary>
 /// <param name="screen">Decides what shows. It is touched only through <paramref name="post"/>.</param>
-/// <param name="store">Forgets a link that ended.</param>
+/// <param name="store">Forgets a link that ended, and keeps which alerts were hidden.</param>
 /// <param name="clock">The time now.</param>
 /// <param name="post">Runs an action on the thread that draws.</param>
 public sealed class AlertFollower(
@@ -30,7 +30,7 @@ public sealed class AlertFollower(
         var person = client.Link.Person;
         if (_followed.ContainsKey(person))
             throw new InvalidOperationException("The TV follows this person already.");
-        screen.Follow(person, client.Link.Name, clock());
+        screen.Follow(person, client.Link.Name, clock(), store.HiddenOf(person));
         var stop = new CancellationTokenSource();
         _followed[person] = new Followed(client, signal, stop, Task.Run(() => ReadAsync(client, signal, stop.Token)));
     }
@@ -78,6 +78,8 @@ public sealed class AlertFollower(
         if (!_followed.TryGetValue(request.Alert.Person, out var followed))
             return Task.CompletedTask;
         var (client, ct, alert) = (followed.Client, followed.Stop.Token, request.Alert.Alert);
+        if (request is ReportSeen)
+            KeepHidden(request.Alert.Person);
         return request switch
         {
             ReportShown shown => TryReportAsync(() => client.ReportShownAsync(alert, shown.SoundPlayed, ct), ct),
@@ -106,8 +108,10 @@ public sealed class AlertFollower(
                 failures = 0;
                 post(() =>
                 {
-                    if (!ct.IsCancellationRequested)
-                        screen.Update(person, alerts, clock(), askedAt);
+                    if (ct.IsCancellationRequested)
+                        return;
+                    screen.Update(person, alerts, clock(), askedAt);
+                    KeepHidden(person);
                 });
             }
             catch (SiteLinkEndedException)
@@ -144,6 +148,8 @@ public sealed class AlertFollower(
             }
         }
     }
+
+    private void KeepHidden(Guid person) => store.KeepHidden(person, screen.HiddenOf(person));
 
     private async Task AcknowledgeAsync(SiteClient client, AlertKey alert, CancellationToken ct)
     {

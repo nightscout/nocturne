@@ -36,6 +36,8 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         public SiteLink? Saved { get; private set; }
         public void Save(SiteLink link) => Saved = link;
         public void Remove(Guid person) => Saved = null;
+        public IReadOnlyCollection<Guid> HiddenOf(Guid person) => [];
+        public void KeepHidden(Guid person, IReadOnlyCollection<Guid> alerts) { }
     }
 
     public override async Task InitializeAsync()

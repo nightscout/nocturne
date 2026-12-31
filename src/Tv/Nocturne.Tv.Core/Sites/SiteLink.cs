@@ -18,13 +18,23 @@ public sealed record SiteLink(
     public override string ToString() => $"{nameof(SiteLink)} {Person}";
 }
 
-/// <summary>Keeps the links between runs, in storage only this app can read. Called from several threads.</summary>
+/// <summary>
+/// Keeps the links between runs, and with each the alerts of its person that were hidden here, in storage only
+/// this app can read. Called from several threads. Nothing here throws when the storage fails.
+/// </summary>
 public interface ISiteLinkStore
 {
     /// <summary>Keeps the link. It does not throw when the storage fails: the alerts go on without it.</summary>
     void Save(SiteLink link);
 
+    /// <summary>Removes the link and what is kept with it.</summary>
     void Remove(Guid person);
+
+    /// <summary>The alerts of <paramref name="person"/> that <see cref="KeepHidden"/> kept last.</summary>
+    IReadOnlyCollection<Guid> HiddenOf(Guid person);
+
+    /// <summary>Keeps which alerts of <paramref name="person"/> are hidden here, if the TV still has their link.</summary>
+    void KeepHidden(Guid person, IReadOnlyCollection<Guid> alerts);
 }
 
 /// <summary>The site no longer accepts this TV: someone disconnected it there, or it may no longer see the alerts.</summary>

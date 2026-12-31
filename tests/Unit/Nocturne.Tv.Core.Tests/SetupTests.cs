@@ -260,7 +260,7 @@ public class SetupTests : IDisposable
         storage.Saved.Should().BeFalse();
         storage.Links.Should().Equal(link);
         _actions.Saved = storage.Saved;
-        _setup.View.Text.Should().StartWith("This TV could not store its connections");
+        _setup.View.Text.Should().StartWith("This TV could not read or store its connections");
 
         Directory.Delete(blocked);
         storage.SaveAgain();
@@ -345,6 +345,56 @@ public class SetupTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "tv.json"), "{ half a fi");
 
         new TvStorage(_directory).Links.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Storage_that_fails_at_the_start_is_read_later_and_loses_no_link()
+    {
+        var (alex, sam) = (LinkTo("alex"), LinkTo("sam"));
+        new TvStorage(_directory).Save(alex);
+        var file = Path.Combine(_directory, "tv.json");
+        File.Move(file, file + ".kept");
+        Directory.CreateDirectory(file);
+
+        var storage = new TvStorage(_directory);
+
+        (storage.WasRead, storage.Saved).Should().Be((false, false));
+        storage.Save(sam);
+        storage.Links.Should().Equal(sam);
+        storage.Saved.Should().BeFalse();
+
+        Directory.Delete(file);
+        File.Move(file + ".kept", file);
+        storage.SaveAgain();
+
+        (storage.WasRead, storage.Saved).Should().Be((true, true));
+        storage.Links.Should().Equal(alex, sam);
+        new TvStorage(_directory).Links.Should().Equal(alex, sam);
+    }
+
+    [Fact]
+    public void Hidden_alerts_are_kept_with_the_link_and_go_with_it()
+    {
+        var (alex, sam) = (LinkTo("alex"), LinkTo("sam"));
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var before = new TvStorage(_directory);
+        before.Save(alex);
+        before.Save(sam);
+        before.KeepHidden(alex.Person, [first, second]);
+        before.KeepHidden(sam.Person, [first]);
+        before.KeepHidden(Guid.NewGuid(), [first]);
+        before.Save(alex with { RefreshToken = "refresh-1" });
+
+        var after = new TvStorage(_directory);
+        after.HiddenOf(alex.Person).Should().BeEquivalentTo([first, second], "a renewed token changes nothing about them");
+        after.HiddenOf(sam.Person).Should().Equal(first);
+        after.KeepHidden(alex.Person, [second]);
+        after.Remove(sam.Person);
+
+        var last = new TvStorage(_directory);
+        last.HiddenOf(alex.Person).Should().Equal(second);
+        last.HiddenOf(sam.Person).Should().BeEmpty();
+        File.ReadAllText(Path.Combine(_directory, "tv.json")).Should().NotContain(first.ToString());
     }
 
     [Fact]

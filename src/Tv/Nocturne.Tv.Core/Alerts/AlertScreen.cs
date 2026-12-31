@@ -43,7 +43,11 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// <summary>How long after the last contact with a site its alerts are marked as possibly out of date.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(2);
 
-    /// <summary>How long after the last contact with a site its alerts leave the screen.</summary>
+    /// <summary>
+    /// How long after the last contact with a site a less serious alert can still appear. A critical one that is
+    /// up stays, marked, until the site answers or the link ends: a TV that took it down would look as if it
+    /// were over.
+    /// </summary>
     public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(15);
 
     private readonly Dictionary<Guid, Person> _people = [];
@@ -60,13 +64,23 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     public AlertScreenSettings Settings { get; set; } = settings;
 
     /// <summary>Follows a person, or changes the name they are shown with.</summary>
-    public void Follow(Guid person, string name, DateTimeOffset now)
+    /// <param name="person">Who it is.</param>
+    /// <param name="name">The name to show.</param>
+    /// <param name="now">The time now.</param>
+    /// <param name="hidden">Their alerts that were hidden on this TV before the app started (<see cref="HiddenOf"/>).</param>
+    public void Follow(Guid person, string name, DateTimeOffset now, IEnumerable<Guid>? hidden = null)
     {
         if (_people.TryGetValue(person, out var known))
             known.Name = name;
         else
-            _people[person] = new Person { Name = name, LastContact = now };
+            _people[person] = new Person { Name = name, LastContact = now, HiddenBefore = [.. hidden ?? []] };
     }
+
+    /// <summary>The alerts of a person that are hidden here and have not ended, to keep for the next start of the app.</summary>
+    public IReadOnlyCollection<Guid> HiddenOf(Guid person) =>
+        _people.TryGetValue(person, out var known)
+            ? [.. known.HiddenBefore.Union(known.Alerts.Where(a => a.Value.Hidden).Select(a => a.Key))]
+            : [];
 
     /// <summary>The people the TV follows, and whether it has contact with the site of each.</summary>
     public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
@@ -134,7 +148,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         {
             if (!followed.Alerts.TryGetValue(alert.Key.Alert, out var tracked))
             {
-                followed.Alerts[alert.Key.Alert] = new Tracked { Alert = alert };
+                followed.Alerts[alert.Key.Alert] = new Tracked { Alert = alert, Hidden = followed.HiddenBefore.Contains(alert.Key.Alert) };
                 continue;
             }
 
@@ -154,6 +168,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             if (!alert.Answered && tracked.AcknowledgedAt < (askedAt ?? now))
                 AcknowledgeFailed(alert.Key);
         }
+
+        followed.HiddenBefore.Clear();
     }
 
     /// <summary>What to draw now.</summary>
@@ -167,10 +183,13 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
         var cards = new List<(Person Person, Tracked Tracked)>();
         var pills = new List<(Person Person, Tracked Tracked)>();
-        foreach (var person in _people.Values.Where(p => now - p.LastContact < GoneAfter && p.AskedAt >= _awakeSince))
+        foreach (var person in _people.Values.Where(p => p.AskedAt >= _awakeSince))
         {
+            var onlyCritical = now - person.LastContact >= GoneAfter;
             foreach (var tracked in person.Alerts.Values.Where(t => Shows(person, t)))
             {
+                if (onlyCritical && tracked.Alert.Severity != AlertSeverity.Critical)
+                    continue;
                 if (tracked.CardSince is null)
                 {
                     tracked.CardSince = now;
@@ -362,6 +381,9 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         public DateTimeOffset AskedAt { get; set; } = DateTimeOffset.MinValue;
         public bool Heard { get; set; }
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
+
+        /// <summary>What was hidden before the app started, until the site first says which alerts are still active.</summary>
+        public required HashSet<Guid> HiddenBefore { get; init; }
     }
 
     private sealed class Ended

@@ -5,20 +5,35 @@ using Nocturne.Tv.Core.Sites;
 namespace Nocturne.Tv.Core.Setup;
 
 /// <summary>
-/// Keeps the links and the settings of this TV in one file. The directory has to be one that
+/// Keeps the links, the hidden alerts and the settings of this TV in one file. The directory has to be one that
 /// only this app can read, because the links hold credentials.
 /// </summary>
 public sealed class TvStorage : ISiteLinkStore
 {
     private readonly object _gate = new();
     private readonly string _file;
-    private Stored _stored;
-    private bool _saved = true;
+    private readonly List<Func<Stored, Stored>> _beforeRead = [];
+    private Stored _stored = new();
+    private bool _saved;
+    private bool _wasRead;
 
     public TvStorage(string directory)
     {
         _file = Path.Combine(directory, "tv.json");
-        _stored = Read(_file) ?? new Stored();
+        _saved = TryRead();
+    }
+
+    /// <summary>
+    /// Whether the file has been read. It has not when the storage failed as the app started:
+    /// <see cref="SaveAgain"/> then tries again, and nothing is written over the links in it before that.
+    /// </summary>
+    public bool WasRead
+    {
+        get
+        {
+            lock (_gate)
+                return _wasRead;
+        }
     }
 
     public IReadOnlyList<SiteLink> Links =>
@@ -31,8 +46,8 @@ public sealed class TvStorage : ISiteLinkStore
     }
 
     /// <summary>
-    /// Whether the file has everything. It has not when the TV is out of space: what is in memory then works on,
-    /// until the app starts again.
+    /// Whether the file has everything, and the TV has everything in the file. That is not so when the TV is out
+    /// of space, or the file could not be read: what is in memory then works on, until the app starts again.
     /// </summary>
     public bool Saved
     {
@@ -43,7 +58,7 @@ public sealed class TvStorage : ISiteLinkStore
         }
     }
 
-    /// <summary>Writes what could not be written before.</summary>
+    /// <summary>Reads and writes what could not be read or written before.</summary>
     public void SaveAgain()
     {
         if (!Saved)
@@ -66,7 +81,7 @@ public sealed class TvStorage : ISiteLinkStore
         Change(s => s with
         {
             Links = s.Links.Any(l => l.Person == link.Person)
-                ? [.. s.Links.Select(l => l.Person == link.Person ? stored : l)]
+                ? [.. s.Links.Select(l => l.Person == link.Person ? stored with { Hidden = l.Hidden } : l)]
                 : [.. s.Links, stored],
         });
     }
@@ -74,12 +89,32 @@ public sealed class TvStorage : ISiteLinkStore
     public void Remove(Guid person) =>
         Change(s => s with { Links = [.. s.Links.Where(l => l.Person != person)] });
 
+    public IReadOnlyCollection<Guid> HiddenOf(Guid person) =>
+        _stored.Links.FirstOrDefault(l => l.Person == person)?.Hidden ?? [];
+
+    /// <summary>Writes only when something changed: it is called after every read of a site.</summary>
+    public void KeepHidden(Guid person, IReadOnlyCollection<Guid> alerts)
+    {
+        lock (_gate)
+        {
+            if (_stored.Links.Any(l => l.Person == person && !new HashSet<Guid>(alerts).SetEquals(l.Hidden)))
+                Change(s => s with { Links = [.. s.Links.Select(l => l.Person == person ? l with { Hidden = [.. alerts] } : l)] });
+        }
+    }
+
     /// <summary>Writes a whole new file before it replaces the old one, so losing power leaves one of the two.</summary>
     private void Change(Func<Stored, Stored> change)
     {
         lock (_gate)
         {
             _stored = change(_stored);
+            if (!_wasRead)
+            {
+                _beforeRead.Add(change);
+                if (!TryRead())
+                    return;
+            }
+
             try
             {
                 Write();
@@ -108,13 +143,30 @@ public sealed class TvStorage : ISiteLinkStore
             File.Move(written, _file);
     }
 
+    /// <summary>Takes over what is in the file, with what was changed here before it could be read.</summary>
+    private bool TryRead()
+    {
+        try
+        {
+            _stored = _beforeRead.Aggregate(Read(_file) ?? new Stored(), (stored, change) => change(stored));
+            _beforeRead.Clear();
+            _wasRead = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file can still hold every link, so it is left as it is.
+        }
+
+        return _wasRead;
+    }
+
     private static Stored? Read(string file)
     {
         try
         {
-            return File.Exists(file) ? JsonSerializer.Deserialize<Stored>(File.ReadAllText(file)) : null;
+            return JsonSerializer.Deserialize<Stored>(File.ReadAllText(file));
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
@@ -136,5 +188,6 @@ public sealed class TvStorage : ISiteLinkStore
         public string RefreshToken { get; init; } = "";
         public string InstallId { get; init; } = "";
         public bool MayAcknowledge { get; init; }
+        public Guid[] Hidden { get; init; } = [];
     }
 }

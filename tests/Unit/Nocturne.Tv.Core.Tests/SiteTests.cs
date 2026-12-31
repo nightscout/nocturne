@@ -25,6 +25,8 @@ public class SiteTests
         public List<SiteLink> Saved { get; } = [];
         public void Save(SiteLink link) => Saved.Add(link);
         public void Remove(Guid person) => Saved.Clear();
+        public IReadOnlyCollection<Guid> HiddenOf(Guid person) => [];
+        public void KeepHidden(Guid person, IReadOnlyCollection<Guid> alerts) { }
     }
 
     /// <summary>Answers each path with what the test set, and gives a new refresh token with each access token.</summary>

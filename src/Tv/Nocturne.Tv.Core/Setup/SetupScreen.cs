@@ -138,7 +138,7 @@ public sealed class SetupScreen
             () => _actions.Settings = settings with { Sound = !settings.Sound }));
         return new Page(
             "Nocturne",
-            !_actions.Saved ? "This TV could not store its connections. Free up space on it, or connect again after a restart."
+            !_actions.Saved ? "This TV could not read or store its connections. Free up space on it, or connect again after a restart."
                 : people.Count == 0
                 ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
                 : "Alerts show over what is playing. Press Back to return to it.",

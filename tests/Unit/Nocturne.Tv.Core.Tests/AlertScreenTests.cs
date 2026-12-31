@@ -491,13 +491,62 @@ public class AlertScreenTests
     }
 
     [Fact]
-    public void A_site_out_of_contact_is_marked_and_then_its_alerts_leave_the_screen()
+    public void A_critical_alert_of_a_site_out_of_contact_stays_marked_until_the_site_answers()
     {
-        Show(Alert());
+        var alert = Alert();
+        Show(alert);
 
         After(119).Pills.Single().Stale.Should().BeFalse();
         After(1).Pills.Single().Stale.Should().BeTrue();
-        After(13 * 60).Pills.Should().BeEmpty();
+        After(8 * 3600).Pills.Should().ContainSingle().Which.Should().Match<AlertPill>(p => p.Stale && p.Alert == alert);
+
+        Show(alert).Pills.Single().Stale.Should().BeFalse();
+        _screen.Update(Alex, [], _now);
+        _screen.View(_now).Pills.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_critical_alert_of_a_site_out_of_contact_leaves_when_the_link_ends()
+    {
+        Show(Alert());
+        After(3600).Pills.Should().ContainSingle();
+
+        _screen.LinkEnded(Alex);
+
+        var view = _screen.View(_now);
+        view.Pills.Should().BeEmpty();
+        view.Ended.Should().Equal("Alex");
+    }
+
+    [Theory]
+    [InlineData(14, 1)]
+    [InlineData(15, 0)]
+    public void A_warning_does_not_appear_long_after_the_last_contact(int minutes, int cards)
+    {
+        _screen.Settings = new AlertScreenSettings(AlertSeverity.Critical);
+        Show(Alert(AlertSeverity.Warning));
+        After(minutes * 60).Cards.Should().BeEmpty();
+
+        _screen.Settings = new AlertScreenSettings();
+
+        _screen.View(_now).Cards.Should().HaveCount(cards);
+    }
+
+    [Fact]
+    public void What_was_hidden_before_a_restart_stays_hidden_until_it_ends()
+    {
+        var (hidden, ended, warning) = (Alert(), Guid.NewGuid(), Alert(AlertSeverity.Warning, Sam));
+        _screen.Follow(Sam, "Sam", _now, [hidden.Key.Alert, ended]);
+        hidden = hidden with { Key = hidden.Key with { Person = Sam } };
+        _screen.HiddenOf(Sam).Should().BeEquivalentTo([hidden.Key.Alert, ended], "the site has not said yet what is active");
+
+        Show(hidden, warning).Cards.Should().BeEmpty();
+        _screen.TakeRequests().Should().BeEmpty();
+        _screen.HiddenOf(Sam).Should().Equal(hidden.Key.Alert);
+
+        Show(warning).Cards.Should().ContainSingle();
+        _screen.HiddenOf(Sam).Should().BeEmpty();
+        Show(hidden).Cards.Should().ContainSingle();
     }
 
     [Fact]
