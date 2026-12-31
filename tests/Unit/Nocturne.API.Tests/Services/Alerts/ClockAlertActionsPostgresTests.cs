@@ -141,21 +141,36 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         await using var db = TestContexts.Context(database.AppConnectionString, tenant);
         db.AlertRules.Add(new AlertRuleEntity
         {
-            Id = rule, TenantId = tenant, Name = "Low", ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""", Severity = severity,
-            ScopeClass = RuleScopeClass.Low, IsEnabled = true, CreatedAt = Now.AddHours(-1), UpdatedAt = Now.AddHours(-1),
+            Id = rule,
+            TenantId = tenant,
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
+            Severity = severity,
+            ScopeClass = RuleScopeClass.Low,
+            IsEnabled = true,
+            CreatedAt = Now.AddHours(-1),
+            UpdatedAt = Now.AddHours(-1),
             ClientConfiguration = clientConfiguration ?? "{}",
         });
         db.AlertExcursions.Add(new AlertExcursionEntity
         {
-            Id = excursion, TenantId = tenant, AlertRuleId = rule, StartedAt = Now.AddMinutes(-10),
+            Id = excursion,
+            TenantId = tenant,
+            AlertRuleId = rule,
+            StartedAt = Now.AddMinutes(-10),
             EndedAt = ended ? Now.AddMinutes(-1) : null,
         });
         foreach (var (id, count) in instanceIds.Zip(snoozeCounts))
             db.AlertInstances.Add(new AlertInstanceEntity
             {
-                Id = id, TenantId = tenant, AlertExcursionId = excursion, Status = "triggered",
-                TriggeredAt = Now.AddMinutes(-10), ResolvedAt = ended ? Now.AddMinutes(-1) : null, SnoozeCount = count,
+                Id = id,
+                TenantId = tenant,
+                AlertExcursionId = excursion,
+                Status = "triggered",
+                TriggeredAt = Now.AddMinutes(-10),
+                ResolvedAt = ended ? Now.AddMinutes(-1) : null,
+                SnoozeCount = count,
             });
         await db.SaveChangesAsync();
         return (tenant, excursion, instanceIds);
@@ -392,6 +407,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var contexts = new SuppliedContextFactory(() => Context(tenant));
         return new AlarmAckHandler(
             contexts,
+            new AlertRepository(contexts),
             Snoozes(tenant),
             new EngineAlarmRelay(
                 contexts,
