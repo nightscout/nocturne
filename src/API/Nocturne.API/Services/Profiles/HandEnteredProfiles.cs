@@ -157,7 +157,7 @@ internal sealed class HandEnteredProfiles(
                 $"The name of the copy cannot be longer than {RecordColumnLengths.ScheduleProfileName} characters.");
         if (await rawMmol.IsInDoubtAsync(profileName, ct))
             throw new ConflictRefusedException(
-                "Some values of this profile may be stored in the wrong unit. Correct them before you copy it.");
+                "Some values of this profile may be stored in the wrong unit, so it cannot be copied. If the profile page asks you to check them, do that first. If not, copy another profile and change its values.");
         var defaultName = makeDefault ? await DefaultNameAsync(ct) : null;
 
         return await WriteAsync(async (db, token) =>

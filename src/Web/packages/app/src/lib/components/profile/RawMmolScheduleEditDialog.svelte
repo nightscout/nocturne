@@ -24,16 +24,24 @@
       sensitivity?: TherapyEntryInput[];
       targetRange?: TargetEntryInput[];
     }) => Promise<void>;
+    onCloseAutoFocus?: (event: Event) => void;
     open?: boolean;
   }
 
-  let { item, units, wrongUnitRules = [], save, open = $bindable(false) }: Props = $props();
+  let {
+    item,
+    units,
+    wrongUnitRules = [],
+    save,
+    onCloseAutoFocus,
+    open = $bindable(false),
+  }: Props = $props();
 
   const isTarget = $derived(item.kind === RawMmolScheduleKind.TargetRange);
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-dvh overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content {onCloseAutoFocus} class="max-h-dvh overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Correct the values of {item.displayName}</Dialog.Title>
       <Dialog.Description>

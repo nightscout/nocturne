@@ -117,7 +117,7 @@ describe("RawMmolSchedulesAlert", () => {
       .toBeVisible();
     await expect.element(notice().getByText("6.1 mg/dL", { exact: true })).toBeVisible();
     await expect.element(notice().getByText("5.5 to 7 mg/dL", { exact: true })).toBeVisible();
-    await expect.element(notice().getByText("12 mg/dL", { exact: true })).toBeVisible();
+    await expect.element(notice().getByText("12 mg/dL/U", { exact: true })).toBeVisible();
     expect(
       notice()
         .getByText(/mmol\/L\)/)
@@ -135,6 +135,9 @@ describe("RawMmolSchedulesAlert", () => {
     await expect
       .element(notice().getByRole("listitem").nth(1))
       .toHaveTextContent("06:00 5.5 to 7 mg/dL (0.3 to 0.4 mmol/L)");
+    await expect
+      .element(notice().getByRole("listitem").last())
+      .toHaveTextContent("00:00 12 mg/dL/U (0.7 mmol/L/U)");
   });
 
   it("says that the values are right, and keeps the focus in the notice", async () => {
@@ -149,7 +152,7 @@ describe("RawMmolSchedulesAlert", () => {
       .element(notice().getByRole("heading", { name: "Weekday: Target range" }))
       .not.toBeInTheDocument();
     await expect.element(notice().getByRole("heading", { name: /ISF/ })).toBeVisible();
-    await expect.poll(() => document.activeElement?.contains(notice().element())).toBe(true);
+    await expect.poll(() => document.activeElement).toBe(notice().element().parentElement);
   });
 
   it("goes away after the last answer", async () => {
@@ -190,7 +193,7 @@ describe("RawMmolSchedulesAlert", () => {
         },
       ]);
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    await expect.poll(() => document.activeElement?.contains(notice().element())).toBe(true);
+    await expect.poll(() => document.activeElement).toBe(notice().element().parentElement);
   });
 
   it("corrects a sensitivity in mmol/L, in the unit the dialog opened with", async () => {

@@ -53,8 +53,9 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("100-120", "50", Mgdl, "")]
     [InlineData("100-120", "20", Mgdl, "")]
     [InlineData("100-120", "9", Mgdl, "")]
-    [InlineData(null, "20", Mgdl, "")]
-    [InlineData("0-0", "20", Mgdl, "")]
+    [InlineData(null, "20", Mgdl, "Day sensitivity 20")]
+    [InlineData("0-0", "20", Mgdl, "Day sensitivity 20")]
+    [InlineData(null, "50", Mgdl, "")]
     [InlineData("6.1-6.1", "10 15", Mgdl, "Day target 6.1-6.1; Day sensitivity 10 15")]
     [InlineData("6.1-6.1", "54", Mgdl, "Day target 6.1-6.1")]
     [InlineData("0.5-22.2", "22.2", Mgdl, "Day target 0.5-22.2; Day sensitivity 22.2")]
@@ -63,7 +64,7 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("100-120", "8.9", Mgdl, "Day sensitivity 8.9")]
     [InlineData("5.5-7", "3", Mmol, "")]
     [InlineData("5.5-7", "0.6", Mmol, "")]
-    [InlineData(null, "0.6", Mmol, "Day sensitivity 11")]
+    [InlineData(null, "0.6", Mmol, "")]
     public async Task ListsWhatCanBeMmol_AndNothingElse(string? target, string sensitivity, string units, string expected)
     {
         await SyncAsync("a", 5, units, ("Day", target, sensitivity));
@@ -97,6 +98,97 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
         await SyncAsync("b", 1, Mgdl, ("Day", "110-110", "12"));
 
         (await ListedAsync()).Should().Be("Day sensitivity 12");
+    }
+
+    [Fact]
+    public async Task ASensitivity_StaysListed_InANewVersion_WhenOnlyTheTargetWasCorrectedHere()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "12"));
+        await CorrectAsync((await ItemsAsync())[0], "mg/dl", 110, 110, 0);
+        (await ListedAsync()).Should().Be("Day sensitivity 12");
+
+        await SyncAsync("b", 1, Mgdl, ("Day", "110-110", "12"));
+
+        (await ListedAsync()).Should().Be("Day sensitivity 12");
+    }
+
+    [Fact]
+    public async Task SettingsThatStartLater_AreListed_WhileNoneStartedYet()
+    {
+        await SyncAsync("a", -2, Mgdl, ("Day", "6.1-6.1", "12"));
+
+        (await ListedAsync()).Should().Be("Day target 6.1-6.1; Day sensitivity 12", "the calculations read them already");
+    }
+
+    [Theory]
+    [InlineData("mg/dl", 110, 6.1)]
+    [InlineData("mmol", 6.1, 0.3)]
+    public async Task ACorrectionThatLeavesABlockAsItWas_StillAsksAboutIt(string units, double corrected, double left)
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1 6.1-6.1", "50"));
+        var item = (await ItemsAsync()).Single();
+
+        (await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
+        {
+            revision = (string)item["revision"]!,
+            glucoseUnits = units,
+            targetRange = new[] { new { time = "00:00", low = corrected, high = corrected }, new { time = "06:00", low = left, high = left } },
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await ListedAsync()).Should().Be("Day target 110-110 6.1-6.1");
+    }
+
+    [Fact]
+    public async Task ABlockThatIsStoredWithALaterStart_KeepsItsValue_WhenItIsNotTouched()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "100-100 6.1-6.1", "50"));
+        await ExecuteAsync("""
+            UPDATE target_range_schedules SET entries_json =
+                '[{"Time":"05:00","Low":100,"High":100,"TimeAsSeconds":18000},{"Time":"06:00","Low":6.1,"High":6.1,"TimeAsSeconds":21600}]'
+            """);
+        var item = (await ItemsAsync()).Single();
+
+        await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
+        {
+            revision = (string)item["revision"]!,
+            glucoseUnits = "mmol",
+            targetRange = new[] { new { time = "00:00", low = 5.5, high = 5.5 }, new { time = "06:00", low = 6.1, high = 6.1 } },
+        });
+
+        (await StoredAsync()).Should().StartWith("Day target 100-100 110-110;");
+    }
+
+    [Fact]
+    public async Task OfTwoAnswersToTheSameValues_TheSecondIsRefused_AlsoWhenBothRunAtOnce()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "50"));
+        var item = (await ItemsAsync()).Single();
+        await using var other = await OpenPostgresAsync();
+        await using var write = await other.BeginTransactionAsync();
+        await other.ExecuteAsync(
+            $"UPDATE target_range_schedules SET entries_json = '[{{\"Time\":\"00:00\",\"Low\":110,\"High\":110,\"TimeAsSeconds\":0}}]' WHERE tenant_id = '{Fixture.TenantId}'");
+
+        var confirming = ConfirmAsync(item);
+        await PostgresLockWaits.UntilBlockedByAsync((await GetPostgresConnectionStringAsync())!, other.ProcessID, confirming);
+        await write.CommitAsync();
+
+        (await confirming).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await StoredAsync()).Should().StartWith("Day target 110-110;");
+    }
+
+    [Theory]
+    [InlineData("""{"revision":"R","glucoseUnits":"mg/dl","targetRange":[null]}""")]
+    [InlineData("""{"revision":"R","glucoseUnits":"mg/dl","targetRange":[{"time":"00:00","low":1e300,"high":1e300}]}""")]
+    [InlineData("""{"revision":"R","glucoseUnits":"mg/dl","sensitivity":[{"time":"00:00","value":50}]}""")]
+    public async Task ACorrectionThatIsMalformed_IsRefused(string body)
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "50"));
+        var item = (await ItemsAsync()).Single();
+
+        using var content = new StringContent(body.Replace("\"R\"", $"\"{item["revision"]}\""), System.Text.Encoding.UTF8, "application/json");
+        (await _owner.PostAsync($"{List}/{item["id"]}/correct", content)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await ListedAsync()).Should().Be("Day target 6.1-6.1");
     }
 
     [Fact]
@@ -217,10 +309,7 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     public async Task TheLastAnswer_TakesTheNoticeOutOfTheOwnersBell()
     {
         await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "12"));
-        await using var scope = Fixture.Services.CreateAsyncScope();
-        // A list of its own: the host's was read before this tenant was seeded.
-        var tenants = ActivatorUtilities.CreateInstance<ActiveTenantSnapshot>(scope.ServiceProvider);
-        await ActivatorUtilities.CreateInstance<RawMmolProfileNotifier>(Fixture.Services, tenants).NotifyAllAsync();
+        await NotifyAsync();
         (await NoticesAsync()).Should().Be(1);
 
         var items = await ItemsAsync();
@@ -253,6 +342,19 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await _owner.DeleteAsync("/api/v4/share")).EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task ANoticeWhoseDoubtIsGone_LeavesTheBellAtTheNextStart()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "12"));
+        await NotifyAsync();
+        (await NoticesAsync()).Should().Be(1);
+
+        await SyncAsync("b", 1, Mgdl, ("Day", "110-110", "216"));
+        await NotifyAsync();
+
+        (await NoticesAsync()).Should().Be(0);
+    }
+
     private Task SyncAsync(string id, int daysAgo, string units, params (string Name, string? Target, string Sensitivity)[] programs)
     {
         static List<TimeValue> Blocks(IEnumerable<string> values) =>
@@ -271,8 +373,8 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
             {
                 Units = units,
                 Sens = Blocks(p.Sensitivity.Split(' ')),
-                TargetLow = Blocks(p.Target is null ? [] : [p.Target.Split('-')[0]]),
-                TargetHigh = Blocks(p.Target is null ? [] : [p.Target.Split('-')[1]]),
+                TargetLow = Blocks((p.Target?.Split(' ') ?? []).Select(t => t.Split('-')[0])),
+                TargetHigh = Blocks((p.Target?.Split(' ') ?? []).Select(t => t.Split('-')[1])),
             }),
         };
         profile.PublishedBy(DataSources.GlookoConnector);
@@ -341,6 +443,14 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync($"{sql} WHERE tenant_id = '{Fixture.TenantId}'");
+    }
+
+    private async Task NotifyAsync()
+    {
+        await using var scope = Fixture.Services.CreateAsyncScope();
+        // A list of its own: the host's was read before this tenant was seeded.
+        var tenants = ActivatorUtilities.CreateInstance<ActiveTenantSnapshot>(scope.ServiceProvider);
+        await ActivatorUtilities.CreateInstance<RawMmolProfileNotifier>(Fixture.Services, tenants).NotifyAllAsync();
     }
 
     private async Task<long> NoticesAsync()

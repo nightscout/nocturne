@@ -31,6 +31,7 @@
 
   let editing = $state.raw<{ item: RawMmolSchedule; units: GlucoseUnits } | null>(null);
   let editOpen = $state(false);
+  let corrected = false;
   let confirming = $state<string | null>(null);
   let refusal = $state<string | null>(null);
   let notice = $state<HTMLElement | null>(null);
@@ -56,12 +57,13 @@
 
   function edit(item: RawMmolSchedule) {
     refusal = null;
+    corrected = false;
     editing = { item, units: glucoseUnits.current };
     editOpen = true;
   }
 
-  /** Sends an answer. The buttons of the answered line go away, so the focus moves to the notice. */
-  async function answer(send: () => Promise<unknown>, saved: string) {
+  /** Sends an answer, and says whether it is saved. */
+  async function answer(send: () => Promise<unknown>, saved: string): Promise<boolean> {
     refusal = null;
     try {
       await send();
@@ -69,10 +71,10 @@
       if (errorStatus(err) !== 409) throw err;
       await schedulesQuery?.refresh().catch(() => {});
       refusal = describeSubmitError(err, "We could not save your answer.");
-      return;
+      return false;
     }
     toast.success(saved);
-    notice?.focus();
+    return true;
   }
 
   async function confirm(item: RawMmolSchedule) {
@@ -80,10 +82,11 @@
     if (!id || !revision) return;
     confirming = id;
     try {
-      await answer(
+      const saved = await answer(
         () => confirmRawMmolSchedule({ id, request: { revision } }),
         "Your answer is saved."
       );
+      if (saved) notice?.focus();
     } catch (err) {
       refusal = describeSubmitError(err, "We could not save your answer.");
     } finally {
@@ -100,8 +103,18 @@
     const { id, revision } = editing?.item ?? {};
     if (!editing || !id || !revision) return;
     const request = { revision, glucoseUnits: editing.units, ...values };
-    await answer(() => correctRawMmolSchedule({ id, request }), "The new values are saved.");
+    corrected = await answer(
+      () => correctRawMmolSchedule({ id, request }),
+      "The new values are saved."
+    );
     editOpen = false;
+  }
+
+  /** The button that opened the dialog goes away with its answered line, so the focus goes to the notice. */
+  function focusAfterDialog(event: Event) {
+    if (!corrected) return;
+    event.preventDefault();
+    notice?.focus();
   }
 </script>
 
@@ -120,15 +133,16 @@
           </div>
           {#each schedules as item (item.id)}
             {@const labelId = `raw-mmol-${item.id}`}
+            {@const perUnit = item.kind === RawMmolScheduleKind.Sensitivity ? "/U" : ""}
             <div role="group" aria-labelledby={labelId} class="space-y-1">
               <h3 id={labelId} class="font-medium">{item.displayName}: {kindName(item)}</h3>
               <ul class="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
                 {#each item.entries ?? [] as entry (entry.time)}
                   <li>
                     {entry.time}
-                    <span class="font-medium">{text(entry, stored)} mg/dL</span>
+                    <span class="font-medium">{text(entry, stored)} mg/dL{perUnit}</span>
                     {#if glucoseUnits.current === "mmol"}
-                      ({text(entry, (value) => bgText(value))} mmol/L)
+                      ({text(entry, (value) => bgText(value))} mmol/L{perUnit})
                     {/if}
                   </li>
                 {/each}
@@ -167,6 +181,7 @@
       units={editing.units}
       {wrongUnitRules}
       save={correct}
+      onCloseAutoFocus={focusAfterDialog}
       bind:open={editOpen}
     />
   {/if}

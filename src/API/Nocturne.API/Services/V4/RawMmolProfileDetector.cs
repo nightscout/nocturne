@@ -3,6 +3,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.V4;
@@ -11,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -36,7 +39,7 @@ public interface IRawMmolProfileDetector
 
     /// <summary>
     /// Records that the values of a listed schedule are right, or writes <paramref name="correction"/> in their place.
-    /// Either way they are not listed again.
+    /// They are not listed again, unless a correction left a value in doubt as it was.
     /// </summary>
     /// <exception cref="ConflictRefusedException">The schedule is not listed with these values.</exception>
     /// <exception cref="InputRefusedException">The correction is empty, incomplete or malformed.</exception>
@@ -48,7 +51,8 @@ public interface IRawMmolProfileDetector
 /// <para>
 /// A target is in doubt when a value is in <see cref="MmolTherapyBand"/>. A sensitivity in the band is when it is too low
 /// for a mg/dL one, or when something speaks for mmol/L: a target in the band beside it, now or in an earlier version
-/// that held the same sensitivity, a target a person had to correct, or settings labelled mmol/L that have no target.
+/// that held the same sensitivity, a target a person had to answer for, or the label of an import that did not convert
+/// on settings that have no target.
 /// A sensitivity from 9 up beside a right target is a mg/dL one.
 /// </para>
 /// <para>
@@ -65,7 +69,8 @@ internal sealed class RawMmolProfileDetector(
     ITargetRangeScheduleRepository targetRepo,
     ITenantOwnerResolver owners,
     IInAppNotificationService notifications,
-    TimeProvider time) : IRawMmolProfileDetector
+    TimeProvider time,
+    IRecordChangePublisher? changes = null) : IRawMmolProfileDetector
 {
     private const string IsfIsMgdlKey = "isfIsMgdl";
 
@@ -75,7 +80,11 @@ internal sealed class RawMmolProfileDetector(
         var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         var timeline = await stores.GetAsync(ct);
         var listed = new List<RawMmolSchedule>();
-        foreach (var name in timeline.Names.Where(name => timeline.Holds(name, now)).Order(StringComparer.Ordinal))
+        var names = timeline.Names
+            .Concat(await targetRepo.GetProfileNamesAsync(ct))
+            .Concat(await sensitivityRepo.GetProfileNamesAsync(ct))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var name in names.Where(name => timeline.StoreFor(name, now) == name).Order(StringComparer.Ordinal))
             listed.AddRange(await InDoubtAsync(name, ct));
         return listed;
     }
@@ -88,43 +97,92 @@ internal sealed class RawMmolProfileDetector(
     public async Task AnswerAsync(Guid id, string revision, RawMmolCorrection? correction, CancellationToken ct = default)
     {
         if ((await DetectAsync(ct)).FirstOrDefault(s => s.Id == id && s.Revision == revision) is not { } listed)
-            throw new ConflictRefusedException("These settings changed after they were shown. Check them again.");
+            throw Changed();
 
-        if (listed.Kind == RawMmolScheduleKind.TargetRange)
-        {
-            var schedule = (await targetRepo.GetByIdAsync(id, ct))!;
-            if (correction is not null)
-                schedule.Entries = ScheduleInput.CorrectedTargets(correction.TargetRange, schedule.Entries, correction.GlucoseUnits);
-            CheckedTherapyValues.Mark(schedule);
-            await targetRepo.UpdateAsync(id, schedule, WriteOrigin.Live, ct);
-        }
-        else
-        {
-            var schedule = (await sensitivityRepo.GetByIdAsync(id, ct))!;
-            if (correction is not null)
-                schedule.Entries = ScheduleInput.CorrectedSensitivity(correction.Sensitivity, schedule.Entries, correction.GlucoseUnits);
-            CheckedTherapyValues.Mark(schedule);
-            await sensitivityRepo.UpdateAsync(id, schedule, WriteOrigin.Live, ct);
-        }
+        var written = listed.Kind == RawMmolScheduleKind.TargetRange
+            ? await WriteAsync<TargetRangeScheduleEntity, TargetRangeSchedule, TargetRangeEntry>(
+                listed, "target_range_schedules", TargetRangeScheduleMapper.ToDomainModel, TargetRangeScheduleMapper.UpdateEntity,
+                schedule => schedule.Entries,
+                schedule =>
+                {
+                    var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
+                    schedule.Entries = ScheduleInput.CorrectedTargets(correction!.TargetRange, shown, correction.GlucoseUnits);
+                    return schedule.Entries.Any(e => shown.Any(s => s.Time == e.Time
+                        && (IsLeft(s.Low, e.Low) || IsLeft(s.High, e.High))));
+                }, correction, ct)
+            : await WriteAsync<SensitivityScheduleEntity, SensitivitySchedule, ScheduleEntry>(
+                listed, "sensitivity_schedules", SensitivityScheduleMapper.ToDomainModel, SensitivityScheduleMapper.UpdateEntity,
+                schedule => schedule.Entries,
+                schedule =>
+                {
+                    var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
+                    schedule.Entries = ScheduleInput.CorrectedSensitivity(correction!.Sensitivity, shown, correction.GlucoseUnits);
+                    return schedule.Entries.Any(e => shown.Any(s => s.Time == e.Time && IsLeft(s.Value, e.Value)));
+                }, correction, ct);
+        if (changes is not null)
+            await changes.PublishAsync(new RecordsChanged([written]), CancellationToken.None);
 
         if ((await DetectAsync(ct)).Count == 0)
             await ClearNoticeAsync(ct);
     }
 
+    /// <summary>
+    /// Writes one answer in one transaction. The row is locked before it is compared with what was shown, so an app or
+    /// another person that writes at the same time is neither confirmed unseen nor written over.
+    /// </summary>
+    /// <param name="listed">The schedule as it was shown.</param>
+    /// <param name="table">The table of <typeparamref name="TEntity"/>.</param>
+    /// <param name="read">Maps the row to its record.</param>
+    /// <param name="write">Maps the record back onto the row.</param>
+    /// <param name="entriesOf">The time blocks of the record.</param>
+    /// <param name="correct">Puts the typed values in, and says whether a value in doubt was left as it was.</param>
+    /// <param name="correction">What was typed; null when the values are right.</param>
+    /// <param name="ct">Cancels the write.</param>
+    private async Task<RecordTypeChange> WriteAsync<TEntity, TRecord, TEntry>(
+        RawMmolSchedule listed, string table, Func<TEntity, TRecord> read, Action<TEntity, TRecord> write,
+        Func<TRecord, List<TEntry>> entriesOf, Func<TRecord, bool> correct, RawMmolCorrection? correction, CancellationToken ct)
+        where TEntity : V4TimeSeriesEntityBase
+        where TRecord : V4RecordBase
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            db.ChangeTracker.Clear();
+            await db.Database.ExecuteSqlRawAsync(
+                $"SELECT 1 FROM {table} WHERE tenant_id = {{0}} AND id = {{1}} FOR UPDATE", [db.TenantId, listed.Id], token);
+            var row = await db.Set<TEntity>().FirstOrDefaultAsync(s => s.Id == listed.Id, token);
+            var schedule = row is null ? null : read(row);
+            if (schedule is null || CheckedTherapyValues.Holds(schedule) || RevisionOf(entriesOf(schedule)) != listed.Revision)
+                throw Changed();
+
+            if (correction is null || !correct(schedule))
+                CheckedTherapyValues.Mark(schedule);
+            write(row!, schedule);
+            await db.SaveChangesAsync(token);
+            return new RecordTypeChange(typeof(TRecord), WriteOrigin.Live, [], [read(row!)], []);
+        }, ct: ct);
+    }
+
+    private static ConflictRefusedException Changed() =>
+        new("These settings changed after they were shown. Check them again.");
+
+    /// <summary>A block in doubt that a correction did not change, so it is still to be answered for.</summary>
+    private static bool IsLeft(double shown, double written) => MmolTherapyBand.Holds(shown) && written.Equals(shown);
+
     /// <summary>Takes the notice of <see cref="RawMmolProfileNotifier"/> out of the owner's bell once nothing is in doubt.</summary>
     private async Task ClearNoticeAsync(CancellationToken ct)
     {
-        await using var db = await contexts.CreateAsync(ct);
-        if (await owners.GetOwnerSubjectIdAsync(db.TenantId, ct) is { } owner)
-            await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.ProfileRawMmolValues, db.TenantId.ToString(), NotificationArchiveReason.Completed, ct);
+        Guid tenantId;
+        await using (var db = await contexts.CreateAsync(ct))
+            tenantId = db.TenantId;
+        await RawMmolProfileNotifier.ClearAsync(owners, notifications, tenantId, ct);
     }
 
     private async Task<List<RawMmolSchedule>> InDoubtAsync(string name, CancellationToken ct)
     {
         var at = time.GetUtcNow().UtcDateTime;
-        var target = await targetRepo.GetActiveAtAsync(name, at, ct);
-        var sensitivity = await sensitivityRepo.GetActiveAtAsync(name, at, ct);
+        var target = await InForceAsync(targetRepo, name, at, ct);
+        var sensitivity = await InForceAsync(sensitivityRepo, name, at, ct);
         var listed = new List<RawMmolSchedule>();
 
         if (target is not null && InBand(target) && !await IsAnsweredAsync(target, ct))
@@ -158,17 +216,35 @@ internal sealed class RawMmolProfileDetector(
         if (sensitivity.Entries.Any(e => MmolTherapyBand.Holds(e.Value) && e.Value < MmolTherapyBand.LowestMgdlSensitivity))
             return true;
         if (target is null || target.Entries.All(e => e is { Low: 0, High: 0 }))
-            return GlucoseUnits.Parse((await settingsRepo.GetActiveAtAsync(sensitivity.ProfileName, at, ct))?.Units) == GlucoseUnit.Mmol;
+        {
+            // The label an import wrote without converting: the old one of Glooko mg/dL, any other mmol/L.
+            var unit = GlucoseUnits.Parse((await InForceAsync(settingsRepo, sensitivity.ProfileName, at, ct))?.Units);
+            return unit == (sensitivity.DataSource == DataSources.GlookoConnector ? GlucoseUnit.MgDl : GlucoseUnit.Mmol);
+        }
+
         if (InBand(target) || CheckedTherapyValues.Holds(target))
             return true;
 
-        var earlier = (await sensitivityRepo.GetByProfileNameAsync(sensitivity.ProfileName, ct))
-            .Where(s => SameValues(s, sensitivity))
-            .Select(s => s.Timestamp)
-            .ToHashSet();
-        return (await targetRepo.GetByProfileNameAsync(sensitivity.ProfileName, ct))
-            .Any(t => earlier.Contains(t.Timestamp) && InBand(t));
+        var entries = JsonSerializer.Serialize(sensitivity.Entries);
+        await using var db = await contexts.CreateAsync(ct);
+        var beside = await db.SensitivitySchedules.AsNoTracking()
+            .Where(s => s.ProfileName == sensitivity.ProfileName && s.EntriesJson == entries)
+            .Join(db.TargetRangeSchedules, s => new { s.ProfileName, s.Timestamp }, t => new { t.ProfileName, t.Timestamp }, (_, t) => t)
+            .Select(t => new
+            {
+                t.EntriesJson,
+                Checked = t.AdditionalPropertiesJson != null && EF.Functions.JsonExists(t.AdditionalPropertiesJson, CheckedTherapyValues.Key),
+            })
+            .Distinct()
+            .ToListAsync(ct);
+        return beside.Any(t => t.Checked || InBand(TargetRangeScheduleMapper.ToDomainModel(new TargetRangeScheduleEntity { EntriesJson = t.EntriesJson })));
     }
+
+    /// <summary>The version the calculations read, which is one that starts later when none started yet.</summary>
+    private static async Task<TRecord?> InForceAsync<TRecord>(
+        IProfileScopedRepository<TRecord> repo, string name, DateTime at, CancellationToken ct)
+        where TRecord : class, IV4Record, IProfileScoped =>
+        await repo.GetActiveAtAsync(name, at, ct) ?? await ProfileVersionCache.ReadActiveAtAsync(repo, name, at, ct);
 
     private static bool InBand(TargetRangeSchedule target) =>
         target.Entries.Any(e => MmolTherapyBand.Holds(e.Low) || MmolTherapyBand.Holds(e.High));
@@ -185,7 +261,7 @@ internal sealed class RawMmolProfileDetector(
     private async Task<bool> IsAnsweredAsync(SensitivitySchedule sensitivity, DateTime at, CancellationToken ct)
     {
         if (CheckedTherapyValues.Holds(sensitivity)
-            || (await settingsRepo.GetActiveAtAsync(sensitivity.ProfileName, at, ct))?.AdditionalProperties?.ContainsKey(IsfIsMgdlKey) == true)
+            || (await InForceAsync(settingsRepo, sensitivity.ProfileName, at, ct))?.AdditionalProperties?.ContainsKey(IsfIsMgdlKey) == true)
             return true;
         await using var db = await contexts.CreateAsync(ct);
         return (await AnsweredAsync(db.SensitivitySchedules, ct))
