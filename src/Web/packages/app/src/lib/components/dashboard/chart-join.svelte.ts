@@ -74,7 +74,6 @@ export class ChartJoin {
   readonly attachField: Attachment<HTMLElement> = (element) => {
     this.field = element;
     return () => {
-      if (this.field !== element) return;
       this.field = undefined;
       this.covered = this.grow = 0;
     };

@@ -254,7 +254,8 @@ describe.each(SCREENS)("the dashboard at %i x %i px", (width, height) => {
     const card = plot().closest("[data-slot=card]")!;
     expect(top(card)).toBeCloseTo(box.bottom, 0);
     expect(getComputedStyle(card).borderLeftWidth, "no edge below the field").toBe("0px");
-    const [rail] = pills();
+    const [rail, ...copies] = pills();
+    expect(copies).toHaveLength(0);
     const order = [
       menuButtons()[0]!,
       only('[data-slot="glucose-field"] [role=img]'),
@@ -391,6 +392,15 @@ describe("the field at the top of a phone", () => {
     expect(all("[data-testid=current-glucose-tile]")).toHaveLength(0);
     const others = widgets.filter((id) => id !== WidgetId.BgDelta);
     expect(page.getByText("Time in range").elements().length > 0).toBe(others.length > 0);
+  });
+
+  it("shows the reading and the Log event button one time where the status values have a row", async () => {
+    await page.viewport(600, 900);
+    await dashboard({ widgets: [WidgetId.TirChart, WidgetId.Tdd] });
+    const shown = String(store.entries[0]!.sgv);
+    expect(page.getByText(shown, { exact: true }).elements()).toHaveLength(1);
+    const buttons = page.getByRole("button", { name: "Log event" }).elements();
+    expect(buttons.filter((button) => button.getBoundingClientRect().height > 0)).toHaveLength(1);
   });
 
   it("speaks a new reading in one place", async () => {
