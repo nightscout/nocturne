@@ -48,7 +48,7 @@ public class AppPushTokenAccessEndIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     private Task<List<Guid>> SendableAsync(TenantContext? site = null) => InSiteAsync(site ?? Site, async services =>
-        (await services.GetRequiredService<AppPushTokens>().GetSendableAsync(AppPushTokenKinds.Widget, default)).Select(t => t.Id).ToList());
+        (await services.GetRequiredService<AppPushTokens>().GetSendableAsync([AppPushTokenKinds.Widget], default)).Select(t => t.Id).ToList());
 
     private async Task ExecuteAsync(string sql, Guid? site = null)
     {
@@ -370,7 +370,7 @@ public class AppPushTokenAccessEndIntegrationTests(ApiIntegrationTestFixture fix
         await ExecuteAsync("INSERT INTO app_push_tokens SELECT gen_random_uuid(), tenant_id, subject_id, grant_id, 'live-activity', install_id, token, token_hash, environment, app_id, created_at, last_registered_at, last_pushed_reading_at FROM app_push_tokens");
 
         var target = (await InSiteAsync(Site, services =>
-                services.GetRequiredService<AppPushTokens>().GetSendableAsync(AppPushTokenKinds.Widget, default)))
+                services.GetRequiredService<AppPushTokens>().GetSendableAsync([AppPushTokenKinds.Widget], default)))
             .Should().ContainSingle().Which;
 
         (target.Id, target.Owner.SubjectId, target.Token, target.Environment, target.AppId, target.LastPushedReadingAt)

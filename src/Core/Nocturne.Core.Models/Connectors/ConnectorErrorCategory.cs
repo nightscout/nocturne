@@ -104,6 +104,7 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.GlookoTimeZonesUnreadable => Config,
             ConnectorSyncReason.GlookoTimeZoneUnknown => Config,
             ConnectorSyncReason.GlookoGlucoseUnitUnknown => Upstream,
+            ConnectorSyncReason.GlookoSettingsUnitUnknown => Upstream,
             ConnectorSyncReason.GlookoOtherPatient => Config,
             ConnectorSyncReason.GlookoTwoFactorRequired => Auth,
             ConnectorSyncReason.EversenseFollowsNobody => Config,
