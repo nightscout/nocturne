@@ -453,8 +453,10 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
         var stops = clients
             .Where(listener => !activeIds.Contains(listener.Key))
-            .Select(listener => new Func<CancellationToken, Task>(_ => StopInactiveAsync(listener.Key, listener.Value)));
-        var starts = active.Select(tenant => new Func<CancellationToken, Task>(ct => StartOrLogAsync(tenant, ct)));
+            .Select<KeyValuePair<Guid, TClient>, Func<CancellationToken, Task>>(
+                listener => _ => StopInactiveAsync(listener.Key, listener.Value));
+        var starts = active.Select<ActiveTenant, Func<CancellationToken, Task>>(
+            tenant => ct => StartOrLogAsync(tenant, ct));
 
         return ForEachListenerAsync([.. stops, .. starts], (work, ct) => work(ct), cancellationToken);
 
