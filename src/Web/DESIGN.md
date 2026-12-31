@@ -137,6 +137,7 @@ The screens are dense on purpose. A dashboard carries a strip of device pills, s
 The system is themeable at runtime. Nocturne is the default, and Trio, AAPS, and Classic theme packs (`packages/ui/src/styles/*-theme.css`) re-point the same tokens to match the apps users already know. Consumers therefore reference tokens and never literal values. It is also print-aware: reports print with their clinical colours intact and shadows stripped.
 
 **Key Characteristics:**
+
 - A neutral cool-navy base (hue ≈ 261–265) with near-zero chroma, in light and dark
 - Every clinical concept has a named token, and colour is reserved for meaning
 - Flat, tonal surfaces with hairline borders, and shadows that barely register
@@ -149,13 +150,17 @@ The system is themeable at runtime. Nocturne is the default, and Trio, AAPS, and
 The base is a cool, almost colourless slate. On top of it sits a large, strictly role-bound palette of clinical and data colours, all specified in OKLCH.
 
 ### Primary
+
 - **`--primary`**: the primary action fill and the default button and badge. In light mode it is dark slate. In dark mode it flips to near-white (`oklch(0.928 0.006 264.531)`), so the primary action is always the highest-contrast element rather than a coloured one. The app has no brand accent.
 
 ### Secondary
+
 - **`--glucose-in-range`** (shared with `--status-normal`): a reading within its target range, and the normal state for pump modes and system events. It is the colour that appears most often, but it stays a clinical token. Theme packs swap it: Trio makes it LoopGreen.
 
 ### Tertiary: clinical and data tokens
+
 Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has exactly one job.
+
 - **Glucose range:** `--glucose-very-low`, `--glucose-low`, `--glucose-in-range`, `--glucose-tight-range`, `--glucose-high`, and `--glucose-very-high`. `--glucose-high` is violet, not orange, so low and high are never confused.
 - **Therapy:** `--insulin` (bolus and IOB), `--basal` (scheduled and temp basal are told apart by lightness, not hue), and `--carbs`.
 - **Record-kind text grade:** `--entry-bolus`, `--entry-basal`, `--entry-carbs`, `--entry-bg-check`, and `--entry-device-event` are the same hues as the chart tokens, held at 4.5:1 on the page and on their own 10–20% tints. Use them for text, icons, and chip labels. The chart tokens are for fills and strokes only.
@@ -164,7 +169,8 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
   - `--glucose-field-very-low`, `--glucose-field-low`, `--glucose-field-in-range`, `--glucose-field-high`, and `--glucose-field-very-high`: the range of the reading. In light mode each is the range colour itself. In dark mode it is worked out from the range colour, darker and less vivid, because a large area of the range colour is too bright there. A dark yellow turns toward orange, because a screen cannot show it, so the range is always named on the field and never left to the colour. The Clarity palette has its own dark fields, in `range-palette.css`, except where the Nightscout theme keeps its own range colours: lightness sets very low apart from low, and high apart from very high, for people with red-green colour blindness too. Points, bars, and small tiles keep `--glucose-*`.
   - `--glucose-field-old`: the reading is old, so its range is no longer known.
   - `--glucose-field-none`: there is no reading.
-  - `--glucose-field-unset`: there is a reading, but no range is set.
+  - `--glucose-field-unset`: there is a reading, but its range is not known.
+  - `--glucose-field-strong`: the words on the two grey fields, old and none, where the number is dimmed.
 - **Severity:** `--severity-urgent`, `--severity-hazard`, `--severity-warn`, and `--severity-info` cover notification and tracker urgency, as text and tints. Each scheme sets its own lightness. `--severity-info` is blue, never green.
 - **System events and status:** `--system-event-*` and `--status-*` (critical, warning, normal, info).
 - **Pump modes, predictions, GRI zones, eHbA1c zones, heatmap, sleep lanes, weekdays:** each family is its own set: `--pump-mode-*`, `--pred-*`, `--gri-zone-*`, `--ehba1c-zone-*`, `--glucose-heatmap-*`, `[data-lane]`, and `--weekday-*`. The weekday series is derived from Okabe-Ito so it stays distinguishable for colour-blind viewers.
@@ -172,6 +178,7 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
 - **`--report-overview`, `--report-patterns`, `--report-lifestyle`, `--report-treatment`**: identity only, on the reports hub and in each report's header.
 
 ### Neutral
+
 - **`--background`**: the page. In light mode it is white, and `--card` has the same value, so the border separates them. In dark mode it is deep navy.
 - **`--card`, `--popover`**: in dark mode these sit one tonal step above `--background`.
 - **`--secondary`, `--muted`, `--accent`**: hover fills, muted panels, and secondary buttons. They are one step above white in light mode and one step above `--card` in dark mode (`muted-dark` in the frontmatter).
@@ -182,16 +189,20 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
 - **`--sidebar-*`**: the sidebar's own set. In light mode the sidebar is off-white.
 
 ### Outcome colours
+
 `--success`, `--warning`, `--info`, and `--destructive` describe **UI outcomes**: saved, failed, stale, syncing, remove. In light mode they are held at 4.5:1 on their own 5–20% tints, because they are mostly read as tinted text. The opaque `--color-warning-subtle` and `--color-info-subtle` mixes (mixed in oklab) back surfaces that content scrolls beneath, such as sticky banners.
 
 ### Portal
+
 The portal renders dark only (`app.html` pins `.dark`), so the `brand` and `sunken` values in the frontmatter are their dark values.
+
 - **`--brand`**: the portal's accent. It is a separate token from `--glucose-in-range` because theme packs can repoint that one.
 - **`--sunken`**: recessed terminals and demo canvases.
 - **`--feature-*`**: the identity accent of each headline feature, used only for its check marks and the demos.
 - **`--highlight`**: carries a per-item accent.
 
 ### Named Rules
+
 **The One Meaning Rule.** A colour token has exactly one meaning. Glucose-range, outcome, severity, record-kind, and identity colours are never interchangeable, even where two share a value. `--status-warning` is not `--warning`.
 
 **The Colour-Plus-One Rule.** No clinical state is carried by colour alone. Pair every range, severity, or mode colour with a second channel: a number, label, icon, position on an axis, dash pattern, or chart texture (`CHART_TEXTURES`).
@@ -206,6 +217,7 @@ The portal renders dark only (`app.html` pins `.dark`), so the `brand` and `sunk
 **Character:** Cabin is a humanist sans with open apertures. It stays legible at 10–14px in dense tables and chart labels, and its figures hold up in glucose values. Montserrat is the brand voice: the wordmark, uppercase eyebrows, and the onboarding's hairline-weight (250) display headings. It never sets running text.
 
 ### Hierarchy
+
 - **Display** (700, `clamp(2.5rem, 7vw, 4.8rem)`, 1.06, −0.025em): portal hero only (`--text-display`).
 - **Headline** (700, `clamp(1.6rem, 3.5vw, 2.5rem)`, 1.2, −0.02em): portal section headings (`--text-section`). The portal also has `--text-headline` and `--text-subsection` steps.
 - **Field reading** (600, up to 148px on a phone and 98px from 768px, smaller only when the field is too narrow for the number): the current glucose value on its field, and the largest type in a standard app view. The range word under it (700) is 22px on a phone and 18px from 768px. The unit (600) is 17px and 14px at the same two widths, and the change (500) and the age (600) are both 16px and 14px at them.
@@ -218,6 +230,7 @@ The portal renders dark only (`app.html` pins `.dark`), so the `brand` and `sunk
 - **Chart annotation** (8px / 7px, `text-3xs` / `text-4xs`): only inside a chart lane or beside a marker glyph, never outside a chart.
 
 ### Named Rules
+
 **The Ten-Pixel Floor Rule.** No UI text is set below 10px (`text-2xs`). The 3xs and 4xs steps exist only for annotations inside a chart.
 
 **The Unit-Beside-Value Rule.** A glucose, insulin, or carb value is never set without its unit (mg/dL or mmol/L, U, g). The unit takes the label or muted grade so the figure leads.
@@ -237,11 +250,13 @@ Fullscreen surfaces (clock faces, alarms) own their background. Controls over th
 Nocturne is flat and tonal. In light mode, depth comes from 1px borders, with `--card` the same value as `--background`. In dark mode, cards and popovers step one tonal level lighter than the page (`--card` above `--background`), and muted or secondary fills step once more. Shadows are vestigial: `shadow-xs` on buttons and inputs, `shadow-sm` on cards. Print removes them completely. The only real lift is `shadow-lg` on the extra-large alarm button, which has to read as a physical control.
 
 ### Shadow Vocabulary
+
 - **Control** (`shadow-xs`): buttons (except ghost, link, and menu variants) and inputs. It is barely perceptible and suggests pressability.
 - **Surface** (`shadow-sm`): cards at rest.
 - **Alarm** (`shadow-lg`): only on `size="xl"` full-screen alarm and emergency actions.
 
 ### Named Rules
+
 **The Flat-By-Default Rule.** Surfaces separate by tone and hairline, not shadow. Adding a shadow step beyond `shadow-sm` to a resting surface is a system change, not a component choice.
 
 ## Shapes
@@ -253,6 +268,7 @@ The corners are gently rounded from one root radius, `--radius: 0.625rem` (10px)
 Components come from shadcn-svelte, extended in `packages/ui` with Tailwind Variants (`tv()`). Every variant exists for a named use case, recorded in a comment beside it. Add a use-case variant rather than restyling at the call site.
 
 ### Buttons
+
 - **Shape:** gently rounded (8px). The default height is 36px, with sm 32px, xs 28px, and lg 40px.
 - **Primary:** `--primary` fill with `--primary-foreground` text, 16px horizontal padding, 14px medium weight, and a 90% fill on hover.
 - **Focus:** the border shifts to `--ring` and a 3px `--ring` ring appears at 50%. Invalid states swap in `--destructive`.
@@ -271,6 +287,7 @@ Components come from shadcn-svelte, extended in `packages/ui` with Tailwind Vari
   - `reveal` hides a button until its group is hovered or focused, but keyboard focus always shows it.
 
 ### Chips / Badges
+
 - **Style:** 8px radius, 2px × 8px padding, 12px medium weight. The `sm` size (10px) is for dense rows and the `lg` size (14px) is for a status read across a room.
 - **Outcome variants** (success, warning, info, demo): a 15% tint of the tone with text in that tone and no border.
 - **Record-kind variants** (`entry-*`): a 10% tint, text in the kind's text grade, and a 30% border.
@@ -279,6 +296,7 @@ Components come from shadcn-svelte, extended in `packages/ui` with Tailwind Vari
 - **Live:** `animate-pulse` for something running now.
 
 ### Cards / Containers
+
 - **Corner Style:** 14px (`rounded-xl`).
 - **Background:** `--card`, the same tone as the page in light mode and one step up in dark mode.
 - **Shadow Strategy:** `shadow-sm` (see Elevation & Depth).
@@ -293,41 +311,64 @@ Components come from shadcn-svelte, extended in `packages/ui` with Tailwind Vari
   - `interactive` (a card that is a link; hover fills with accent at 50%).
 
 ### Inputs / Fields
+
 - **Style:** a hairline `--input` stroke, 8px radius, 36px height, 12px padding, and `shadow-xs`. In dark mode the fill is a 30% input tint.
 - **Focus:** `--ring` border with a 3px ring at 50%, the same as buttons.
 - **Error / Valid / Disabled:** `aria-invalid` switches to a destructive border and ring. `data-valid` (a value the server accepted) shows a 60% success border. Disabled fields are at 50% opacity.
 - **Variants:** `code` (centred, uppercase, wide-tracked, for pairing codes) and `title` (borderless in-place rename that shows its border on focus). The `heading` size sets a `title` at 18px semibold, for a heading edited in place such as a custom report's title. The `page-title` size sets it at the page `h1`'s 24px bold, for a page whose name its owner renames in place, such as a team.
 
 ### Navigation
+
 The sidebar navigation is a list of rows, each a 16px Lucide icon with 14px text, 8px padding, and 8px rounding. The hovered or active row takes a `--sidebar-accent` fill, and the active row is set in medium weight. Groups expand with a chevron. The sidebar collapses to icons, and the current-reading tile collapses with it (`xs` size). On mobile the sidebar becomes a sheet behind a trigger.
 
 ### Banner
+
 A sticky, full-width strip for app-wide conditions such as a stale connection or maintenance. It uses 14px type, an 8px × 16px pad, a bottom hairline in the tone at 30%, and an opaque `*-subtle` fill so that scrolling content never shows through. It comes in warning and info variants.
 
 ### Figure Strip
+
 A report's headline figures sit in one `FigureStrip` (`packages/app/src/lib/components/reports/FigureStrip.svelte`): a flush card whose cells are divided by 1px rules. Each cell has a muted label, the figure at 20px semibold with tabular numerals, the unit in the label grade, and an optional note such as the consensus target. A figure appears once per page. Supporting cards explain or break it down rather than repeating it larger.
 
 ### Page header
+
 A page's `h1` (24px bold) sits beside its section icon in a 48px tile (`rounded-xl`, `--primary` at 10%, the icon 24px in `--primary`), with a one-line description under the heading. This tile is the one sanctioned icon tile; it marks the page, not individual items on it.
 
 ### Status line
+
 The dashboard header leads with the current reading, followed by one wrapping line of status items: COB, basal, IOB, loop, reservoir and trackers. Each item is a muted 12px label over a 14px medium, tabular, single-line value, with no fill at rest and a hover fill of `--accent` at 50%. Alert levels tone the value with the `--severity-*` tokens, and warn, hazard and urgent add a `TriangleAlert` icon so the level is never colour alone. A stale item fades to 60% and adds a `History` icon. A tracker shows its used lifespan as a hairline under the item. The clock sits last, in muted text.
 
 ### Lists of links
+
 Indexes of destinations, such as the reports hub, the settings hub and the portal's docs and install pages, are ruled lists: a row per link with title, description and a trailing chevron, and a hover fill of `--accent` at 50%. They are not grids of cards with icon tiles.
 
 ### Detail page
+
 A page about one thing with several parts, such as a team, is one header and then sections, not a stack of cards. The header is the page header with the thing's facts on one muted line under the `h1` (counts joined by middots), the one primary action at the top right, and the rare or destructive actions (leave, delete) in a ghost `Ellipsis` menu beside it. When the parts outgrow one page they split into link tabs: each tab is its own address with a count beside its label, and the current one takes a `--muted` fill and `aria-current="page"`. Each section is an 18px semibold `h2` outside any card, an optional muted line under it, and its rows in one `Card size="flush"` divided by rules, at 16px × 12px padding that widens to 24px at the `md` container width. A clickable row is `Item variant="row" size="flush"`, so it lines up with the static rows. A row edits in place, with no tile around the form. Creating a link or an invite is one dialog with a kind step, opened from the header, not a form card for each kind.
 
 ### Glucose Value Indicator (signature)
+
 The current reading is a solid tile filled with the range colour, holding the value in heavy numerals, with a trend arrow, the delta, and the age of the reading beside it. It comes in `lg` (dashboard and top bar), `sm` (sidebar), and `xs` (collapsed sidebar). It pulses once when the value changes. When the reading is stale, the fill drops to `--muted`. When the connection is lost, the border turns dashed, and stale plus disconnected flashes the border. The value is never shown without its age.
 
+### Glucose Field (signature)
+
+The current reading as a solid field (`CurrentGlucoseField`), for the dashboard. It holds the number with its unit and trend arrow, the range word, the change, the age, and the uploader battery. It has two sizes, on either side of the 768px viewport, and fills the cell it is in.
+
+- **The word is always there.** The range is never left to the colour. A field with no range says why in the same place: "Old reading", "No reading", "Glucose is not shared", "Glucose could not be loaded", or "Range not known".
+- **Old reading:** the grey field, with no arrow and no change. `shownTrend()` holds that rule for the field, the tile, the header, and the sidebar.
+- **No value:** a dash, never 0. LOW and HIGH from the sensor take the place of the number, with no unit.
+- **No connection:** the words on the field and an icon beside the age. The field keeps its colour until the reading is old.
+- **Low battery:** a `TriangleAlert` icon in the text colour of the field.
+- **Focus:** `--ring` is the text colour of the field for each control on it.
+- **Screen readers:** the field is one image, named with the reading, its range word, and its age. A new reading is spoken once, without the age, so the minutes are not spoken.
+
 ### Charts
+
 Charts are drawn with layerchart. The main glucose chart stacks lanes over a shared time axis: basal (scheduled pale, temp full, with a hatched pattern for gaps), pump mode, glucose points coloured by range against target bands, predictions (a cone or per-input lines), and IOB/COB. A vertical rule marks "now" and the last pump sync. Chart fills and strokes use the chart tokens, and labels use the `entry-*` text grades. Textures from `CHART_TEXTURES` give print and colour-blind readers a second channel.
 
 ## Do's and Don'ts
 
 ### Do:
+
 - **Do** reference every colour through its token (`bg-glucose-low`, `text-entry-carbs`, `var(--insulin)`) so the Trio, AAPS, and Classic packs and print overrides apply.
 - **Do** pair every clinical colour with a second channel (value, label, icon, position, dash, or texture), per the Colour-Plus-One Rule.
 - **Do** use the `entry-*` text grades for any text or icon in a record kind's colour, the `glucose-*-text` grades for one in a glucose range's colour, and the chart tokens only for fills and strokes.
@@ -337,6 +378,7 @@ Charts are drawn with layerchart. The main glucose chart stacks lanes over a sha
 - **Do** use the `overlay` variants over fullscreen clock and alarm surfaces whose background the theme does not own.
 
 ### Don't:
+
 - **Don't** lay out stat figures as a row of separate cards, or put two figures of the same size side by side competing. Use the Figure Strip, and keep the current reading the largest number on any screen.
 - **Don't** build a grid of same-size cards of icon, heading and text. Destinations are ruled lists.
 - **Don't** nest a bordered or filled tile inside a card row. Rows inside a card are divided by rules.

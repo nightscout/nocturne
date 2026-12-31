@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
+  import { directionArrowCount } from "@nocturne/ui/glucose";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import type { GlucoseFieldText, GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
@@ -8,8 +9,8 @@
   interface Props {
     text: GlucoseFieldText;
     /**
-     * What a screen reader speaks, politely, when it changes. Without the age, which would speak the
-     * reading again each minute.
+     * What a screen reader speaks, politely, when it changes. Without the age, which would speak
+     * the reading again each minute.
      */
     announcement: string;
     /** A control in the top corner below the `md` width, where the field has a row for it. */
@@ -55,15 +56,15 @@
   const valueWidth = $derived(
     [...text.value].reduce((sum, character) => sum + (ADVANCES[character] ?? 0.52), 0)
   );
-  const grey = $derived(text.tone === "old" || text.tone === "none");
+  const arrows = $derived(text.direction === null ? 0 : directionArrowCount(text.direction));
 </script>
 
 <div
   data-slot="glucose-field"
   data-tone={text.tone}
   class="field {tones[text.tone]} {className}"
-  class:grey
   style:--value-width={valueWidth}
+  style:--arrows={Math.max(arrows, 1)}
   style:--ring="var(--glucose-field-{text.tone}-foreground)"
 >
   <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announced}</span>
@@ -74,13 +75,10 @@
     <div class="top" class:inset={leading}>
       <span class="title">Current glucose</span>
       {#if text.disconnected}
-        <span class="status" data-testid="field-connection">
-          <WifiOff class="size-[1em] shrink-0" />
-          No connection
-        </span>
+        <span class="status" data-testid="field-connection">No connection</span>
       {:else if text.battery}
         {@const BatteryIcon = text.battery.icon}
-        <span class="status" data-testid="field-battery">
+        <span class="status battery" data-testid="field-battery">
           {#if text.battery.low}
             <TriangleAlert class="size-[1em] shrink-0" data-testid="field-battery-low" />
           {/if}
@@ -94,18 +92,16 @@
       {#if text.loading}
         <span class="placeholder value-placeholder"></span>
       {:else}
-        <span class="value" data-testid="field-value">{text.value}</span>
+        <span class="value" class:dash={text.tone === "none"} data-testid="field-value">
+          {text.value}
+        </span>
         <span class="beside">
           {#if text.unit}
             <span class="unit" data-testid="field-unit">{text.unit}</span>
           {/if}
           {#if text.direction !== null}
-            <span class="arrow" data-testid="field-arrow">
-              <TrendArrow
-                direction={text.direction}
-                size="var(--field-arrow)"
-                strokeWidth={4.25}
-              />
+            <span class="arrow" class:many={arrows > 1} data-testid="field-arrow">
+              <TrendArrow direction={text.direction} size="var(--field-arrow)" strokeWidth={4.25} />
             </span>
           {/if}
         </span>
@@ -132,7 +128,11 @@
           <span class="detail short">{text.shortDetail}</span>
         {/if}
         {#if text.age}
-          <span class="age" data-testid="field-age">{text.age}</span>
+          <span class="age" data-testid="field-age">
+            {#if text.disconnected}
+              <WifiOff class="mr-1 inline size-[1em] align-[-0.12em]" />
+            {/if}{text.age}
+          </span>
         {/if}
       {/if}
     </div>
@@ -144,9 +144,11 @@
      14.2 and HIGH all fit the narrowest field. The words take the reader's text size and wrap. */
   .field {
     --pad: 1rem;
-    --beside: 4.5rem;
+    --unit-room: 4.5rem;
     --value-max: 148px;
-    --field-arrow: 64px;
+    --arrow-one: 66px;
+    --arrow-many: 44px;
+    --beside: max(var(--unit-room), calc(0.875rem + var(--arrow-many) * 0.85 * var(--arrows)));
     container-type: inline-size;
     position: relative;
     height: 100%;
@@ -189,6 +191,11 @@
     line-height: 1.25;
   }
 
+  .battery {
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
   .reading {
     display: flex;
     gap: 0.875rem;
@@ -210,6 +217,10 @@
     margin-left: -0.03em;
   }
 
+  .value.dash {
+    margin-left: 0.012em;
+  }
+
   .beside {
     display: flex;
     flex-direction: column;
@@ -224,11 +235,22 @@
     text-box: trim-both cap alphabetic;
   }
 
-  /* The drawn arrow fills two thirds of the icon's box. */
+  /* An icon's box is wider than the arrow in it, so its margins are taken in to the drawn part. */
   .arrow {
+    --field-arrow: var(--arrow-one);
     display: flex;
-    margin: auto 0 calc(var(--field-arrow) * -0.17) calc(var(--field-arrow) * -0.17);
+    gap: calc(var(--field-arrow) * 0.12);
+    margin: auto 0 calc(var(--field-arrow) * -0.16) calc(var(--field-arrow) * -0.12);
     font-weight: 600;
+  }
+
+  .arrow.many {
+    --field-arrow: var(--arrow-many);
+  }
+
+  .arrow :global(svg) {
+    stroke-linecap: butt;
+    stroke-linejoin: miter;
   }
 
   .word {
@@ -242,9 +264,8 @@
     text-box: trim-both cap alphabetic;
   }
 
-  .grey .word,
-  .grey .title,
-  .grey .age {
+  [data-tone="old"] :is(.word, .age),
+  [data-tone="none"] :is(.word, .title) {
     color: var(--glucose-field-strong);
   }
 
@@ -260,6 +281,9 @@
   }
 
   .line > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    hyphens: auto;
     text-box: trim-both cap alphabetic;
   }
 
@@ -304,9 +328,10 @@
   @media (min-width: 768px) {
     .field {
       --pad: 1.25rem;
-      --beside: 4rem;
+      --unit-room: 4rem;
       --value-max: 98px;
-      --field-arrow: 48px;
+      --arrow-one: 49px;
+      --arrow-many: 33px;
     }
 
     .face {

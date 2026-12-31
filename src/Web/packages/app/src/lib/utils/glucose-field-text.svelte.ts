@@ -112,9 +112,11 @@ function withoutValue({ glucose, loading }: GlucoseFieldState): Shown {
  * reading it has not classified is on the neutral field, with no range word.
  */
 export function glucoseFieldText(state: GlucoseFieldState): GlucoseFieldText {
-  const { glucose, units, now, disconnected, battery } = state;
+  const { glucose, units, now, disconnected } = state;
   const { value, outsideSensorRange: side, mills } = glucose;
   const old = state.stale || glucose.status === GlucoseStatus.Stale;
+  // Beside no reading the battery would be the only figure on the field, and read as one.
+  const battery = value === null ? null : state.battery;
   const spoken: string[] = [];
   let shown: Shown;
 

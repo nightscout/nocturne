@@ -15,12 +15,7 @@
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
-  import {
-    formatGlucoseDelta,
-    getUnitLabel,
-    relativeAge,
-    time,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, getUnitLabel, relativeAge, time } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
   import { uploaderBattery } from "../uploader-battery.js";
   import { coachmark } from "@nocturne/coach";
