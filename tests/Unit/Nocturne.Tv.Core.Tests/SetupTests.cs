@@ -66,7 +66,7 @@ public class SetupTests : IDisposable
         public Task<SitePairing> StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct)
         {
             AskedToAcknowledge = mayAcknowledge;
-            return SitePairing.StartAsync(new HttpClient(new Site(this)), address, mayAcknowledge, DateTimeOffset.UtcNow, ct, (_, _) => Task.CompletedTask);
+            return SitePairing.StartAsync(new HttpClient(new Site(this)), address, mayAcknowledge, DateTimeOffset.UtcNow, ct, (_, stopped) => Task.Delay(0, stopped));
         }
 
         public async Task<(PairingOutcome Outcome, SiteLink? Link)> WaitForPairingAsync(SitePairing pairing, CancellationToken ct)
@@ -227,6 +227,7 @@ public class SetupTests : IDisposable
         late?.Invoke();
         _setup.View.Title.Should().Be("Nocturne");
         _actions.Linked.Should().BeEmpty();
+        _actions.Abandoned.Should().BeEmpty("it asked the site for nothing any more");
     }
 
     [Fact]

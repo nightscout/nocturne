@@ -11,7 +11,7 @@ namespace Nocturne.Tv;
 /// </summary>
 /// <remarks>
 /// The window is made once, then hidden and shown. Of windows made for each card, up to half never appeared.
-/// The way the window is made follows Tizen Notifier (MIT), see <c>THIRD-PARTY.md</c>.
+/// The way the window is made follows Tizen Notifier (MIT), see <c>res/THIRD-PARTY.md</c>.
 /// </remarks>
 internal sealed class AlertOverlay
 {
