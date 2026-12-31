@@ -19,7 +19,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <remarks>
 /// <para>
 /// A row is corrected only when it proves all of this (<see cref="IsWorkedOut"/>), and stays as it is otherwise:
-/// one live bolus of its source is stored under its id, and its rate is to the last bit what that insulin and the sent
+/// a live bolus of its source is stored under its id, and its rate is to the last bit what that insulin and the sent
 /// length give; the length was sent, since one that was worked out from a sent rate gives the same quotient; nothing says
 /// that the rate was sent, as the raw rate of a pump or a loop's snapshot does; and it was last written before
 /// <see cref="Fixed"/>.
@@ -151,10 +151,10 @@ public static class DoseCountedAsBasal
                 .Where(b => legacyIds.Contains(b.LegacyId!))
                 .Select(b => new { b.LegacyId, b.DataSource, b.Insulin })
                 .ToListAsync(ct))
-            .ToLookup(b => b.LegacyId);
+            .ToDictionary(b => b.LegacyId!);
         return
         [
-            .. rows.Where(t => t.LegacyId is not null && doses[t.LegacyId].ToList() is [{ } dose]
+            .. rows.Where(t => t.LegacyId is not null && doses.TryGetValue(t.LegacyId, out var dose)
                 && dose.DataSource == t.DataSource && IsWorkedOut(t, dose.Insulin)),
         ];
     }
