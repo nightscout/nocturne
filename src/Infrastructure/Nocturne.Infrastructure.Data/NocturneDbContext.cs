@@ -837,8 +837,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         [.. V4RecordTables.OfKind(V4RecordKind.Glucose, V4RecordKind.Treatment).Select(t => t.Entity)];
 
     /// <summary>
-    /// The other tables that no purge reaches and whose deleted rows are read whole: the device status and profile
-    /// tables, whose deletes of a source a person releases
+    /// The device status and profile tables. No list shows their deleted rows, but a person releases those of a source
     /// (<see cref="Extensions.AuditedBulkDeleteExtensions.AuditedAllowReimportAsync{T}"/>), and among them the therapy
     /// settings, whose deleted documents <c>GetServedDeletedDocumentIdsAsync</c> looks through.
     /// </summary>
