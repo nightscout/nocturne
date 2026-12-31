@@ -5,18 +5,24 @@ import { error } from "@sveltejs/kit";
 import { RecoveryIssueRefusal, type LockedOutMember } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-let members: LockedOutMember[];
+let members: LockedOutMember[] | undefined;
+let readError: unknown;
 let issueImpl: (subjectId: string) => Promise<unknown>;
 
 vi.mock("$app/state", () => ({
-  page: { url: new URL("https://acme.nocturne.example/auth/recovery") },
+  page: { url: new URL("https://acme.nocturne.example/auth/recovery"), data: {} },
 }));
 
 vi.mock("#lib/api/generated/memberRecoveries.generated.remote.js", () => ({
-  getLockedOutMembers: () => remoteQuery(() => members),
+  getLockedOutMembers: () =>
+    remoteQuery(() => (readError ? undefined : members), {
+      error: () => readError,
+      refresh: () => (readError = undefined),
+    }),
   issueRecoveryCode: (subjectId: string) => issueImpl(subjectId),
 }));
 
+import { page as pageState } from "$app/state";
 import LockedOutMembers from "./LockedOutMembers.svelte";
 
 const orphan: LockedOutMember = {
@@ -29,6 +35,8 @@ const orphan: LockedOutMember = {
 describe("LockedOutMembers", () => {
   beforeEach(() => {
     members = [orphan];
+    readError = undefined;
+    pageState.data = { effectivePermissions: ["members.manage"] };
     issueImpl = async () => ({ code: "code+with/chars", expiresAt: new Date() });
   });
 
@@ -81,6 +89,29 @@ describe("LockedOutMembers", () => {
       .element(page.getByText("Only the operator can issue this code."))
       .toBeInTheDocument();
     expect(page.getByRole("textbox", { name: "Recovery link" }).elements()).toHaveLength(0);
+  });
+
+  it("offers a member administrator to read the list again after a failure", async () => {
+    readError = new Error("no answer");
+    await render(LockedOutMembers);
+    const note = page.getByText("Could not load the members who cannot sign in.");
+    await expect.element(note).toBeVisible();
+
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByText("Alex", { exact: true })).toBeVisible();
+    expect(note.elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["the read fails for a person who may not read the list", new Error("no answer"), []],
+    ["the server refuses the list", { status: 403 }, ["members.manage"]],
+  ])("shows nothing when %s", async (_, reason, effectivePermissions) => {
+    readError = reason;
+    pageState.data = { effectivePermissions };
+    const { container } = await render(LockedOutMembers);
+
+    expect(container.textContent?.trim()).toBe("");
   });
 
   it("renders nothing when nobody is locked out", async () => {

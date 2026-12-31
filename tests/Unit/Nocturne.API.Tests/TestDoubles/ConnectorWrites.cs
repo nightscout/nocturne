@@ -1,5 +1,6 @@
 using Moq;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -29,13 +30,13 @@ internal static class ConnectorWrites
             service.Setup(s => s.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<T>>()))
                 .Callback((IReadOnlyCollection<T> rows) => changed?.Invoke(rows))
                 .Returns(Task.CompletedTask);
-            service.Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<T>>>>()))
-                .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<IReadOnlyList<T>>> change) =>
-                {
-                    var rows = await change();
-                    changed?.Invoke(rows);
-                    return rows;
-                });
+            service.Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<T>>>>()))
+                .Returns((Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<BulkWrite<T>>> change) =>
+                    CommittedWrite.HandingOnAsync(change, rows =>
+                    {
+                        changed?.Invoke(rows.Updated);
+                        return Task.CompletedTask;
+                    }));
         }
     }
 }

@@ -91,6 +91,19 @@ public class RejectedUploadRepository(INocturneDbContextFactory contexts, IAudit
         };
     }
 
+    public async Task<int> CountNamingAsync(IReadOnlyCollection<string> names, CancellationToken ct = default)
+    {
+        string[] stored = [.. names.Select(Fit).OfType<string>().Distinct()];
+        if (stored.Length == 0)
+            return 0;
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.RejectedUploads.CountAsync(
+            e => (e.Origin != null && stored.Contains(e.Origin))
+                || (e.App != null && stored.Contains(e.App))
+                || (e.Device != null && stored.Contains(e.Device)), ct);
+    }
+
     public async Task<int> DeleteAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
         if (ids.Count == 0)

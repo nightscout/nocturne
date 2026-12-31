@@ -97,8 +97,11 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// that does not name exactly one row, whose row no longer holds the stored amount, or whose new key is held
     /// already, is left out and changes nothing.
     /// </summary>
-    /// <returns>The changed rows.</returns>
-    Task<IReadOnlyList<T>> ReplaceChangedAsync(
+    /// <returns>
+    /// The changed rows, all of them <see cref="BulkWrite{TRecord}.Updated"/>. An exception thrown after the commit carries
+    /// them (<see cref="CommittedWrite"/>).
+    /// </returns>
+    Task<BulkWrite<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>

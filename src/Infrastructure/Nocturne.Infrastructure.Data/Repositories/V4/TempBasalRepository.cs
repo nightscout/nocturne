@@ -337,11 +337,11 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
-    public async Task<int> CompleteAsync(
+    public async Task<BulkWrite<TempBasal>> CompleteAsync(
         IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default)
     {
         if (completed.Count == 0)
-            return 0;
+            return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var stamp = DateTime.UtcNow;
@@ -376,10 +376,12 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
             standsWithoutCheck: rows => rows.Count == 0,
             ct: ct);
         if (written.Count == 0)
-            return 0;
+            return [];
 
-        await RaiseBroadcastAsync([], [.. written.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(written));
-        return written.Count;
+        List<TempBasal> updated = [.. written.Select(ToDomain)];
+        return await AnnouncingCommittedAsync(
+            new BulkWrite<TempBasal>(updated, 0) { Updated = updated },
+            () => RaiseBroadcastAsync([], updated, [], origin, ct, hidden: HiddenCopies(written)));
     }
 
     /// <inheritdoc />
