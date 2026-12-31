@@ -4,6 +4,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
@@ -320,9 +321,11 @@ public class MigrationController : ControllerBase
     [HttpGet("history")]
     [RemoteQuery]
     [ProducesResponseType(typeof(IReadOnlyList<MigrationJobInfo>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<MigrationJobInfo>>> GetHistory()
+    public async Task<ActionResult<IReadOnlyList<MigrationJobInfo>>> GetHistory(CancellationToken ct)
     {
-        var history = await _migrationService.GetHistoryAsync(_tenantAccessor.TenantId);
+        var saved = await NightscoutConnectorSource.ReadAsync(
+            _connectorConfigService, UnitsAndTimezoneService.NightscoutConnector, ct);
+        var history = await _migrationService.GetHistoryAsync(_tenantAccessor.TenantId, saved?.Url, ct);
         return Ok(history);
     }
 

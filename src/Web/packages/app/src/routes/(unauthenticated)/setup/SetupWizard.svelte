@@ -33,7 +33,7 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { resumeMigration, startOrResumeMigration } from "./migration-session";
   import { clearSetupProgress, readSetupProgress, writeSetupProgress } from "./setup-progress";
-  import type { SetupResume } from "./setup-resume";
+  import { connectedSource, type SetupResume } from "./setup-resume";
   import { setupRefusalMessage } from "./setup-refusal.svelte";
   import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
   import { FormError } from "#lib/forms/index.js";
@@ -68,6 +68,9 @@
   import Finish, { type ImportResult, type SourceResult } from "./steps/Finish.svelte";
   import StepArtwork, { type StepArt } from "./StepArtwork.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
+  import { fresh } from "#lib/api/fresh-query.js";
+  import { getAllConnectorStatus } from "#lib/api/generated/configurations.generated.remote.js";
+  import type { RemoteQuery } from "$app/server";
 
   let {
     onAtEnd,
@@ -168,6 +171,8 @@
   // The import step blocks until the run ends or its status can no longer be followed.
   let importSettled = $state(false);
   let sourceResult = $state<SourceResult>(null);
+  /** What the site itself says at the end, where this tab connected nothing. */
+  let siteSource = $state<SourceResult | undefined>(undefined);
   let migrationJobId = $state<string | undefined>(undefined);
   let migrationStartError = $state<string | undefined>(undefined);
   // The import starts after the units step, from the Nightscout connection saved before it.
@@ -501,6 +506,23 @@
   $effect(() => {
     if (progressRestored && atEnd) untrack(() => void recordAtEnd());
   });
+
+  $effect(() => {
+    if (progressRestored && atEnd && path === "fresh" && !sourceResult)
+      untrack(() => void readSiteSource());
+  });
+
+  /** Another browser can have connected a source while this tab was open. */
+  async function readSiteSource() {
+    siteSource = undefined;
+    const read = <T>(query: RemoteQuery<T>) => fresh(query).catch(() => undefined);
+    const [connectors, dataSources] = await Promise.all([
+      read(getAllConnectorStatus()),
+      read(getActiveDataSources()),
+    ]);
+    const found = connectedSource({ connectors, dataSources });
+    siteSource = found ?? (connectors && dataSources ? null : undefined);
+  }
 
   // The person can close the page here, so the end is recorded on arrival. The cookies that let this
   // browser into the app and end its setup of the site belong to leaving (`markSetupComplete`).
@@ -983,7 +1005,7 @@
                 {:else if activeStep?.id === "finish"}
                   <Finish
                     {path}
-                    source={sourceResult}
+                    source={sourceResult ?? siteSource}
                     {importResult}
                     {voice}
                     hasPlan={ownsSite && guidePlan.accepted.size > 0}

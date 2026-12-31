@@ -13,6 +13,14 @@ const LIVE_STATES: (MigrationJobState | undefined)[] = [
 ];
 
 /**
+ * The runs of `history` that can be of this setup. One that read a Nightscout site other than the
+ * saved one is of a setup that the person took back.
+ */
+export function setupRuns(history: readonly MigrationJobInfo[] | undefined) {
+  return history?.filter((run) => run.isFromSavedNightscout !== false);
+}
+
+/**
  * The import that setup goes on with, out of the site's `history`: one still running, or one that
  * finished.
  *
@@ -20,9 +28,10 @@ const LIVE_STATES: (MigrationJobState | undefined)[] = [
  * for ever, but it also never opens setup again once setup is recorded as complete.
  */
 export function findSetupImport(history: readonly MigrationJobInfo[] | undefined) {
+  const runs = setupRuns(history);
   return (
-    history?.find((run) => LIVE_STATES.includes(run.state)) ??
-    history?.find((run) => run.state === MigrationJobState.Completed)
+    runs?.find((run) => LIVE_STATES.includes(run.state)) ??
+    runs?.find((run) => run.state === MigrationJobState.Completed)
   );
 }
 
@@ -55,10 +64,24 @@ export interface SiteFacts {
   outcome?: Pick<MigrationJobStatus, "state" | "hasFailures" | "collectionProgress">;
 }
 
+const savedConnectors = (site: SiteFacts) =>
+  site.connectors?.filter((c) => c.hasDatabaseConfig && c.isEnabled) ?? [];
+
+const appSends = (site: SiteFacts) =>
+  site.dataSources?.some((s) => !s.connectorId && (s.entriesLast24h ?? 0) > 0) ?? false;
+
+/** How the site already gets data, whichever browser connected it, or null when it gets none. */
+export function connectedSource(site: SiteFacts): "connector-saved" | "uploader-receiving" | null {
+  // A connector saves its settings before its sign-in, so without the sign-in it is not connected.
+  // Nightscout can need none.
+  if (savedConnectors(site).some((c) => c.hasSecrets || c.connectorName === "nightscout"))
+    return "connector-saved";
+  return appSends(site) ? "uploader-receiving" : null;
+}
+
 /** The first thing still to do, by what the site has, or null for the first question. */
 export function resumePoint(site: SiteFacts): SetupResume | null {
-  const saved = site.connectors?.filter((c) => c.hasDatabaseConfig && c.isEnabled) ?? [];
-  const nightscout = saved.find((c) => c.connectorName === "nightscout");
+  const nightscout = savedConnectors(site).find((c) => c.connectorName === "nightscout");
 
   const run = findSetupImport(site.history);
   if (run?.id) {
@@ -73,7 +96,7 @@ export function resumePoint(site: SiteFacts): SetupResume | null {
   }
 
   if (nightscout) {
-    const stopped = site.history?.[0]?.id;
+    const stopped = setupRuns(site.history)?.[0]?.id;
     return stopped
       ? { step: "import", jobId: stopped, live: false, nightscout: true }
       : {
@@ -83,13 +106,8 @@ export function resumePoint(site: SiteFacts): SetupResume | null {
         };
   }
 
-  // A connector saves its settings before its sign-in, so without the sign-in it is not connected.
-  if (saved.some((c) => c.hasSecrets))
-    return { step: "finish", path: "fresh", source: "connector-saved" };
-
+  const source = connectedSource(site);
   // An app can send before anyone answered a question, and then the questions come first.
-  const appSends = site.dataSources?.some((s) => !s.connectorId && (s.entriesLast24h ?? 0) > 0);
-  return appSends && site.timezone
-    ? { step: "finish", path: "fresh", source: "uploader-receiving" }
-    : null;
+  if (!source || (source === "uploader-receiving" && !site.timezone)) return null;
+  return { step: "finish", path: "fresh", source };
 }
