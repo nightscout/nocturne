@@ -180,21 +180,45 @@ public class GlookoSettingsUnitSyncTests
     }
 
     [Fact]
-    public async Task One_refused_request_for_the_unit_is_tried_again_in_the_same_sync()
+    public async Task An_account_answer_that_does_not_read_leaves_the_unit_unknown_and_is_asked_for_once()
     {
         var account = Account("mmoll", Snapshot(Newer, 3.5, 6));
         account.Config.UseV3Api = false;
-        account.FailsOnce[GlookoAccount.Users] = HttpStatusCode.UnprocessableEntity;
+        account.Answers[GlookoAccount.Users] = "not json";
 
-        (await account.SyncAsync(SyncDataType.Profiles)).Success.Should().BeTrue();
+        (await account.SyncAsync(SyncDataType.Profiles)).Reason.Should().Be(ConnectorSyncReason.GlookoSettingsUnitUnknown);
 
-        Day(account).Sens.Should().ContainSingle();
+        account.Requests.Count(uri => uri.AbsolutePath == GlookoAccount.Users).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task One_end_of_a_target_that_is_impossible_puts_the_unit_in_doubt()
+    {
+        var range = Snapshot(Newer, 3.5, 6).Replace("\"value\":6}", "\"value\":0,\"valueLow\":5,\"valueHigh\":108}");
+        var account = Account("mmoll", range);
+
+        (await account.SyncAsync(SyncDataType.Profiles)).Reason.Should().Be(ConnectorSyncReason.GlookoSettingsUnitUnknown);
+
+        Day(account).TargetLow.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Settings_that_hold_nothing_but_values_in_doubt_are_not_stored()
+    {
+        var account = Account(null, $$$"""
+            "{{{Newer}}}":{"profilesBolus":[{"isfSegments":{"profileName":"Day","data":[{"segmentStart":0,"duration":24,"value":3.5}]}}]}
+            """);
+
+        (await account.SyncAsync(SyncDataType.Profiles)).Reason.Should().Be(ConnectorSyncReason.GlookoSettingsUnitUnknown);
+
+        account.Of<Profile>().Should().BeEmpty();
     }
 
     [Theory]
     [InlineData(null, true)]
     [InlineData("mmoll", true)]
     [InlineData("mmoll", false)]
+    [InlineData(null, false)]
     public async Task A_missing_unit_alone_does_not_have_the_history_read_again_at_every_sync(string? units, bool readsAll)
     {
         var account = Account(units, Snapshot(Newer, 3.5, 6));

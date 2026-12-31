@@ -116,9 +116,6 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
-    /// <summary>The paths whose next request alone answers with an error.</summary>
-    public Dictionary<string, HttpStatusCode> FailsOnce { get; } = [];
-
     /// <summary>The histories answer as it is, with no window applied, or null.</summary>
     public string? RawHistories { get; set; }
 
@@ -232,9 +229,6 @@ internal sealed class GlookoAccount
             OnSessionEnd?.Invoke();
             return FakeHttpHandler.Status(HttpStatusCode.Unauthorized);
         }
-
-        if (FailsOnce.Remove(uri.AbsolutePath, out var once))
-            return FakeHttpHandler.Status(once);
 
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
         {

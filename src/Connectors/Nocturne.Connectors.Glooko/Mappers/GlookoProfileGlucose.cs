@@ -18,7 +18,7 @@ internal static class GlookoProfileGlucose
     /// <summary>The highest sensitivity a pump takes, in mg/dL per unit.</summary>
     private const double HighestSensitivityMgdl = 600;
 
-    /// <summary>A limit in mmol/L comes out this much over the same limit in mg/dL.</summary>
+    /// <summary>A limit in mmol/L can come out up to this much over the same limit in mg/dL.</summary>
     private const double Rounding = 0.5;
 
     /// <summary>

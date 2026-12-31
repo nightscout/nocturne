@@ -3425,7 +3425,7 @@ public class GlookoConnectorService
         {
             EnsureAuthenticatedAndGetCode(context);
 
-            var result = await FetchFromGlookoEndpointWithRetry(context, GlookoConstants.V3UsersPath);
+            var result = await FetchFromGlookoEndpoint(context, GlookoConstants.V3UsersPath);
             if (!result.HasValue) return null;
 
             var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(result.Value.GetRawText());
@@ -3435,8 +3435,7 @@ public class GlookoConnectorService
             if (profile?.Account is { } account)
             {
                 context.MeterUnits = account.MeterUnits ?? account.Preference?.MeterUnits;
-                if (context.Config.UseV3Api)
-                    context.Timezone = account.Timezone;
+                context.Timezone = account.Timezone;
                 _logger.LogInformation("[{ConnectorSource}] User profile loaded. MeterUnits: {Units}, Timezone: {Timezone}",
                     ConnectorSource, context.MeterUnits ?? "(none)", context.Timezone ?? "(none)");
             }
