@@ -118,7 +118,6 @@ internal sealed class GlookoModeChange(
     ISourceOwnedDataReader records,
     IConnectorFoodEntryRepository foodEntries,
     ICarbIntakeRepository carbIntakes,
-    ISystemEventRepository alarms,
     IWriteBackSentRecords sent,
     ITreatmentService treatments,
     IJobLedger ledger,
@@ -146,7 +145,7 @@ internal sealed class GlookoModeChange(
         var changes = await records.PersonChangesAsync(RecordSelector.ForSource(Registration.DataSourceId, change.Part), ct);
         return new GlookoModeStatus(
             waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0 || state?.DeleteStopped == true,
-            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf)], waiting.OnlyTurnedOn,
+            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf).Distinct()], waiting.OnlyTurnedOn,
             state?.DeleteStopped == true, state?.Importing == true,
             change.Part.From, changes.Edited, changes.Deleted,
             StoredTwice: waiting.Twice.Count > 0,
@@ -262,7 +261,7 @@ internal sealed class GlookoModeChange(
         var stopped = state?.DeleteStopped == true;
         var otherMode = state is not null && state.Mode != asked
             && (stopped || await dataSources.ConnectorHoldsDataAsync(Registration.ConnectorId, ct));
-        var twice = await DaysStoredTwiceAsync(state, ct);
+        var twice = await DaysStoredTwiceAsync(asked, state, ct);
         var turnedOn = state?.Mode == asked ? GlookoModeKinds.TurnedOnSince(configuration, state) : [];
         var whole = otherMode || stopped || twice.Count > 0;
         if (!whole && turnedOn.Count == 0)
@@ -275,10 +274,7 @@ internal sealed class GlookoModeChange(
             : [];
         var change = whole
             ? GlookoModeKinds.Change(
-                configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct),
-                (await alarms.GetSystemEventsAsync(
-                        to: now.ToMills(), source: Registration.DataSourceId, count: 1, cancellationToken: ct))
-                    .FirstOrDefault())
+                configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct))
             : GlookoModeKinds.TurnOn(state!, turnedOn, now, staying);
         return new Waiting(asked, otherMode, turnedOn, !whole, twice, change);
     }
@@ -301,12 +297,12 @@ internal sealed class GlookoModeChange(
 
     /// <summary>
     /// The days on which two modes stored records of one kind, without those a change split between two modes
-    /// (<see cref="GlookoReadState.SplitDays"/>): each mode stored its own part of these.
+    /// (<see cref="GlookoReadState.DaysOfTwoModes"/>): each mode stored its own part of these.
     /// </summary>
-    private async Task<HashSet<DateTime>> DaysStoredTwiceAsync(GlookoReadState? state, CancellationToken ct)
+    private async Task<HashSet<DateTime>> DaysStoredTwiceAsync(GlookoReadMode asked, GlookoReadState? state, CancellationToken ct)
     {
         var twice = new HashSet<DateTime>();
-        foreach (var (kind, modes) in GlookoModeKinds.WithShownMode)
+        foreach (var (kind, modes) in GlookoModeKinds.ShownModesOf(asked))
         {
             var seen = new HashSet<DateTime>();
             foreach (var prefixes in modes)
@@ -319,7 +315,7 @@ internal sealed class GlookoModeChange(
             }
         }
 
-        twice.ExceptWith(state?.SplitDays ?? []);
+        twice.ExceptWith(state?.DaysOfTwoModes ?? []);
         return twice;
     }
 }

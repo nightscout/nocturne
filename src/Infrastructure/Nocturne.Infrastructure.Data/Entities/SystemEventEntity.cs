@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.SystemEvent
 /// </summary>
 [Table("system_events")]
-public class SystemEventEntity : ITenantScoped
+public class SystemEventEntity : IOriginalIdentified, ITenantScoped, ISoftDeletable, IWriterStamped
 {
     /// <summary>Row id, unique within its tenant: the primary key is <c>(TenantId, Id)</c>.</summary>
     public Guid Id { get; set; }
@@ -58,6 +58,10 @@ public class SystemEventEntity : ITenantScoped
     [MaxLength(ColumnLengths.SystemEvent.Source)]
     public string? Source { get; set; }
 
+    /// <inheritdoc />
+    [Column("writer_grant_id")]
+    public Guid? WriterGrantId { get; set; }
+
     /// <summary>
     /// Additional event details (stored as JSON)
     /// </summary>
@@ -76,6 +80,13 @@ public class SystemEventEntity : ITenantScoped
     /// </summary>
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Soft-delete timestamp. When non-null the event is hidden by the global query filter. Its original id stays
+    /// taken: <see cref="Repositories.SystemEventRepository"/> writes an event sent again onto the deleted row.
+    /// </summary>
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
 
     /// <summary>
     /// Tenant this system event belongs to

@@ -27,5 +27,8 @@ public enum SyncDataType
     Sleep,
     Hydration,
     PatientInsulins,
-    PatientDevices
+    PatientDevices,
+
+    /// <summary>Counted apart, and turned on and off with <see cref="DeviceEvents"/>.</summary>
+    DeviceAlarms
 }

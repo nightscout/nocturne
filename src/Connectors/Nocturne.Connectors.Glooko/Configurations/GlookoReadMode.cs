@@ -50,6 +50,14 @@ public sealed record GlookoReadState(
     IReadOnlyList<string>? NotReadAgain = null, IReadOnlyList<DateTime>? SplitDays = null,
     bool Importing = false, bool DeleteStopped = false)
 {
+    /// <summary>
+    ///     <see cref="SplitDays"/>, and the days on which a kind starts at a time of day (<see cref="NotBefore"/>): what is
+    ///     stored of it before that time is of another mode.
+    /// </summary>
+    [JsonIgnore]
+    public IEnumerable<DateTime> DaysOfTwoModes => (SplitDays ?? []).Union(
+        (NotBefore ?? new Dictionary<string, DateTime>()).Values.Where(at => at.TimeOfDay != TimeSpan.Zero).Select(at => at.Date));
+
     /// <summary>What <paramref name="stored"/> says, or null when it says nothing that can be read.</summary>
     public static GlookoReadState? Read(JsonNode? stored)
     {

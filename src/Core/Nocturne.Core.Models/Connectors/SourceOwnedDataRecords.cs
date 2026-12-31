@@ -17,6 +17,7 @@ public static class SourceDataTypes
     public const string BolusCalculations = "BolusCalculations";
     public const string Notes = "Notes";
     public const string DeviceEvents = "DeviceEvents";
+    public const string DeviceAlarms = "DeviceAlarms";
     public const string StateSpans = "StateSpans";
     public const string TempBasals = "TempBasals";
     public const string BasalInjections = "BasalInjections";

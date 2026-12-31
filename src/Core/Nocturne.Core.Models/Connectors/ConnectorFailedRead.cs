@@ -32,6 +32,7 @@ public enum ConnectorRead
     Hydration,
     PatientInsulins,
     PatientDevices,
+    DeviceAlarms,
 
     /// <summary>Every type of treatment, from a source that serves them as one collection.</summary>
     Treatments,
