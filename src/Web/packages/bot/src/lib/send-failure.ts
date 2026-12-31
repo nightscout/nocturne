@@ -85,18 +85,25 @@ function ofOne(error: unknown): ChatSendFailure | null {
   return ADAPTER_REFUSALS.has(code) ? ChatSendFailure.Refused : null;
 }
 
+/** An error and what it wraps, from the outside in. */
+export function errorChain(error: unknown): unknown[] {
+  const chain = new Set<unknown>();
+  for (let at = error; at !== undefined && at !== null && !chain.has(at);) {
+    chain.add(at);
+    at = field(at, "originalError") ?? field(at, "original") ?? field(at, "cause");
+  }
+  return [...chain];
+}
+
 /**
  * What a failed post to a chat platform says about the message: refused for good, not sent, or
  * unknown, when it may have arrived. An adapter wraps the error of its request, so the chain is
  * read from the outside in, and an error nothing here knows is unknown.
  */
 export function sendFailureOf(error: unknown): ChatSendFailure {
-  const seen = new Set<unknown>();
-  for (let at = error; at !== undefined && at !== null && !seen.has(at);) {
-    seen.add(at);
+  for (const at of errorChain(error)) {
     const found = ofOne(at);
     if (found) return found;
-    at = field(at, "originalError") ?? field(at, "original") ?? field(at, "cause");
   }
   return ChatSendFailure.Unknown;
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Alerts;
@@ -9,8 +10,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Alerts.Webhooks;
 
 /// <summary>
-/// The address of a chat or automation webhook is itself the secret, so a failed send names its
-/// origin and its place in the list, and nothing after the origin.
+/// The address of a chat or automation webhook is itself the secret, so a failed send names its place in
+/// the list and no part of the address.
 /// </summary>
 [Trait("Category", "Unit")]
 public class WebhookRequestSenderLoggingTests
@@ -22,37 +23,56 @@ public class WebhookRequestSenderLoggingTests
     private readonly ListLogger<WebhookRequestSender> _logger = new();
 
     [Fact]
-    public async Task A_refused_destination_is_logged_by_its_origin()
+    public async Task A_refused_destination_is_logged_by_its_position()
     {
-        await SendAsync("http://169.254.169.254:8080" + Tail, new Answering(_ => throw new InvalidOperationException()));
+        await SendAsync("http://s3cret-refused.example:8080" + Tail, new Answering(_ => throw new InvalidOperationException()));
 
-        LogsOnly("http://169.254.169.254:8080", "not allowed");
+        LogsOnly("not allowed");
     }
 
     [Fact]
-    public async Task A_refusing_receiver_is_logged_by_its_origin()
+    public async Task A_refusing_receiver_is_logged_by_its_position()
     {
         await SendAsync(
-            "https://s3cret-user:s3cret-password@203.0.113.10" + Tail,
+            "https://s3cret-user:s3cret-password@s3cret-host.example" + Tail,
             new Answering(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
 
-        LogsOnly("https://203.0.113.10", "NotFound");
+        LogsOnly("NotFound");
     }
 
     [Fact]
-    public async Task An_unreachable_receiver_is_logged_by_its_origin()
+    public async Task An_unreachable_receiver_is_logged_by_its_position()
     {
-        await SendAsync("https://203.0.113.10" + Tail, new Answering(_ => throw new HttpRequestException("refused")));
+        await SendAsync("https://s3cret-host.example" + Tail, new Answering(_ => throw new HttpRequestException(
+            HttpRequestError.ConnectionError,
+            "Connection refused (s3cret-host.example:443)",
+            new SocketException((int)SocketError.ConnectionRefused, "s3cret-host.example:443"))));
 
-        LogsOnly("https://203.0.113.10", "Failed to send");
+        LogsOnly("Failed to send instance 7 to webhook address 2 of 3: ConnectionError (ConnectionRefused)");
     }
 
     [Fact]
-    public async Task A_receiver_that_never_answers_is_logged_by_its_origin()
+    public void A_connection_fault_is_named_without_the_host_or_an_address()
+    {
+        static HttpRequestException Failed(Exception inner) =>
+            new(HttpRequestError.ConnectionError, "s3cret-host.example:443", inner);
+        static SocketException Socket(SocketError error) => new((int)error, "s3cret-host.example:443");
+
+        AlertDeliveryClient.FaultOf(Failed(new AggregateException(
+                Socket(SocketError.NetworkUnreachable), Socket(SocketError.TimedOut), Socket(SocketError.TimedOut))))
+            .Should().Be("ConnectionError (NetworkUnreachable, TimedOut)");
+        AlertDeliveryClient.FaultOf(Failed(new HttpRequestException("Refusing to reach 's3cret-host.example'")))
+            .Should().Contain("not allowed").And.NotContain("s3cret");
+        AlertDeliveryClient.FaultOf(Failed(new IOException("s3cret-host.example")))
+            .Should().Be("ConnectionError (IOException)");
+    }
+
+    [Fact]
+    public async Task A_receiver_that_never_answers_is_logged_by_its_position()
     {
         var time = new FakeTimeProvider();
         var send = SendAsync(
-            "https://203.0.113.10" + Tail,
+            "https://s3cret-host.example" + Tail,
             new Answering(async ct =>
             {
                 time.Advance(AlertDeliveryClient.Timeout);
@@ -63,7 +83,7 @@ public class WebhookRequestSenderLoggingTests
 
         await send;
 
-        LogsOnly("https://203.0.113.10", "timed out");
+        LogsOnly("timed out");
     }
 
     [Theory]
@@ -75,33 +95,38 @@ public class WebhookRequestSenderLoggingTests
     {
         await SendAsync(url, new Answering(_ => throw new InvalidOperationException()));
 
-        LogsOnly("(not an http or https URL)", "not allowed");
+        LogsOnly("not allowed");
     }
 
     [Theory]
+    [InlineData('\n')]
     [InlineData('\u2028')]
     [InlineData('\u2066')]
     public async Task A_host_cannot_forge_a_log_line(char unsafeCharacter)
     {
-        await SendAsync($"https://a{unsafeCharacter}b.example/x", new Answering(_ => throw new InvalidOperationException()));
+        await SendAsync($"https://s3cret{unsafeCharacter}host.example/x", new Answering(_ => throw new InvalidOperationException()));
 
-        _logger.Warnings.Should().ContainSingle().Which.Should().Contain("https://a b.example, address 2 of 3");
+        LogsOnly("not allowed");
         _logger.Text.Should().NotContain(text => text.Contains(unsafeCharacter));
     }
 
-    private void LogsOnly(string shown, string reason)
+    private void LogsOnly(string reason)
     {
-        _logger.Warnings.Should().ContainSingle().Which.Should().Contain($" {shown}, address 2 of 3").And.Contain(reason);
-        _logger.Text.Should().Contain(shown).And.NotContain(text => text.Contains("s3cret"));
+        _logger.Warnings.Should().ContainSingle().Which.Should().Contain(" address 2 of 3").And.Contain("instance 7").And.Contain(reason);
+        _logger.Text.Should().NotContain(text => text.Contains("s3cret"));
     }
 
     private async Task SendAsync(string url, HttpMessageHandler handler, TimeProvider? time = null)
     {
-        var failed = await WebhookTestHarness.Sender(handler, timeProvider: time, resolver: (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([]), logger: _logger)
-            .SendAsync(["", Delivered, url, Delivered], "{}", secret: null);
+        var failed = await WebhookTestHarness.Sender(handler, timeProvider: time, resolver: Resolve, logger: _logger)
+            .SendAsync(["", Delivered, url, Delivered], "{}", secret: null, "instance 7");
 
         failed.Should().Equal(url);
     }
+
+    private static ValueTask<IReadOnlyList<IPAddress>> Resolve(string host, CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyList<IPAddress>>(
+            host == "s3cret-host.example" ? [IPAddress.Parse("203.0.113.10")] : []);
 
     private sealed class Answering(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
