@@ -51,6 +51,7 @@
     bgLabel,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { measuredMgdl } from "#lib/utils/shown-glucose.svelte.js";
   import { LOG_CATEGORIES } from "#lib/constants/entry-categories.js";
   import DataTableToolbar from "./DataTableToolbar.svelte";
   import DataTablePagination from "./DataTablePagination.svelte";
@@ -144,8 +145,10 @@
         return formatUnits(record.data.insulin);
       case "carbs":
         return formatNumber(record.data.carbs, "g");
-      case "bgCheck":
-        return record.data.mgdl != null ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "\u2014";
+      case "bgCheck": {
+        const mgdl = measuredMgdl(record.data.mgdl);
+        return mgdl !== null ? `${bgText(mgdl)} ${bgLabel()}` : "\u2014";
+      }
       case "note":
         return record.data.text
           ? record.data.text.length > 40
