@@ -36,6 +36,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("dedup-full-run", JobEnrolment.OnRequest),
         ("dedup-reconciliation", JobEnrolment.PerTenant),
         ("demo-sample-seed", JobEnrolment.OnRequest),
+        ("dose-counted-as-basal", JobEnrolment.PerTenant),
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
         ("duplicate-relay-primary-repick-v3", JobEnrolment.PerTenant),
         ("duplicate-stored-dose-merge-v3", JobEnrolment.PerTenant),
