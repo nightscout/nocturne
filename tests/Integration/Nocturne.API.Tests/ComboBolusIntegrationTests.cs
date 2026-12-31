@@ -171,7 +171,7 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (await V4Async("nutrition/carbs")).Should().HaveCount(JsonNode.Parse(sent)!["carbs"] is null ? 0 : 1);
         var delivered = await DeliveredAsync();
         delivered.Bolus.Should().BeApproximately(before.Bolus + atOnce + extended, 0.011);
-        delivered.Basal.Should().BeApproximately(before.Basal, 0.011);
+        delivered.Basal.Should().BeApproximately(24 * 0.5, 0.011, "the schedule runs all day, and no part of the bolus counts as basal");
 
         await SendAsync(HttpMethod.Delete, $"/api/{version}/treatments/{id}");
         (await ReadAsync("/api/v1/treatments")).Should().BeEmpty();

@@ -54,12 +54,14 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 vi.mock("#lib/hooks/dialog-history.svelte.js", () => ({ useDialogHistory: () => {} }));
 
+import { page as pageState } from "$app/state";
 import TreatmentsPage from "./+page.svelte";
 
 describe("a row of the treatment log", () => {
   beforeEach(() => {
     createEntry.mockClear();
     updateEntry.mockClear();
+    pageState.data = { effectivePermissions: ["*"] };
   });
 
   it("opens with the records of its own group, and a save updates its record", async () => {

@@ -133,9 +133,11 @@ public static class PeriodComparisonCalculator
         HasData = hasData,
         TimeInRange = hasData ? period.Analysis.Analysis.TimeInRange.Percentages : null,
         OutsideSensorRange = hasData ? period.Analysis.Analysis.TimeInRange.OutsideSensorRange : null,
+        BasalScheduleMissingHours = period.Insulin.BasalScheduleMissingHours,
+        BasalScheduleWithheldHours = period.Insulin.BasalScheduleWithheldHours,
     };
 
-    private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double> pick) =>
+    private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double?> pick) =>
         period.Insulin.InsulinEventCount > 0 ? pick(period.Insulin) : null;
 
     private static MetricComparison Compare(Metric metric, double? valueA, double? valueB, SensorRangeSide? sideA, SensorRangeSide? sideB, GlucoseUnit units)
