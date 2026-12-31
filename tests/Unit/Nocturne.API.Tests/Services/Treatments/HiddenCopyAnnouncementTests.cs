@@ -1273,6 +1273,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     public async Task An_edit_of_a_calculation_apart_leaves_it_to_its_source()
     {
         var upload = Dose("Bolus Wizard", Relay);
+        var key = upload.Id;
         await UploadAsync(upload);
         Guid group = Guid.CreateVersion7(), row;
         await using (var db = await _contexts.CreateAsync())
@@ -1289,7 +1290,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await using var after = await _contexts.CreateAsync();
         var stored = await after.BolusCalculations.AsNoTracking().SingleAsync();
-        (stored.DataSource, stored.BloodGlucoseInput, stored.LegacyId).Should().Be((Relay, 190, upload.Id));
+        (stored.DataSource, stored.BloodGlucoseInput, stored.LegacyId).Should().Be((Relay, 190, key));
     }
 
     /// <param name="carbs">The carbs of the upload, which are then of another group than its bolus.</param>

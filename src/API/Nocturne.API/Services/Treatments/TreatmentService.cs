@@ -308,9 +308,6 @@ internal class TreatmentService : ITreatmentService
         var own = await FindUploadBesideDoseAsync(ofTheApp)
             ?? ofTheApp.FirstOrDefault(IsRepeated)
             ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(IsOfTheUploader).ThenBy(DoseDistance));
-        if (own is not null && DoseDistance(own) == 0)
-            return own;
-
         var served = (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken)).Where(IsRepeated);
         // A part of the upload that reads show apart from its dose is sent again as they show it.
         return own is null

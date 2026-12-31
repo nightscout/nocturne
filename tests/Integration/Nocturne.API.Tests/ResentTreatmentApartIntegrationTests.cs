@@ -345,11 +345,14 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
     }
 
     [Theory]
-    [InlineData("v1 post")]
-    [InlineData("v3 post")]
-    public async Task A_calculation_apart_that_the_app_may_no_longer_read_leaves_carbs_whose_bolus_is_deleted(string way)
+    [InlineData("v1 post", false)]
+    [InlineData("v3 post", false)]
+    [InlineData("v1 post", true)]
+    [InlineData("v1 put", true)]
+    [InlineData("v3 post", true)]
+    public async Task A_calculation_apart_leaves_carbs_whose_bolus_is_deleted(string way, bool mayRead)
     {
-        _at = At(hoursAgo: 72);
+        _at = At(hoursAgo: mayRead ? 1 : 72);
         var calculation = await StoreApartAsync(carbsMoved: true);
         await AuthenticatedClient.DeleteAsync($"/api/v4/insulin/boluses/{(await StoredAsync()).Boluses.Single().Id}");
         var before = await StoredAsync();
@@ -357,7 +360,7 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         calculation.Remove("_id");
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
 
-        await SendAsync(way, calculation, clamped);
+        await SendAsync(way, calculation, mayRead ? null : clamped);
 
         (await StoredAsync()).Carbs.Should().Equal(before.Carbs);
     }
