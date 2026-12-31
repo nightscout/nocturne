@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -133,6 +134,53 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             (served as JsonArray ?? served!["result"]!.AsArray()).Should().ContainSingle(url);
             ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
         }
+    }
+
+    /// <summary>
+    /// Create answers with the row as stored, scheduled rate included, so no share link may get to it, or to another action
+    /// for a writer, not even with the owner's own token on the request.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task No_write_of_a_temp_basal_answers_a_share_link(bool withTheOwnersToken)
+    {
+        var temp = await SeedAsync();
+        using var share = await CreateShareClientAsync([.. ShareDataCategories.GoverningScopes, Scope.ReportsRead]);
+        if (withTheOwnersToken)
+        {
+            share.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        }
+
+        const string Route = "/api/v4/insulin/temp-basals";
+        JsonObject Span() => new()
+        {
+            ["timestamp"] = _start.AddHours(2).ToString("O"),
+            ["rate"] = 0.9,
+            ["scheduledRate"] = OnTheRecord,
+            ["durationMinutes"] = 30,
+            ["utcOffset"] = 0,
+        };
+        (HttpMethod Method, string Url, JsonNode? Body)[] actions =
+        [
+            (HttpMethod.Post, Route, Span()),
+            (HttpMethod.Post, $"{Route}/bulk", new JsonArray(Span())),
+            (HttpMethod.Put, $"{Route}/{temp}", Span()),
+            (HttpMethod.Delete, $"{Route}/{temp}", null),
+            (HttpMethod.Get, $"{Route}/deleted", null),
+            (HttpMethod.Post, $"{Route}/{temp}/restore", null),
+            (HttpMethod.Post, $"{Route}/restore", new JsonArray(temp)),
+        ];
+
+        foreach (var (method, url, body) in actions)
+        {
+            using var request = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
+            using var response = await share.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, $"{method} {url}");
+        }
+
+        (await share.GetAsync($"{Route}/{temp}")).StatusCode.Should().Be(HttpStatusCode.OK, "the link itself works, and the record is still there");
     }
 
     /// <summary>Reads that must have answered for the search to mean anything.</summary>

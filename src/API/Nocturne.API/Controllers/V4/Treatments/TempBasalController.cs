@@ -64,6 +64,8 @@ public class TempBasalController(
     /// <inheritdoc/>
     /// <remarks>
     /// A share is served no scheduled rate (<see cref="Infrastructure.Data.Mappers.TempBasalToTreatmentMapper.WithholdScheduledRate"/>).
+    /// <see cref="V4CrudControllerBase{TModel, TCreateRequest, TUpdateRequest, TRepository}.Create"/> answers without this
+    /// hook, and no share gets that far: a write needs a signed-in caller, and a share link never has one.
     /// </remarks>
     protected override Task OnBeforeReturnAsync(IReadOnlyCollection<TempBasal> records, CancellationToken ct)
     {
