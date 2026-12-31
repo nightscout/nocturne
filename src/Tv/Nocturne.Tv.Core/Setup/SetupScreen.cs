@@ -12,8 +12,7 @@ public sealed record SetupRow(string Label, string? Value = null);
 /// <summary>One page of the app's own screen.</summary>
 /// <param name="Title">Its heading.</param>
 /// <param name="Text">An explanation under the heading.</param>
-/// <param name="Code">A pairing code to show large.</param>
-/// <param name="Scan">What a phone opens when it scans the page, or null when the page has nothing to scan.</param>
+/// <param name="LogIn">How to approve this TV on a phone, on the page that waits for it.</param>
 /// <param name="Field">
 /// The text to start from when the page asks for text, or null when it does not. The host shows a text field
 /// and gives the answer to <see cref="SetupScreen.Enter"/>.
@@ -21,7 +20,13 @@ public sealed record SetupRow(string Label, string? Value = null);
 /// <param name="Rows">What the remote can select.</param>
 /// <param name="Selected">The row it is on.</param>
 public sealed record SetupPage(
-    string Title, string? Text, string? Code, string? Scan, string? Field, IReadOnlyList<SetupRow> Rows, int Selected);
+    string Title, string? Text, SetupLogIn? LogIn, string? Field, IReadOnlyList<SetupRow> Rows, int Selected);
+
+/// <summary>The ways to approve this TV.</summary>
+/// <param name="Scan">What a phone opens when it scans the page, or null when that does not fit in a QR code.</param>
+/// <param name="Address">The page to open without scanning.</param>
+/// <param name="Code">What to enter there.</param>
+public sealed record SetupLogIn(string? Scan, string Address, string Code);
 
 /// <summary>What the setup pages do to the rest of the app.</summary>
 public interface ISetupActions
@@ -80,7 +85,7 @@ public sealed class SetupScreen
         {
             var page = _page();
             _selected = Math.Max(0, Math.Min(_selected, page.Rows.Length - 1));
-            return new SetupPage(page.Title, page.Text, page.Code, page.Scan, page.Field, [.. page.Rows.Select(r => r.Row)], _selected);
+            return new SetupPage(page.Title, page.Text, page.LogIn, page.Field, [.. page.Rows.Select(r => r.Row)], _selected);
         }
     }
 
@@ -247,12 +252,8 @@ public sealed class SetupScreen
             var pairing = await _actions.StartPairingAsync(address, mayAcknowledge, stop.Token).ConfigureAwait(false);
             var code = pairing.Code;
             Show(() => Go(() => new Page(
-                "Approve this TV",
-                code.ToScan is null
-                    ? $"On your phone or computer, open {code.Address} and enter this code:"
-                    : $"Scan the square with your phone's camera. Or open {code.Address} and enter this code:",
-                [(new SetupRow("Cancel"), GoHome)])
-            { Code = code.Code, Scan = code.ToScan, Back = GoHome }));
+                code.ToScan is null ? "Log in on your phone or computer" : "Scan to log in", null, [])
+            { LogIn = new SetupLogIn(code.ToScan, code.Address, code.Code), Back = GoHome }));
 
             var (outcome, link) = await _actions.WaitForPairingAsync(pairing, stop.Token).ConfigureAwait(false);
             Show(() =>
@@ -302,8 +303,7 @@ public sealed class SetupScreen
 
     private sealed record Page(string Title, string? Text, (SetupRow Row, Action Choose)[] Rows)
     {
-        public string? Code { get; init; }
-        public string? Scan { get; init; }
+        public SetupLogIn? LogIn { get; init; }
         public string? Field { get; init; }
         public Action<string>? Entered { get; init; }
         public Action? Back { get; init; }

@@ -45,7 +45,7 @@ internal sealed class SetupWindow
         if (!_open)
             return;
         var page = _setup.View;
-        var shown = $"{page.Title}\n{page.Text}\n{page.Code}\n{page.Scan}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
         if (shown == _shown)
             return;
         Rebuild(page);
@@ -84,19 +84,16 @@ internal sealed class SetupWindow
             old.Dispose();
         }
 
+        if (page.LogIn is { } logIn)
+        {
+            AddLogIn(page.Title, logIn);
+            return;
+        }
+
         _content.Add(Look.Line(page.Title, 160, 110, 1600, 100, 76, Look.Text, bold: true));
         if (page.Text is { } text)
             _content.Add(Look.Words(text, 160, 230, 1500, 110, 38, Look.Muted));
         var y = 380;
-        if (page.Code is { } code)
-        {
-            _content.Add(Look.Line(code, 160, y, 1600, 170, 130, Look.Text, bold: true));
-            y += 220;
-        }
-
-        if (page.Scan is { } scan)
-            _content.Add(Square(scan));
-
         if (page.Field is { } start)
         {
             var frame = Look.Box(160, y, 1100, 100, Look.Row, 20);
@@ -122,12 +119,30 @@ internal sealed class SetupWindow
             _content.Add(Row(page.Rows[i], y, i == page.Selected));
     }
 
-    /// <summary>The QR code, right of the rows. Its squares are whole pixels, so that their edges stay sharp.</summary>
-    private static View Square(string text)
+    private void AddLogIn(string title, SetupLogIn logIn)
+    {
+        void Centered(string text, int y, int height, int pixels, Color color, bool bold = false) =>
+            _content.Add(Look.Line(text, 80, y, 1760, height, pixels, color, bold, centered: true));
+
+        Centered(title, 50, 90, 64, Look.Text, bold: true);
+        if (logIn.Scan is { } scan)
+            _content.Add(Square(scan, 170));
+        var y = logIn.Scan is null ? 300 : 690;
+        Centered(logIn.Scan is null ? "Visit" : "Or visit", y, 50, 34, Look.Text);
+        // A long address gets smaller letters: one that is cut off is of no use.
+        Centered(logIn.Address, y + 54, 60, Math.Max(20, Math.Min(44, 2800 / logIn.Address.Length)), Look.Text, bold: true);
+        Centered("and enter code", y + 120, 50, 34, Look.Text);
+        Centered(logIn.Code, y + 174, 120, 96, Look.Text, bold: true);
+        Centered("Press Back to cancel.", 1000, 44, 28, Look.Muted);
+    }
+
+    /// <summary>The QR code, in the middle. Its squares are whole pixels, so that their edges stay sharp.</summary>
+    private static View Square(string text, int top)
     {
         var code = QrCode.Of(text);
-        var square = 480 / code.Side;
-        var view = Look.Box(1320, 380, code.Side * square, code.Side * square, Color.White);
+        var square = 500 / code.Side;
+        var side = code.Side * square;
+        var view = Look.Box((1920 - side) / 2, top, side, side, Color.White, 16);
         foreach (var (x, y, width) in code.Bars)
             view.Add(Look.Box(x * square, y * square, width * square, square, Color.Black));
         return view;

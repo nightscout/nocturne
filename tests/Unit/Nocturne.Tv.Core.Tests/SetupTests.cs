@@ -127,9 +127,9 @@ public class SetupTests : IDisposable
         Choose("Connect to Nocturne");
         _setup.Enter(typed);
         Choose("No, only hide alerts here");
-        RunUntil("Approve this TV");
-        _setup.View.Code.Should().Be("ABCD-EFGH");
-        _setup.View.Scan.Should().Be("https://alex.example.test/device");
+        RunUntil("Scan to log in");
+        _setup.View.LogIn!.Code.Should().Be("ABCD-EFGH");
+        _setup.View.LogIn.Scan.Should().Be("https://alex.example.test/device");
         _actions.Linked.Should().BeEmpty("nobody approved it yet");
 
         _actions.Approved.SetResult();
@@ -149,7 +149,7 @@ public class SetupTests : IDisposable
         _setup.View.Rows[_setup.View.Selected].Label.Should().Be("No, only hide alerts here");
 
         Choose("Yes, allow it");
-        RunUntil("Approve this TV");
+        RunUntil("Scan to log in");
 
         _actions.AskedToAcknowledge.Should().BeTrue();
     }
@@ -252,7 +252,7 @@ public class SetupTests : IDisposable
         Choose("Connect to Nocturne");
         _setup.Enter("alex.example.test");
         Choose("No, only hide alerts here");
-        RunUntil("Approve this TV");
+        RunUntil("Scan to log in");
 
         _setup.Press(RemoteKey.Back).Should().BeTrue();
         _actions.Approved.SetResult();
@@ -271,7 +271,7 @@ public class SetupTests : IDisposable
         Choose("Connect to Nocturne");
         _setup.Enter("alex.example.test");
         Choose("No, only hide alerts here");
-        RunUntil("Approve this TV");
+        RunUntil("Scan to log in");
 
         _setup.Press(RemoteKey.Back);
         _actions.Approved.SetResult();
@@ -332,7 +332,7 @@ public class SetupTests : IDisposable
         Choose("Connect to Nocturne");
         _setup.Enter("alex.example.test");
         Choose("Yes, allow it");
-        RunUntil("Approve this TV");
+        RunUntil("Scan to log in");
         _actions.Approved.SetResult();
         RunUntil("Connected");
 
