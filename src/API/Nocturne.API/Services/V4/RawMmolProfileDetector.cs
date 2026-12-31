@@ -19,11 +19,15 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
-/// <summary>What a person typed in place of the values of a listed schedule; the one its kind does not have is null.</summary>
+/// <summary>
+/// What a person typed in place of the values of a listed schedule; the one its kind does not have is null.
+/// <paramref name="OthersAreRight"/> says that a sensitivity they left as it was is mg/dL. No target in doubt is.
+/// </summary>
 public sealed record RawMmolCorrection(
     string GlucoseUnits,
     IReadOnlyList<TherapyEntryInput>? Sensitivity,
-    IReadOnlyList<TargetEntryInput>? TargetRange);
+    IReadOnlyList<TargetEntryInput>? TargetRange,
+    bool OthersAreRight);
 
 /// <summary>
 /// Finds the target and sensitivity schedules in force now that can hold mmol/L values, which every reader takes as
@@ -108,7 +112,7 @@ internal sealed class RawMmolProfileDetector(
                     var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
                     schedule.Entries = ScheduleInput.CorrectedTargets(correction!.TargetRange, shown, correction.GlucoseUnits);
                     if (InBand(schedule))
-                        throw StillInDoubt();
+                        throw new InputRefusedException("Some targets still look like mmol/L. Correct each time block.");
                 }, correction, ct)
             : await WriteAsync<SensitivityScheduleEntity, SensitivitySchedule, ScheduleEntry>(
                 listed, "sensitivity_schedules", SensitivityScheduleMapper.ToDomainModel, SensitivityScheduleMapper.UpdateEntity,
@@ -117,8 +121,9 @@ internal sealed class RawMmolProfileDetector(
                 {
                     var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
                     schedule.Entries = ScheduleInput.CorrectedSensitivity(correction!.Sensitivity, shown, correction.GlucoseUnits);
-                    if (schedule.Entries.Any(e => MmolTherapyBand.Holds(e.Value) && IsAsShown(e, shown, correction.GlucoseUnits)))
-                        throw StillInDoubt();
+                    if (!correction.OthersAreRight && schedule.Entries.Any(e => MmolTherapyBand.Holds(e.Value) && IsAsShown(e, shown, correction.GlucoseUnits)))
+                        throw new InputRefusedException(
+                            "Some values still look like mmol/L. Correct each time block, or say that the values you did not change are right.");
                 }, correction, ct);
         if (changes is not null)
             await changes.PublishAsync(new RecordsChanged([written]), CancellationToken.None);
@@ -167,9 +172,6 @@ internal sealed class RawMmolProfileDetector(
 
     private static ConflictRefusedException Changed() =>
         new("These settings changed after they were shown. Check them again.");
-
-    private static InputRefusedException StillInDoubt() =>
-        new("Some values still look like mmol/L. Correct each time block. If all values are right, cancel and say that they are right.");
 
     /// <summary>
     /// Whether a typed block holds what was shown for its time, so nobody corrected it. A correction of only some blocks

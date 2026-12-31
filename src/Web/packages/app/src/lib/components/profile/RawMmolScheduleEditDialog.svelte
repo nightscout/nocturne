@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import ScheduleEditor from "#lib/components/schedule/ScheduleEditor.svelte";
@@ -23,6 +25,7 @@
     save: (values: {
       sensitivity?: TherapyEntryInput[];
       targetRange?: TargetEntryInput[];
+      othersAreRight?: boolean;
     }) => Promise<void>;
     onCloseAutoFocus?: (event: Event) => void;
     open?: boolean;
@@ -37,8 +40,17 @@
     open = $bindable(false),
   }: Props = $props();
 
+  let othersAreRight = $state(false);
+
   const isTarget = $derived(item.kind === RawMmolScheduleKind.TargetRange);
 </script>
+
+{#snippet unchangedValues()}
+  <Label class="items-start font-normal">
+    <Checkbox bind:checked={othersAreRight} />
+    The values that I did not change are right
+  </Label>
+{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content {onCloseAutoFocus} class="max-h-dvh overflow-y-auto sm:max-w-2xl">
@@ -74,9 +86,13 @@
         save(
           isTarget
             ? { targetRange: typed.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })) }
-            : { sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })) }
+            : {
+                sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })),
+                othersAreRight,
+              }
         )
       }
+      note={isTarget ? undefined : unchangedValues}
       cancel={() => (open = false)}
       saveErrorMessage="We could not save the new values."
     />

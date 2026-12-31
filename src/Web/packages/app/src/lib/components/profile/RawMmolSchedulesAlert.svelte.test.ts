@@ -218,9 +218,52 @@ describe("RawMmolSchedulesAlert", () => {
             revision: "r2",
             glucoseUnits: "mmol",
             sensitivity: [{ time: "00:00", value: 12 }],
+            othersAreRight: false,
           },
         },
       ]);
+  });
+
+  it("asks whether the sensitivities that were not changed are right, but never about targets", async () => {
+    await render(RawMmolSchedulesAlert, {});
+    const unchanged = page.getByRole("checkbox", {
+      name: "The values that I did not change are right",
+    });
+    await button("Correct the values", "Weekday: Target range").click();
+    await overlayFocused();
+    await expect.element(unchanged).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await button("Correct the values", "Weekday: Insulin sensitivity (ISF)").click();
+    await overlayFocused();
+    await unchanged.click();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .poll(() => server.answers)
+      .toEqual([
+        expect.objectContaining({
+          id: isf.id,
+          request: expect.objectContaining({ othersAreRight: true }),
+        }),
+      ]);
+  });
+
+  it("keeps what was typed when the server refuses it", async () => {
+    await render(RawMmolSchedulesAlert, {});
+    await button("Correct the values", "Weekday: Target range").click();
+    await overlayFocused();
+    await type("Low from 00:00", "5.9");
+    server.refuse = Object.assign(new Error("refused"), {
+      status: 400,
+      body: { message: "Some targets still look like mmol/L. Correct each time block." },
+    });
+
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect.element(page.getByText(/Some targets still look like mmol/)).toBeVisible();
+    await expect.element(field("Low from 00:00")).toHaveValue(5.9);
   });
 
   it("warns about a value typed in the other unit", async () => {

@@ -150,6 +150,39 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task ASensitivityLeftAsItWas_IsSaved_WhenThePersonSaysThatItIsRight()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "110-110", "3.5 12"));
+        var item = (await ItemsAsync()).Single();
+
+        (await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
+        {
+            revision = (string)item["revision"]!,
+            glucoseUnits = "mg/dl",
+            sensitivity = new[] { new { time = "00:00", value = 16 }, new { time = "06:00", value = 12 } },
+            othersAreRight = true,
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await ListedAsync()).Should().BeEmpty();
+        (await StoredAsync()).Should().EndWith("Day sensitivity 16 12");
+    }
+
+    [Fact]
+    public async Task ATargetLeftInDoubt_IsRefused_WhateverThePersonSays()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "50"));
+        var item = (await ItemsAsync()).Single();
+
+        (await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
+        {
+            revision = (string)item["revision"]!,
+            glucoseUnits = "mg/dl",
+            targetRange = new[] { new { time = "00:00", low = 6.1, high = 6.1 } },
+            othersAreRight = true,
+        })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ABlockThatIsStoredWithALaterStart_KeepsItsValue_WhenItIsNotTouched()
     {
         await SyncAsync("a", 5, Mgdl, ("Day", "100-100 6.1-6.1", "50"));

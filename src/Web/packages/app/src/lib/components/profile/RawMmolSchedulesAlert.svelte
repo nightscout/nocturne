@@ -95,9 +95,9 @@
   }
 
   async function correct(
-    values: Pick<
+    values: Omit<
       Parameters<typeof correctRawMmolSchedule>[0]["request"],
-      "sensitivity" | "targetRange"
+      "revision" | "glucoseUnits"
     >
   ) {
     const { id, revision } = editing?.item ?? {};
@@ -110,7 +110,10 @@
     editOpen = false;
   }
 
-  /** The button that opened the dialog goes away with its answered line, so the focus goes to the notice. */
+  /**
+   * The button that opened the dialog goes away with its answered line, so the focus goes to the
+   * notice.
+   */
   function focusAfterDialog(event: Event) {
     if (!corrected) return;
     event.preventDefault();

@@ -500,7 +500,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         Guid id, [FromBody] CorrectRawMmolRequest request, CancellationToken ct = default)
     {
         await _rawMmol.AnswerAsync(
-            id, request.Revision, new RawMmolCorrection(request.GlucoseUnits, request.Sensitivity, request.TargetRange), ct);
+            id, request.Revision, new RawMmolCorrection(request.GlucoseUnits, request.Sensitivity, request.TargetRange, request.OthersAreRight), ct);
         return NoContent();
     }
 
@@ -1200,7 +1200,7 @@ public record ConfirmRawMmolRequest
     public string Revision { get; init; } = "";
 }
 
-/// <summary>The right values of a schedule: its sensitivities or its targets.</summary>
+/// <summary>The right values of a schedule: all of its sensitivities or all of its targets.</summary>
 public record CorrectRawMmolRequest
 {
     /// <summary>The revision of the values that were shown.</summary>
@@ -1215,6 +1215,11 @@ public record CorrectRawMmolRequest
     public List<TherapyEntryInput>? Sensitivity { get; init; }
 
     public List<TargetEntryInput>? TargetRange { get; init; }
+
+    /// <summary>
+    /// Whether the sensitivities left as they were are right. Without it a correction that leaves one in doubt is a 400.
+    /// </summary>
+    public bool OthersAreRight { get; init; }
 }
 
 /// <summary>A change of a hand-entered profile. A value left out stays as it is.</summary>
