@@ -556,8 +556,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.CarbIntake>(hasNutrition && PartsApartScope.Of(treatment.Id)?.Carbs is not null);
         }
 
-        // A dose with nutrition produces both records regardless of its event type.
-        if (hasInsulin && hasNutrition)
+        // A dose with nutrition produces both records regardless of its event type. The carbs a calculation apart was
+        // given are already stored with the dose it was sent with, and an insulin added to it brings no more of them.
+        var givenApart = PartsApartScope.Of(treatment.Id) is { Carbs: null, Calculation: { } calculation }
+            && Writes<V4Models.BolusCalculation>() && calculation.CarbInput == treatment.Carbs;
+        if (hasInsulin && hasNutrition && !givenApart)
         {
             Write<V4Models.Bolus>();
             Write<V4Models.CarbIntake>();
@@ -703,7 +706,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Points each upload of <paramref name="plans"/> that names deleted carbs, or a deleted calculation, by the id of
-    /// their record at that id, when they hold the legacy id of a bolus that is still stored, or none. The client knows
+    /// their record at that id, when they hold the legacy id of a bolus, or a calculation that of any dose, that is still stored, or none. The client knows
     /// only that part by it, as with live ones (<see cref="PartsApartScope"/>). Under the legacy id, or one its whole group
     /// is given, the upload would drop the bolus. A part a person deleted stays deleted.
     /// </summary>
@@ -726,17 +729,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return;
 
         string[] keys = [.. named.Select(n => n.Key).OfType<string>().Distinct(StringComparer.Ordinal)];
-        var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct);
-        named.RemoveAll(n => n.Key is { } key && (!held.Contains(key) || deletedByUser.Contains(key)));
+        var boluses = Live(await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct));
+        var heldCarbs = await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct);
+        var doses = boluses.Union(Live(heldCarbs)).ToHashSet(StringComparer.Ordinal);
+        named.RemoveAll(n => n.Key is { } key && !doses.Contains(key));
         var ranges = LegacyWireIdLookups.OwnIdRanges([.. named.Select(n => n.Name)]);
         if (ranges.Count == 0)
             return;
 
         await using var db = await _contexts.CreateAsync(ct);
-        await LeaveAsync(db.CarbIntakes, (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
-        await LeaveAsync(db.BolusCalculations, (await _repositories.BolusCalculations.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
+        await LeaveAsync(db.CarbIntakes, boluses, heldCarbs.DeletedByUser);
+        await LeaveAsync(db.BolusCalculations, doses, (await _repositories.BolusCalculations.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
 
-        async Task LeaveAsync<TEntity>(IQueryable<TEntity> parts, IReadOnlySet<string> stayDeleted)
+        static HashSet<string> Live(HeldLegacyIds held) => held.Held.Except(held.DeletedByUser).ToHashSet(StringComparer.Ordinal);
+
+        async Task LeaveAsync<TEntity>(IQueryable<TEntity> parts, IReadOnlySet<string> sentWith, IReadOnlySet<string> stayDeleted)
             where TEntity : class, ILegacyIdentified, ISoftDeletable, ITenantScoped
         {
             foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
@@ -750,7 +757,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 {
                     var id = MongoObjectId.FromGuid(row.Id);
                     var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
-                    foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
+                    foreach (var (treatment, _, name) in named.Where(n =>
+                        n.Key == row.LegacyId && (n.Key is null || sentWith.Contains(n.Key)) && names.Contains(n.Name)))
                     {
                         plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
                         if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
@@ -3431,7 +3439,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var extended = await ExtendedPartsThatGoAsync(legacyIds, ct);
         var parts = extended.Select(ExtendedPartScope.Of).OfType<V4Models.TempBasal>().DistinctBy(p => p.Id)
             .Select(p => new StoredTreatmentRow(typeof(V4Models.TempBasal), p.Id))
-            .Concat(legacyIds.Select(id => PartsApartScope.Of(id)?.Calculation).OfType<V4Models.BolusCalculation>()
+            .Concat(legacyIds.Select(id => PartsApartScope.Of(id)?.OwnCalculation).OfType<V4Models.BolusCalculation>()
                 .Select(c => new StoredTreatmentRow(typeof(V4Models.BolusCalculation), c.Id)));
         using (asWriter ? null : SystemAttributedBatchWrites(_auditContext))
         {
@@ -3483,7 +3491,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary><see cref="DeleteExtendedPartsAsync"/> for the calculation each of <paramref name="ids"/> names apart (<see cref="PartsApartScope"/>).</summary>
     private Task DeleteCalculationsApartAsync(IEnumerable<string?> ids, WriteOrigin origin) =>
         DeletePartsAsync(
-            ids.Select(id => PartsApartScope.Of(id)?.Calculation?.Id), id => _repositories.BolusCalculations.DeleteAsync(id, origin, CancellationToken.None));
+            ids.Select(id => PartsApartScope.Of(id)?.OwnCalculation?.Id), id => _repositories.BolusCalculations.DeleteAsync(id, origin, CancellationToken.None));
 
     private static async Task DeletePartsAsync(IEnumerable<Guid?> parts, Func<Guid, Task> delete)
     {
@@ -5540,7 +5548,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var carbsAreUnread = treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
             var held = apart?.Calculation ?? StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
             if (apart?.Calculation is { } own)
+            {
                 calculation.LegacyId = own.LegacyId;
+                if (edit)
+                    SetKey(calculation, KeyHeldBy(own));
+            }
             if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
                 calculation.CarbInput = held?.CarbInput;
             // Those of a calculation named apart that did not change are still stored with its dose.

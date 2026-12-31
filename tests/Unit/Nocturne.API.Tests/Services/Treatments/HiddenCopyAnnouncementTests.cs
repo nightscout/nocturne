@@ -1196,6 +1196,79 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await db.Boluses.AsNoTracking().CountAsync(), await db.BolusCalculations.AsNoTracking().CountAsync()).Should().Be((2, 1));
     }
 
+    /// <summary>The carbs and the calculation are served as one wizard entry, which holds no insulin.</summary>
+    [Fact]
+    public async Task Carbs_and_a_calculation_beside_their_hidden_bolus_are_sent_again_as_served_and_count_once()
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var wizard = Dose("Bolus Wizard", Relay);
+        wizard.BloodGlucoseInput = 180;
+        await UploadAsync(wizard);
+        await ReloadAsync();
+        var served = (await ServedAsync()).Single(t => t.Carbs is not null);
+        (served.EventType, served.Insulin).Should().Be(("Bolus Wizard", null));
+        var sent = Dose("Bolus Wizard", Relay);
+        sent.Insulin = null;
+
+        await UploadAsync(Resent(sent, MongoObjectId.FromGuid(Guid.Parse(served.Id!))));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+        await using var db = await _contexts.CreateAsync();
+        (await db.Boluses.AsNoTracking().CountAsync(), await db.BolusCalculations.AsNoTracking().CountAsync()).Should().Be((2, 1));
+    }
+
+    /// <summary>Upstream holds the upload as one document, whose insulin the calculation alone does not name.</summary>
+    [Theory]
+    [InlineData("edit", true)]
+    [InlineData("edit", false)]
+    [InlineData("send again", true)]
+    [InlineData("send again", false)]
+    [InlineData("patch", true)]
+    [InlineData("patch", false)]
+    [InlineData("take back", false)]
+    [InlineData("send invalid", false)]
+    [InlineData("delete", false)]
+    public async Task A_write_of_a_calculation_apart_from_its_dose_keeps_the_dose_upstream(string write, bool withCarbs)
+    {
+        var upload = Dose("Bolus Wizard", Relay);
+        upload.Carbs = withCarbs ? 24 : null;
+        upload.BloodGlucoseInput = 180;
+        var key = upload.Id!;
+        await UploadAsync(upload);
+        Guid group = Guid.CreateVersion7(), row;
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.CorrelationId, group));
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.CorrelationId, group));
+            db.ChangeTracker.Clear();
+            row = await db.BolusCalculations.Select(c => c.Id).SingleAsync();
+        }
+
+        await ReloadAsync();
+        _documents.Clear();
+        _writeBack.Clear();
+        var id = MongoObjectId.FromGuid(row);
+        var sent = Dose("Bolus Wizard", Relay);
+        (sent.Id, sent.Insulin, sent.Carbs, sent.BloodGlucoseInput) = (id, null, withCarbs ? 24 : null, 190);
+
+        switch (write)
+        {
+            case "edit": await Service.UpdateTreatmentAsync(id, sent); break;
+            case "send again": await UploadAsync(sent); break;
+            case "patch": await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { bloodGlucoseInput = 190 })); break;
+            case "take back": await Service.UpdateTreatmentAsync(id, Invalid(sent, id)); break;
+            case "send invalid": await Service.CreateTreatmentsAsync([Invalid(sent, id)]); break;
+            default: await Service.DeleteTreatmentAsync(id); break;
+        }
+
+        _documents.Where(d => d.LegacyId == key).Should().OnlyContain(d => d.Insulin == 2.35 && d.Carbs == upload.Carbs);
+        if (write is "edit" or "send again" or "patch")
+            _documents.Should().Contain(d => d.LegacyId == key && d.EventType == "Bolus Wizard" && d.BloodGlucoseInput == 190);
+        await using var after = await _contexts.CreateAsync();
+        (await after.Boluses.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
     /// <summary>
     /// A meal entered in Nocturne has no legacy id, and its first edit stores it under the id of its row. That id is still
     /// the one lists give, so the second write is told from an upload too.

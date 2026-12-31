@@ -187,6 +187,61 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         (await StoredAsync()).Should().BeEquivalentTo(before);
     }
 
+    /// <summary>
+    /// Insulin added to the calculation is a dose of its own, as insulin added to carbs apart is. The carbs the
+    /// calculation was given are those of the meal, and count once.
+    /// </summary>
+    [Theory]
+    [InlineData("v1 post")]
+    [InlineData("v1 put")]
+    [InlineData("v3 post")]
+    [InlineData("v3 patch")]
+    public async Task Insulin_added_to_a_calculation_apart_stands_beside_the_dose_and_goes_without_it(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        var id = calculation["_id"]!.GetValue<string>();
+        calculation["insulin"] = 2;
+
+        foreach (var insulin in new[] { 2, 3 })
+        {
+            calculation["insulin"] = insulin;
+            if (way == "v3 patch")
+                (await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new JsonObject { ["insulin"] = insulin })).IsSuccessStatusCode.Should().BeTrue();
+            else
+                await SendAsync(way, calculation);
+
+            var added = await StoredAsync();
+            added.Boluses.Select(b => b.Amount).Should().BeEquivalentTo([1.0, insulin]);
+            added.Carbs.Should().Equal(before.Carbs);
+            added.Calculations.Select(c => c.Id).Should().Equal(before.Calculations.Select(c => c.Id));
+        }
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).IsSuccessStatusCode.Should().BeTrue();
+
+        var after = await StoredAsync();
+        after.Boluses.Should().Equal(before.Boluses);
+        after.Carbs.Should().Equal(before.Carbs);
+        after.Calculations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_calculation_whose_dose_a_person_deleted_keeps_its_note_with_it()
+    {
+        var upload = Upload(insulin: 1, carbs: null);
+        upload["notes"] = "before";
+        await SendAsync("v1 post", upload);
+        await AuthenticatedClient.DeleteAsync($"/api/v4/insulin/boluses/{(await StoredAsync()).Boluses.Single().Id}");
+        var calculation = (await ServedAsync()).Should().ContainSingle().Subject.DeepClone().AsObject();
+        calculation["notes"] = "after";
+
+        await SendAsync("v1 put", calculation);
+        (await ServedAsync()).Should().ContainSingle().Which["notes"]!.GetValue<string>().Should().Be("after");
+
+        await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{calculation["_id"]}");
+        (await ServedAsync()).Should().BeEmpty();
+    }
+
     /// <summary>An app limited to the last 24 hours does not read the calculation it sends again.</summary>
     [Theory]
     [InlineData("v1 post", 10.0, true)]
@@ -328,7 +383,8 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
     {
         client ??= AuthenticatedClient;
         var sent = treatment.DeepClone().AsObject();
-        sent.Remove("identifier");
+        foreach (var name in new[] { "identifier", "srvCreated", "srvModified" })
+            sent.Remove(name);
         if (way == "v3 post")
         {
             if (sent["_id"] is { } id)

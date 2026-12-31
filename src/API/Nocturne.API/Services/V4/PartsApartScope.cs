@@ -6,8 +6,17 @@ namespace Nocturne.API.Services.V4;
 /// The stored parts of an upload that a client holds apart from its dose: carbs without their bolus, a calculation
 /// without its bolus and carbs, or carbs with their calculation.
 /// </summary>
-internal sealed record PartsApart(CarbIntake? Carbs, BolusCalculation? Calculation)
+/// <param name="Carbs">The carbs, or none for a calculation alone.</param>
+/// <param name="Calculation">The calculation served with the carbs, or alone. A write that has one writes it over this row.</param>
+/// <param name="BolusHidden">
+/// Whether the bolus is in the group of the parts, where reads show another source's copy of it. The calculation is then
+/// that bolus's, and stays when the carbs go.
+/// </param>
+internal sealed record PartsApart(CarbIntake? Carbs, BolusCalculation? Calculation, bool BolusHidden = false)
 {
+    /// <summary>The calculation that a delete of the parts, or a write without one, takes with it.</summary>
+    public BolusCalculation? OwnCalculation => BolusHidden ? null : Calculation;
+
     /// <summary>The row the client names the parts by.</summary>
     public Guid Id => Carbs?.Id ?? Calculation!.Id;
 

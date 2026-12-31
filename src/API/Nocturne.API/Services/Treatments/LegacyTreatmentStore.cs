@@ -875,13 +875,13 @@ internal sealed class LegacyTreatmentStore(
     /// does not name, with that bolus, or none (<see cref="PartsApartScope"/>). They were sent with it as one
     /// document, and are served apart from it since, or are the copy shown for the carbs the client sent. The id of a
     /// calculation served with such carbs names them, and that of one served with no dose names it alone. A dose the
-    /// client sent with the carbs is stored under the id of their record, which then finds that dose first.
+    /// client sent with either is stored under the id of their record, which then finds that dose first.
     /// </summary>
     /// <param name="stored">What the id names.</param>
     /// <param name="together">The records served as one treatment with it.</param>
     /// <param name="withInsulin">
     /// Whether the document written holds insulin. One for carbs that another bolus was given with is their own document
-    /// again, whose dose it replaces, and one for a calculation is the whole upload again.
+    /// again, whose dose it replaces.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     private async Task<(PartsApart Parts, Guid? Bolus)?> ApartAsync(
@@ -890,10 +890,13 @@ internal sealed class LegacyTreatmentStore(
         var id = LegacyIdCase.Stored(stored.Id);
         if (stored.Record is BolusCalculation alone && together.All(r => r.Record is not (Bolus or CarbIntake)))
         {
-            return !withInsulin && alone.LegacyId is { Length: > 0 } shared && shared != id && await HoldsDoseAsync(shared, ct)
+            return alone.LegacyId is { Length: > 0 } shared && shared != id && await HoldsDoseAsync(shared, ct)
                 ? (new PartsApart(null, alone), null)
                 : null;
         }
+
+        if (stored.Record is Bolus dose && await CalculationOfDoseAsync(dose, id, together, ct) is { } given)
+            return (new PartsApart(null, given), null);
 
         var carbs = stored.Record switch
         {
@@ -909,18 +912,36 @@ internal sealed class LegacyTreatmentStore(
             return null;
 
         // The group's boluses are read past the caller's history clamp, which may hide the one they were sent with.
-        Guid? holder = carbs.CorrelationId is { } group
+        Guid? hidden = carbs.CorrelationId is { } group
             ? (await _repositories.Boluses.GetGroupBolusesAsync([group], ct)).FirstOrDefault(b => b.LegacyId == key)?.Id
             : null;
-        holder ??= (await _repositories.Boluses.GetByLegacyIdAsync(key, ct))?.Id;
+        var holder = hidden ?? (await _repositories.Boluses.GetByLegacyIdAsync(key, ct))?.Id;
         var calculation = together.Select(r => r.Record).OfType<BolusCalculation>().FirstOrDefault(c => c.LegacyId == key);
-        return holder is { } found ? (new PartsApart(carbs, calculation), found) : null;
+        return holder is { } found ? (new PartsApart(carbs, calculation, BolusHidden: hidden is not null), found) : null;
     }
 
-    /// <summary>Whether a bolus or carbs hold <paramref name="legacyId"/>, also one the caller's history clamp hides.</summary>
+    /// <summary>
+    /// The calculation apart that <paramref name="dose"/> was given to by a write of its id: the bolus is stored under
+    /// the id of the calculation's record, which holds the legacy id of the dose it was sent with.
+    /// </summary>
+    private async Task<BolusCalculation?> CalculationOfDoseAsync(
+        Bolus dose, string? id, IReadOnlyList<StoredRecord> together, CancellationToken ct)
+    {
+        var calculation = together.Select(r => r.Record).OfType<BolusCalculation>()
+            .FirstOrDefault(c => MongoObjectId.FromGuid(c.Id) == dose.LegacyId);
+        // The records served with a dose are not read when the id is the one it is stored under.
+        if (calculation is null && dose.LegacyId == id && MongoObjectId.IsGuidPrefixShaped(id)
+            && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
+            calculation = await _repositories.BolusCalculations.GetByGuidRangeAsync(low, high, ct);
+        return calculation?.LegacyId is { Length: > 0 } key && key != dose.LegacyId ? calculation : null;
+    }
+
+    /// <summary>Whether a stored bolus or carbs hold <paramref name="legacyId"/>, also one the caller's history clamp hides.</summary>
     private async Task<bool> HoldsDoseAsync(string legacyId, CancellationToken ct) =>
-        (await _repositories.Boluses.GetHeldLegacyIdsAsync([legacyId], ct)).Held.Count > 0
-        || (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync([legacyId], ct)).Held.Count > 0;
+        IsLive(await _repositories.Boluses.GetHeldLegacyIdsAsync([legacyId], ct))
+        || IsLive(await _repositories.CarbIntakes.GetHeldLegacyIdsAsync([legacyId], ct));
+
+    private static bool IsLive(HeldLegacyIds held) => held.Held.Except(held.DeletedByUser).Any();
 
     /// <summary>
     /// The records of <paramref name="named"/>, served as one treatment, that hold the legacy id of a bolus not among
@@ -1056,7 +1077,11 @@ internal sealed class LegacyTreatmentStore(
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
     internal async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
     {
-        if (written is not { Insulin: null, Carbs: not null, RecordId: { } row, LegacyId: { Length: > 0 } key })
+        if (written is not { Insulin: null, RecordId: { } row, LegacyId: { Length: > 0 } key })
+            return new UpstreamDocument(written);
+        // The insulin is in the document of a calculation apart from its dose, though the calculation is served without it.
+        var isCalculation = written.EventType == TreatmentTypes.BolusWizard && await _repositories.BolusCalculations.GetByIdAsync(row, ct) is not null;
+        if (written.Carbs is null && !isCalculation)
             return new UpstreamDocument(written);
         if (await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
         {
@@ -1065,6 +1090,13 @@ internal sealed class LegacyTreatmentStore(
         }
 
         var meal = await ProjectAsync(bolus, ct);
+        if (isCalculation && meal is not null)
+        {
+            var upload = meal.ShallowCopy();
+            AddBeside(upload, written);
+            return new UpstreamDocument(upload);
+        }
+
         if (meal is { Carbs: not null } || await _repositories.CarbIntakes.GetByIdAsync(row, ct) is not { } carbs)
             return new UpstreamDocument(meal ?? written);
         var correlated = await CorrelatedAsync([bolus.CorrelationId, carbs.CorrelationId], ct);
@@ -1593,8 +1625,8 @@ internal sealed class LegacyTreatmentStore(
                     await DeleteOneAsync(served, ct);
                 if (apart.Carbs is not null)
                     await LegacyTreatmentTables.KeyedTableOf<CarbIntake>().Records.DeleteAsync(Store._repositories, apart.Carbs, ct);
-                if (apart.Calculation is not null)
-                    await LegacyTreatmentTables.KeyedTableOf<BolusCalculation>().Records.DeleteAsync(Store._repositories, apart.Calculation, ct);
+                if (apart.OwnCalculation is { } calculation)
+                    await LegacyTreatmentTables.KeyedTableOf<BolusCalculation>().Records.DeleteAsync(Store._repositories, calculation, ct);
                 if (Record is CarbIntake)
                 {
                     foreach (var extended in ExtendedWith(this, together))

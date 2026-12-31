@@ -370,11 +370,20 @@ internal class TreatmentService : ITreatmentService
         await using var job = TenantJobScope.Open(
             _services!, _services!.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
         return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>()) is { LegacyId: { Length: > 0 } key } found
-            && !EffectiveProfileSwitch.IsAnySwitch(found)
-            && (found.Insulin is not null || !(TreatmentFallbackKey.HoldsFood(found) || found.EventType == TreatmentTypes.BolusWizard)
-                || await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is null)
+            && !EffectiveProfileSwitch.IsAnySwitch(found) && (found.Insulin is not null || !await SharesItsIdAsync(found, key))
             ? found
             : null;
+
+        async Task<bool> SharesItsIdAsync(Treatment part, string key)
+        {
+            var isCalculation = part.EventType == TreatmentTypes.BolusWizard;
+            if ((isCalculation || TreatmentFallbackKey.HoldsFood(part))
+                && await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is not null)
+                return true;
+            return isCalculation
+                && await job.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().GetByLegacyIdAsync(key, cancellationToken) is { } carbs
+                && carbs.Id != part.RecordId && carbs.Id != part.CarbsRecordId;
+        }
     }
 
     private bool CanBeHidden(long earliest) =>
