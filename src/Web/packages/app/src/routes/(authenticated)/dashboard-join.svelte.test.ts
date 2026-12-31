@@ -56,6 +56,7 @@ import {
   glucoseChartLookback,
   predictionMinutes,
 } from "#lib/stores/appearance-store.svelte.js";
+import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import DashboardJoinHarness from "./DashboardJoinHarness.test.svelte";
 
@@ -437,6 +438,31 @@ describe("the states of the joined dashboard", () => {
     await settled();
     expect(shows()).toBe(false);
     expect(layer()!.querySelector("path")).toBeNull();
+  });
+
+  it("leaves the chart when its newest reading stays another one than the field's", async () => {
+    // As while a primary CGM is the current one, and another sensor reads later.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await dashboard();
+      for (let i = 0; i < 60 && !shows(); i++) await painted();
+      onTheReading();
+      const { mills } = store.entries[0]!;
+      store.heldReading = {
+        type: "sgv",
+        mills: mills! - 9 * MINUTE,
+        sgv: 109,
+        served: { status: GlucoseStatus.InRange, delta: 1 },
+        heldUntil: store.now + 60 * MINUTE,
+      } as never;
+      await settled();
+      expect(shows()).toBe(true);
+      vi.advanceTimersByTime(PAIR_HOLD_MS);
+      for (let i = 0; i < 60 && shows(); i++) await painted();
+      expect(shows()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("speaks a new reading in one place", async () => {
