@@ -8,9 +8,10 @@
     isZoomed: boolean;
     brushXDomain: [Date, Date] | null;
     onResetZoom: () => void;
+    resetButton?: HTMLElement | null;
   }
 
-  let { isZoomed, brushXDomain, onResetZoom }: Props = $props();
+  let { isZoomed, brushXDomain, onResetZoom, resetButton = $bindable(null) }: Props = $props();
   const zone = getRecordZone();
 </script>
 
@@ -29,7 +30,7 @@
         </span>
       {/if}
     </div>
-    <Button variant="link" size="xs" onclick={onResetZoom}>
+    <Button bind:ref={resetButton} variant="link" size="xs" onclick={onResetZoom}>
       <RotateCcw size={12} />
       Reset zoom
     </Button>
