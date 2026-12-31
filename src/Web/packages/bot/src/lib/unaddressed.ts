@@ -20,7 +20,7 @@ const HIDDEN = "(destination)";
  */
 const ADDRESS_SHAPES = [
   /\b(?:discord|slack|telegram|whatsapp|resend):[^\s"',)]+/g,
-  /[^\s@/"'<>():,;]{1,64}@(?!\d+\.\d+)[^\s@/"'<>():,;]+/g,
+  /[^\s@/"'<>():,;]{1,64}@(?!\d+\.\d+\.\d+(?![\d.]))[^\s@/"'<>():,;]+/g,
   /wamid\.[^\s"',]+/g,
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|\+?\d{9,}/gi,
 ];
