@@ -55,21 +55,19 @@ public sealed class AlertFollower(
     }
 
     /// <summary>Reads the glucose of everyone. One that fails leaves the last one, which goes when it is too old.</summary>
-    public void ReadGlucose()
-    {
-        foreach (var (person, followed) in _followed.Select(f => (f.Key, f.Value)))
-            _ = ReadGlucoseAsync(person, followed.Client, followed.Stop.Token);
-    }
+    public Task ReadGlucoseAsync() =>
+        Task.WhenAll(_followed.Select(f => ReadGlucoseAsync(f.Key, f.Value.Client, f.Value.Stop.Token)));
 
     private async Task ReadGlucoseAsync(Guid person, SiteClient client, CancellationToken ct)
     {
         try
         {
+            var askedAt = clock();
             var glucose = await client.GlucoseAsync(ct).ConfigureAwait(false);
             post(() =>
             {
                 if (!ct.IsCancellationRequested)
-                    screen.UpdateGlucose(person, glucose);
+                    screen.UpdateGlucose(person, glucose, askedAt);
             });
         }
         catch (Exception)

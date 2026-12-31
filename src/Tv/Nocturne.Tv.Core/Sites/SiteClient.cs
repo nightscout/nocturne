@@ -149,16 +149,20 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     /// <summary>The glucose now, in the unit that the person who approved this TV reads, or null when there is none.</summary>
     public async Task<Glucose?> GlucoseAsync(CancellationToken ct)
     {
-        using var preferred = await SendAsync(HttpMethod.Get, "/api/v4/user/preferences", null, ct).ConfigureAwait(false);
-        preferred.EnsureSuccessStatusCode();
-        // Someone who never chose a unit sees mg/dL on the site too.
-        var mmol = (await SiteJson.ReadAsync<PreferencesAnswer>(preferred).ConfigureAwait(false)).Preferences?.GlucoseUnits == "mmol";
-
         using var answer = await SendAsync(HttpMethod.Get, "/api/v4/summary", null, ct).ConfigureAwait(false);
         answer.EnsureSuccessStatusCode();
         var summary = await SiteJson.ReadAsync<SummaryAnswer>(answer).ConfigureAwait(false);
         if (summary.Current is not { } current)
             return null;
+
+        using var known = await SendAsync(HttpMethod.Get, "/api/auth/oidc/session", null, ct).ConfigureAwait(false);
+        known.EnsureSuccessStatusCode();
+        var session = await SiteJson.ReadAsync<SessionAnswer>(known).ConfigureAwait(false);
+        // The site answers this one to anyone, so without the units of someone it does not know.
+        if (!session.IsAuthenticated)
+            throw new HttpRequestException("The site did not say which unit to use.");
+        // As the site shows it to them: the unit they chose, else the one of the site, else mg/dL.
+        var mmol = (session.Preferences?.GlucoseUnits ?? session.DefaultGlucoseUnits) == "mmol";
         var value = current.OutsideSensorRange switch
         {
             "Below" => "LOW",

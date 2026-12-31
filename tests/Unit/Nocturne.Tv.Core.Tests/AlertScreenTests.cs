@@ -39,14 +39,47 @@ public class AlertScreenTests
 
     private static IEnumerable<AlertKey> CardsOf(ScreenView view) => view.Cards.Select(c => c.Alert.Key);
 
+    private static Glucose Reading(string value) => new(value, Start, TimeSpan.FromMinutes(12));
+
+    [Fact]
+    public void After_a_pause_a_person_has_neither_contact_nor_glucose_until_the_site_says_them_again()
+    {
+        FollowedPerson Shown() => _screen.People(_now).Single();
+        _screen.Watch(displayOn: true, _now, _now);
+        _screen.Update(Alex, [], _now);
+        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), _now);
+        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: true, "6.7 mmol/L, just now"));
+        var askedBefore = _now;
+
+        // The TV slept for eight hours, for which its other clock stood still.
+        After(1);
+        _screen.Watch(displayOn: true, _now.AddHours(8), _now).Should().BeTrue();
+        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: false, null));
+        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), askedBefore);
+        Shown().Glucose.Should().BeNull("that answer can be from before");
+
+        _screen.Update(Alex, [], _now);
+        _screen.UpdateGlucose(Alex, Reading("3.4 mmol/L"), _now);
+        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: true, "3.4 mmol/L, just now"));
+    }
+
+    [Fact]
+    public void An_earlier_glucose_that_arrives_late_does_not_replace_a_newer_one()
+    {
+        _screen.UpdateGlucose(Alex, Reading("3.4 mmol/L"), Start.AddSeconds(5));
+        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), Start);
+
+        _screen.People(_now).Single().Glucose.Should().StartWith("3.4");
+    }
+
     [Fact]
     public void A_glucose_shows_its_age_and_goes_when_it_is_too_old_to_be_current()
     {
         string? Shown() => _screen.People(_now).Single().Glucose;
         Shown().Should().BeNull();
 
-        _screen.UpdateGlucose(Alex, new Glucose("6.7 mmol/L", Start, TimeSpan.FromMinutes(12)));
-        _screen.UpdateGlucose(Sam, new Glucose("5.0 mmol/L", Start, TimeSpan.FromMinutes(12)));
+        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), Start);
+        _screen.UpdateGlucose(Sam, Reading("5.0 mmol/L"), Start);
 
         Shown().Should().Be("6.7 mmol/L, just now");
         _now = Start.AddMinutes(12);

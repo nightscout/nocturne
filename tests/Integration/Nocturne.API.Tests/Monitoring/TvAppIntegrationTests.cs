@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Tv.Core.Sites;
+using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -225,9 +226,28 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         async Task<string?> Shown() => (await client.GlucoseAsync(CancellationToken.None))?.Text(DateTimeOffset.UtcNow);
         (await Shown()).Should().Be("121 mg/dL \u279A, 3 min ago");
+        await SetUnitsOfSiteAsync("mmol");
+        try
+        {
+            (await Shown()).Should().StartWith("6.7 mmol/L", "the owner has not chosen a unit");
+        }
+        finally
+        {
+            await SetUnitsOfSiteAsync(null);
+        }
+
         (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol" } }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await Shown()).Should().Be("6.7 mmol/L \u279A, 3 min ago");
+    }
+
+    private async Task SetUnitsOfSiteAsync(string? units)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await using var cmd = new NpgsqlCommand("UPDATE tenants SET default_glucose_units = $1 WHERE id = $2", conn);
+        cmd.Parameters.AddWithValue((object?)units ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(_tenantId);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     /// <summary>Connects a TV with the code flow, approved by the owner.</summary>

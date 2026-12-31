@@ -130,7 +130,7 @@ internal sealed class SetupWindow
         var y = logIn.Scan is null ? 300 : 690;
         Centered(logIn.Scan is null ? "Visit" : "Or visit", y, 50, 34, Look.Text);
         // A long address gets smaller letters: one that is cut off is of no use.
-        Centered(logIn.Address, y + 54, 60, Math.Max(20, Math.Min(44, 2800 / logIn.Address.Length)), Look.Text, bold: true);
+        Centered(logIn.Address, y + 54, 60, Math.Max(20, Math.Min(44, 2800 / Math.Max(1, logIn.Address.Length))), Look.Text, bold: true);
         Centered("and enter code", y + 120, 50, 34, Look.Text);
         Centered(logIn.Code, y + 174, 120, 96, Look.Text, bold: true);
         Centered("Press Back to cancel.", 1000, 44, 28, Look.Muted);
@@ -152,10 +152,10 @@ internal sealed class SetupWindow
     {
         var view = Look.Box(160, y, 1100, 88, selected ? Look.Selected : Look.Row, 20);
         var color = selected ? Look.OnSelected : Look.Text;
-        view.Add(Look.Line(row.Label, 32, 0, row.Value is null ? 1036 : 430, 88, 38, color, selected));
+        view.Add(Look.Line(row.Label, 32, 0, row.Value is null ? 1036 : 470, 88, 38, color, selected));
         if (row.Value is { } value)
         {
-            var label = Look.Line(value, 480, 0, 588, 88, 34, selected ? Look.OnSelected : Look.Muted);
+            var label = Look.Line(value, 510, 0, 558, 88, 34, selected ? Look.OnSelected : Look.Muted);
             label.HorizontalAlignment = HorizontalAlignment.End;
             view.Add(label);
         }

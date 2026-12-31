@@ -400,9 +400,10 @@ public class SiteTests
         tries.Keys.Should().BeEquivalentTo("POST /hubs/data/negotiate", "POST /hubs/alerts/negotiate");
     }
 
-    private void Site_glucose(object? current, string? units = null)
+    private void Site_glucose(object? current, string? units = null, string? ofSite = null, bool known = true)
     {
-        _site.Answers["/api/v4/user/preferences"] = _ => (HttpStatusCode.OK, new { preferences = new { glucoseUnits = units } });
+        _site.Answers["/api/auth/oidc/session"] = _ =>
+            (HttpStatusCode.OK, new { isAuthenticated = known, preferences = new { glucoseUnits = units }, defaultGlucoseUnits = ofSite });
         _site.Answers["/api/v4/summary"] = _ => (HttpStatusCode.OK, new { current, staleAfterMills = 720_000, serverMills = 10_000_000 });
     }
 
@@ -428,11 +429,25 @@ public class SiteTests
         (await Client().GlucoseAsync(default)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_glucose_whose_unit_is_not_known_is_not_shown_in_another_one()
+    [Theory]
+    [InlineData(null, "mmol", "6.7 mmol/L")]
+    [InlineData("mg/dl", "mmol", "121 mg/dL")]
+    [InlineData("mmol", "mg/dl", "6.7 mmol/L")]
+    public async Task Someone_who_chose_no_unit_has_the_one_of_the_site(string? units, string ofSite, string shown)
     {
-        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
-        _site.Answers["/api/v4/user/preferences"] = _ => (HttpStatusCode.InternalServerError, null);
+        Site_glucose(new { sgv = 121.0, direction = "NONE", mills = 9_820_000 }, units, ofSite);
+
+        (await Client().GlucoseAsync(default))!.Value.Should().Be(shown);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_glucose_whose_unit_is_not_known_is_not_shown_in_another_one(bool fails)
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 }, known: false);
+        if (fails)
+            _site.Answers["/api/auth/oidc/session"] = _ => (HttpStatusCode.InternalServerError, null);
 
         await Client().Invoking(c => c.GlucoseAsync(default)).Should().ThrowAsync<HttpRequestException>();
     }

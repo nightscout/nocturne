@@ -96,7 +96,7 @@ public class AlertFollowerTests : IAsyncLifetime
             {
                 "/api/oauth/token" when LinkEnded => (HttpStatusCode.BadRequest, """{"error":"invalid_grant"}"""),
                 "/api/oauth/token" => (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600,"refresh_token":"r"}"""),
-                "/api/v4/user/preferences" => (HttpStatusCode.OK, """{"preferences":{"glucoseUnits":"mmol"}}"""),
+                "/api/auth/oidc/session" => (HttpStatusCode.OK, """{"isAuthenticated":true,"preferences":{"glucoseUnits":"mmol"}}"""),
                 "/api/v4/summary" => (HttpStatusCode.OK, """{"current":{"sgv":121,"direction":"Flat","mills":1000},"staleAfterMills":720000,"serverMills":1000}"""),
                 "/api/v4/client-devices" => (HttpStatusCode.OK, $$"""{"id":"{{_device}}"}"""),
                 _ when LinkEnded => (HttpStatusCode.Unauthorized, ""),
@@ -122,14 +122,16 @@ public class AlertFollowerTests : IAsyncLifetime
     }
 
     [Fact]
-    public void A_glucose_that_cannot_be_read_leaves_the_last_one()
+    public async Task A_glucose_that_cannot_be_read_leaves_the_last_one()
     {
         string? Shown() => _screen.People(_now).Single().Glucose;
-        _follower.ReadGlucose();
+        await _follower.ReadGlucoseAsync();
         RunUntil(() => Shown() is not null);
 
         _site.Down = true;
-        _follower.ReadGlucose();
+        await _follower.ReadGlucoseAsync();
+        while (_posted.TryTake(out var action))
+            action();
 
         Shown().Should().Be("6.7 mmol/L \u2192, just now");
     }

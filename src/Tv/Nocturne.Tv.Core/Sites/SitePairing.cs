@@ -17,7 +17,7 @@ public sealed record PairingCode(string Code, string Address, string AddressWith
     /// from the screen.
     /// </summary>
     public string? ToScan =>
-        AddressWithCode.Length <= 250 && Uri.TryCreate(AddressWithCode, UriKind.Absolute, out var address)
+        Uri.TryCreate(AddressWithCode, UriKind.Absolute, out var address) && address.AbsoluteUri.Length <= 250
         && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp)
             ? address.AbsoluteUri
             : null;

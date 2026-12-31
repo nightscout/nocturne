@@ -100,7 +100,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         if (_setup.IsOpen && Now >= _readGlucoseAt)
         {
             _readGlucoseAt = Now + ReadGlucoseEvery;
-            Guard("Glucose", _follower.ReadGlucose);
+            Guard("Glucose", () => _ = _follower.ReadGlucoseAsync());
         }
     }
 
@@ -131,6 +131,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         {
             TizenLog("Back after a pause");
             _follower.ReadNow();
+            _readGlucoseAt = Now;
         }
     }
 

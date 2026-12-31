@@ -122,9 +122,11 @@ internal sealed record AcknowledgementAnswer : IReadFromJson
     public string? Outcome { get; init; }
 }
 
-internal sealed record PreferencesAnswer : IReadFromJson
+internal sealed record SessionAnswer : IReadFromJson
 {
+    public bool IsAuthenticated { get; init; }
     public DisplayPreferences? Preferences { get; init; }
+    public string? DefaultGlucoseUnits { get; init; }
 }
 
 internal sealed record DisplayPreferences : IReadFromJson

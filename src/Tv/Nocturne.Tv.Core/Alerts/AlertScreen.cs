@@ -82,16 +82,26 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             ? [.. known.HiddenBefore.Union(known.Alerts.Where(a => a.Value.Hidden).Select(a => a.Key))]
             : [];
 
-    /// <summary>The people the TV follows, and whether it has contact with the site of each.</summary>
+    /// <summary>
+    /// The people the TV follows, and whether it has contact with the site of each. After the TV was off or asleep
+    /// it has none until the site answers again: <paramref name="now"/> can have stood still, so what was read
+    /// before looks minutes old when it is from last night.
+    /// </summary>
     public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
         [.. _people.Select(p => new FollowedPerson(
-            p.Key, p.Value.Name, p.Value.Heard && !IsStale(p.Value, now), p.Value.Glucose?.Text(now)))];
+            p.Key,
+            p.Value.Name,
+            p.Value.Heard && p.Value.AskedAt >= _awakeSince && !IsStale(p.Value, now),
+            p.Value.GlucoseAskedAt >= _awakeSince ? p.Value.Glucose?.Text(now) : null))];
 
-    /// <summary>Takes over the glucose of a person, null when their site has none.</summary>
-    public void UpdateGlucose(Guid person, Glucose? glucose)
+    /// <summary>Takes over the glucose of a person.</summary>
+    /// <param name="person">Whose it is.</param>
+    /// <param name="glucose">The glucose, or null when their site has none.</param>
+    /// <param name="askedAt">When the site was asked for it. One asked for before the last one is left out.</param>
+    public void UpdateGlucose(Guid person, Glucose? glucose, DateTimeOffset askedAt)
     {
-        if (_people.TryGetValue(person, out var known))
-            known.Glucose = glucose;
+        if (_people.TryGetValue(person, out var known) && askedAt >= known.GlucoseAskedAt)
+            (known.Glucose, known.GlucoseAskedAt) = (glucose, askedAt);
     }
 
     /// <summary>Stops following a person and takes their alerts off the screen.</summary>
@@ -389,6 +399,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         public DateTimeOffset AskedAt { get; set; } = DateTimeOffset.MinValue;
         public bool Heard { get; set; }
         public Glucose? Glucose { get; set; }
+        public DateTimeOffset GlucoseAskedAt { get; set; } = DateTimeOffset.MinValue;
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
 
         /// <summary>What was hidden before the app started, until the site first says which alerts are still active.</summary>
