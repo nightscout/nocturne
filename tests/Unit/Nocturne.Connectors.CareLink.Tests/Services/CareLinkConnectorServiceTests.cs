@@ -247,7 +247,8 @@ public partial class CareLinkConnectorServiceTests
         var fixture = new ServiceFixture(
             new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("2026-07-15T14:30:00") },
             AllTimedStepsConfiguration(), withPublisher: true,
-            timezoneTimeline: TimelineService(SydneyTimeline()).Object) { PublishThrowsFor = type };
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object)
+        { PublishThrowsFor = type };
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
@@ -1545,8 +1546,10 @@ public partial class CareLinkConnectorServiceTests
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
         var renamed = fixture.Secrets.ReadInto(new CareLinkConnectorConfiguration
         {
-            Username = "other@example.com", Server = "EU",
-            RefreshToken = "rotated-refresh-token", RefreshTokenUsername = "user@example.com",
+            Username = "other@example.com",
+            Server = "EU",
+            RefreshToken = "rotated-refresh-token",
+            RefreshTokenUsername = "user@example.com",
         });
 
         var result = await fixture.Service.SyncDataAsync(request, renamed, CancellationToken.None);

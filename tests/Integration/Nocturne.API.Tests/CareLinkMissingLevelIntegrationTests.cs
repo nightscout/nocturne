@@ -58,7 +58,7 @@ public class CareLinkMissingLevelIntegrationTests(ApiIntegrationTestFixture fixt
     /// <summary>The minutes the rule of a preset opened and closed at over the hours after <see cref="Start"/>.</summary>
     private Task<List<(AlertReplayEventKind Kind, int Minute)>> ReplayAsync(string preset, string onUnknown = "hold", int minutes = 180)
     {
-        var rule = AlertPresets.All.Single(p => p.Key == preset);
+        var rule = AlertPresets.All.Single(p => p.Id == preset);
         return WithTenantScopeAsync(async sp =>
         {
             var replay = await sp.GetRequiredService<IAlertReplayService>().ReplayDryRunAsync(
@@ -102,7 +102,8 @@ public class CareLinkMissingLevelIntegrationTests(ApiIntegrationTestFixture fixt
         foreach (var preset in new[] { "pump_battery_low", "reservoir_low" })
         {
             var events = await ReplayAsync(preset, onUnknown);
-            events.Select(e => e.Kind).Should().Equal([AlertReplayEventKind.Fired, AlertReplayEventKind.Closed], preset);
+            // With "met" the reservoir opens again later: no basal is known here, so its level is soon unknown.
+            events.Take(2).Select(e => e.Kind).Should().Equal([AlertReplayEventKind.Fired, AlertReplayEventKind.Closed], preset);
             events[0].Minute.Should().BeInRange(30, 59, preset);
             events[1].Minute.Should().BeGreaterThanOrEqualTo(120, preset);
         }

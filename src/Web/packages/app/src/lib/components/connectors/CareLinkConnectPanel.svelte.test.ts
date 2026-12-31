@@ -35,6 +35,12 @@ describe("CareLinkConnectPanel", () => {
     vi.restoreAllMocks();
   });
 
+  it("says what an empty battery or reservoir shows", async () => {
+    await render(CareLinkConnectPanel);
+
+    await expect.element(page.getByTestId("carelink-empty-level")).toBeVisible();
+  });
+
   it("starts sign-in for the region the user picked", async () => {
     await render(CareLinkConnectPanel);
 
