@@ -160,7 +160,7 @@ describe("mergeRealtimeGlucose", () => {
     const minute = 60_000;
     const live = (values: Record<number, number>): Entry[] =>
       Object.entries(values).map(([at, sgv]) => ({
-        _id: at,
+        _id: `r-${at}`,
         type: "sgv",
         mills: Number(at) * minute,
         sgv,
