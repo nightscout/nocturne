@@ -1,12 +1,13 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import {
   glucoseFieldText,
   type GlucoseFieldState,
   type GlucoseFieldText,
 } from "#lib/utils/glucose-field-text.svelte.js";
+import GlucoseField from "./GlucoseField.svelte";
 import Harness from "./StickyGlucoseFieldHarness.test.svelte";
 
 const MINUTE = 60_000;
@@ -172,6 +173,7 @@ async function steps(text: GlucoseFieldText, chrome = 0) {
 beforeEach(() => motion("no-preference"));
 afterEach(async () => {
   root.style.fontSize = "";
+  root.style.overflowAnchor = "";
   window.scrollTo(0, 0);
   await cdp().send("Emulation.setEmulatedMedia", { features: [] });
 });
@@ -320,16 +322,47 @@ describe("the bar", () => {
 
   it("moves with what comes and goes above it, with no scroll", async () => {
     await page.viewport(1440, 900);
+    // The browser would keep the place in the page with a scroll of its own.
+    root.style.overflowAnchor = "none";
     const { rerender } = await mount({ sidebar: 256 });
     await scrollTo(190);
-    await rerender({ chrome: 40 });
-    // Where the browser keeps the place in the page, that is a scroll.
-    window.scrollTo(0, 190);
-    await painted();
-    readable(STATES["in range"], 40);
-    await rerender({ chrome: 0 });
-    await painted();
-    readable(STATES["in range"], 0);
+    for (const chrome of [40, 0]) {
+      await rerender({ chrome });
+      await painted();
+      expect(scrollY).toBe(190);
+      readable(STATES["in range"], chrome);
+    }
+  });
+
+  it.each([
+    [1024, 400, 44],
+    [667, 375, 56],
+  ])("is what a low screen paints first, %i x %i px", async (width, height, bar) => {
+    await page.viewport(width, height);
+    const box = document.createElement("div");
+    box.dataset.slot = "glucose-bar";
+    document.body.append(box);
+    root.toggleAttribute("data-low-screen", true);
+    onTestFinished(() => {
+      box.remove();
+      root.removeAttribute("data-low-screen");
+    });
+    await render(
+      GlucoseField,
+      { text: STATES["in range"], announcement: "" },
+      { baseElement: box }
+    );
+    expect(isBar()).toBe(false);
+    expect(field().offsetHeight).toBe(bar);
+    expect(field().contains(parts("title")[0]!) && parts("title")[0]!.offsetHeight).toBe(0);
+  });
+
+  it("keeps the control of a phone off a wide page", async () => {
+    await page.viewport(1440, 900);
+    await mount({ menu: true });
+    await scrollTo(900);
+    expect(barHeight()).toBe(44);
+    expect(parts("leading")[0]!.getBoundingClientRect().width).toBe(0);
   });
 
   it("keeps what the page puts on it, and the strip beside it, from what is behind", async () => {

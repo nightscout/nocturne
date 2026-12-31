@@ -467,17 +467,19 @@
       padding: 0.5rem 1rem;
     }
 
-    .face:has(.inset) {
-      min-height: max(56px, 3rem);
-      padding-left: 3.25rem;
-    }
+    @media (max-width: 767.98px) {
+      .face:has(.inset) {
+        min-height: max(56px, 3rem);
+        padding-left: 3.25rem;
+      }
 
-    .leading {
-      top: auto;
-      bottom: 0;
-      display: flex;
-      align-items: center;
-      height: var(--glucose-bar-height);
+      .leading {
+        top: auto;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        height: var(--glucose-bar-height);
+      }
     }
 
     .top,
