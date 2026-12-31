@@ -275,7 +275,7 @@ public class Connection
 
     /// <summary>
     /// Why the site a connector follows does not give it the settings of AAPS 4.0 or later that it holds. Null when it
-    /// does, or when no such AAPS uploads to the site.
+    /// does, when no such AAPS uploads to the site, or while the sync fails.
     /// </summary>
     [JsonPropertyName("aapsSettingsNotPermitted")]
     public AapsSettingsNotPermitted? AapsSettingsNotPermitted { get; set; }

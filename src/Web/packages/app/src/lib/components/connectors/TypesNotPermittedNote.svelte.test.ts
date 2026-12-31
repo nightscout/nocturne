@@ -26,7 +26,7 @@ describe("TypesNotPermittedNote", () => {
     [
       AapsSettingsNotPermitted.NoToken,
       /this connector has none/,
-      /Add a new subject with the role\s+"readable"/,
+      /Add a new subject with the role "readable"/,
     ],
     [
       AapsSettingsNotPermitted.TokenRefused,

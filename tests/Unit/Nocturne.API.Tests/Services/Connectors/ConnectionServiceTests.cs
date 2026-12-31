@@ -744,15 +744,17 @@ public class ConnectionServiceTests
     }
 
     [Theory]
-    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", AapsSettingsNotPermitted.TokenRefused)]
-    [InlineData("""{"site":"a"}""", null)]
-    [InlineData("""{"site":"a","notPermitted":"SomethingElse"}""", null)]
-    [InlineData(null, null)]
-    public async Task AConnectorShowsWhyItsSiteDoesNotGiveTheSettingsOfAaps(string? stored, AapsSettingsNotPermitted? expected)
+    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", ConnectionStatus.Active, AapsSettingsNotPermitted.TokenRefused)]
+    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", ConnectionStatus.Error, null)]
+    [InlineData("""{"site":"a"}""", ConnectionStatus.Active, null)]
+    [InlineData("""{"site":"a","notPermitted":"SomethingElse"}""", ConnectionStatus.Active, null)]
+    [InlineData(null, ConnectionStatus.Active, null)]
+    public async Task AConnectorShowsWhyItsSiteDoesNotGiveTheSettingsOfAaps(
+        string? stored, ConnectionStatus status, AapsSettingsNotPermitted? expected)
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "nightscout", Name = "nightscout", Status = ConnectionStatus.Active, IsEnabled = true,
+            Id = "nightscout", Name = "nightscout", Status = status, IsEnabled = true,
             HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
         _connectorState

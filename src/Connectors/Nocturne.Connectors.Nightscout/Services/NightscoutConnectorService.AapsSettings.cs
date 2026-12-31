@@ -27,9 +27,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     site that refused the token is asked again after <see cref="LookUpAgainAfter"/>, or at once with another token,
     ///     and one that was too slow after <see cref="FullReconcileEvery"/>. Any other failure is over by the next sync.
     /// </remarks>
-    /// <param name="config">The settings of the connector.</param>
     /// <param name="uploaded">Whether this sync read a device status of AAPS 4.0 or later.</param>
-    /// <param name="cancellationToken">Cancels the read.</param>
     private async Task RecordAapsSettingsAsync(TConfig config, bool uploaded, CancellationToken cancellationToken)
     {
         if (_address is not { } address || Publisher is not { IsAvailable: true } publisher)
@@ -51,18 +49,20 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 notPermitted = refusal;
         }
 
-        if (notPermitted is null && !LookedUpRecently(notServed, now))
+        if (!LookedUpRecently(notServed, now))
         {
             try
             {
                 var document = await FindWithinAsync(
                     new FindAllowance(), limited => FetchAapsSettingsAsync(address, accessToken, limited), cancellationToken);
+                RememberRefusal(null);
                 uploaded |= document is not null;
                 await RecordAapsSettingsAsync(document, publisher, now, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
-                notPermitted = (ex as AapsSettingsRefusedException)?.Refusal;
+                if (ex is AapsSettingsRefusedException refused)
+                    RememberRefusal(refused.Refusal);
                 TimeSpan? wait = ex switch
                 {
                     AapsSettingsRefusedException
@@ -71,7 +71,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     _ => null,
                 };
                 if (wait is { } time)
-                    _lookups.Remember(LookupSource, notPermitted is { } refusal ? Refused(refusal) : notServed, now + time);
+                    _lookups.Remember(LookupSource, notServed, now + time);
                 _logger.LogInformation(
                     "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them: {Reason}",
                     ConnectorSource, ex.Message);
@@ -81,6 +81,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         await RememberAapsSettingsAsync(uploaded, notPermitted, cancellationToken);
 
         string Refused(AapsSettingsNotPermitted refusal) => $"aaps settings {refusal} for {token}";
+
+        // For longer than until the site is asked again, so that one that gives no answer then takes nothing back.
+        void RememberRefusal(AapsSettingsNotPermitted? answer)
+        {
+            notPermitted = answer;
+            foreach (var refusal in Enum.GetValues<AapsSettingsNotPermitted>())
+                _lookups.Remember(LookupSource, Refused(refusal), refusal == answer ? now + 2 * LookUpAgainAfter : DateTime.MinValue);
+        }
     }
 
     private async Task RecordAapsSettingsAsync(
@@ -128,8 +136,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         && major >= 4;
 
     /// <summary>The site does not give the settings to the access token.</summary>
-    private sealed class AapsSettingsRefusedException(AapsSettingsNotPermitted refusal, Exception? inner = null)
-        : Exception($"The site refused the access token: {refusal}.", inner)
+    private sealed class AapsSettingsRefusedException(AapsSettingsNotPermitted refusal)
+        : Exception($"The site refused the access token: {refusal}.")
     {
         public AapsSettingsNotPermitted Refusal => refusal;
     }
@@ -142,21 +150,17 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         // where logs and traces keep it.
         var statusPath = "/api/v1/status.json" + (address.Token is null ? $"?token={Uri.EscapeDataString(accessToken)}" : "");
         // The sync has read records with this credential, so the site that keeps its status from it knows it.
-        var status = await UnlessRefusedAsync(
-            HttpStatusCode.Unauthorized, AapsSettingsNotPermitted.TokenLacksRight,
-            () => ReadJsonAsync(address.For(statusPath), GetAuthHeaders(), cancellationToken));
+        var status = await ReadJsonAsync(
+            address.For(statusPath), GetAuthHeaders(), AapsSettingsNotPermitted.TokenLacksRight, cancellationToken);
         if (Text(Member(Member(status, "authorized"), "token")) is not { } signedToken)
             throw new AapsSettingsRefusedException(AapsSettingsNotPermitted.TokenRefused);
 
         JsonElement? answer;
         try
         {
-            answer = await UnlessRefusedAsync(
-                HttpStatusCode.Unauthorized, AapsSettingsNotPermitted.TokenRefused,
-                () => UnlessRefusedAsync(
-                    HttpStatusCode.Forbidden, AapsSettingsNotPermitted.TokenLacksRight,
-                    () => ReadJsonAsync(
-                        address.For(AapsSettingsPath), new() { ["Authorization"] = $"Bearer {signedToken}" }, cancellationToken)));
+            answer = await ReadJsonAsync(
+                address.For(AapsSettingsPath), new() { ["Authorization"] = $"Bearer {signedToken}" },
+                AapsSettingsNotPermitted.TokenRefused, cancellationToken);
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
@@ -183,22 +187,35 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     private async Task<JsonElement?> ReadJsonAsync(
-        string url, Dictionary<string, string>? headers, CancellationToken cancellationToken)
+        string url, Dictionary<string, string>? headers, AapsSettingsNotPermitted unauthorized,
+        CancellationToken cancellationToken)
     {
         using var response = await GetWithHeadersAsync(url, headers, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            && IsAnswerOfNightscout(await response.Content.ReadAsStringAsync(cancellationToken), response.StatusCode))
+            throw new AapsSettingsRefusedException(
+                response.StatusCode == HttpStatusCode.Forbidden ? AapsSettingsNotPermitted.TokenLacksRight : unauthorized);
+
         response.EnsureSuccessStatusCode();
         return await DeserializeResponseAsync<JsonElement>(response, cancellationToken);
     }
 
-    private static async Task<T> UnlessRefusedAsync<T>(HttpStatusCode refused, AapsSettingsNotPermitted refusal, Func<Task<T>> read)
+    /// <summary>
+    ///     Whether Nightscout refused, which repeats the status in a JSON body, and not a proxy or firewall in front of
+    ///     it, whose refusal says nothing about the token.
+    /// </summary>
+    private static bool IsAnswerOfNightscout(string body, HttpStatusCode status)
     {
         try
         {
-            return await read();
+            using var answer = JsonDocument.Parse(body);
+            return answer.RootElement is { ValueKind: JsonValueKind.Object } root
+                && root.TryGetProperty("status", out var named)
+                && named.ValueKind == JsonValueKind.Number && named.TryGetInt32(out var code) && code == (int)status;
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == refused)
+        catch (JsonException)
         {
-            throw new AapsSettingsRefusedException(refusal, ex);
+            return false;
         }
     }
 }

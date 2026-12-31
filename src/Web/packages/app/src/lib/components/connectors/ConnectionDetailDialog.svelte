@@ -360,7 +360,7 @@
         <TypesNotPermittedNote
           types={connection.typesNotPermitted}
           aapsSettings={connection.aapsSettingsNotPermitted}
-          showSteps={canSetUp}
+          showSteps={canManage}
           class="text-sm text-muted-foreground"
         />
       </Dialog.Header>

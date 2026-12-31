@@ -323,6 +323,58 @@ public class NightscoutAapsSettingsTests
         (await NotPermittedAsync()).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "<html>")]
+    [InlineData(HttpStatusCode.Forbidden, "<html>")]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":"blocked"}""")]
+    [InlineData(HttpStatusCode.Forbidden, """{"status":"blocked"}""")]
+    [InlineData(HttpStatusCode.Forbidden, "")]
+    public async Task A_refusal_that_is_not_of_Nightscout_blames_no_token(HttpStatusCode status, string body)
+    {
+        _records = () => Json(Status("4.0.1"));
+        _settings = () => Json(body, status);
+
+        (await SyncAsync(AccessToken)).Success.Should().BeTrue();
+
+        (await NotPermittedAsync()).Should().BeNull();
+        var asked = Asked().Count;
+        await SyncAsync(AccessToken);
+        Asked().Should().HaveCount(asked, "the site is left alone for six hours");
+    }
+
+    [Fact]
+    public async Task A_site_that_gives_no_answer_takes_nothing_back_and_says_nothing_about_another_token()
+    {
+        _records = () => Json(Status("4.0.1"));
+        Refuse("forbidden");
+        await SyncAsync(AccessToken);
+        _clock.Advance(TimeSpan.FromHours(7));
+        _settings = () => new(HttpStatusCode.InternalServerError);
+
+        await SyncAsync(AccessToken);
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.TokenLacksRight);
+
+        await SyncAsync("other-0123456789abcdef");
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_refusal_the_site_took_back_does_not_return_when_it_gives_no_answer()
+    {
+        _records = () => Json(Status("4.0.1"));
+        Refuse("forbidden");
+        await SyncAsync(AccessToken);
+        _clock.Advance(TimeSpan.FromHours(7));
+        _settings = () => Json(Document(1));
+        await SyncAsync(AccessToken);
+        (await NotPermittedAsync()).Should().BeNull();
+        _settings = () => new(HttpStatusCode.InternalServerError);
+
+        await SyncAsync(AccessToken);
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
     [Fact]
     public async Task Another_site_starts_with_nothing_known()
     {
@@ -365,9 +417,9 @@ public class NightscoutAapsSettingsTests
         switch (refusal)
         {
             case "unknown token": _status = () => Json("""{"status":"ok","authorized":null}"""); break;
-            case "status": _status = () => new(HttpStatusCode.Unauthorized); break;
-            case "unauthorized": _settings = () => new(HttpStatusCode.Unauthorized); break;
-            case "forbidden": _settings = () => new(HttpStatusCode.Forbidden); break;
+            case "status": _status = () => Json("""{"status":401,"message":"Unauthorized"}""", HttpStatusCode.Unauthorized); break;
+            case "unauthorized": _settings = () => Json("""{"status":401,"message":"Bad access token or JWT"}""", HttpStatusCode.Unauthorized); break;
+            case "forbidden": _settings = () => Json("""{"status":403,"message":"Missing permission api:settings:read"}""", HttpStatusCode.Forbidden); break;
         }
     }
 

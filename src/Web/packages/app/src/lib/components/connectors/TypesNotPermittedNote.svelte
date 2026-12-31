@@ -7,7 +7,7 @@
     types: string[] | undefined;
     /** Why the site a connector follows does not give it the settings of AAPS, if it does not. */
     aapsSettings?: AapsSettingsNotPermitted;
-    /** Whether to say how the person can change that. */
+    /** Whether to say how to change that, which can take the right to change the address. */
     showSteps?: boolean;
     class?: string;
   }
@@ -30,14 +30,14 @@
     {:else}
       The access token of this connector has no right to read the settings of AAPS 4.
     {/if}
-    Nocturne cannot show the AAPS setup of this time.
+    Without them, Nocturne cannot show the AAPS setup in the reports.
   </span>
   {#if showSteps}
     <span class="block {className}">
       {#if aapsSettings === AapsSettingsNotPermitted.NoToken}
-        To see it, open Admin Tools on your Nightscout site. Add a new subject with the role
-        "readable" and copy its access token. In the settings of this connector, keep the API secret
-        and add ?token= and the access token to the URL.
+        Open Admin Tools on your Nightscout site. Add a new subject with the role "readable" and
+        copy its access token. In the settings of this connector, enter the full URL of the site
+        again, with ?token= and the access token at the end. Do not change the API secret.
       {:else if aapsSettings === AapsSettingsNotPermitted.TokenRefused}
         Open Admin Tools on your Nightscout site and copy the access token of the subject for
         Nocturne. In the settings of this connector, replace the old access token.

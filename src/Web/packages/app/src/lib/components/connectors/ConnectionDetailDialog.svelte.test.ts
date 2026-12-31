@@ -347,10 +347,10 @@ describe("ConnectionDetailDialog", () => {
 
   it.each([
     [SETTINGS, 1],
-    [CARETAKER, 1],
+    [CARETAKER, 0],
     [VIEWER, 0],
   ])(
-    "tells a person who may set up connectors how to get an access token: %o",
+    "tells how to add an access token to a person who may change the address: %o",
     async (access, steps) => {
       await renderDialog(
         { ...dexcom, aapsSettingsNotPermitted: AapsSettingsNotPermitted.NoToken },
