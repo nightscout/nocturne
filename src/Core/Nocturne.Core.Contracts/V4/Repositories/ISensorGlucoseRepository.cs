@@ -99,6 +99,9 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<IReadOnlyList<DateTime>> GetUsableTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <summary>When the oldest reading <see cref="GetUsableTimesAsync"/> would give was taken, or null without one.</summary>
+    Task<DateTime?> GetFirstUsableTimeAsync(CancellationToken ct = default);
+
     /// <summary>
     /// When each reading of <paramref name="source"/> in [<paramref name="from"/>, <paramref name="to"/>] was taken, in
     /// no order. Those a person deleted count, so that a copy of one is not stored in its place; those the system

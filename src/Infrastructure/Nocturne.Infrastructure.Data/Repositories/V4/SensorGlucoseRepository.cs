@@ -474,6 +474,16 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    public async Task<DateTime?> GetFirstUsableTimeAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await OfCanonicalStream(ctx, from: null, to: null, query => query.WithUsableValue())
+            .OrderBy(e => e.Timestamp)
+            .Select(e => (DateTime?)e.Timestamp)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<DateTime>> GetHeldTimesAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default)
     {

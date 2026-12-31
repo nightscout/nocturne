@@ -540,7 +540,7 @@ public class AlexaService : IAlexaService
     private async Task<string?> SpeakBgAsync(SpeechRequest request)
     {
         // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 speaks the newest sgv with no upper bound; a reading dated
-        // hours ahead is left out here so it is not the current one.
+        // hours ahead is left out here so it is not the current one, and one without a value is unknown, not 0.
         var entries = await _entries.QueryEntriesAsync(
             new EntryQuery
             {
@@ -551,7 +551,7 @@ public class AlexaService : IAlexaService
             request.CancellationToken
         );
         var latest = entries.FirstOrDefault();
-        if (latest is null || latest.GlucoseMgdl() <= 0)
+        if (latest is null || !latest.HasGlucose())
         {
             return null;
         }

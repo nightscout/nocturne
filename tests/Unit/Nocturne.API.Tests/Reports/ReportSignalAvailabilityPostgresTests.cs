@@ -67,16 +67,21 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
     }
 
     [Fact]
-    public async Task Glucose_without_a_value_is_no_data_for_a_signal()
+    public async Task Glucose_is_data_for_a_signal_only_with_a_value()
     {
-        await using var context = new NocturneDbContext(database.Options) { TenantId = database.Valueless };
-        var factory = context.AsFactory();
-        var presence = await new ReportSignalAvailability(
-                ReportSpecValidatorTests.Registry, factory, Repositories(factory), TimeProvider.System, Clock(TimeZoneInfo.Utc),
-                Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>())
-            .ForRangeAsync(24, new HashSet<string>(Everything), false, CancellationToken.None);
+        async Task<List<string>> SignalsOfAsync(Guid tenant)
+        {
+            await using var context = new NocturneDbContext(database.Options) { TenantId = tenant };
+            var factory = context.AsFactory();
+            var presence = await new ReportSignalAvailability(
+                    ReportSpecValidatorTests.Registry, factory, Repositories(factory), TimeProvider.System, Clock(TimeZoneInfo.Utc),
+                    Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>())
+                .ForRangeAsync(24, new HashSet<string>(Everything), false, CancellationToken.None);
+            return [.. presence.Signals.Where(s => s.State == ReportSignalAvailability.Data).Select(s => s.Signal)];
+        }
 
-        presence.Signals.Where(s => s.State == ReportSignalAvailability.Data).Select(s => s.Signal).Should().BeEmpty();
+        (await SignalsOfAsync(database.Valued)).Should().Contain(["glucose", "bgChecks", "meterGlucose"]);
+        (await SignalsOfAsync(database.Valueless)).Should().BeEmpty();
     }
 
     [Fact]
@@ -121,6 +126,9 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         /// <summary>A reading, a BG check and a finger stick at <see cref="At"/>, each without a value.</summary>
         public Guid Valueless { get; private set; }
 
+        /// <summary>The same three, each with a value.</summary>
+        public Guid Valued { get; private set; }
+
         /// <summary>The time of the edge readings, two hours ago at a whole second.</summary>
         public DateTime At { get; } = DateTime.UnixEpoch.AddSeconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeSeconds());
 
@@ -140,13 +148,9 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             Bare = await TenantAsync();
             Excluded = await TenantAsync();
             Valueless = await TenantAsync();
-            await using (var valueless = new NocturneDbContext(Options) { TenantId = Valueless })
-            {
-                valueless.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = 0, TrendRate = 1, Noise = 1 });
-                valueless.BGChecks.Add(new BGCheckEntity { Id = Guid.CreateVersion7(), Timestamp = At, Glucose = 0 });
-                valueless.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = 0 });
-                await valueless.SaveChangesAsync();
-            }
+            Valued = await TenantAsync();
+            await GlucoseAtAsync(Valueless, 0);
+            await GlucoseAtAsync(Valued, 110);
             await ReadingAtAsync(Edges, trendRate: 1.5, noise: 1);
             await ReadingAtAsync(Bare, trendRate: null, noise: null);
             await ReadingAtAsync(Excluded, trendRate: 1.5, noise: 1);
@@ -205,6 +209,15 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
 
         public DbContextOptions<NocturneDbContext> Options =>
             TestContexts.Options(AppConnectionString);
+
+        private async Task GlucoseAtAsync(Guid tenant, double mgdl)
+        {
+            await using var context = new NocturneDbContext(Options) { TenantId = tenant };
+            context.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = mgdl, TrendRate = 1, Noise = 1 });
+            context.BGChecks.Add(new BGCheckEntity { Id = Guid.CreateVersion7(), Timestamp = At, Glucose = mgdl });
+            context.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = mgdl });
+            await context.SaveChangesAsync();
+        }
 
         private async Task ReadingAtAsync(Guid tenant, double? trendRate, int? noise)
         {

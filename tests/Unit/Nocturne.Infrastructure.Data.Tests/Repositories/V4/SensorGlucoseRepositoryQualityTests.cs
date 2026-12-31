@@ -109,6 +109,18 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFirstUsableTime_IsThatOfTheOldestReadingWithAValue()
+    {
+        (await _repo.GetFirstUsableTimeAsync()).Should().BeNull();
+        await _repo.CreateAsync(Reading(0, 0, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 50, SensorGlucoseQuality.Invalid), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(15, 120, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(10, 110, null), WriteOrigin.Live);
+
+        (await _repo.GetFirstUsableTimeAsync()).Should().Be(Start.AddMinutes(10));
+    }
+
+    [Fact]
     public async Task ATrustedRead_LeavesOutInvalidReadingsBeforeTheLimit_AndKeepsTheWholeRecord()
     {
         await SeedEpisodeAsync();
