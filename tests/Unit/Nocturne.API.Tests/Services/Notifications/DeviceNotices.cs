@@ -173,16 +173,16 @@ public static class DeviceNotices
             "Your API key has full access, so a separate key for each device is safer. Open Nocturne."),
         new(InAppNotificationType.ApiKeyStoredInRecords, NotificationLabel.ApiKeyInRecords.ToWireString(), NotificationLabel.ApiKeyInRecordsSubtitle.ToWireString(),
             "Replace an API key",
-            "An API key was in the text of old records, so others possibly read it. Open Nocturne."),
+            "An API key was in old records, so others possibly read it. Open Nocturne."),
         new(InAppNotificationType.ApiKeyStoredInRecords, NotificationLabel.ApiKeyInRecords.ToWireString(), NotificationLabel.ApiKeyInRecordsMemberSubtitle.ToWireString(),
             "Replace an API key",
-            "The API key of a member was in the text of old records, so others possibly read it. Open Nocturne."),
+            "The API key of a member was in old records, so others possibly read it. Open Nocturne."),
         new(InAppNotificationType.ApiKeyStoredInRecords, NotificationLabel.ApiKeyInRecords.ToWireString(), NotificationLabel.ApiKeyInRecordsFullAccessSubtitle.ToWireString(),
             "Replace an API key",
-            "An API key was in the text of old records, so others possibly read it and made API tokens that work without it. Open Nocturne."),
+            "An API key was in old records, so others possibly read it and got API tokens that work without it. Open Nocturne."),
         new(InAppNotificationType.ApiKeyStoredInRecords, NotificationLabel.ApiKeyInRecords.ToWireString(), NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle.ToWireString(),
             "Replace an API key",
-            "The API key of a member was in the text of old records, so others possibly read it and made API tokens that work without it. Open Nocturne."),
+            "The API key of a member was in old records, so others possibly read it and got API tokens that work without it. Open Nocturne."),
     ];
 
     public static TheoryData<DeviceNotice> All => [.. Rows];

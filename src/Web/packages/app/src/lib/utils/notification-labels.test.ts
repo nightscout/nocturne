@@ -165,7 +165,7 @@ describe("resolveNotificationLabel", () => {
         ].map((label) => text(label, { keyName }));
         const own = text(NotificationLabel.ApiKeyInRecordsFullAccessSubtitle, { keyName });
         const member = text(NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle, { keyName });
-        const made = `An API token that was made with ${keyName ? "this" : "the old"} key still works after that,`;
+        const made = `An API token made or read with ${keyName ? "this" : "the old"} key still works after that,`;
 
         expect(own).toBe(`${limited[0]} ${made} so check the API tokens in Connections too.`);
         expect(member).toBe(

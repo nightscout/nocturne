@@ -237,8 +237,8 @@ public enum NotificationLabel
     ApiKeyInRecordsMemberSubtitle,
 
     /// <summary>
-    /// <see cref="ApiKeyInRecordsSubtitle"/> for a key with full access. Only such a key can make API tokens, which belong to
-    /// the site and outlive it, whether an app sends the key as an API secret or as a token.
+    /// <see cref="ApiKeyInRecordsSubtitle"/> for a key with full access. Only such a key can make API tokens and
+    /// read those of the site, which outlive it, whether an app sends the key as an API secret or as a token.
     /// </summary>
     [EnumMember(Value = "api_key_in_records_full_access_subtitle"), JsonStringEnumMemberName("api_key_in_records_full_access_subtitle")]
     ApiKeyInRecordsFullAccessSubtitle,

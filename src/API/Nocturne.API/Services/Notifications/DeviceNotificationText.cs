@@ -181,13 +181,13 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
             NotificationLabel.ApiKeyInRecordsSubtitle =>
-                "An API key was in the text of old records, so others possibly read it.",
+                "An API key was in old records, so others possibly read it.",
             NotificationLabel.ApiKeyInRecordsMemberSubtitle =>
-                "The API key of a member was in the text of old records, so others possibly read it.",
+                "The API key of a member was in old records, so others possibly read it.",
             NotificationLabel.ApiKeyInRecordsFullAccessSubtitle =>
-                "An API key was in the text of old records, so others possibly read it and made API tokens that work without it.",
+                "An API key was in old records, so others possibly read it and got API tokens that work without it.",
             NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle =>
-                "The API key of a member was in the text of old records, so others possibly read it and made API tokens that work without it.",
+                "The API key of a member was in old records, so others possibly read it and got API tokens that work without it.",
             _ => null,
         };
         return happened is null ? null : $"{happened} {Open}";

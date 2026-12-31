@@ -438,31 +438,33 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         (await NoticesAsync()).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task The_key_of_another_member_is_told_without_their_name()
+    [Theory]
+    [InlineData("*", "api_key_in_records_member_full_access_subtitle")]
+    [InlineData("health.readwrite", "api_key_in_records_member_subtitle")]
+    public async Task The_key_of_another_member_is_told_without_their_name(string scope, string subtitle)
     {
         Guid member;
         await using (var conn = await OpenPostgresAsync())
             (member, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Synthetic Member", ["glucose.read"]);
-        await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_of-member"), label: null, subject: member);
+        await KeyAsync("token_hash", HashUtils.Sha256Hex("noc_of-member"), label: null, subject: member, scope: scope);
         await HoldAsync("noc_of-member");
 
         await RunAsync();
 
         (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
-            n.Subtitle == "api_key_in_records_member_full_access_subtitle" && !n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
+            n.Subtitle == subtitle && !n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
     }
 
     /// <summary>
-    /// What the notice says of API tokens: a key makes them with full access and not without, sent as a token or as a secret,
-    /// and one that it made works on when it is gone.
+    /// What the notice says of API tokens: a key makes and reads them with full access and not without, sent as a token or as
+    /// a secret, and one that it got works on when the key is deleted.
     /// </summary>
     [Theory]
     [InlineData("token_hash", "*", true)]
     [InlineData("legacy_secret_hash", "*", true)]
     [InlineData("token_hash", "health.readwrite", false)]
     [InlineData("legacy_secret_hash", "health.readwrite", false)]
-    public async Task Only_a_key_with_full_access_makes_API_tokens_and_its_notice_says_that_they_outlive_it(
+    public async Task Only_a_key_with_full_access_gets_API_tokens_and_its_notice_says_that_they_outlive_it(
         string column, string scope, bool makes)
     {
         const string value = "noc_synthetic-maker";
@@ -477,6 +479,8 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         var made = await holder.PostAsJsonAsync("/api/v2/authorization/subjects", new { name = "made", roles = new[] { "readable" } });
 
         made.StatusCode.Should().Be(makes ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        var listed = await holder.GetAsync("/api/v2/authorization/subjects");
+        listed.StatusCode.Should().Be(made.StatusCode);
         await HoldAsync(value);
         await RunAsync();
         (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
@@ -485,7 +489,9 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
             return;
 
         var token = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["accessToken"]!.GetValue<string>();
-        await ExecuteAsync("UPDATE oauth_grants SET revoked_at = now() WHERE id = @id", ("id", key));
+        (await listed.Content.ReadAsStringAsync()).Should().Contain(token);
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        (await owner.DeleteAsync($"/api/auth/direct-grants/{key}")).IsSuccessStatusCode.Should().BeTrue();
         (await holder.GetAsync("/api/v1/entries.json?count=1")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         using var app = Fixture.CreateHttpClient(new HttpClientHandler());
         (await app.GetAsync($"/api/v1/entries.json?count=1&token={token}")).StatusCode.Should().Be(HttpStatusCode.OK);
