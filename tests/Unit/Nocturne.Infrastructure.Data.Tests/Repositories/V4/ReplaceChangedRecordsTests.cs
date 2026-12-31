@@ -1,5 +1,7 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -38,12 +40,13 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly NocturneDbContext _linkerContext;
     private readonly RecordingRecordChanges _changes = new();
+    private readonly Commits _commits = new();
     private readonly BolusRepository _boluses;
     private readonly CarbIntakeRepository _carbs;
 
     public ReplaceChangedRecordsTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant, interceptors: _commits);
         _context = _db.CreateContext();
         _context.TenantId = Tenant;
         _linkerContext = _db.CreateContext();
@@ -78,7 +81,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
     private Task StoreAsync(params Bolus[] boluses) => _boluses.BulkCreateAsync(boluses, WriteOrigin.Backfill);
 
-    private Task<IReadOnlyList<Bolus>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
+    private Task<BulkWrite<Bolus>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
         _boluses.ReplaceChangedAsync(Source, changes, WriteOrigin.Live);
 
     private Task<List<BolusEntity>> RowsAsync() =>
@@ -492,5 +495,127 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
         stored.Should().ContainSingle().Which.SyncIdentifier.Should().Be(OldKey);
         (await _boluses.GetLiveFromSourceAsync(Source, Noon.AddMinutes(1), Noon.AddMinutes(2))).Should().BeEmpty();
+    }
+
+    /// <summary>The next sync finds nothing changed, so the failure is the only one that can say what was.</summary>
+    [Fact]
+    public async Task A_change_whose_announcement_fails_says_which_rows_it_committed()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
+        var stored = (await RowsAsync()).Single(row => row.SyncIdentifier == OldKey);
+        ChangedRecord<Bolus>[] changes = [Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus("glooko_unheld", 2), "glooko_gone")];
+        _changes.Failure = () => new TimeoutException();
+
+        var thrown = (await FluentActions.Awaiting(() => ReplaceAsync(changes)).Should().ThrowAsync<TimeoutException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Select(bolus => (bolus.Id, bolus.Insulin)).Should().Equal((stored.Id, 1.5));
+        _changes.Failure = null;
+        (await ReplaceAsync(changes)).Should().BeEmpty();
+    }
+
+    /// <summary>The API can stop between the commit and the relink, which a cancellation ends.</summary>
+    [Fact]
+    public async Task A_change_that_is_cancelled_once_it_has_committed_says_which_rows_it_committed()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        using var stopping = new CancellationTokenSource();
+        _commits.Next = stopping.Cancel;
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.ReplaceChangedAsync(
+            Source, [Change(Bolus(NewKey, 1.5), OldKey)], WriteOrigin.Live, stopping.Token)).Should().ThrowAsync<OperationCanceledException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Should().ContainSingle().Which.Insulin.Should().Be(1.5);
+        _changes.Changes.Should().NotContain(change => change.Updated.Count > 0, "it was cancelled before it was announced");
+    }
+
+    /// <summary>What a connector deleted is known from the announcement alone, and the next sync finds nothing left to delete.</summary>
+    [Fact]
+    public async Task A_delete_that_is_cancelled_once_it_has_committed_is_announced_with_the_copy_that_took_its_place()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await StoreAsync(Bolus("foreign", 6, DataSources.TidepoolConnector));
+        (await ShownAsync()).Should().ContainSingle("the two are one dose");
+        var shown = (await _boluses.GetAsync(Noon.AddHours(-1), Noon.AddHours(1), null, null)).Single();
+        _changes.Clear();
+        using var stopping = new CancellationTokenSource();
+        _commits.Next = stopping.Cancel;
+
+        await FluentActions.Awaiting(() => _boluses.DeleteFromSourceAsync(
+            shown.DataSource!, [shown.LegacyId!], WriteOrigin.Live, stopping.Token)).Should().NotThrowAsync();
+
+        var change = _changes.Changes.Should().ContainSingle(announced => announced.Deleted.Count > 0).Subject;
+        change.Deleted.Should().ContainSingle().Which.Should().BeOfType<Bolus>().Which.Id.Should().Be(shown.Id);
+        change.Updated.Should().ContainSingle().Which.Should().BeOfType<Bolus>().Which.Id.Should().NotBe(shown.Id);
+    }
+
+    /// <summary>Runs <see cref="Next"/> after the next commit, once.</summary>
+    private sealed class Commits : DbTransactionInterceptor
+    {
+        public Action? Next { get; set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            var next = Next;
+            Next = null;
+            next?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task A_change_that_did_not_commit_names_no_rows()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.ReplaceChangedAsync(
+            Source, [Change(Bolus(NewKey, 1.5), OldKey)], WriteOrigin.Live, stopped.Token)).Should().ThrowAsync<OperationCanceledException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out _).Should().BeFalse();
+        (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
+    }
+
+    /// <summary>A write that lost a race with a person's edit is made again, but not one that has committed.</summary>
+    [Fact]
+    public async Task A_conflict_after_the_commit_does_not_make_the_write_again()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        _changes.Failure = ConflictOverABolus;
+
+        var thrown = (await FluentActions.Awaiting(() => ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey)))
+            .Should().ThrowAsync<DbUpdateConcurrencyException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Should().ContainSingle();
+    }
+
+    private DbUpdateConcurrencyException ConflictOverABolus()
+    {
+        using var reaction = _db.CreateContext();
+        reaction.TenantId = Tenant;
+        reaction.Update(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = Tenant });
+        return FluentActions.Invoking(() => reaction.SaveChanges()).Should().Throw<DbUpdateConcurrencyException>().Which;
+    }
+
+    [Theory]
+    [InlineData(1.5, true)]
+    [InlineData(6, false)]
+    public async Task An_update_whose_announcement_fails_says_whether_it_changed_the_row(double insulin, bool changes)
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        var stored = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        stored.Insulin = insulin;
+        _changes.Failure = () => new TimeoutException();
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.UpdateAsync(stored.Id, stored, WriteOrigin.Backfill))
+            .Should().ThrowAsync<TimeoutException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
+        committed!.Updated.Select(bolus => bolus.Insulin).Should().Equal(changes ? [insulin] : []);
     }
 }
