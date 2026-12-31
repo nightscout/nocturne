@@ -29,6 +29,9 @@ public interface ISetupActions
 
     AlertScreenSettings Settings { get; set; }
 
+    /// <summary>Whether the TV knows what it stored. Until it does, there is nothing to choose.</summary>
+    bool WasRead { get; }
+
     /// <summary>Whether the TV has stored everything it has to know after a restart.</summary>
     bool Saved { get; }
 
@@ -90,7 +93,7 @@ public sealed class SetupScreen
                 _selected = Math.Max(0, _selected - 1);
                 break;
             case RemoteKey.Down:
-                _selected = Math.Min(page.Rows.Length - 1, _selected + 1);
+                _selected = Math.Max(0, Math.Min(page.Rows.Length - 1, _selected + 1));
                 break;
             case RemoteKey.Ok when _selected < page.Rows.Length:
                 page.Rows[_selected].Choose();
@@ -119,6 +122,14 @@ public sealed class SetupScreen
 
     private Page Home()
     {
+        if (!_actions.WasRead)
+        {
+            return new Page(
+                "Nocturne",
+                "This TV cannot read its connections, so it shows no alerts. It keeps trying. If this stays after a restart of the TV, remove the app and install it again.",
+                []);
+        }
+
         var people = _actions.People;
         var settings = _actions.Settings;
         List<(SetupRow, Action)> rows =
@@ -138,7 +149,7 @@ public sealed class SetupScreen
             () => _actions.Settings = settings with { Sound = !settings.Sound }));
         return new Page(
             "Nocturne",
-            !_actions.Saved ? "This TV could not read or store its connections. Free up space on it, or connect again after a restart."
+            !_actions.Saved ? "This TV could not store its connections. Free up space on it, or connect again after a restart."
                 : people.Count == 0
                 ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
                 : "Alerts show over what is playing. Press Back to return to it.",
@@ -243,6 +254,8 @@ public sealed class SetupScreen
                     _actions.Follow(link);
                 Go(() => outcome switch
                 {
+                    PairingOutcome.Connected when mayAcknowledge && link?.MayAcknowledge == false => Message(
+                        "Connected", "This TV now shows alerts over what is playing. It cannot acknowledge them, because the person who approved it may not."),
                     PairingOutcome.Connected => Message("Connected", "This TV now shows alerts over what is playing."),
                     PairingOutcome.Refused => Message("Not connected", "The request was refused."),
                     PairingOutcome.NotAllowed => Message(

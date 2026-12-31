@@ -51,6 +51,7 @@ public class SetupTests : IDisposable
         public List<SiteLink> Linked { get; } = [];
         public bool? AskedToAcknowledge { get; private set; }
         public bool SiteDown { get; set; }
+        public bool WasRead { get; set; } = true;
         public bool Saved { get; set; } = true;
         public HttpStatusCode? Registering { get; set; }
         public List<SiteLink> Abandoned { get; } = [];
@@ -260,7 +261,7 @@ public class SetupTests : IDisposable
         storage.Saved.Should().BeFalse();
         storage.Links.Should().Equal(link);
         _actions.Saved = storage.Saved;
-        _setup.View.Text.Should().StartWith("This TV could not read or store its connections");
+        _setup.View.Text.Should().StartWith("This TV could not store its connections");
 
         Directory.Delete(blocked);
         storage.SaveAgain();
@@ -285,6 +286,22 @@ public class SetupTests : IDisposable
         Choose("Disconnect");
         _actions.Followed.Should().BeEmpty();
         _setup.View.Title.Should().Be("Nocturne");
+    }
+
+    [Theory]
+    [InlineData("glucose.read alerts.read device.notify", true)]
+    [InlineData("glucose.read alerts.read alerts.readwrite device.notify", false)]
+    public void A_TV_that_was_to_acknowledge_but_may_not_says_so(string scope, bool said)
+    {
+        _actions.Answer = $$"""{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"{{scope}}"}""";
+        Choose("Connect to Nocturne");
+        _setup.Enter("alex.example.test");
+        Choose("Yes, allow it");
+        RunUntil("Approve this TV");
+        _actions.Approved.SetResult();
+        RunUntil("Connected");
+
+        _setup.View.Text!.Contains("cannot acknowledge").Should().Be(said);
     }
 
     [Fact]
@@ -348,78 +365,47 @@ public class SetupTests : IDisposable
     }
 
     [Fact]
-    public void Storage_that_fails_at_the_start_is_read_later_and_loses_no_link()
+    public void Storage_that_fails_at_the_start_is_read_later_and_nothing_is_changed_before()
     {
-        var (alex, sam) = (LinkTo("alex"), LinkTo("sam"));
-        new TvStorage(_directory).Save(alex);
+        var alex = LinkTo("alex");
+        var settings = new AlertScreenSettings(AlertSeverity.Critical, Sound: false);
+        new TvStorage(_directory) { Settings = settings }.Save(alex);
         var file = Path.Combine(_directory, "tv.json");
         File.Move(file, file + ".kept");
         Directory.CreateDirectory(file);
 
         var storage = new TvStorage(_directory);
 
-        (storage.WasRead, storage.Saved).Should().Be((false, false));
-        storage.Save(sam);
-        storage.Links.Should().Equal(sam);
-        storage.Saved.Should().BeFalse();
+        storage.WasRead.Should().BeFalse();
+        storage.Save(LinkTo("sam"));
+        storage.Settings = new AlertScreenSettings();
+        storage.SaveAgain();
+        storage.WasRead.Should().BeFalse();
+        storage.Links.Should().BeEmpty();
 
         Directory.Delete(file);
         File.Move(file + ".kept", file);
         storage.SaveAgain();
 
-        (storage.WasRead, storage.Saved).Should().Be((true, true));
-        storage.Links.Should().Equal(alex, sam);
-        new TvStorage(_directory).Links.Should().Equal(alex, sam);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_site_connected_again_before_the_storage_can_be_read_has_one_link(bool disconnected)
-    {
-        var (old, sam) = (LinkTo("alex"), LinkTo("sam"));
-        var again = LinkTo("alex");
-        var before = new TvStorage(_directory);
-        before.Save(old);
-        before.Save(sam);
-        var storage = ReadLater(late =>
-        {
-            late.Save(again);
-            if (disconnected)
-                late.Remove(again.Person);
-        });
-
-        storage.Links.Should().Equal(disconnected ? [sam] : [sam, again]);
-        storage.Replaced.Should().Equal(old);
-        var next = new TvStorage(_directory);
-        next.Links.Should().Equal(storage.Links);
-        next.Replaced.Should().BeEmpty();
+        storage.WasRead.Should().BeTrue();
+        storage.Links.Should().Equal(alex);
+        storage.Settings.Should().Be(settings);
+        new TvStorage(_directory).Links.Should().Equal(alex);
     }
 
     [Fact]
-    public void Settings_that_are_read_later_keep_all_but_what_was_changed_meanwhile()
+    public void Nothing_can_be_chosen_until_the_storage_was_read()
     {
-        new TvStorage(_directory).Settings = new AlertScreenSettings(AlertSeverity.Critical, Sound: false);
+        _actions.WasRead = false;
 
-        ReadLater(_ => { }).Settings.Should().Be(new AlertScreenSettings(AlertSeverity.Critical, Sound: false));
-        ReadLater(late => late.Settings = late.Settings with { From = AlertSeverity.Info })
-            .Settings.Should().Be(new AlertScreenSettings(AlertSeverity.Info, Sound: false));
-    }
+        _setup.View.Text.Should().StartWith("This TV cannot read its connections");
+        _setup.View.Rows.Should().BeEmpty();
+        _setup.Press(RemoteKey.Down);
+        _setup.Press(RemoteKey.Ok).Should().BeTrue();
+        _setup.Press(RemoteKey.Back).Should().BeFalse();
 
-    /// <summary>Starts with a file that cannot be read, makes the change, and reads the file after it.</summary>
-    private TvStorage ReadLater(Action<TvStorage> change)
-    {
-        var file = Path.Combine(_directory, "tv.json");
-        File.Move(file, file + ".kept");
-        Directory.CreateDirectory(file);
-        var storage = new TvStorage(_directory);
-        change(storage);
-        storage.WasRead.Should().BeFalse();
-        Directory.Delete(file);
-        File.Move(file + ".kept", file);
-        storage.SaveAgain();
-        storage.WasRead.Should().BeTrue();
-        return storage;
+        _actions.WasRead = true;
+        _setup.View.Rows.Should().Contain(r => r.Label == "Connect to Nocturne");
     }
 
     [Fact]

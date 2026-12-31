@@ -12,20 +12,20 @@ public sealed class TvStorage : ISiteLinkStore
 {
     private readonly object _gate = new();
     private readonly string _file;
-    private readonly List<Func<Stored, Stored>> _beforeRead = [];
     private Stored _stored = new();
-    private bool _saved;
+    private bool _saved = true;
     private bool _wasRead;
 
     public TvStorage(string directory)
     {
         _file = Path.Combine(directory, "tv.json");
-        _saved = TryRead();
+        TryRead();
     }
 
     /// <summary>
     /// Whether the file has been read. It has not when the storage failed as the app started:
-    /// <see cref="SaveAgain"/> then tries again, and nothing is written over the links in it before that.
+    /// <see cref="SaveAgain"/> then tries again. Until it has, nothing can be changed, because the file can
+    /// still hold every link.
     /// </summary>
     public bool WasRead
     {
@@ -36,28 +36,18 @@ public sealed class TvStorage : ISiteLinkStore
         }
     }
 
-    public IReadOnlyList<SiteLink> Links => ToLinks(_stored.Links);
-
-    /// <summary>
-    /// The links in the file whose site was connected again before the file could be read. They are not kept, but
-    /// their sites still list them.
-    /// </summary>
-    public IReadOnlyList<SiteLink> Replaced { get; private set; } = [];
+    public IReadOnlyList<SiteLink> Links =>
+        [.. _stored.Links.Select(l => new SiteLink(l.Person, l.Name, new Uri(l.Address), l.ClientId, l.RefreshToken, l.InstallId, l.MayAcknowledge))];
 
     public AlertScreenSettings Settings
     {
         get => new(_stored.From, _stored.Sound);
-        set
-        {
-            // Only what changes, so that the other one in a file that is read later stays.
-            var (from, sound) = (value.From != _stored.From, value.Sound != _stored.Sound);
-            Change(s => s with { From = from ? value.From : s.From, Sound = sound ? value.Sound : s.Sound });
-        }
+        set => Change(s => s with { From = value.From, Sound = value.Sound });
     }
 
     /// <summary>
-    /// Whether the file has everything, and the TV has everything in the file. That is not so when the TV is out
-    /// of space, or the file could not be read: what is in memory then works on, until the app starts again.
+    /// Whether the file has everything. It has not when the TV is out of space: what is in memory then works on,
+    /// until the app starts again.
     /// </summary>
     public bool Saved
     {
@@ -71,11 +61,15 @@ public sealed class TvStorage : ISiteLinkStore
     /// <summary>Reads and writes what could not be read or written before.</summary>
     public void SaveAgain()
     {
-        if (!Saved)
-            Change(s => s);
+        lock (_gate)
+        {
+            if (!_wasRead)
+                TryRead();
+            else if (!_saved)
+                Change(s => s);
+        }
     }
 
-    /// <summary>Keeps the link in place of any other to the same site.</summary>
     public void Save(SiteLink link)
     {
         var stored = new StoredLink
@@ -93,7 +87,7 @@ public sealed class TvStorage : ISiteLinkStore
         {
             Links = s.Links.Any(l => l.Person == link.Person)
                 ? [.. s.Links.Select(l => l.Person == link.Person ? stored with { Hidden = l.Hidden } : l)]
-                : [.. s.Links.Where(l => l.Address != stored.Address), stored],
+                : [.. s.Links, stored],
         });
     }
 
@@ -118,14 +112,9 @@ public sealed class TvStorage : ISiteLinkStore
     {
         lock (_gate)
         {
-            _stored = change(_stored);
             if (!_wasRead)
-            {
-                _beforeRead.Add(change);
-                if (!TryRead())
-                    return;
-            }
-
+                return;
+            _stored = change(_stored);
             try
             {
                 Write();
@@ -154,27 +143,18 @@ public sealed class TvStorage : ISiteLinkStore
             File.Move(written, _file);
     }
 
-    /// <summary>Takes over what is in the file, with what was changed here before it could be read.</summary>
-    private bool TryRead()
+    private void TryRead()
     {
         try
         {
-            var inFile = Read(_file) ?? new Stored();
-            _stored = _beforeRead.Aggregate(inFile, (stored, change) => change(stored));
-            Replaced = ToLinks(inFile.Links.Where(l => _stored.Links.All(kept => kept.Person != l.Person)));
-            _beforeRead.Clear();
+            _stored = Read(_file) ?? new Stored();
             _wasRead = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The file can still hold every link, so it is left as it is.
+            // It is tried again (SaveAgain).
         }
-
-        return _wasRead;
     }
-
-    private static IReadOnlyList<SiteLink> ToLinks(IEnumerable<StoredLink> links) =>
-        [.. links.Select(l => new SiteLink(l.Person, l.Name, new Uri(l.Address), l.ClientId, l.RefreshToken, l.InstallId, l.MayAcknowledge))];
 
     private static Stored? Read(string file)
     {

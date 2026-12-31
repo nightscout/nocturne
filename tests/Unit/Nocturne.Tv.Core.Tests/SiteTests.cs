@@ -132,7 +132,7 @@ public class SiteTests
 
     [Theory]
     [InlineData(false, "alerts.read")]
-    [InlineData(true, "alerts.readwrite")]
+    [InlineData(true, "alerts.read alerts.readwrite")]
     public async Task Only_a_TV_that_was_allowed_to_acknowledge_asks_for_it(bool allowed, string scope)
     {
         Device_flow(Refusal("access_denied"));
@@ -155,6 +155,14 @@ public class SiteTests
 
         (outcome, link).Should().Be((PairingOutcome.NotAllowed, null));
         _site.BodiesOf("/api/oauth/revoke").Should().ContainSingle().Which.Should().Contain("token=refresh-0");
+    }
+
+    [Fact]
+    public async Task A_credential_that_is_not_printable_ASCII_is_refused()
+    {
+        Device_flow((HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "r\u00e9" }));
+
+        await FluentActions.Awaiting(() => PairAsync()).Should().ThrowAsync<System.Text.Json.JsonException>();
     }
 
     [Theory]

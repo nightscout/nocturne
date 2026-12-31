@@ -15,6 +15,13 @@ internal static class SiteJson
         JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync().ConfigureAwait(false), Options)
         ?? throw new JsonException("The site answered with nothing.");
 
+    /// <summary>
+    /// A token or client id of the site, which the TV writes to JSON again. OAuth has only printable ASCII in them,
+    /// and the TV's own encoder, which has a known flaw, is to get nothing else that a site wrote.
+    /// </summary>
+    public static string Credential(string value) =>
+        value.All(c => c is >= ' ' and <= '~') ? value : throw new JsonException("The site gave a credential with characters it may not have.");
+
     /// <summary>The code of the problem that <paramref name="response"/> describes, or null when it describes none.</summary>
     public static async Task<string?> ProblemCodeOf(HttpResponseMessage response)
     {

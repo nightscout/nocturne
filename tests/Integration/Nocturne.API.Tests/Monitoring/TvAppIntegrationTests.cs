@@ -160,6 +160,22 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
+    public async Task A_TV_asked_to_acknowledge_connects_without_it_when_its_member_may_only_see_alerts()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (member, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "TV Clinician", [Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify]);
+
+        var (outcome, link) = await PairAsync(await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member), mayAcknowledge: true);
+
+        outcome.Should().Be(PairingOutcome.Connected);
+        link!.MayAcknowledge.Should().BeFalse();
+        await RaiseAsync();
+        (await new SiteClient(_http, link, _links, () => DateTimeOffset.UtcNow).ActiveAsync(CancellationToken.None))
+            .Should().ContainSingle().Which.CanAcknowledge.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_TV_approved_by_a_member_who_may_not_see_alerts_is_not_connected()
     {
         await using var conn = await OpenPostgresAsync();

@@ -18,7 +18,7 @@
         <PackageReference Include="System.Text.Json" VersionOverride="4.7.0" />
         <!-- Security fix: pin System.Text.Json's System.Text.Encodings.Web (GHSA-ghhp-997w-qr28). It holds where the
              tests run. The TV loads its own, 4.7.0, and refuses code that names the type itself, so the app must not
-             encode text that comes from a site: it only encodes its own requests and what it stores. -->
+             encode text that comes from a site, except credentials in printable ASCII (SiteJson.Credential). -->
         <PackageReference Include="System.Text.Encodings.Web" VersionOverride="4.7.2" />
         <!-- Holds IAsyncDisposable for a project that uses this one on a newer .NET, which gets no copy from SignalR. -->
         <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="1.1.1" />

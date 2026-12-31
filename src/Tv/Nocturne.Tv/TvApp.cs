@@ -107,9 +107,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             return;
         _followsStored = true;
         _alerts.Settings = _storage.Settings;
-        foreach (var link in _storage.Replaced)
-            _ = new SiteClient(_http, link, _storage, () => Now).ForgetAsync();
-        foreach (var link in _storage.Links.Where(l => !_follower.Addresses.Contains(l.Address)))
+        foreach (var link in _storage.Links)
             StartFollowing(link);
     }
 
@@ -199,6 +197,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             _storage.Settings = value;
         }
     }
+
+    bool ISetupActions.WasRead => _storage.WasRead;
 
     bool ISetupActions.Saved => _storage.Saved;
 

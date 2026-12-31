@@ -57,10 +57,10 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
 
             var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
             // Set before anything is stored: a token that came has to work also when the storage does not.
-            _access = (token.AccessToken, clock().AddSeconds(token.ExpiresIn));
+            _access = (SiteJson.Credential(token.AccessToken), clock().AddSeconds(token.ExpiresIn));
             var renewed = _link with
             {
-                RefreshToken = token.RefreshToken ?? _link.RefreshToken,
+                RefreshToken = token.RefreshToken is { } refresh ? SiteJson.Credential(refresh) : _link.RefreshToken,
                 MayAcknowledge = token.MayAcknowledge() ?? _link.MayAcknowledge,
             };
             if (renewed != _link)
