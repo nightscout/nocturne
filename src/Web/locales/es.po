@@ -1209,6 +1209,7 @@ msgstr "Anterior"
 #: src/lib/components/alerts/AlertHistoryCard.svelte
 #: src/lib/components/alerts/HoldBackHistoryCard.svelte
 #: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/test-stubs/HeldQueryHost.test-stub.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
@@ -15749,6 +15750,7 @@ msgstr "Capacidades"
 #: src/lib/components/dashboard/widgets/WidgetPlaceholder.svelte
 #: src/lib/components/reports/loop-analysis/PageBodyLoading.svelte
 #: src/lib/components/shared/ReadPending.svelte
+#: src/lib/test-stubs/HeldQueryHost.test-stub.svelte
 #: src/lib/utils/glucose-field-text.svelte.ts
 msgid "Loading"
 msgstr "Cargando"
