@@ -216,6 +216,24 @@ interface Options {
 
 let store!: RealtimeStore;
 
+const pointColor = () =>
+  layer()!.querySelector<SVGGElement>("g")!.style.getPropertyValue("--point-light");
+
+/** A chart payload of readings five minutes apart, the newest at `last`. */
+const chartOf = (last: number, count = 72) => ({
+  ...transformChartData({
+    maxBasalRate: 1,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    glucoseData: Array.from({ length: count }, (_, i) => ({
+      time: last - (count - 1 - i) * 5 * MINUTE,
+      sgv: 100 + (i % 40),
+    })),
+  }),
+  readAt: 0,
+});
+
 async function dashboard({
   sidebar,
   widgets = LAST,
@@ -404,6 +422,64 @@ describe("the line from the current glucose field to the newest reading", () => 
       }
     }
   );
+
+  it("ends on a new reading at once when the chart draws it within its minute", async () => {
+    // The server's readings reach into the running minute, and a forecast makes room for them.
+    const { rerender } = await joined({ second: 20, age: 5 });
+    const mills = store.now - 10_000;
+    store.entries = [...store.entries, { _id: "new", type: "sgv", mills, sgv: 131 }] as never;
+    summary.current = { mills, sgv: 131, status: GlucoseStatus.High, delta: 1 };
+    await rerender({ data: { ...pageData, initialChartData: chartOf(mills) } });
+
+    await vi.waitFor(() => {
+      expect(newestDrawn().x - drawnReadings().at(-2)!.x).toBeGreaterThan(2);
+      onTheReading();
+      expect(pointColor()).toBe("var(--glucose-high)");
+    });
+  });
+
+  it.each([0, 30])(
+    "has a range's color at the point when the page opens in the reading's minute, forecast %i",
+    async (forecast) => {
+      settings.algorithm.prediction.enabled = forecast > 0;
+      await dashboard({ second: 20, age: 1 / 6 });
+      // Without a forecast the time axis ends before the new reading, which is then cut off.
+      await vi.waitFor(() => onTheReading(drawnReadings().at(forecast > 0 ? -1 : -2)));
+      expect(pointColor()).toBe("var(--glucose-in-range)");
+    }
+  );
+
+  it("does not wait on a reading from before a pause", async () => {
+    await joined({ second: 20, age: 61 });
+    const newest = store.now + 60 * MINUTE - 10_000;
+    store.now += 60 * MINUTE;
+    store.entries = Array.from({ length: 13 }, (_, i) => ({
+      _id: `late-${i}`,
+      type: "sgv",
+      mills: newest - i * 5 * MINUTE,
+      sgv: 120 + i,
+    })) as never;
+    summary.current = { mills: newest, sgv: 120, status: GlucoseStatus.InRange, delta: 1 };
+
+    await settled();
+    await vi.waitFor(() => onTheReading());
+    expect(pointColor()).toBe("var(--glucose-in-range)");
+  });
+
+  it("does not remember, in a window made wide again, what the field showed before", async () => {
+    await joined({ second: 20, age: 5 });
+    await page.viewport(767, 1000);
+    await vi.waitFor(() => expect(fieldCell()).toBeNull());
+    const mills = store.now - 10_000;
+    store.entries = [
+      ...store.entries,
+      { _id: "between", type: "sgv", mills: mills - 2 * MINUTE, sgv: 180 },
+      { _id: "new", type: "sgv", mills, sgv: 118 },
+    ] as never;
+    summary.current = { mills, sgv: 118, status: GlucoseStatus.InRange, delta: 2 };
+    await page.viewport(1440, 1000);
+    await vi.waitFor(() => onTheReading());
+  });
 
   it("ends on the field's reading when another sensor has a newer one, seconds apart", async () => {
     await joined({ second: 50, age: 5 });

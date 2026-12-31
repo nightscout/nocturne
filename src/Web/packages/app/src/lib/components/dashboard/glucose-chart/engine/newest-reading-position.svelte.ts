@@ -7,7 +7,7 @@ type ToPixel = Parameters<NonNullable<ComponentProps<typeof GlucoseChartView>["o
 /**
  * Where the chart draws the newest reading of its glucose line, in pixels from the card's top left.
  * `time` and `mgdl` name the reading, so a caller can tell it from one the chart does not draw yet:
- * a reading of the running minute is drawn when the minute ends.
+ * a live reading of the running minute is drawn when the minute ends.
  */
 export interface NewestReadingPosition {
   x: number;
@@ -15,6 +15,8 @@ export interface NewestReadingPosition {
   time: Date;
   /** The value the line is drawn at, which for a LOW or HIGH is its stand-in. */
   mgdl: number;
+  /** The colour of its range on the chart. */
+  color: string;
 }
 
 interface Options {
@@ -30,7 +32,7 @@ interface Options {
   above: () => HTMLElement | null;
   report: () => ((position: NewestReadingPosition | null) => void) | undefined;
   /** See {@link trackNewestReading}. */
-  current: () => number | undefined;
+  current: () => readonly number[] | undefined;
 }
 
 /** Whether the two are one reading. The page and the chart read it apart, so not to the millisecond. */
@@ -45,6 +47,7 @@ const sameAs = (a: NewestReadingPosition | null, b: NewestReadingPosition | null
     a.x === b.x &&
     a.y === b.y &&
     a.mgdl === b.mgdl &&
+    a.color === b.color &&
     a.time.getTime() === b.time.getTime());
 
 /**
@@ -53,8 +56,8 @@ const sameAs = (a: NewestReadingPosition | null, b: NewestReadingPosition | null
  * chart is of a period that ended before now. Hand `onGlucosePlot` to the chart. Call it during
  * component init.
  *
- * With two sensors the newest reading need not be the current one, so while the chart draws a
- * reading of the time `current`, that reading is the one reported.
+ * With two sensors the newest reading need not be the current one, so the first of the times in
+ * `current` that the chart draws a reading of is the one reported.
  */
 export function trackNewestReading(options: Options): {
   onGlucosePlot: (toPixel: ToPixel) => void;
@@ -70,10 +73,13 @@ export function trackNewestReading(options: Options): {
     const axis = options.axis();
     // The server's readings can run past the end of the axis, which is the start of the minute.
     const drawn = options.view.glucoseData.filter(({ time }) => time <= axis.to);
-    const current = options.current();
-    const newest =
-      (current !== undefined && drawn.findLast(({ time }) => isReadingOf(time, current))) ||
-      drawn.at(-1);
+    let newest = drawn.at(-1);
+    for (const mills of options.current() ?? []) {
+      const current = drawn.findLast(({ time }) => isReadingOf(time, mills));
+      if (!current) continue;
+      newest = current;
+      break;
+    }
     const [from, to] = options.zoom() ?? [axis.from, axis.to];
     return newest && newest.time >= from && newest.time <= to ? newest : null;
   });
@@ -91,6 +97,7 @@ export function trackNewestReading(options: Options): {
       y: hundredths(box.top - origin.top + y),
       time: reading.time,
       mgdl: reading.sgv,
+      color: reading.color,
     };
   }
 

@@ -202,7 +202,7 @@
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
               headerBelowPlot={joined}
-              currentReading={joined ? join.charted.mills : undefined}
+              currentReadings={joined ? join.times : undefined}
               onNewestReading={joined ? (position) => (join.reading = position) : undefined}
             />
             {#if joined}

@@ -6,12 +6,14 @@
 <script lang="ts">
   import type { GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
   import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
+  import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { isReadingOf } from "./glucose-chart/engine/newest-reading-position.svelte.js";
   import type { ChartJoin } from "./chart-join.svelte.js";
   import { LINE_WIDTH, readingLinePath, type FieldEdges } from "./reading-line-path.js";
 
   const { join }: { join: ChartJoin } = $props();
 
+  const realtimeStore = getRealtimeStore();
   const gradient = $props.id();
 
   /**
@@ -44,11 +46,12 @@
 
   const differs = $derived(
     join.reading !== null &&
-      join.charted.mills !== undefined &&
-      !isReadingOf(join.reading.time, join.charted.mills)
+      join.shown.mills !== undefined &&
+      join.shown.mills <= realtimeStore.nowMinute &&
+      !isReadingOf(join.reading.time, join.shown.mills)
   );
-  // The chart can learn of a new reading later than the field, so a difference counts only when it
-  // stays, as it does while the chart lacks the reading.
+  // The chart draws a live reading of the running minute when that minute ends, and can learn of it
+  // later than the field, so only a difference that stays after both counts.
   let apart = $state(false);
   $effect(() => {
     if (!differs) {
@@ -65,7 +68,9 @@
       ? {
           ...join.reading,
           tone,
-          point: join.charted.tone,
+          point: join.atReading
+            ? pointColors(join.atReading.tone)
+            : { light: join.reading.color, dark: join.reading.color },
           path: readingLinePath(join.reading, edges),
         }
       : null
@@ -89,8 +94,7 @@
   data-shows={shows}
 >
   {#if now?.path}
-    {@const { x, y, path } = now}
-    {@const point = pointColors(now.point)}
+    {@const { x, y, path, point } = now}
     <g
       class="line"
       style:--field="var(--glucose-field-{now.tone})"

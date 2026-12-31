@@ -165,10 +165,11 @@ describe("CurrentGlucoseField", () => {
     await expect.element(part("word")).toHaveTextContent(reason);
   });
 
-  it("speaks the reading without its age, and not while there is no connection", async () => {
-    holds(112, 2, GlucoseStatus.InRange);
+  it("speaks a new reading without its age, and not while there is no connection", async () => {
+    holds(104, 7, GlucoseStatus.InRange);
     await render(CurrentGlucoseField);
     const status = page.getByRole("status");
+    holds(112, 2, GlucoseStatus.InRange);
     await expect.element(status).toHaveTextContent("112 mg/dL, trend rising slowly, In range");
 
     store.connectionUnavailable = true;

@@ -341,7 +341,7 @@ When Current glucose is the last widget, on a window from 768px, it is the Gluco
 - **Path:** straight down from the field to a reading under it, else along the seam and down. It ends on the reading that the chart reports, never on a position of its own.
 - **Colour:** the field's at the top. At the reading it is the range colour in light mode, and its text grade (`--glucose-*-text`) in dark mode, with an edge in the surface colour where it crosses the lanes.
 - **Old reading:** dotted and grey, to a hollow point.
-- **No line** when the newest reading is not in view, there is no value, or the chart lacks the reading on the field. A reading of the running minute is drawn when that minute ends, and until then the line stays on the one before it.
+- **No line** when the newest reading is not in view, there is no value, or the chart lacks the reading on the field. The chart can draw a new reading up to a minute after the field shows it, and until then the line stays on the one before it, in that reading's colour.
 - **Motion:** the line comes down once, and with reduced motion it fades in.
 
 ### Charts

@@ -1,6 +1,11 @@
+import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 import type { GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
-import type { NewestReadingPosition } from "./glucose-chart/engine/newest-reading-position.svelte";
+import { isReadingStale } from "@nocturne/ui/glucose";
+import {
+  isReadingOf,
+  type NewestReadingPosition,
+} from "./glucose-chart/engine/newest-reading-position.svelte";
 
 /** What the field of the current glucose shows, for the line that leaves it. */
 export interface ShownOnField {
@@ -9,6 +14,8 @@ export interface ShownOnField {
   mills: number | undefined;
 }
 
+const NOTHING: ShownOnField = { tone: "none", mills: undefined };
+
 /**
  * What the current glucose field and the chart below it tell the line between them. The page makes
  * one, and each side writes its own part.
@@ -16,24 +23,42 @@ export interface ShownOnField {
 export class ChartJoin {
   /** The cell of the field. */
   field = $state<HTMLElement>();
-  shown = $state.raw<ShownOnField>({ tone: "none", mills: undefined });
-  /**
-   * What the field last showed that the chart can have drawn: a reading of the running minute is
-   * drawn when the minute ends, and until then the line stays on the one before it.
-   */
-  charted = $state.raw<ShownOnField>({ tone: "none", mills: undefined });
-  /** Where the chart draws that reading, or else its newest, from its card's top left. */
+  shown = $state.raw(NOTHING);
+  /** What the field showed for the reading before it. */
+  private previous = $state.raw(NOTHING);
+  /** Where the chart draws the first of `times` that it draws, else its newest reading. */
   reading = $state.raw<NewestReadingPosition | null>(null);
 
-  show(shown: ShownOnField, nowMinute: number) {
+  /**
+   * The reading on the field, then the one before it, on which the line stays while the chart does
+   * not draw the new one yet. One from before a pause is no place to wait.
+   */
+  readonly times = $derived(
+    [this.shown, this.previous]
+      .map(({ mills }) => mills)
+      .filter((mills) => mills !== undefined)
+      .filter((mills, _, [newest]) => !isReadingStale(mills, newest!))
+  );
+
+  /** What the field shows, or showed, for the reading that the line ends on. */
+  readonly atReading = $derived(
+    this.reading &&
+      [this.shown, this.previous].find(
+        ({ mills }) => mills !== undefined && isReadingOf(this.reading!.time, mills)
+      )
+  );
+
+  show(shown: ShownOnField) {
+    const before = untrack(() => this.shown);
+    if (shown.mills !== before.mills) this.previous = before;
     this.shown = shown;
-    if (shown.mills === undefined || shown.mills <= nowMinute) this.charted = shown;
   }
 
   readonly attachField: Attachment<HTMLElement> = (element) => {
     this.field = element;
     return () => {
       this.field = undefined;
+      this.shown = this.previous = NOTHING;
     };
   };
 }
