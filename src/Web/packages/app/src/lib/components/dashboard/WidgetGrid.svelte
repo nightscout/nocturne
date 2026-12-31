@@ -44,38 +44,38 @@
   const displayWidgets = $derived(knownTopWidgets(widgets).slice(0, maxWidgets));
 </script>
 
-  <Card size="flush" joins={join && "next"} class="@container {join ? 'relative z-30' : ''}">
-    <div
-      class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0"
-    >
-      {#each displayWidgets as widgetId (widgetId)}
-        {#if widgetId === WidgetId.BgDelta && join}
-          <DashboardGlucoseField
-            {join}
-            class={[FREE_COLUMNS[displayWidgets.length], CORNERS[displayWidgets.length]]}
-          />
-        {:else if widgetId === WidgetId.BgDelta}
-          <!-- The default widgets are imported with the grid, so the server renders their values. -->
-          <CurrentGlucoseWidget />
-        {:else if widgetId === WidgetId.TirChart}
-          <TirChartWidget />
-        {:else if widgetId === WidgetId.Tdd}
-          <TddWidget />
-        {:else}
-          {#await loadTopWidget(widgetId)}
-            <WidgetPlaceholder shape={topWidgetPlaceholder(widgetId)} />
-          {:then WidgetComponent}
-            <WidgetComponent />
-          {:catch}
-            <!-- A dynamic import fails on a stale chunk after a deploy. Without a
+<Card size="flush" joins={join && "next"} class="@container {join ? 'relative z-30' : ''}">
+  <div
+    class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0"
+  >
+    {#each displayWidgets as widgetId (widgetId)}
+      {#if widgetId === WidgetId.BgDelta && join}
+        <DashboardGlucoseField
+          {join}
+          class={[FREE_COLUMNS[displayWidgets.length], CORNERS[displayWidgets.length]]}
+        />
+      {:else if widgetId === WidgetId.BgDelta}
+        <!-- The default widgets are imported with the grid, so the server renders their values. -->
+        <CurrentGlucoseWidget />
+      {:else if widgetId === WidgetId.TirChart}
+        <TirChartWidget />
+      {:else if widgetId === WidgetId.Tdd}
+        <TddWidget />
+      {:else}
+        {#await loadTopWidget(widgetId)}
+          <WidgetPlaceholder shape={topWidgetPlaceholder(widgetId)} />
+        {:then WidgetComponent}
+          <WidgetComponent />
+        {:catch}
+          <!-- A dynamic import fails on a stale chunk after a deploy. Without a
                catch the slot renders nothing, forever, with no trace of why. -->
-            <WidgetCard title="Widget unavailable">
-              <p class="text-muted-foreground text-xs">
-                This widget could not be loaded. Reload the page to try again.
-              </p>
-            </WidgetCard>
-          {/await}
-        {/if}
-      {/each}
-    </div>
-  </Card>
+          <WidgetCard title="Widget unavailable">
+            <p class="text-muted-foreground text-xs">
+              This widget could not be loaded. Reload the page to try again.
+            </p>
+          </WidgetCard>
+        {/await}
+      {/if}
+    {/each}
+  </div>
+</Card>

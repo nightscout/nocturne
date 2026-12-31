@@ -206,3 +206,8 @@ describe("a setup guide plan", () => {
     expect(run(device).planHeld).toBeUndefined();
   });
 });
+
+it("leaves the browser to keep the page off the notch of a phone", () => {
+  expect(appHtml).toContain('<meta name="viewport"');
+  expect(appHtml).not.toContain("viewport-fit");
+});

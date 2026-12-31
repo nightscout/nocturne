@@ -395,11 +395,12 @@ export class RealtimeStore {
 
   /**
    * True when the server says the reader may not see this list, so that it is empty whether or not
-   * there are rows. The server's answer decides it, never the reader's scopes.
+   * there are rows. The server's answer decides it, never the reader's scopes: its refusal of the
+   * list, or for glucose what it told the layout, as this store then does not run ({@link
+   * readsLiveData}).
    */
   readRefused(list: RowList | "trackers"): boolean {
     if (list === "trackers") return this.trackerAccess === "withheld";
-    // The store does not run for a reader without access to glucose, so no read of it is refused.
     if (list === "glucose" && !this.readsLiveData()) return true;
     return this.lists[list].refused;
   }

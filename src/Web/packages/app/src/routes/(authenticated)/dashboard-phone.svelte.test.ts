@@ -246,6 +246,7 @@ describe.each(SCREENS)("the dashboard at %i x %i px", (width, height) => {
 
     const card = plot().closest("[data-slot=card]")!;
     expect(top(card)).toBeCloseTo(box.bottom, 0);
+    expect(getComputedStyle(card).borderLeftWidth, "no edge below the field").toBe("0px");
     const [rail] = pills();
     const order = [
       menuButtons()[0]!,
