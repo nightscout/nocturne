@@ -1206,7 +1206,10 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "A Real Owner", IsActive = true });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId, Username = DemoTenantService.PersonOwnerUsername,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            Username = DemoTenantService.PersonOwnerUsername,
         });
         await db.SaveChangesAsync();
         return subjectId;

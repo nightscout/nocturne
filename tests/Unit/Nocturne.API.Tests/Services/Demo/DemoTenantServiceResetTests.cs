@@ -614,7 +614,9 @@ public class DemoTenantServiceResetTests : IDisposable
             db.TeamTenantAccess.Add(access);
             db.TeamTenantAccessRoles.Add(new TeamTenantAccessRoleEntity
             {
-                Id = Guid.CreateVersion7(), TeamTenantAccessId = access.Id, TenantRoleId = role.Id,
+                Id = Guid.CreateVersion7(),
+                TeamTenantAccessId = access.Id,
+                TenantRoleId = role.Id,
             });
             await db.SaveChangesAsync();
         }
@@ -845,12 +847,19 @@ public class DemoTenantServiceResetTests : IDisposable
             db.Add(new TenantEntity { Id = otherTenantId, Slug = "alice", DisplayName = "Alice", IsActive = true });
             db.TenantRoles.Add(new TenantRoleEntity
             {
-                Id = ownerRoleId, TenantId = otherTenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess], IsSystem = true,
+                Id = ownerRoleId,
+                TenantId = otherTenantId,
+                Name = "Owner",
+                Slug = RoleSeeds.Owner,
+                Permissions = [Scope.FullAccess],
+                IsSystem = true,
             });
             db.TenantMembers.Add(new TenantMemberEntity { Id = memberId, TenantId = otherTenantId, SubjectId = subjectId });
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
-                Id = Guid.CreateVersion7(), TenantMemberId = memberId, TenantRoleId = ownerRoleId,
+                Id = Guid.CreateVersion7(),
+                TenantMemberId = memberId,
+                TenantRoleId = ownerRoleId,
             });
             db.SaveChanges();
         }
