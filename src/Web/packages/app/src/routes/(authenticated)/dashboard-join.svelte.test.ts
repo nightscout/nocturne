@@ -687,6 +687,83 @@ describe("the states of the joined dashboard", () => {
   });
 });
 
+describe("the bar that the field becomes on scroll", () => {
+  const field = () => fieldCell()!.querySelector<HTMLElement>("[data-slot=glucose-field]")!;
+  const isBar = () => field().hasAttribute("data-bar");
+  const lowerEdge = () => fieldCell()!.getBoundingClientRect().bottom;
+
+  async function scrollTo(y: number) {
+    window.scrollTo(0, y);
+    await painted();
+    await painted();
+  }
+  beforeEach(() => window.scrollTo(0, 0));
+  afterEach(() => window.scrollTo(0, 0));
+
+  it.each([1440, 1024, 768])(
+    "keeps the line from its lower edge to the reading until that is under it, %i px",
+    async (width) => {
+      await page.viewport(width, 700);
+      await joined();
+      const height = document.documentElement.scrollHeight;
+      const seam = card().getBoundingClientRect().top + scrollY;
+      let met = 0;
+      for (let y = 0; y <= seam + 500; y += 24) {
+        await scrollTo(y);
+        expect(document.documentElement.scrollHeight).toBe(height);
+        expect(card().getBoundingClientRect().top + scrollY).toBeCloseTo(seam, 0);
+        const reading = newestDrawn();
+        if (reading.y > lowerEdge() + 4) {
+          onTheReading();
+          expect(strokeAt("start").y).toBeGreaterThanOrEqual(lowerEdge() - 1);
+          met++;
+        } else if (reading.y < lowerEdge()) expect(shows()).toBe(false);
+      }
+      expect(met).toBeGreaterThan(8);
+      expect(isBar()).toBe(true);
+      expect(shows()).toBe(false);
+
+      await scrollTo(0);
+      expect(isBar()).toBe(false);
+      await vi.waitFor(() => onTheReading());
+    }
+  );
+
+  it("starts the line beside the bar where that is wider than its column", async () => {
+    await page.viewport(1024, 700);
+    predictionMinutes.current = 240;
+    await joined({ sidebar: 256 });
+    const { left } = fieldCell()!.getBoundingClientRect();
+    await scrollTo(card().getBoundingClientRect().top + scrollY - 30);
+    expect(isBar()).toBe(true);
+    onTheReading();
+    expect(strokeAt("start").x).toBeLessThan(left - 20);
+  });
+
+  it("keeps one value on the dashboard beside the tile of the sidebar, and one place that speaks", async () => {
+    await joined();
+    await scrollTo(600);
+    expect(isBar()).toBe(true);
+    expect(document.querySelectorAll("[data-testid=field-value]")).toHaveLength(1);
+    expect(tile()).toBeNull();
+    expect(fieldCell()!.querySelectorAll("[aria-live]")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the widget is in another place", 1440, [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd]],
+    ["the widget is left out", 1440, [WidgetId.TirChart, WidgetId.Tdd]],
+    ["the window is a phone's", 767, LAST],
+  ] as [string, number, TopWidgetId[]][])("is not there while %s", async (_, width, widgets) => {
+    await page.viewport(width, 700);
+    await dashboard({ widgets });
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await scrollTo(500);
+    expect(document.querySelector("[data-slot=glucose-field]")).toBeNull();
+    expect(document.documentElement.style.getPropertyValue("--glucose-bar-height")).toBe("");
+    expect(document.documentElement.style.scrollPaddingTop).toBe("");
+  });
+});
+
 describe("the dashboard of today", () => {
   function apart() {
     expect(layer()).toBeNull();

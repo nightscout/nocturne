@@ -36,9 +36,9 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({ getUiSettings: () => pendingQ
 const { dashboardTopWidgets } = await import("#lib/stores/appearance-store.svelte.js");
 const { default: Harness } = await import("./DashboardJoinHarness.test.svelte");
 
-async function served(wideWindow: boolean, widgets: WidgetId[]) {
+async function rendered(wideWindow: boolean, widgets: WidgetId[]) {
   dashboardTopWidgets.hydrate(widgets as never);
-  const { body } = await render(Harness, {
+  return await render(Harness, {
     props: {
       data: {
         effectivePermissions: ["*"],
@@ -51,6 +51,10 @@ async function served(wideWindow: boolean, widgets: WidgetId[]) {
       },
     },
   });
+}
+
+async function served(wideWindow: boolean, widgets: WidgetId[]) {
+  const { body } = await rendered(wideWindow, widgets);
   return {
     field: body.includes("current-glucose-field"),
     tile: body.includes("current-glucose-tile"),
@@ -62,6 +66,14 @@ describe("the document of a dashboard with Current glucose last", () => {
 
   it("holds the field for a wide window, so the page does not change when its scripts run", async () => {
     expect(await served(true, last)).toEqual({ field: true, tile: false });
+  });
+
+  it("asks no inline style of a content security policy for the box that sticks", async () => {
+    const { body } = await rendered(true, last);
+    const before = body.slice(0, body.indexOf('data-slot="glucose-field"'));
+    const box = before.slice(before.lastIndexOf("lane"));
+    expect(box).toContain('data-testid="current-glucose-field"');
+    expect(box).not.toContain("style=");
   });
 
   it("holds the tile for a phone, and for any other order", async () => {

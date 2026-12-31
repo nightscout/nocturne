@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import {
   glucoseFieldText,
@@ -219,6 +219,145 @@ describe("the field on scroll", () => {
     );
   });
 });
-void isBar;
-void userEvent;
-void onTestFinished;
+const barHeight = () => parseFloat(getComputedStyle(root).getPropertyValue("--glucose-bar-height"));
+const stuckBottom = () => page.getByTestId("sticky").element().getBoundingClientRect().bottom;
+
+describe("the bar", () => {
+  it.each([
+    [1440, 44, { chrome: 40 }],
+    [390, 56, { columns: 1, menu: true }],
+  ] as [number, number, Options][])(
+    "is on a page %i px wide %i px high, and higher with large text",
+    async (width, height, options) => {
+      await page.viewport(width, 900);
+      await mount(options);
+      await scrollTo(900);
+      expect(isBar()).toBe(true);
+      expect(barHeight()).toBe(height);
+      expect(stuckBottom()).toBeCloseTo((options.chrome ?? 0) + height, 0);
+
+      root.style.fontSize = "200%";
+      await vi.waitFor(() => expect(barHeight()).toBeGreaterThan(height));
+      await painted();
+      readable(STATES["in range"], options.chrome ?? 0);
+      expect(stuckBottom()).toBeCloseTo((options.chrome ?? 0) + barHeight(), 0);
+    }
+  );
+
+  it("stays to the end of the page", async () => {
+    await page.viewport(1440, 900);
+    await mount();
+    await scrollTo(root.scrollHeight);
+    expect(stuckBottom()).toBeCloseTo(44, 0);
+  });
+
+  it("is there from the start on a low screen, and keeps the change on a phone on its side", async () => {
+    await page.viewport(667, 375);
+    const { rerender } = await mount({ columns: 1, menu: true });
+    expect(isBar()).toBe(true);
+    expect(field().offsetHeight).toBe(56);
+    await expect.element(page.getByTestId("field-detail")).toBeVisible();
+
+    await page.viewport(1024, 400);
+    await rerender({ columns: 3, menu: false });
+    await vi.waitFor(() => expect(barHeight()).toBe(44));
+    expect(isBar()).toBe(true);
+    await expect.element(page.getByTestId("field-detail")).not.toBeVisible();
+
+    await page.viewport(1024, 768);
+    await vi.waitFor(() => expect(isBar()).toBe(false));
+  });
+
+  it("follows a real scroll", async () => {
+    await page.viewport(1440, 900);
+    await mount({ sidebar: 256 });
+    window.scrollTo({ top: 700, behavior: "smooth" });
+    let steps = 0;
+    while (!isBar() && steps++ < 200) {
+      await painted();
+      if (field().hasAttribute("data-moving")) readable(STATES["in range"], 0);
+    }
+    expect(isBar()).toBe(true);
+  });
+
+  it("shows a new reading, a new width and an old reading while it is on the way", async () => {
+    await page.viewport(1440, 900);
+    const { rerender } = await mount({ sidebar: 256 });
+    await scrollTo(190);
+    expect(field().hasAttribute("data-moving")).toBe(true);
+    await rerender({ text: STATES.low });
+    await painted();
+    expect(field().dataset.tone).toBe("low");
+    readable(STATES.low, 0);
+    await rerender({ sidebar: 48 });
+    await painted();
+    readable(STATES.low, 0);
+    await rerender({ text: STATES.old });
+    await painted();
+    readable(STATES.old, 0);
+  });
+
+  it("covers no control that gets the focus and no heading that the page jumps to", async () => {
+    await page.viewport(1440, 400 + 200);
+    await mount({ chrome: 40 });
+    const top = (id: string) => document.getElementById(id)!.getBoundingClientRect().top;
+    const control = page.getByTestId("control").element() as HTMLElement;
+    // Under the bar, and then above the screen.
+    for (const past of [20, 300]) {
+      const y = control.getBoundingClientRect().top + scrollY - 40 - 44 + past;
+      await scrollTo(y);
+      control.focus();
+      await painted();
+      expect(control.getBoundingClientRect().top).toBeGreaterThanOrEqual(stuckBottom());
+      control.blur();
+    }
+    document.getElementById("heading")!.scrollIntoView();
+    await painted();
+    expect(isBar()).toBe(true);
+    expect(top("heading")).toBeGreaterThanOrEqual(stuckBottom());
+  });
+
+  it("leaves what is below it in reach", async () => {
+    await page.viewport(1440, 900);
+    await mount();
+    const pressed = vi.fn();
+    const control = page.getByTestId("control").element();
+    control.classList.add("right-0");
+    control.addEventListener("click", pressed);
+    for (const y of [0, 250]) {
+      await scrollTo(y);
+      await userEvent.click(control);
+    }
+    expect(pressed).toHaveBeenCalledTimes(2);
+  });
+
+  it("has an icon beside the age while there is no connection", async () => {
+    await page.viewport(1440, 900);
+    await mount({ state: "no connection" });
+    await scrollTo(900);
+    expect(isBar()).toBe(true);
+    expect(parts("age")[0]!.querySelector("svg")!.getBoundingClientRect().width).toBeGreaterThan(8);
+    await expect.element(page.getByRole("img")).toHaveAccessibleName(/No connection/);
+  });
+
+  it("is a neutral color with a word for an old reading, and has a word for each range", async () => {
+    await page.viewport(1440, 900);
+    const { rerender } = await mount();
+    await scrollTo(900);
+    const words = new Set<string>();
+    for (const state of ["in range", "low", "HIGH", "old"] as const) {
+      await rerender({ text: STATES[state] });
+      await painted();
+      words.add(parts("word")[0]!.textContent!.trim());
+    }
+    expect(words).toEqual(new Set(["In range", "Low", "Very high", "Old reading"]));
+  });
+
+  it("leaves nothing behind on the page", async () => {
+    const { unmount } = await mount();
+    expect(root.style.scrollPaddingTop).not.toBe("");
+    await unmount();
+    expect(root.style.scrollPaddingTop).toBe("");
+    expect(root.style.getPropertyValue("--glucose-bar-height")).toBe("");
+  });
+});
