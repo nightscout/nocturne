@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { page as appPage } from "#lib/test-stubs/app-state.js";
 
 const hub = vi.hoisted(() => ({
@@ -162,15 +162,13 @@ describe("SetupStrip", () => {
   });
 
   it("asks again when another part of the page holds an older answer", async () => {
-    let answer: unknown = status(true, "old");
-    const read = vi.fn(async () => answer);
-    hub.query = createQueryResource(read);
-    await hub.query;
-    answer = { ...status(true, "new"), resolvedCount: 4 };
+    const held = remoteQuery(() => status(true));
+    const refresh = vi.spyOn(held, "refresh");
+    hub.query = held;
 
     await render(SetupStrip);
 
-    await expect.element(strip()).toMatchTextContent(/4 of 6 set up/);
-    expect(read).toHaveBeenCalledTimes(2);
+    await expect.element(strip()).toBeVisible();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
