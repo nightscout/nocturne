@@ -448,7 +448,7 @@ public class SignalRBroadcastServiceTests
 
         await _service.BroadcastClearAlarmAsync(
             new NotificationBase { Clear = true, Level = level, Group = "default" }, AlarmClearReach.Every);
-        _overlayAlarms.Current(tenant).Sounding.Should().Equal(alarm);
+        _overlayAlarms.Current(tenant).Sounding.Should().ContainSingle().Which.RaiseId.Should().Be(alarm.RaiseId!.Value);
         await _service.BroadcastClearAlarmAsync(
             new NotificationBase { Clear = true, Level = level, Group = "loop" }, AlarmClearReach.WebOverlay);
 

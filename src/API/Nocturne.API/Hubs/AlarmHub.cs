@@ -306,8 +306,8 @@ public class AlarmHub : TenantAwareHub
     /// client connects and when its own connection opens, since either can have missed an alarm or the all-clear.
     /// </summary>
     /// <remarks>
-    /// Not part of <see cref="ReplayHighestAlarmAsync"/>: only the bridge knows which alarms it has sent, and it must
-    /// weigh the answer against the alarms and all-clears that come while it asks.
+    /// Asked rather than sent by <see cref="ReplayHighestAlarmAsync"/>: the bridge must weigh the answer against the
+    /// alarms and all-clears that come meanwhile, and asks for clients that connect later too.
     /// </remarks>
     [HubScope(Scope.GlucoseRead)]
     public OverlayAlarms OverlayAlarms()

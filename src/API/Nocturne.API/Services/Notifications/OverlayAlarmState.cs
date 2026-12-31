@@ -16,6 +16,7 @@ public sealed record OverlayAlarms(bool Cleared, IReadOnlyList<NotificationBase>
 public sealed class OverlayAlarmState
 {
     internal const int MaxSoundingPerTenant = 100;
+    internal const int MaxTextLength = 2000;
 
     private sealed class Alarms
     {
@@ -42,7 +43,7 @@ public sealed class OverlayAlarmState
             alarms.Sounding.RemoveAll(a => a.Level == alarm.Level && Group(a.Group) == Group(alarm.Group));
             if (alarms.Sounding.Count >= MaxSoundingPerTenant)
                 alarms.Sounding.RemoveAt(0);
-            alarms.Sounding.Add(alarm);
+            alarms.Sounding.Add(Kept(alarm));
         }
     }
 
@@ -58,6 +59,22 @@ public sealed class OverlayAlarmState
             alarms.Sounding.RemoveAll(a => Covers(clear.Group, clear.Level, a.Group, a.Level));
         }
     }
+
+    /// <summary>What is kept of <paramref name="alarm"/>, bounded, since the caller chose its size.</summary>
+    private static NotificationBase Kept(NotificationBase alarm) => new()
+    {
+        Level = alarm.Level,
+        Title = ColumnText.Fit(alarm.Title, MaxTextLength),
+        Message = ColumnText.Fit(alarm.Message, MaxTextLength),
+        Group = Group(alarm.Group),
+        Timestamp = alarm.Timestamp,
+        Plugin = alarm.Plugin is null ? null : ColumnText.Fit(alarm.Plugin, MaxTextLength),
+        EventName = alarm.EventName is null ? null : ColumnText.Fit(alarm.EventName, MaxTextLength),
+        Count = alarm.Count,
+        LastRecorded = alarm.LastRecorded,
+        Persistent = alarm.Persistent,
+        RaiseId = alarm.RaiseId,
+    };
 
     public OverlayAlarms Current(Guid tenantId)
     {

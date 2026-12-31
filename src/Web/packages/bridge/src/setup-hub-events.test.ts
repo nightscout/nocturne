@@ -381,6 +381,8 @@ describe("what the clients of a tenant hear of the events its hubs send", () => 
     hubs.built.alarm.close();
 
     await vi.waitFor(() => expect(heard).toHaveLength(2), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(heard).toHaveLength(2);
     for (const alarm of heard) {
       expect(alarm).toMatchObject({ level: 2, title: "Urgent low" });
       expect(alarm).not.toHaveProperty("raiseId");

@@ -99,4 +99,31 @@ public class OverlayAlarmStateTests
         Sounding.Should().Equal("high");
         _state.Current(Guid.NewGuid()).Sounding.Should().BeEmpty();
     }
+
+    [Fact]
+    public void What_is_kept_of_an_alarm_is_all_a_client_shows_and_bounded()
+    {
+        var alarm = new NotificationBase
+        {
+            Level = 2,
+            Title = "Urgent low",
+            Message = new string('x', 1_000_000),
+            Group = "loop",
+            Timestamp = 5,
+            Plugin = "script",
+            EventName = "low",
+            Persistent = true,
+            Count = 3,
+            LastRecorded = 4,
+            Debug = new string('x', 1_000_000),
+        };
+
+        _state.Raised(Tenant, alarm);
+
+        var kept = _state.Current(Tenant).Sounding.Single();
+        kept.Should().BeEquivalentTo(alarm, options => options.Excluding(a => a.Message).Excluding(a => a.Debug));
+        kept.Message.Should().HaveLength(OverlayAlarmState.MaxTextLength);
+        kept.Debug.Should().BeNull();
+        alarm.Debug.Should().NotBeNull("clients that are connected hear the alarm as it was sent");
+    }
 }

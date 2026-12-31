@@ -67,8 +67,8 @@ public class NotificationBase
     public bool Clear { get; set; }
 
     /// <summary>
-    /// Names one raise of a v2 alarm, so the bridge knows one it has already sent. Set by the server when it sends the
-    /// alarm, whatever the caller gave, and taken off by the bridge.
+    /// Names one raise of a v2 alarm, so the bridge knows one it has already sent. Set by the server alone, on alarms
+    /// alone, and taken off by the bridge.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? RaiseId { get; set; }

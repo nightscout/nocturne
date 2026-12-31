@@ -276,7 +276,7 @@ public class AlarmHubTests
         _overlayAlarms.Raised(Guid.NewGuid(), new NotificationBase { Level = 2, Title = "Another tenant's" });
         bridge.OverlayAlarms().Should().BeEquivalentTo(new OverlayAlarms(Cleared: false, []));
         _overlayAlarms.Raised(Tenant, alarm);
-        bridge.OverlayAlarms().Sounding.Should().Equal(alarm);
+        bridge.OverlayAlarms().Sounding.Should().ContainSingle().Which.Should().BeEquivalentTo(alarm);
         _overlayAlarms.Cleared(Tenant, new NotificationBase { Clear = true });
         bridge.OverlayAlarms().Should().BeEquivalentTo(new OverlayAlarms(Cleared: true, []));
     }

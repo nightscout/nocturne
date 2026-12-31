@@ -306,8 +306,7 @@ describe("a tenant's relay that is lost and comes back", () => {
 
     /** Clients of both kinds that connected after the bridge had asked what sounds. */
     async function connected() {
-      relay.handleAlarmRelay();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await relay.handleAlarmRelay();
       return Promise.all([listen("browser"), listen("alarm")]);
     }
 
@@ -448,6 +447,62 @@ describe("a tenant's relay that is lost and comes back", () => {
       await hear(clients, []);
     });
 
+    it("asks again after a question that failed", async () => {
+      const clients = await connected();
+      server.alarmQuestionRetryMs = 10;
+      raise("in the gap", false);
+      const { overlayAlarms } = server;
+      let failures = 2;
+      server.overlayAlarms = async (slug) => {
+        if (failures-- > 0) throw new Error("gone");
+        return overlayAlarms(slug);
+      };
+
+      await relay.handleAlarmRelay();
+
+      await vi.waitFor(() => expect(clients[1].heard).toHaveLength(1));
+      await hear(clients, ["in the gap"]);
+    });
+
+    it("knows an alarm it sent however many others came after it", async () => {
+      const clients = await connected();
+      raise("sounds on", true);
+      const [soundsOn] = api.sounding;
+      for (let i = 0; i < 600; i++) raise("again and again", true, 1);
+
+      api.sounding = [soundsOn];
+      await relay.handleAlarmRelay();
+
+      for (const { heard, probe } of clients) {
+        await probe();
+        expect(heard.filter((title) => title === "sounds on")).toHaveLength(1);
+      }
+    });
+
+    it("reaches an alarm client before the transport it shares with /storage is closed", async () => {
+      await connected();
+      relay.handleRelayState(true);
+      const storage = open("/storage", "rhys");
+      await storage.emitWithAck("subscribe", { accessToken: "a", collections: ["treatments"] });
+      const shared = storage.io.socket("/alarm");
+      clients.push(shared);
+      const heard: string[] = [];
+      shared.on("urgent_alarm", ({ title }: { title: string }) => heard.push(title));
+      await shared.emitWithAck("subscribe", { accessToken: "a" });
+      relay.handleRelayState(false);
+      raise("in the gap", false);
+      const { overlayAlarms } = server;
+      server.overlayAlarms = async (slug) => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return overlayAlarms(slug);
+      };
+
+      await relay.handleAlarmRelay();
+      relay.handleRelayState(true);
+
+      await vi.waitFor(() => expect(heard).toEqual(["in the gap"]));
+    });
+
     it("sends another tenant's clients nothing", async () => {
       const clients = await connected();
       const other = new MessageTranslator(server, "sam", OTHER_TENANT_ID);
@@ -503,8 +558,7 @@ describe("a tenant's relay that is lost and comes back", () => {
 
       it("sends it to no client that connects long after", async () => {
         raise("before the restart", false);
-        relay.handleAlarmRelay();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await relay.handleAlarmRelay();
         const now = Date.now();
         vi.spyOn(Date, "now").mockImplementation(() => now + 11 * 60_000);
 
@@ -514,20 +568,22 @@ describe("a tenant's relay that is lost and comes back", () => {
         await hear(later, []);
       });
 
-      it("sends a client that connects none it heard of live, or in a later gap", async () => {
-        await connected();
-        raise("live", true);
-        raise("in a gap", false);
-        relay.handleAlarmRelay();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+      it.each([true, false])(
+        "sends a client that comes back one raised before it did, when the API was asked: %s",
+        async (asked) => {
+          if (asked) await relay.handleAlarmRelay();
+          raise("nobody was connected", true);
+          if (!asked) await relay.handleAlarmRelay();
 
-        await hear(await Promise.all([listen("browser"), listen("alarm")]), []);
-      });
+          await hear(await Promise.all([listen("browser"), listen("alarm")]), [
+            "nobody was connected",
+          ]);
+        }
+      );
 
       it("still sends the alarm of an alert rule when the API cannot say what v2 alarms sound", async () => {
         raise("before the restart", false);
-        relay.handleAlarmRelay();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await relay.handleAlarmRelay();
         server.overlayAlarms = async () => Promise.reject(new Error("gone"));
         server.currentAlarm = async () => ({ event: "alarm", alarm: { title: "a rule's" } });
 

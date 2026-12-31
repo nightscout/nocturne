@@ -450,7 +450,7 @@ class SignalRClient {
 
       if (subscribeResult?.success) {
         logger.info("Successfully subscribed to SignalR AlarmHub");
-        this.messageHandler.handleAlarmRelay();
+        await this.messageHandler.handleAlarmRelay();
       } else {
         logger.warn("SignalR AlarmHub subscription failed:", subscribeResult);
       }
