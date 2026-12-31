@@ -129,7 +129,9 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData("UPDATE temp_basals SET origin = 'Suspended'", "it is a suspend")]
     [InlineData(Snapshot + "; UPDATE temp_basals SET aps_snapshot_id = (SELECT id FROM aps_snapshots WHERE tenant_id = @tenant)", "a loop proposed the rate")]
     [InlineData("""UPDATE temp_basals SET additional_properties = additional_properties || '{"uploadedRest": {"dose": "4/1800000", "fields": {"rawRate": 4}}}'""", "the pump's raw rate was sent")]
-    [InlineData("UPDATE temp_basals SET sys_updated_at = '2026-12-29T00:00:00Z'", "the server that wrote it worked out no rate from a dose")]
+    [InlineData("UPDATE temp_basals SET sys_created_at = date_trunc('second', now()) + interval '1 hour', sys_updated_at = date_trunc('second', now()) + interval '1 hour'", "the server of today wrote it")]
+    [InlineData("UPDATE temp_basals SET origin = 'Algorithm', origin_evidence = 'Snapshot'", "a loop proposed the rate, and its snapshot is gone")]
+    [InlineData("UPDATE temp_basals SET origin = 'Algorithm', origin_evidence = 'OtherDevice'", "a loop of another device proposed the rate")]
     [InlineData("UPDATE temp_basals SET edited_fields = 'EndTimestamp'", "a person changed a field")]
     [InlineData("UPDATE temp_basals SET sys_updated_at = sys_updated_at + interval '1 microsecond'", "it was written again and no log says by whom")]
     [InlineData(LogBefore + "; " + Edit + """ '{"Device": {"old": null, "new": "x"}}', 'OAuthAccessToken'""" + OfTheRow, "an app changed it")]
@@ -162,7 +164,7 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     [Theory]
-    [InlineData("UPDATE temp_basals SET sys_created_at = '2026-12-28T23:59:59.999Z', sys_updated_at = '2026-12-28T23:59:59.999Z'")]
+    [InlineData("UPDATE temp_basals SET sys_created_at = now() - interval '1 minute', sys_updated_at = now() - interval '1 minute'")]
     [InlineData(LogBefore + "; UPDATE temp_basals SET sys_updated_at = sys_updated_at + interval '1 minute'")]
     [InlineData(LogBefore + "; " + Edit + """ '{"PatientDeviceId": {}, "DeviceId": {}}', 'SessionCookie'""" + OfTheRow)]
     [InlineData(LogBefore + "; " + Create + OfTheRow)]
@@ -190,16 +192,41 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
         (await RowAsync(tenant, "a")).Rate.Should().Be(4);
     }
 
-    [Fact]
-    public async Task An_origin_that_a_snapshot_judged_by_the_wrong_rate_is_judged_again()
+    [Theory]
+    [InlineData("Manual", "Snapshot", "Algorithm/Uploader")]
+    [InlineData("Manual", "OtherDevice", "Algorithm/Uploader")]
+    [InlineData("Algorithm", "Uncorroborated", "Algorithm/Uploader")]
+    [InlineData("Manual", "Reported", "Manual/Reported")]
+    [InlineData("Algorithm", "Uncorroborated", "Algorithm/Uncorroborated", false)]
+    public async Task An_origin_that_was_judged_by_the_wrong_rate_is_judged_again(
+        string origin, string evidence, string expected, bool hasSchedule = true)
     {
         var tenant = await TenantAsync();
-        await WrongAsync(tenant, "a", enteredBy: "Trio");
-        await ExecuteAsync(tenant, "UPDATE temp_basals SET origin = 'Manual', origin_evidence = 'Snapshot' WHERE tenant_id = @tenant");
+        if (hasSchedule)
+            await ScheduleAsync(tenant, 1);
+        await WrongAsync(tenant, "a", percent: -50, enteredBy: "Trio");
+        await ExecuteAsync(tenant, $"UPDATE temp_basals SET origin = '{origin}', origin_evidence = '{evidence}' WHERE tenant_id = @tenant");
 
         await RunAsync(tenant);
 
-        (await RowAsync(tenant, "a")).Origin.Should().Be("Algorithm/Uploader");
+        var row = await RowAsync(tenant, "a");
+        (row.Rate, row.Origin).Should().Be((hasSchedule ? 0.5 : null, expected));
+    }
+
+    [Fact]
+    public async Task A_schedule_saved_between_two_pages_is_the_one_both_follow()
+    {
+        var tenant = await TenantAsync();
+        await ScheduleAsync(tenant, 1);
+        await WrongAsync(tenant, "a", percent: -50);
+        await WrongAsync(tenant, "b", percent: -50, at: At.AddHours(1));
+        var run = RunAsync(tenant, pageSize: 1, pause: TimeSpan.FromSeconds(2));
+        await Eventually.UntilAsync("the first page", async () => (await RowsAsync(tenant)).Any(row => row.Rate == 0.5));
+
+        await ExecuteAsync(tenant, "UPDATE basal_schedules SET entries_json = replace(entries_json::text, ': 1', ': 3')::jsonb WHERE tenant_id = @tenant");
+        await run;
+
+        (await RowAsync(tenant, "b")).Rate.Should().Be(1.5, "a save moves only the rows that have a rate of the schedule by then");
     }
 
     [Fact]
@@ -257,11 +284,37 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
 
         var first = await RunAsync(tenant, pageSize: 2, pagesPerRun: 1);
         var cursor = first.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
-        await ExecuteAsync(tenant, $"UPDATE temp_basals SET rate = 4, sys_updated_at = sys_created_at WHERE tenant_id = @tenant");
+        await ExecuteAsync(tenant, "UPDATE temp_basals SET rate = 4, sys_updated_at = sys_created_at WHERE tenant_id = @tenant");
 
         (await RunAsync(tenant, pageSize: 2, pagesPerRun: 1, cursor: cursor)).Should().Be(JobOutcome.Done);
 
         (await RowsAsync(tenant)).Count(row => row.Rate is null).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_row_written_after_the_first_run_began_stays_also_for_a_later_run()
+    {
+        var tenant = await TenantAsync();
+        await WrongAsync(tenant, "a");
+        var first = await RunAsync(tenant, pageSize: 1, pagesPerRun: 1);
+        var cursor = first.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
+        await WrongAsync(tenant, "b", at: At.AddHours(1));
+        await ExecuteAsync(tenant, "UPDATE temp_basals SET sys_created_at = now(), sys_updated_at = now() WHERE tenant_id = @tenant AND legacy_id = 'b'");
+
+        (await RunAsync(tenant, cursor: cursor, startedAt: DateTimeOffset.UtcNow.AddHours(1))).Should().Be(JobOutcome.Done);
+
+        (await RowAsync(tenant, "b")).Rate.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task The_last_run_clears_the_caches_though_it_corrected_nothing()
+    {
+        var cache = new Mock<ITenantCache>();
+
+        await RunAsync(await TenantAsync(), services: new OverridingServices.Builder().With(cache.Object));
+
+        foreach (var family in new[] { TenantCacheFamily.Statistics, TenantCacheFamily.Wrapped })
+            cache.Verify(c => c.RemoveFamilyAsync(family, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>The edit holds the row while the job, which read it as unchanged, waits for the lock.</summary>
@@ -347,14 +400,14 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     private async Task UploadAsync(
-        TenantContext tenant, string id, double? percent = null, double minutes = Minutes, double insulin = Insulin, string enteredBy = "an app")
+        TenantContext tenant, string id, double? percent = null, double minutes = Minutes, double insulin = Insulin, string enteredBy = "an app", DateTime? at = null)
     {
         await using var scope = TenantJobScope.Open(Fixture.Services, tenant, "test");
         await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
             [
                 new Treatment
                 {
-                    Id = id, EventType = "Temp Basal", Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(), EnteredBy = enteredBy,
+                    Id = id, EventType = "Temp Basal", Mills = new DateTimeOffset(at ?? At).ToUnixTimeMilliseconds(), EnteredBy = enteredBy,
                     DurationOnWire = minutes, Percent = percent, Insulin = insulin, Carbs = 24,
                 },
             ],
@@ -363,9 +416,9 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
 
     /// <summary>An upload as a server from before the fix stored it.</summary>
     private async Task WrongAsync(
-        TenantContext tenant, string id, double? percent = null, double minutes = Minutes, double insulin = Insulin, string enteredBy = "an app")
+        TenantContext tenant, string id, double? percent = null, double minutes = Minutes, double insulin = Insulin, string enteredBy = "an app", DateTime? at = null)
     {
-        await UploadAsync(tenant, id, percent, minutes, insulin, enteredBy);
+        await UploadAsync(tenant, id, percent, minutes, insulin, enteredBy, at);
         var rate = insulin / (minutes / 60.0);
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync(
@@ -388,12 +441,13 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
 
     private async Task<JobOutcome> RunAsync(
         TenantContext tenant, int pageSize = 500, int pagesPerRun = 20, TimeSpan pause = default, JobCursor? cursor = null,
-        OverridingServices.Builder? services = null, ListLogger<DoseCountedAsBasalJob>? log = null, CancellationToken ct = default)
+        OverridingServices.Builder? services = null, ListLogger<DoseCountedAsBasalJob>? log = null, DateTimeOffset? startedAt = null,
+        CancellationToken ct = default)
     {
         var job = new DoseCountedAsBasalJob(log ?? new ListLogger<DoseCountedAsBasalJob>(), pageSize, pagesPerRun, pause);
         await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(job.Name));
         return await job.RunAsync(
-            new JobRun(tenant, cursor, 0, services?.On(scope.ServiceProvider) ?? scope.ServiceProvider, DateTimeOffset.UtcNow), ct);
+            new JobRun(tenant, cursor, 0, services?.On(scope.ServiceProvider) ?? scope.ServiceProvider, startedAt ?? DateTimeOffset.UtcNow), ct);
     }
 
     private sealed record Row(

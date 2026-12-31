@@ -34,6 +34,12 @@ public interface ITempBasalRateReresolver
     /// </summary>
     /// <param name="ct">Cancels the operation.</param>
     Task AfterProfilesChangedAsync(CancellationToken ct);
+
+    /// <summary>For temp basals that were given a schedule-derived rate while a schedule could change.</summary>
+    /// <param name="first">The start of the first of them.</param>
+    /// <param name="last">The start of the last of them.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task WithinAsync(DateTime first, DateTime last, CancellationToken ct);
 }
 
 /// <summary>
@@ -85,6 +91,9 @@ internal sealed class TempBasalRateReresolver(
 
     public Task AfterProfilesChangedAsync(CancellationToken ct) =>
         RunAsync((_, _) => Task.FromResult(new List<Window> { new(null, null) }), ct);
+
+    public Task WithinAsync(DateTime first, DateTime last, CancellationToken ct) =>
+        RunAsync((_, _) => Task.FromResult(new List<Window> { new(first, last.AddMilliseconds(1)) }), ct);
 
     private async Task RunAsync(
         Func<IServiceProvider, CancellationToken, Task<List<Window>>> windowsOf,
