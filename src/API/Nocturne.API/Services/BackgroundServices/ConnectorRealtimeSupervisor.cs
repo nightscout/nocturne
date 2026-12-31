@@ -61,17 +61,20 @@ public sealed class ConnectorRealtimeSupervisor(
         }
         finally
         {
-            foreach (var poller in _pollers)
-            {
-                try
-                {
-                    await poller.StopRealtimeListenersAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Failed to stop the real-time listeners of {Poller}", poller.GetType().Name);
-                }
-            }
+            // At once, as the host gives everything that stops one limit together.
+            await Task.WhenAll(_pollers.Select(StopAsync));
+        }
+    }
+
+    private async Task StopAsync(IConnectorRealtimeListeners poller)
+    {
+        try
+        {
+            await poller.StopRealtimeListenersAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to stop the real-time listeners of {Poller}", poller.GetType().Name);
         }
     }
 
