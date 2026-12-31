@@ -667,6 +667,20 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who names the rows.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token => (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet(),
+            ct);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         SentDeletedRowsAsync(rowIds, _ => true, ct);
 

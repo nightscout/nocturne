@@ -935,7 +935,7 @@ internal sealed class V4TreatmentWrites(
     /// <summary>
     /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, or serve with
     /// carbs that were added, where the meal is one document: that of a record sent again, one written onto a document
-    /// that had stayed, and one that a delete took a half of.
+    /// that had stayed, one that has a document of its own, and one that a delete took a half of.
     /// Without its bolus the rest of it would go to a document of its own, and count twice.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
@@ -975,7 +975,7 @@ internal sealed class V4TreatmentWrites(
                 {
                     changes.OnStayedDocument[bolus.Id] = 0;
                 }
-                else
+                else if (meal.Count < 2 || !await HasItsOwnDocumentAsync(bolus))
                 {
                     // A copy the Nightscout connector pulled, or another app's document, holds the dose, but nothing of the
                     // meal: that is in a document of its own, if it was sent.
@@ -1002,6 +1002,9 @@ internal sealed class V4TreatmentWrites(
         }
 
         return whole;
+
+        async Task<bool> HasItsOwnDocumentAsync(Row bolus) =>
+            DataSources.IsNightscoutConnector(bolus.DataSource) || (await sentRecords.GetRowsWithADocumentAsync([bolus.Id], ct)).Contains(bolus.Id);
 
         static bool Carries(Treatment treatment, Row row) =>
             treatment.RecordId == row.Id || treatment.CarbsRecordId == row.Id || treatment.DosePartIds.Contains(row.Id);
