@@ -93,7 +93,7 @@ vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
   getRoles: () => {
     mocks.getRoles();
-    return remoteQuery(() => roles);
+    return reads.roles ?? remoteQuery(() => roles);
   },
 }));
 vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
@@ -1296,6 +1296,95 @@ describe("a list that is not read", () => {
       .element(browserPage.getByRole("button", { name: "Create invite link" }))
       .toBeVisible();
     expect(document.body.textContent).not.toMatch(/ending invites/);
+  });
+});
+
+describe("the roles while they are not read", () => {
+  const unreadRoles = "Could not load the roles.";
+  const locked = "You cannot change a role that gives more access than you have.";
+  let failed: boolean;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // This person sees no list of roles below, so only these places can say it.
+    page.data = { effectivePermissions: ["members.manage", "members.invite"] };
+    members = [member];
+    pendingRequests = [{ id: "r1", subjectName: "Robin" }];
+    failed = true;
+    reads = {
+      roles: remoteQuery(() => (failed ? undefined : roles), {
+        error: () => (failed ? new Error("no answer") : undefined),
+        refresh: () => void (failed = false),
+      }),
+    };
+  });
+  afterEach(() => {
+    reads = {};
+    pendingRequests = [];
+  });
+
+  const robin = () => browserPage.getByRole("button", { name: "Approve" });
+  const viewerBox = () => browserPage.getByRole("checkbox", { name: "Viewer" });
+
+  it("says nothing about the roles of a member, and offers them after a second read", async () => {
+    pendingRequests = [];
+    await expandMember();
+    await expect.element(browserPage.getByText(unreadRoles)).toBeVisible();
+    expect(browserPage.getByText(locked).elements()).toHaveLength(0);
+    expect(viewerBox().elements()).toHaveLength(0);
+
+    await browserPage.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(viewerBox()).toBeChecked();
+    await expect.element(viewerBox()).toBeEnabled();
+    expect(browserPage.getByText(unreadRoles).elements()).toHaveLength(0);
+  });
+
+  it("saves the rest of a member, and leaves the roles as they are", async () => {
+    pendingRequests = [];
+    mocks.updateMember.mockResolvedValue(undefined);
+    await expandMember();
+    await browserPage.getByText("Only last 24 hours").click();
+    await browserPage.getByRole("button", { name: "Save" }).click();
+
+    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
+    expectOneSave({ limitTo24Hours: true });
+  });
+
+  it("approves no request without them, and says so once for all requests", async () => {
+    pendingRequests = [...pendingRequests, { id: "r2", subjectName: "Wren" }];
+    await render(MembersPage);
+    await expect.element(browserPage.getByText(unreadRoles)).toBeVisible();
+    await expect.element(robin().first()).toBeDisabled();
+    await expect.element(browserPage.getByRole("button", { name: "Deny" }).first()).toBeEnabled();
+
+    await browserPage.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(viewerBox().first()).toBeVisible();
+    await expect.element(robin().first()).toBeEnabled();
+  });
+
+  it("says it in the card of a new invite, and offers them after a second read", async () => {
+    pendingRequests = [];
+    await render(MembersPage);
+    await browserPage.getByRole("button", { name: "Create invite link" }).click();
+    await expect.element(browserPage.getByText(unreadRoles)).toBeVisible();
+
+    await browserPage.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(viewerBox()).toBeVisible();
+  });
+
+  it("shows that they load in each place, and gives no reason", async () => {
+    reads = { roles: pendingQuery() };
+    await expandMember();
+    await browserPage.getByRole("button", { name: "Create invite link" }).click();
+
+    await expect
+      .poll(() => browserPage.getByRole("status", { name: "Loading" }).elements())
+      .toHaveLength(3);
+    expect(browserPage.getByText(locked).elements()).toHaveLength(0);
+    expect(browserPage.getByText(unreadRoles).elements()).toHaveLength(0);
   });
 });
 

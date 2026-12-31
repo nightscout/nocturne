@@ -34,6 +34,7 @@
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
   import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
+  import RolesUnread, { type RolesQuery } from "#lib/components/members/RolesUnread.svelte";
   import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
@@ -42,7 +43,9 @@
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
   interface Props {
-    roles: TenantRoleDto[];
+    /** Undefined until they are read. */
+    roles: TenantRoleDto[] | undefined;
+    rolesQuery?: RolesQuery | null;
     /**
      * Offered as a single choice in place of the role checkboxes and direct permissions, for
      * someone who should not need to know the roles by name. Empty falls back to the checkboxes.
@@ -59,7 +62,8 @@
   }
 
   let {
-    roles = [],
+    roles,
+    rolesQuery,
     roleChoices,
     singleUseOnly = false,
     offerHistoryLimit = true,
@@ -70,7 +74,7 @@
 
   // A role with no access level grants nothing. It is how a member is given no access, which
   // an invite cannot mean.
-  const grantableRoles = $derived(roles.filter((r) => r.canGrant && r.accessLevel != null));
+  const grantableRoles = $derived((roles ?? []).filter((r) => r.canGrant && r.accessLevel != null));
   const grantableChoices = $derived(
     (roleChoices ?? []).filter((c) => grantableRoles.some((r) => r.id === c.roleId))
   );
@@ -114,7 +118,7 @@
   let limitTo24Hours = $state(false);
   let accessEndDay = $state("");
   const givesOwner = $derived(
-    inviteRoleIds.some((id) => roles.find((r) => r.id === id)?.slug === "owner")
+    inviteRoleIds.some((id) => roles?.find((r) => r.id === id)?.slug === "owner")
   );
   const now = new Now(60_000);
   const accessEndOffered = $derived(
@@ -257,30 +261,34 @@
           <!-- Role multi-select -->
           <div class="space-y-2">
             <Label>Roles</Label>
-            <div class="grid gap-2 @sm:grid-cols-2">
-              {#each grantableRoles as role (role.id)}
-                {@const summary = roleSummary(role)}
-                <div>
-                  <div class="flex items-center gap-2">
-                    <Checkbox
-                      id="invite-role-{role.id}"
-                      checked={inviteRoleIds.includes(role.id ?? "")}
-                      aria-describedby={summary ? `invite-role-summary-${role.id}` : undefined}
-                      onCheckedChange={() => toggleInviteRole(role.id ?? "")}
-                    />
-                    <label
-                      for="invite-role-{role.id}"
-                      class="text-sm text-foreground cursor-pointer select-none"
-                    >
-                      {role.name}
-                    </label>
+            {#if !roles}
+              <RolesUnread query={rolesQuery} />
+            {:else}
+              <div class="grid gap-2 @sm:grid-cols-2">
+                {#each grantableRoles as role (role.id)}
+                  {@const summary = roleSummary(role)}
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <Checkbox
+                        id="invite-role-{role.id}"
+                        checked={inviteRoleIds.includes(role.id ?? "")}
+                        aria-describedby={summary ? `invite-role-summary-${role.id}` : undefined}
+                        onCheckedChange={() => toggleInviteRole(role.id ?? "")}
+                      />
+                      <label
+                        for="invite-role-{role.id}"
+                        class="text-sm text-foreground cursor-pointer select-none"
+                      >
+                        {role.name}
+                      </label>
+                    </div>
+                    {#if summary}
+                      <RoleSummary {summary} id="invite-role-summary-{role.id}" class="pl-6" />
+                    {/if}
                   </div>
-                  {#if summary}
-                    <RoleSummary {summary} id="invite-role-summary-{role.id}" class="pl-6" />
-                  {/if}
-                </div>
-              {/each}
-            </div>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/if}
 
