@@ -422,19 +422,19 @@ public class SignalRBroadcastServiceTests
     public async Task The_web_overlay_is_cleared_from_an_all_clear_until_the_next_alarm(AlarmClearReach reach)
     {
         var tenant = SettableTenantAccessor.Resolved().TenantId;
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse("nothing is known yet");
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse("nothing is known yet");
 
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
-        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
-        _overlayAlarms.IsCleared(Guid.NewGuid()).Should().BeFalse("it is another tenant's");
+        _overlayAlarms.Current(tenant).Cleared.Should().BeTrue();
+        _overlayAlarms.Current(Guid.NewGuid()).Cleared.Should().BeFalse("it is another tenant's");
 
         await _service.BroadcastUrgentAlarmAsync(new NotificationBase { Title = "Urgent low" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
     }
 
     [Fact]
@@ -444,11 +444,11 @@ public class SignalRBroadcastServiceTests
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
 
         await _service.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, new NotificationBase { Clear = true });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
 
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, AlarmClearReach.WebOverlay);
         await _service.BroadcastEngineAlarmAsync(HubEvent.EngineAlarm, new NotificationBase { Title = "Low" });
-        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeTrue();
     }
 
     [Fact]

@@ -102,6 +102,11 @@ class MessageTranslator {
       this.socketIOServer.broadcastOverviewUpdate(this.tenantId);
   }
 
+  /** Called each time the API's alarms start to reach the bridge. */
+  handleAlarmRelay(): void {
+    void this.socketIOServer.catchUpAlarms(this.tenantSlug);
+  }
+
   handleStorageCreate(data: unknown): void {
     try {
       const translatedData = this.translateStorageEvent(data);

@@ -1,7 +1,13 @@
 import { Server as SocketIOServerClass, Socket, Namespace, type DefaultEventsMap } from "socket.io";
 import { Server as HttpServer, type IncomingMessage } from "http";
 import logger from "./logger.js";
-import type { ClientInfo, AlarmData, AlarmEvent, ServerStats } from "../types.js";
+import type {
+  ClientInfo,
+  AlarmData,
+  AlarmEvent,
+  OverlayAlarms,
+  ServerStats,
+} from "../types.js";
 import {
   verifyHandshakeTicket,
   verifyOverviewTicket,
@@ -512,6 +518,67 @@ const joinsAlarms = (admission: Admission): boolean => admission.tenantRelay;
  */
 const FIRST_RELAY_WAIT_MS = 5_000;
 
+/**
+ * How long after the bridge first hears of a tenant's sounding alarms a client that connects is
+ * still sent them: a restart of the bridge drops every client, and they come back one by one.
+ */
+const CLIENTS_RETURN_WITHIN_MS = 10 * 60_000;
+
+/** How many alarms a tenant's {@link AlarmLog} remembers, more than the API holds sounding. */
+const REMEMBERED_ALARMS = 500;
+
+/** The v2 alarms the bridge has sent a tenant's clients. */
+class AlarmLog {
+  /** How many alarms and all-clears went out. */
+  alarms = 0;
+  clears = 0;
+  /** The `raiseId` of each alarm sent, the oldest first. */
+  private readonly sent = new Set<string>();
+  /** Whether the API was asked what sounds since the bridge started. */
+  asked = false;
+  /** Alarms that sounded when the API was first asked, which it cannot be told who heard. */
+  private readonly unsure = new Set<string>();
+  private unsureUntil = 0;
+
+  /** Records an alarm as sent; false when it was before. One without an id counts as new. */
+  send(raiseId: string | undefined): boolean {
+    if (raiseId !== undefined) {
+      if (this.sent.has(raiseId)) return false;
+      this.sent.add(raiseId);
+      for (const oldest of this.sent) {
+        if (this.sent.size <= REMEMBERED_ALARMS) break;
+        this.sent.delete(oldest);
+      }
+    }
+    this.alarms++;
+    return true;
+  }
+
+  sendUnsure(raiseId: string | undefined): void {
+    if (raiseId === undefined) return;
+    this.unsure.add(raiseId);
+    this.unsureUntil = Date.now() + CLIENTS_RETURN_WITHIN_MS;
+  }
+
+  /** The ids of the alarms a client that connects now is sent, since it may not have heard them. */
+  forNewClient(): ReadonlySet<string> {
+    return Date.now() < this.unsureUntil ? new Set(this.unsure) : new Set();
+  }
+}
+
+/** Whether an `/alarm` socket is in the alarm room; a re-check may take it out at any time. */
+function holdsAlarms(socket: BridgeSocket): boolean {
+  const { readmission } = socket.data;
+  return readmission?.kind === "alarm" && readmission.credential !== undefined;
+}
+
+const RAISE_ID_FIELD = "raiseId";
+
+/** An alarm as clients hear it, without the id that is the bridge's alone. */
+function withoutRaiseId({ [RAISE_ID_FIELD]: _raiseId, ...alarm }: AlarmData): AlarmData {
+  return alarm;
+}
+
 /** Room a `/alarm` socket joins for a tenant. */
 function alarmRoom(tenantSlug: string): string {
   return `alarm:${tenantSlug}`;
@@ -876,7 +943,7 @@ class SocketIOServer {
       logger.debug(`Total connected clients: ${this.clients.size}`);
 
       this.joinTenantRoom(socket);
-      void this.clearMissedAlarm(socket.data.tenantSlug, socket);
+      void this.catchUpPage(socket);
 
       // Classic Nightscout authorization: legacy clients connect first and then
       // send their credentials in an `authorize` message.
@@ -1585,7 +1652,6 @@ class SocketIOServer {
       if (socket.data.tenantSlug === tenantSlug && missedEvents(socket))
         this.disconnectSocket(socket);
     }
-    if (relayed) void this.clearMissedAlarm(tenantSlug);
     return returned;
   }
 
@@ -1682,11 +1748,12 @@ class SocketIOServer {
   }
 
   broadcastAlarm(event: AlarmEvent, alarm: AlarmData, tenantSlug?: string): void {
-    if (tenantSlug) this.overlayAlarms.set(tenantSlug, this.overlayAlarmsOf(tenantSlug) + 1);
-    this.broadcastToBothNamespaces(event, alarm, tenantSlug);
+    if (tenantSlug && !this.alarmLogOf(tenantSlug).send(stringField(alarm, RAISE_ID_FIELD))) return;
+    this.broadcastToBothNamespaces(event, withoutRaiseId(alarm), tenantSlug);
   }
 
   broadcastClearAlarm(clear: unknown, tenantSlug?: string): void {
+    if (tenantSlug) this.alarmLogOf(tenantSlug).clears++;
     this.broadcastToBothNamespaces("clear_alarm", clear, tenantSlug);
   }
 
@@ -1695,40 +1762,87 @@ class SocketIOServer {
    * too.
    */
   broadcastOverlayClearAlarm(clear: unknown, tenantSlug?: string): void {
+    if (tenantSlug) this.alarmLogOf(tenantSlug).clears++;
     this.emitTarget(tenantSlug)?.emit("clear_alarm", clear);
   }
 
-  /** How many alarms went to the web app's overlay, by tenant slug. */
-  private overlayAlarms = new Map<string, number>();
+  private readonly alarmLogs = new Map<string, AlarmLog>();
 
-  private overlayAlarmsOf(tenantSlug: string): number {
-    return this.overlayAlarms.get(tenantSlug) ?? 0;
+  private alarmLogOf(tenantSlug: string): AlarmLog {
+    let log = this.alarmLogs.get(tenantSlug);
+    if (!log) this.alarmLogs.set(tenantSlug, (log = new AlarmLog()));
+    return log;
+  }
+
+  /** What the API says of a tenant's v2 alarms, or null when it cannot be asked. */
+  overlayAlarms: (tenantSlug: string) => Promise<OverlayAlarms | null> = async () => null;
+
+  /**
+   * As {@link overlayAlarms}, asked again when an all-clear was relayed meanwhile, since the answer
+   * may name an alarm it ended. An alarm relayed meanwhile is newer than an all-clear in the answer.
+   * Null too once the tenant is gone, whose slug may be another's by then.
+   */
+  private async askOverlayAlarms(tenantSlug: string): Promise<OverlayAlarms | null> {
+    const log = this.alarmLogOf(tenantSlug);
+    for (;;) {
+      const { alarms, clears } = log;
+      const answer = await this.overlayAlarms(tenantSlug);
+      if (this.alarmLogs.get(tenantSlug) !== log) return null;
+      if (clears !== log.clears) continue;
+      return answer && { ...answer, cleared: answer.cleared && alarms === log.alarms };
+    }
   }
 
   /**
-   * Whether the API knows that the last alarm it sent to the web app's overlay was cleared. False
-   * also when it does not know, as after its restart.
+   * Sends every client of a tenant the v2 alarms that were raised and still sound, and the web app
+   * the all-clear that came, while the API's alarms did not reach the bridge. An alarm the bridge
+   * sent before is not sent again. After a restart it does not know, and sends each that sounds.
    */
-  overlayAlarmCleared: (tenantSlug: string) => Promise<boolean> = async () => false;
-
-  /**
-   * Sends an all-clear that came while a page or the bridge had no connection: to `socket`, or to
-   * every page of the tenant. An alarm relayed while the API is asked is newer than its answer.
-   */
-  private async clearMissedAlarm(
-    tenantSlug: string | undefined,
-    socket?: BridgeSocket
-  ): Promise<void> {
-    if (!tenantSlug || (socket && socket.data.tenantRelay !== true)) return;
-    const alarms = this.overlayAlarmsOf(tenantSlug);
+  async catchUpAlarms(tenantSlug: string | undefined): Promise<void> {
+    if (!tenantSlug) return;
     try {
-      if (!(await this.overlayAlarmCleared(tenantSlug))) return;
-      if (alarms !== this.overlayAlarmsOf(tenantSlug)) return;
-      if (!socket) this.broadcastOverlayClearAlarm({ clear: true }, tenantSlug);
-      else if (socket.rooms.has(`tenant:${tenantSlug}`))
-        socket.emit("clear_alarm", { clear: true });
+      const answer = await this.askOverlayAlarms(tenantSlug);
+      if (!answer) return;
+      const log = this.alarmLogOf(tenantSlug);
+      if (answer.cleared) this.emitTarget(tenantSlug)?.emit("clear_alarm", { clear: true });
+      const sent = log.alarms;
+      for (const { event, alarm } of answer.sounding) {
+        const before = log.alarms;
+        this.broadcastAlarm(event, alarm, tenantSlug);
+        if (!log.asked && log.alarms > before) log.sendUnsure(stringField(alarm, RAISE_ID_FIELD));
+      }
+      log.asked = true;
+      if (log.alarms > sent)
+        logger.info(`Sent tenant ${tenantSlug} ${log.alarms - sent} alarms it may have missed`);
     } catch (error) {
-      logger.error(`Failed to ask whether the alarm of tenant ${tenantSlug} was cleared:`, error);
+      logger.error(`Failed to ask what alarms of tenant ${tenantSlug} sound:`, error);
+    }
+  }
+
+  /** Sends a page that connects the all-clear it missed, then as {@link soundUnsureAlarms}. */
+  private async catchUpPage(socket: BridgeSocket): Promise<void> {
+    const { tenantSlug } = socket.data;
+    if (!tenantSlug || socket.data.tenantRelay !== true) return;
+    const unsure = this.alarmLogOf(tenantSlug).forNewClient();
+    try {
+      const answer = await this.askOverlayAlarms(tenantSlug);
+      if (!answer || !socket.rooms.has(`tenant:${tenantSlug}`)) return;
+      if (answer.cleared) socket.emit("clear_alarm", { clear: true });
+      this.soundUnsureAlarms(socket, answer, unsure);
+    } catch (error) {
+      logger.error(`Failed to ask what alarms of tenant ${tenantSlug} sound:`, error);
+    }
+  }
+
+  /** Sends a client that connects the alarms of `unsure` that still sound. */
+  private soundUnsureAlarms(
+    socket: BridgeSocket,
+    answer: OverlayAlarms,
+    unsure: ReadonlySet<string>
+  ): void {
+    for (const { event, alarm } of answer.sounding) {
+      const raiseId = stringField(alarm, RAISE_ID_FIELD);
+      if (raiseId !== undefined && unsure.has(raiseId)) socket.emit(event, withoutRaiseId(alarm));
     }
   }
 
@@ -1941,6 +2055,7 @@ class SocketIOServer {
    * fetches a fresh ticket; a server-side disconnect would leave it closed for good.
    */
   disconnectTenant(tenantSlug: string): void {
+    this.alarmLogs.delete(tenantSlug);
     for (const nsp of [this.io?.of("/"), this.storageNsp, this.alarmNsp]) {
       for (const socket of nsp?.sockets.values() ?? []) {
         if (socket.data.tenantSlug !== tenantSlug && socket.data.pendingTenantSlug !== tenantSlug)
@@ -2310,14 +2425,24 @@ class SocketIOServer {
    * from this replay.
    */
   private async replayCurrentAlarm(socket: BridgeSocket, tenantSlug: string): Promise<void> {
+    void this.replayUnsureAlarms(socket, tenantSlug);
     try {
       const current = await this.currentAlarm(tenantSlug);
-      // A re-check may have taken the socket out of the alarm room while the API was asked.
-      const { readmission } = socket.data;
-      if (current && readmission?.kind === "alarm" && readmission.credential)
-        socket.emit(current.event, current.alarm);
+      if (current && holdsAlarms(socket)) socket.emit(current.event, current.alarm);
     } catch (error) {
       logger.error(`Failed to replay the sounding alarm to /alarm client ${socket.id}:`, error);
+    }
+  }
+
+  /** As {@link soundUnsureAlarms}, for a socket that subscribes to `/alarm`. */
+  private async replayUnsureAlarms(socket: BridgeSocket, tenantSlug: string): Promise<void> {
+    const unsure = this.alarmLogOf(tenantSlug).forNewClient();
+    if (unsure.size === 0) return;
+    try {
+      const answer = await this.askOverlayAlarms(tenantSlug);
+      if (answer && holdsAlarms(socket)) this.soundUnsureAlarms(socket, answer, unsure);
+    } catch (error) {
+      logger.error(`Failed to replay the v2 alarms to /alarm client ${socket.id}:`, error);
     }
   }
 

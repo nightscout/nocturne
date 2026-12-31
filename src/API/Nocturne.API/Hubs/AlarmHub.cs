@@ -302,18 +302,22 @@ public class AlarmHub : TenantAwareHub
     }
 
     /// <summary>
-    /// Whether the last alarm the web alarm overlay was sent has been cleared. The bridge asks for it when a page
-    /// connects and when its own connection opens, since either can have missed the all-clear.
+    /// The v2 alarms still sounding, and whether the web alarm overlay was cleared last. The bridge asks for it when a
+    /// client connects and when its own connection opens, since either can have missed an alarm or the all-clear.
     /// </summary>
+    /// <remarks>
+    /// Not part of <see cref="ReplayHighestAlarmAsync"/>: only the bridge knows which alarms it has sent, and it must
+    /// weigh the answer against the alarms and all-clears that come while it asks.
+    /// </remarks>
     [HubScope(Scope.GlucoseRead)]
-    public bool OverlayAlarmCleared()
+    public OverlayAlarms OverlayAlarms()
     {
         if (HubAuthorizationState.Resolve(Context) is not { IsInfrastructure: true, TenantId: var tenantId })
         {
-            throw new HubException("OverlayAlarmCleared requires the instance key.");
+            throw new HubException("OverlayAlarms requires the instance key.");
         }
 
-        return _overlayAlarms.IsCleared(tenantId);
+        return _overlayAlarms.Current(tenantId);
     }
 
     public override async Task OnConnectedAsync()

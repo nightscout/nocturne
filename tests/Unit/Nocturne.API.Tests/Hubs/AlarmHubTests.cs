@@ -268,22 +268,34 @@ public class AlarmHubTests
     }
 
     [Fact]
-    public void The_bridge_is_told_whether_the_web_overlay_of_its_tenant_was_cleared()
+    public void The_bridge_is_told_what_sounds_in_its_tenant_and_whether_its_web_overlay_was_cleared()
     {
         var bridge = Hub(Authorization(HubCredentialKind.Infrastructure));
+        var alarm = new NotificationBase { Level = 1, Title = "High" };
 
-        _overlayAlarms.Cleared(Guid.NewGuid());
-        bridge.OverlayAlarmCleared().Should().BeFalse();
-        _overlayAlarms.Cleared(Tenant);
-        bridge.OverlayAlarmCleared().Should().BeTrue();
-        _overlayAlarms.Raised(Tenant);
-        bridge.OverlayAlarmCleared().Should().BeFalse();
+        _overlayAlarms.Raised(Guid.NewGuid(), new NotificationBase { Level = 2, Title = "Another tenant's" });
+        bridge.OverlayAlarms().Should().BeEquivalentTo(new OverlayAlarms(Cleared: false, []));
+        _overlayAlarms.Raised(Tenant, alarm);
+        bridge.OverlayAlarms().Sounding.Should().Equal(alarm);
+        _overlayAlarms.Cleared(Tenant, new NotificationBase { Clear = true });
+        bridge.OverlayAlarms().Should().BeEquivalentTo(new OverlayAlarms(Cleared: true, []));
+    }
+
+    /// <summary>It cannot know which it has heard, so it may not take one it heard for a new alarm.</summary>
+    [Fact]
+    public async Task A_subscriber_is_sent_no_v2_alarm_unasked()
+    {
+        _overlayAlarms.Raised(Tenant, new NotificationBase { Level = 2, Title = "Urgent low" });
+
+        await Hub().Subscribe(new AlarmSubscribeRequest { Secret = InstanceKeyHash });
+
+        _sentToCaller.Should().BeEmpty();
     }
 
     [Fact]
-    public void Only_the_bridge_may_ask_whether_the_web_overlay_was_cleared()
+    public void Only_the_bridge_may_ask_what_the_web_overlay_was_sent()
     {
-        var attempt = () => Hub(Authorization(HubCredentialKind.Subject)).OverlayAlarmCleared();
+        var attempt = () => Hub(Authorization(HubCredentialKind.Subject)).OverlayAlarms();
 
         attempt.Should().Throw<HubException>();
     }
