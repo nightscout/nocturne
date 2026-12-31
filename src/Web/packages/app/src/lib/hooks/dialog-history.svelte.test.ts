@@ -14,6 +14,7 @@ vi.mock("$app/navigation", async (importOriginal) => {
   };
 });
 
+import { shownAddress } from "#lib/navigation/shown-address.js";
 import * as fake from "./dialog-history.test-fake.svelte";
 import { useDialogHistory, type DialogHistoryOptions } from "./dialog-history.svelte";
 
@@ -58,6 +59,11 @@ function dialog(initiallyOpen: boolean, options?: DialogHistoryOptions) {
   };
 }
 
+const KINDS: { kind: string; options?: DialogHistoryOptions }[] = [
+  { kind: "a state flag" },
+  { kind: "a param", options: { param: { name: "edit", value: () => "bolus:1" } } },
+];
+
 describe("useDialogHistory", () => {
   it("stays open when it mounts open, before its pushed state lands", async () => {
     const d = dialog(true);
@@ -77,23 +83,23 @@ describe("useDialogHistory", () => {
     expect(d.close).toHaveBeenCalledOnce();
   });
 
-  it.each<{ kind: string; options?: DialogHistoryOptions }>([
-    { kind: "a state flag" },
-    { kind: "a param", options: { param: { name: "edit", value: () => "bolus:1" } } },
-  ])("closes on a second back when the first was refused, with $kind", async ({ options }) => {
-    const d = dialog(true, options);
-    await settle();
-    d.close.mockImplementationOnce(() => {});
+  it.each(KINDS)(
+    "closes on a second back when the first was refused, with $kind",
+    async ({ options }) => {
+      const d = dialog(true, options);
+      await settle();
+      d.close.mockImplementationOnce(() => {});
 
-    history.back();
-    await settle();
-    expect(d.open).toBe(true);
+      history.back();
+      await settle();
+      expect(d.open).toBe(true);
 
-    history.back();
-    await settle();
-    expect(d.close).toHaveBeenCalledTimes(2);
-    expect(d.open).toBe(false);
-  });
+      history.back();
+      await settle();
+      expect(d.close).toHaveBeenCalledTimes(2);
+      expect(d.open).toBe(false);
+    }
+  );
 
   it("pops its entry when closed another way", async () => {
     const d = dialog(true);
@@ -113,28 +119,33 @@ describe("useDialogHistory", () => {
     await settle();
 
     fake.replaceState("http://localhost/", {});
-    flushSync();
-
-    expect(d.close).toHaveBeenCalledOnce();
-  });
-
-  it("still closes on back after reopening before the last close was popped", async () => {
-    const d = dialog(true);
-    await settle();
-
-    d.open = false;
-    d.open = true;
-    await settle();
-
-    history.back();
     await settle();
 
     expect(d.close).toHaveBeenCalledOnce();
   });
+
+  it.each(KINDS)(
+    "stays open when reopened before the last close was popped, then closes on back, with $kind",
+    async ({ options }) => {
+      const d = dialog(true, options);
+      await settle();
+
+      d.open = false;
+      d.open = true;
+      await settle();
+      expect(d.close).not.toHaveBeenCalled();
+      expect(d.open).toBe(true);
+
+      history.back();
+      await settle();
+
+      expect(d.close).toHaveBeenCalledOnce();
+    }
+  );
 
   describe("with a param", () => {
     const param = { name: "edit", value: () => "bolus:1" };
-    const shown = () => (fake.page.shallow?.url ?? fake.page.url).search;
+    const shown = () => shownAddress().search;
 
     it("closes on back, and takes the param off the address", async () => {
       const d = dialog(true, { param });
@@ -164,6 +175,7 @@ describe("useDialogHistory", () => {
 
     it("keeps what a shallow rewrite put in the address", async () => {
       fake.replaceState("?category=carbs", {});
+      await settle();
       const d = dialog(true, { param });
       await settle();
 

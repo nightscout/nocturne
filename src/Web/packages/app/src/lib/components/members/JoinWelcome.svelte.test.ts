@@ -2,7 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tick } from "svelte";
-import { addressShown, livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { TenantDto } from "@nocturne/api-client";
 
@@ -41,7 +42,7 @@ describe("JoinWelcome", () => {
     await render(JoinWelcome);
 
     await expect.element(page.getByText("You are now viewing Sam's data.")).toBeVisible();
-    expect(addressShown().href).toBe("http://sam.localhost/");
+    expect(shownAddress().href).toBe("http://sam.localhost/");
   });
 
   it("falls back to a nameless line when no tenant name is known, as for a guest", async () => {
@@ -55,12 +56,13 @@ describe("JoinWelcome", () => {
       .toBeVisible();
   });
 
-  it("shows nothing without the marker", async () => {
-    arrive("http://sam.localhost/", ["glucose.read"]);
+  it("shows nothing without the marker, and leaves the address", async () => {
+    arrive("http://sam.localhost/?days=7", ["glucose.read"]);
 
     await render(JoinWelcome);
 
     await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
+    expect(shownAddress().href).toBe("http://sam.localhost/?days=7");
   });
 
   it("never welcomes the owner, but still strips the marker", async () => {
@@ -68,7 +70,7 @@ describe("JoinWelcome", () => {
 
     await render(JoinWelcome);
 
-    await vi.waitFor(() => expect(addressShown().href).toBe("http://sam.localhost/"));
+    await vi.waitFor(() => expect(shownAddress().href).toBe("http://sam.localhost/"));
     await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
   });
 

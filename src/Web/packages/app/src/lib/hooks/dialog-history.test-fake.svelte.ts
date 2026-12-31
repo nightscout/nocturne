@@ -1,8 +1,8 @@
 /**
  * A reactive stand-in for `$app/state` and the shallow-routing half of `$app/navigation`. Like
- * SvelteKit, `pushState` applies its URL and state a task after it is called, so a hook can run
- * between the push and the state it pushed; `back` pops the stack the same way. `page.url` stays
- * the address of the last navigation.
+ * SvelteKit, `pushState` and `replaceState` apply their URL and state a task after the call, so a
+ * hook can run between the call and the state it set; `back` pops the stack the same way.
+ * `page.url` stays the address of the last navigation.
  */
 
 interface Entry {
@@ -47,8 +47,11 @@ export function pushState(url: string | URL, state: Record<string, unknown>): vo
 }
 
 export function replaceState(url: string | URL, state: Record<string, unknown>): void {
-  page.shallow = { url: resolve(url) };
-  page.state = state;
+  const next = resolve(url);
+  setTimeout(() => {
+    page.shallow = { url: next };
+    page.state = state;
+  });
 }
 
 /** What `history.back()` does to SvelteKit's page: the previous entry, a task later. */

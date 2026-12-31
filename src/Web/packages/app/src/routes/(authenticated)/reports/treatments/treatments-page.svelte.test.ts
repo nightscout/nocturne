@@ -1,4 +1,5 @@
-import { addressShown, livePage } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage } from "#lib/test-stubs/live-page.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,10 +160,9 @@ describe("Treatment Log page", () => {
 
     await page.getByRole("tab", { name: /Insulin/ }).click();
     await page.getByLabelText("Search", { exact: true }).fill("3");
-    expect(Object.fromEntries(addressShown().searchParams)).toEqual({
-      category: "bolus",
-      search: "3",
-    });
+    await expect
+      .poll(() => Object.fromEntries(shownAddress().searchParams))
+      .toEqual({ category: "bolus", search: "3" });
     await unmount();
 
     await render(TreatmentsPage);
@@ -170,6 +170,23 @@ describe("Treatment Log page", () => {
     await expect
       .element(page.getByRole("tab", { name: /Insulin/ }))
       .toHaveAttribute("aria-selected", "true");
+  });
+
+  it("takes every filter out of the address when the filters are cleared", async () => {
+    livePage("http://localhost/reports/treatments?days=7&category=bolus&search=nothing");
+    await render(TreatmentsPage);
+
+    await page.getByRole("button", { name: "Clear filters" }).first().click();
+
+    await expect.poll(() => shownAddress().search).toBe("?days=7");
+    await expect.element(rowOf("Jogging")).toBeVisible();
+  });
+
+  it("drops a link to a record that is not in the range, and keeps the filters", async () => {
+    livePage("http://localhost/reports/treatments?category=bolus&edit=bolus:gone");
+    await render(TreatmentsPage);
+
+    await expect.poll(() => shownAddress().search).toBe("?category=bolus");
   });
 
   it("offers no deleted records to a viewer who can restore none", async () => {

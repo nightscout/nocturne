@@ -74,6 +74,9 @@ export function useDialogHistory(
   // run in between and find the token absent; only a token that was present and then went is a
   // pop.
   let seen = false;
+  // Whether a close is still taking the token away, which SvelteKit does later: a dialog that opens
+  // meanwhile waits for it to go and pushes its own entry, rather than adopt the one that leaves.
+  let leaving = false;
 
   // Whether the token that represents "this dialog is open" is currently present.
   const present = () =>
@@ -94,12 +97,11 @@ export function useDialogHistory(
   $effect(() => {
     const open = isOpen();
     const here = present();
+    if (!here) leaving = false;
 
     if (open && !pushed && !adopted) {
       if (here) {
-        // An opaque key is this instance's own, so a token already present is the entry the
-        // last close is still popping: push once it has gone, rather than adopt it.
-        if (!param) return;
+        if (leaving) return;
         // Opened from a token already in the URL (deep link / reload).
         adopted = true;
         seen = true;
@@ -108,6 +110,7 @@ export function useDialogHistory(
       }
     } else if (!open && (pushed || adopted) && here) {
       seen = false;
+      leaving = true;
       if (pushed) {
         pushed = false;
         history.back();

@@ -123,7 +123,7 @@
       unsaved = {};
       fellBack = { kind, reason };
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with its query changed, already resolved
-      replaceState(withTabQuery(new URL(page.url.href), EVERYONE, {}), {});
+      replaceState(withTabQuery(new URL(shownAddress().href), EVERYONE, {}), {});
     });
   });
 

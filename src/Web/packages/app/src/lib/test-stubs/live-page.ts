@@ -31,6 +31,3 @@ export function livePage(address: string, data: Record<string, unknown> = page.d
 export function reloadPageData(): void {
   page.url = new URL(page.url.href);
 }
-
-/** The address that the browser shows. */
-export const addressShown = (): URL => page.shallow?.url ?? page.url;

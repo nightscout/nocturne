@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { addressShown, livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 
 const startSequence = vi.hoisted(() => vi.fn());
 
@@ -24,7 +25,7 @@ describe("CoachParamHandler", () => {
     await render(CoachParamHandler);
 
     await vi.waitFor(() => expect(startSequence).toHaveBeenCalledWith("agp-tour"));
-    expect(addressShown().href).toBe("http://sam.localhost/reports?range=7d");
+    expect(shownAddress().href).toBe("http://sam.localhost/reports?range=7d");
   });
 
   it("does not start the sequence again when the page loads its data again", async () => {
@@ -44,7 +45,7 @@ describe("CoachParamHandler", () => {
     await render(CoachParamHandler);
     await startWait();
 
-    expect(addressShown().href).toBe("http://sam.localhost/reports?range=7d");
+    expect(shownAddress().href).toBe("http://sam.localhost/reports?range=7d");
     expect(startSequence).not.toHaveBeenCalled();
   });
 });

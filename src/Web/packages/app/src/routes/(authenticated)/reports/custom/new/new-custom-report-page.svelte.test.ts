@@ -2,7 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { addressShown, livePage } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage } from "#lib/test-stubs/live-page.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { liveCatalogue } from "#lib/components/reports/custom/workspace/catalogue.fixtures.js";
 import {
@@ -737,9 +738,9 @@ describe("a ready-made report handed off to the new report page", () => {
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Glucose chart");
     await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(0));
     expect(calls.runs[0].spec).toMatchObject({ range: { hours: 336 } });
-    expect(addressShown().searchParams.has("template")).toBe(false);
-    expect(addressShown().searchParams.has("days")).toBe(false);
-    expect(addressShown().searchParams.get("tab")).toBe("x");
+    expect(shownAddress().searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("days")).toBe(false);
+    expect(shownAddress().searchParams.get("tab")).toBe("x");
 
     // Back to the page finds the same address, and does not follow the link again.
     await unmount();
@@ -765,7 +766,7 @@ describe("a ready-made report handed off to the new report page", () => {
         'You have unsaved changes to a new report. Opening "Glucose chart" replaces them.'
       );
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Mornings, unsaved");
-    expect(addressShown().searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("template")).toBe(false);
 
     await question.getByRole("button", { name: "Discard my changes" }).click();
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Glucose chart");
@@ -803,6 +804,6 @@ describe("a ready-made report handed off to the new report page", () => {
       .element(page.getByRole("heading", { name: "Start with a question" }))
       .toBeVisible();
     expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
-    expect(addressShown().searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("template")).toBe(false);
   });
 });

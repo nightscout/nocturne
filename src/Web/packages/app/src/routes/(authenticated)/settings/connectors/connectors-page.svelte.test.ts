@@ -10,7 +10,8 @@ import ConnectorsPage from "./+page.svelte";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
 import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-import { addressShown, livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { TOKEN_APPS } from "#lib/constants/token-apps.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import {
@@ -1298,7 +1299,7 @@ describe("a session opened from a sign-in link", () => {
 });
 
 /** The names in the query of the address that the browser shows. */
-const shownParams = () => [...addressShown().searchParams.keys()];
+const shownParams = () => [...shownAddress().searchParams.keys()];
 
 describe("a link that names an app", () => {
   afterEach(() => {

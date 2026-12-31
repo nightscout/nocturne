@@ -14,7 +14,8 @@ import {
   type CustomReportRunResponse,
   type GoalsResponse,
 } from "@nocturne/api-client";
-import { addressShown, livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import {
   CLINICIAN,
@@ -351,7 +352,7 @@ describe("the Goals page", () => {
 
     await cell(/Time below range/).click();
     await expect.element(cell(/Time below range/)).toHaveAttribute("aria-selected", "true");
-    expect(addressShown().searchParams.get("goal")).toBe(TBR);
+    await expect.poll(() => shownAddress().searchParams.get("goal")).toBe(TBR);
 
     reloadPageData();
     await tick();

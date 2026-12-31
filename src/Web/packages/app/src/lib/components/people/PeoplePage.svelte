@@ -230,7 +230,7 @@
   });
 
   function addressOf(next: Partial<PageAddress> = {}) {
-    return pageUrl(page.url, { tab, unsaved: changes, person: personSlug, ...next });
+    return pageUrl(shownAddress(), { tab, unsaved: changes, person: personSlug, ...next });
   }
 
   function writeAddress() {

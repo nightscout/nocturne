@@ -1,6 +1,6 @@
 /** Stub for $app/navigation in browser test environment. */
 import type { BeforeNavigate } from "$app/navigation";
-import { onDestroy, untrack } from "svelte";
+import { onDestroy } from "svelte";
 import { page } from "./app-state";
 
 export function goto(_url: string, _opts?: unknown) {
@@ -61,22 +61,22 @@ export function afterNavigate(_callback: unknown) {}
 export function onNavigate(_callback: unknown) {}
 
 /**
- * Shallow routing: `page.shallow` and `page.state` change, nothing navigates. An effect that calls
- * it does not depend on the address it reads, as SvelteKit reads that after an `await`.
+ * Shallow routing: `page.shallow` and `page.state` change, nothing navigates. As in SvelteKit, they
+ * change after an `await`, so a caller still reads the old address on its next line.
  */
-function setShallowState(url: string | URL, state: App.PageState) {
-  const shown = untrack(() => page.shallow?.url ?? page.url);
+async function setShallowState(url: string | URL, state: App.PageState) {
+  await Promise.resolve();
+  const shown = page.shallow?.url ?? page.url;
   page.shallow = { params: null, route: null, url: new URL(url, shown) };
   page.state = state;
 }
 
 export function replaceState(url: string | URL, state: App.PageState): Promise<void> {
-  setShallowState(url, state);
-  return Promise.resolve();
+  return setShallowState(url, state);
 }
 
-export function pushState(url: string | URL, state: App.PageState) {
-  setShallowState(url, state);
+export function pushState(url: string | URL, state: App.PageState): Promise<void> {
+  return setShallowState(url, state);
 }
 
 export function preloadData(_url: string) {

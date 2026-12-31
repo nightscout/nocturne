@@ -216,22 +216,24 @@
   // Handlers
   // Filters are reflected in the URL via SvelteKit shallow routing, so a filtered
   // log can be refreshed and shared.
-  function setFilterParam(name: string, value: string) {
+  function setFilterParams(params: Record<string, string>) {
     const url = new URL(shownAddress().href);
-    if (value) url.searchParams.set(name, value);
-    else url.searchParams.delete(name);
+    for (const [name, value] of Object.entries(params)) {
+      if (value) url.searchParams.set(name, value);
+      else url.searchParams.delete(name);
+    }
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
     replaceState(url, page.state);
   }
 
   function setCategory(category: LogCategoryFilter) {
     activeCategory = category;
-    setFilterParam("category", category === "all" ? "" : category);
+    setFilterParams({ category: category === "all" ? "" : category });
   }
 
   function setSearch(value: string) {
     searchQuery = value;
-    setFilterParam("search", value.trim());
+    setFilterParams({ search: value.trim() });
   }
 
   const VIEW_PARAM = "view";
@@ -242,12 +244,14 @@
 
   function setShowDeleted(show: boolean) {
     showDeleted = show;
-    setFilterParam(VIEW_PARAM, show ? DELETED_VIEW : "");
+    setFilterParams({ [VIEW_PARAM]: show ? DELETED_VIEW : "" });
   }
 
   function clearFilters() {
-    setSearch("");
-    setCategory("all");
+    searchQuery = "";
+    activeCategory = "all";
+    // One write: a second one would start from the address before the first.
+    setFilterParams({ search: "", category: "" });
   }
 
   type DeletedRow = LoggedRecord & Pick<LogRecord, "kind">;
