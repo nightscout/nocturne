@@ -19,6 +19,9 @@ public interface IRejectedUploadStore
     /// <summary>Most recently seen first.</summary>
     Task<PaginatedResponse<RejectedUpload>> GetAsync(int limit, int offset, CancellationToken ct = default);
 
+    /// <summary>How many name one of <paramref name="names"/> as their connector, app or device.</summary>
+    Task<int> CountNamingAsync(IReadOnlyCollection<string> names, CancellationToken ct = default);
+
     /// <returns>How many were removed.</returns>
     Task<int> DeleteAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
