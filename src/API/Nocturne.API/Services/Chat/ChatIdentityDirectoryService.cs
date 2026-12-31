@@ -196,14 +196,14 @@ public sealed class ChatIdentityDirectoryService(
                 // pre-check's to answer, a taken default flag leaves IsDefault false. Anything else
                 // the database rejects is deterministic, and the filter above lets it straight out.
                 logger.LogWarning(ex,
-                    "Chat identity directory insert for {Platform}:{PlatformUserId} -> tenant {TenantId} was rejected on attempt {Attempt}; retrying with a fresh read",
-                    platform, platformUserId, tenantId, attempt);
+                    "Chat identity directory insert of a {Platform} account for tenant {TenantId} was rejected on attempt {Attempt}; retrying with a fresh read",
+                    platform, tenantId, attempt);
                 continue;
             }
 
             logger.LogInformation(
-                "Created chat identity directory link {LinkId} for {Platform}:{PlatformUserId} -> tenant {TenantId} with label '{Label}' (default={IsDefault})",
-                entry.Id, platform, platformUserId, tenantId, resolvedLabel, isFirst);
+                "Created chat identity directory link {LinkId} of a {Platform} account to tenant {TenantId} with label '{Label}' (default={IsDefault})",
+                entry.Id, platform, tenantId, resolvedLabel, isFirst);
 
             return entry;
         }
@@ -237,8 +237,8 @@ public sealed class ChatIdentityDirectoryService(
         }, ct: ct);
 
         logger.LogInformation(
-            "Set chat identity directory link {LinkId} as default for {Platform}:{PlatformUserId}",
-            linkId, target.Platform, target.PlatformUserId);
+            "Set chat identity directory link {LinkId} as the default of its {Platform} account",
+            linkId, target.Platform);
     }
 
     /// <summary>Renames a link's label, throwing if the new label collides with an existing one.</summary>

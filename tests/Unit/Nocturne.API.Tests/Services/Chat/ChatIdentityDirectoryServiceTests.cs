@@ -2,12 +2,11 @@ using Nocturne.Infrastructure.Data.Repositories;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.API.Services.Chat;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 using Xunit;
 
@@ -23,6 +22,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly IDbContextFactory<NocturneDbContext> _factory;
     private readonly ChatIdentityDirectoryService _service;
+    private readonly ListLogger<ChatIdentityDirectoryService> _logger = new();
 
     public ChatIdentityDirectoryServiceTests()
     {
@@ -31,7 +31,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
         _factory = _db.ContextFactory;
         _service = new ChatIdentityDirectoryService(
             _factory.AsNocturneFactory(), new TenantMembershipRepository(_factory.AsNocturneFactory(), AccountLinkRoutes.Off),
-            TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            TimeProvider.System, _logger);
     }
 
     public void Dispose() => _db.Dispose();
@@ -398,6 +398,24 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task No_log_line_names_the_chat_account_of_a_link()
+    {
+        const string account = "+15550001111";
+        var factory = new InterloperDbContextFactory(
+            _db.Options,
+            pending => InsertLink(account, NewTenant(), pending.Label, isDefault: false),
+            interlopeCount: 1);
+        var service = new ChatIdentityDirectoryService(
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
+
+        var link = await service.CreateLinkAsync("whatsapp", account, NewTenant(), NewSubject(), "lily", "Lily", default);
+        await service.SetDefaultAsync(link.Id, ChatLinkScope.Unscoped, default);
+
+        _logger.Messages.Should().HaveCount(3).And.OnlyContain(message => message.Contains("whatsapp"));
+        _logger.Text.Should().NotContain(text => text.Contains("5550001111"));
+    }
+
+    [Fact]
     public async Task CreateLinkAsync_retries_with_next_suffix_when_label_is_taken_mid_insert()
     {
         var owned = NewTenant();
@@ -410,7 +428,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             pending => InsertLink(UserA, stolen, pending.Label, isDefault: false),
             interlopeCount: 1);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var entry = await service.CreateLinkAsync(
             Platform, UserA, ours, NewSubject(), "lily", "Ours", default);
@@ -434,7 +452,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             _ => InsertLink(UserA, tenantId, "winner", isDefault: true, subjectId),
             interlopeCount: 1);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var entry = await service.CreateLinkAsync(
             Platform, UserA, tenantId, subjectId, "loser", "Loser", default);
@@ -455,7 +473,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             _ => InsertLink(UserA, tenantId, "winner", isDefault: true),
             interlopeCount: 1);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var act = () => service.CreateLinkAsync(
             Platform, UserA, tenantId, NewSubject(), "loser", "Loser", default);
@@ -478,7 +496,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             _ => InsertLink(UserA, theirs, "theirs", isDefault: true),
             interlopeCount: 1);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var entry = await service.CreateLinkAsync(
             Platform, UserA, ours, NewSubject(), "ours", "Ours", default);
@@ -511,7 +529,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             interlopeCount: 1,
             beforeRetry: () => DeleteLink(UserA, "lily"));
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var entry = await service.CreateLinkAsync(
             Platform, UserA, ours, NewSubject(), "lily", "Ours", default);
@@ -528,7 +546,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
     {
         var factory = new BarrenFailureDbContextFactory(_db.Options);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var act = async () => await service.CreateLinkAsync(
             Platform, UserA, NewTenant(), NewSubject(), "lily", "Lily", default);
@@ -548,7 +566,7 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
             pending => InsertLink(UserA, NewTenant(), pending.Label, isDefault: false),
             interlopeCount: int.MaxValue);
         var service = new ChatIdentityDirectoryService(
-            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>());
+            factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
         var act = async () => await service.CreateLinkAsync(
             Platform, UserA, NewTenant(), NewSubject(), "lily", "Lily", default);
