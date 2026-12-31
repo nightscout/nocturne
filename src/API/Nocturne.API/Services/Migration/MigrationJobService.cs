@@ -3403,7 +3403,8 @@ internal class MigrationJob
                             TokenHash: tokenHash,
                             LegacyTokenDigest: legacyDigest,
                             CreatedBySubjectId: starter?.SubjectId,
-                            ExpiresAt: starter?.AccessEndsAt),
+                            ExpiresAt: starter?.AccessEndsAt,
+                            RoleNames: RolesConferring(scopes, subject.Roles, nocturneRoles)),
                         token);
                     await unit.Context.SaveChangesAsync(token);
                     return grantId;
@@ -3476,6 +3477,29 @@ internal class MigrationJob
         List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
         (roleNames ?? []).Where(name => name != "denied")
             .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
+
+    /// <summary>
+    /// <paramref name="roleNames"/>, when they confer exactly <paramref name="scopes"/> here too; null otherwise.
+    /// A client that writes a listed token back gives it what the names confer at that time
+    /// (<c>AuthorizationService.ResolveScopesAsync</c>). So each name must have a definition here, or one made later
+    /// could widen the token, and a name that is also a permission string must confer no more as one, which is how
+    /// it is read when its role is gone.
+    /// </summary>
+    private static List<string>? RolesConferring(
+        IReadOnlySet<string> scopes, List<string> roleNames, Dictionary<string, AuthRole> nocturneRoles)
+    {
+        if (!roleNames.All(nocturneRoles.ContainsKey))
+            return null;
+
+        var held = Scope.Normalize(scopes);
+        var conferred = Scope.Normalize(
+            ScopeTranslator.FromPermissions(roleNames.SelectMany(name => nocturneRoles[name].Permissions)));
+        var asPermissions = ScopeTranslator.FromPermissions(roleNames);
+        return held.All(scope => Scope.Satisfies(conferred, scope))
+            && conferred.Concat(asPermissions).All(scope => Scope.Satisfies(held, scope))
+                ? roleNames
+                : null;
+    }
 
     /// <summary>
     /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on
