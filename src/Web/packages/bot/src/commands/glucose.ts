@@ -27,7 +27,7 @@ export function registerGlucoseCommands(bot: Chat) {
         }
 
         if (!result.data) {
-          await event.channel.post(`No recent glucose readings found for ${link.displayName}.`);
+          await event.channel.post(`There is no current glucose value for ${link.displayName}.`);
           return;
         }
 
