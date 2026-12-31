@@ -184,8 +184,7 @@
     figures.push({
       label: "Nights tracked",
       value: `${s?.nightCount ?? 0} of ${s?.daysInRange ?? 0}`,
-      // @wc-include
-      unit: "nights",
+      unit: plural(s?.daysInRange ?? 0, ["night", "nights"]),
       note: nightsTrackedCaption,
     });
     if (s?.meanScore != null) {

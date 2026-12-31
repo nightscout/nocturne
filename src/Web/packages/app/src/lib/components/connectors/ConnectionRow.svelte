@@ -16,7 +16,6 @@
   } from "@nocturne/api-client";
   import { Item } from "#lib/components/ui/item/index.js";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { formatNumber } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
@@ -69,7 +68,8 @@
         {/if}
         {#if (connection.totalRecords ?? 0) > 0}
           <span aria-hidden="true">&middot;</span>
-          {formatNumber(connection.totalRecords)} records in the last {windowDays} days
+          {plural(connection.totalRecords ?? 0, ["# record", "# records"])} in the last
+          {windowDays} days
         {/if}
       </span>
 

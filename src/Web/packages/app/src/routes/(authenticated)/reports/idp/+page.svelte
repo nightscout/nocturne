@@ -41,7 +41,6 @@
   import {
     bgLabel,
     formatMediumDateTime,
-    formatNumber,
     formatNumericDate,
     typedPercent,
     wholePercent,
@@ -165,7 +164,7 @@
         <span class="text-muted-foreground/50 print:hidden">•</span>
         <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50 print:hidden">•</span>
-        <span>{formatNumber(readingCount)} readings</span>
+        <span>{plural(readingCount, ["# reading", "# readings"])}</span>
       </div>
     </div>
 

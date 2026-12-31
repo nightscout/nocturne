@@ -39,6 +39,16 @@ describe("PairedGlucoseScatter", () => {
 });
 
 describe("PairedGlucoseScatter summary", () => {
+  it("counts a single pair in the singular", async () => {
+    await render(PairedGlucoseScatter, {
+      props: { pairs: pairs.slice(0, 1), nameA: "Sensor A", nameB: "Sensor B" },
+    });
+
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toMatchTextContent(/^\s*Scatter plot of 1 paired reading: /);
+  });
+
   it("says what the plot compares and how many pairs it draws", async () => {
     await render(PairedGlucoseScatter, { props: { pairs, nameA: "Sensor A", nameB: "Sensor B" } });
 

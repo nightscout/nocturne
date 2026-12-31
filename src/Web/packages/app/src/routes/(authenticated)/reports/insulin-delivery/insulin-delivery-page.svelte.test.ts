@@ -6,6 +6,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 const hoisted = vi.hoisted(() => ({
   asked: {} as Record<string, unknown[]>,
   dayCount: 14,
+  served: {} as Record<string, unknown>,
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => {
@@ -14,10 +15,7 @@ vi.mock("#lib/api/reports.remote.js", () => {
     return remoteQuery(() => served);
   };
   return {
-    getInsulinDeliveryReport: read("insulinDelivery", {
-      tdd: 40,
-      manualBolusCount: 3,
-    }),
+    getInsulinDeliveryReport: read("insulinDelivery", hoisted.served),
     getDailyBasalBolusReport: read("dailyBasalBolus", {}),
     getHourlyDeliveryReport: read("hourlyDelivery", {}),
   };
@@ -46,6 +44,7 @@ describe("insulin delivery report", () => {
   beforeEach(() => {
     hoisted.asked = {};
     hoisted.dayCount = 14;
+    Object.assign(hoisted.served, { tdd: 40, manualBolusCount: 3, insulinEventCount: 9 });
   });
 
   it("asks every read for the picked days, leaving the instants to the server's reading of the patient's zone", async () => {
@@ -60,6 +59,17 @@ describe("insulin delivery report", () => {
       "hourlyDelivery",
       "insulinDelivery",
     ]);
+  });
+
+  it.each([
+    [1, "1 insulin event", /from\s+1 manual bolus between/],
+    [3, "3 insulin events", /from\s+3 manual boluses between/],
+  ])("counts %i insulin events and boluses", async (count, events, boluses) => {
+    Object.assign(hoisted.served, { manualBolusCount: count, insulinEventCount: count });
+    await render(InsulinDeliveryPage);
+
+    await expect.element(page.getByText(events, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(boluses)).toBeVisible();
   });
 
   it.each([

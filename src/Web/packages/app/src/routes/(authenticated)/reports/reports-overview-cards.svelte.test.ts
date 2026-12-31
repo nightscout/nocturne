@@ -60,10 +60,10 @@ const watched = (query: QueryState): QueryState => {
 
 const pending = (): QueryState => watched(pendingQuery());
 
-const counted = (): QueryState =>
+const counted = (readingCount = 4321): QueryState =>
   watched(
     remoteQuery(() => ({
-      readingCount: 4321,
+      readingCount,
       dateRange: { from: "2026-03-01", to: "2026-03-14" },
     }))
   );
@@ -108,6 +108,13 @@ describe("reports overview cards", () => {
     await expect
       .element(page.getByRole("heading", { name: "Time in range" }))
       .not.toBeInTheDocument();
+  });
+
+  it("counts a single reading in the singular", async () => {
+    queries.count = counted(1);
+    await render(ReportsOverviewPage);
+
+    await expect.element(page.getByText(/\b1 reading\b/)).toBeVisible();
   });
 
   it("shows the analysis cards while the reading count still loads", async () => {

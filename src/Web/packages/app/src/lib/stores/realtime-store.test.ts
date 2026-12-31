@@ -3792,7 +3792,7 @@ describe("RealtimeStore starting reads", () => {
 
         expect(store.carbIntakes).toContainEqual(missed);
         expect(error).toHaveBeenCalledWith("Failed to load boluses backfill:", expect.any(Error));
-        expect(toast.success).toHaveBeenCalledWith("Synced 1 missed data points");
+        expect(toast.success).toHaveBeenCalledWith("Synced 1 missed data point");
         error.mockRestore();
         store.destroy();
       });

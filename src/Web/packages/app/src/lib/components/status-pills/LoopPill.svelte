@@ -12,6 +12,7 @@
     type PillInfoItem,
     type AlertLevel,
   } from "#lib/types/status-pills.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface LoopPillProps {
     data: LoopPillData | null;
@@ -49,7 +50,7 @@
         lead = "Temp basal started";
         if (enacted.duration != null) {
           // @wc-include
-          value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+          value = `${enacted.rate.toFixed(2)}U/h for ${plural(enacted.duration, ["# min", "# mins"])}`;
         } else {
           value = `${enacted.rate.toFixed(2)}U/h`;
         }

@@ -399,7 +399,7 @@
         <Calendar class="h-4 w-4" />
         <span>{formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}</span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{formatNumber(allRows.length)} records</span>
+        <span>{plural(allRows.length, ["# record", "# records"])}</span>
       </div>
       <p class="mx-auto max-w-2xl text-center text-muted-foreground">
         Review and manage your insulin doses, carb entries, BG checks, notes, device events,
@@ -409,7 +409,8 @@
     <TimeZoneLine />
     {#if hasActiveFilters}
       <p class="hidden text-sm print:block">
-        Showing {formatNumber(filteredRows.length)} of {formatNumber(allRows.length)} records
+        Showing {formatNumber(filteredRows.length)} of
+        {plural(allRows.length, ["# record", "# records"])}
         {#if activeCategory !== "all"}· {entryCategoryName(activeCategory)}{/if}
         {#if searchQuery.trim()}· matching "{searchQuery.trim()}"{/if}
       </p>
@@ -523,7 +524,7 @@
     <!-- Footer -->
     <div class="text-center text-xs text-muted-foreground print:hidden">
       <p>
-        Report generated from {formatNumber(allRows.length)} records between
+        Report generated from {plural(allRows.length, ["# record", "# records"])} between
         {formatNumericDate(dateInfo.from)} and {formatNumericDate(dateInfo.to)}
       </p>
     </div>
@@ -644,7 +645,7 @@
                 {/each}
                 {#if rowsToDelete.length > 5}
                   <div class="py-2 text-center text-xs text-muted-foreground">
-                    ... and {rowsToDelete.length - 5} more records
+                    ... and {plural(rowsToDelete.length - 5, ["# more record", "# more records"])}
                   </div>
                 {/if}
               </div>

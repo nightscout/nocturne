@@ -118,6 +118,7 @@
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
   import { plural } from "#lib/utils/plural.js";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   const realtimeStore = getRealtimeStore();
 
@@ -809,7 +810,7 @@
                 }
               >
                 <SelectTrigger>
-                  <span>{focusHours} hours</span>
+                  <span>{hoursText(focusHours)}</span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="2">2 hours</SelectItem>

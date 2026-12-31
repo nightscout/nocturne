@@ -2,7 +2,6 @@
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import {
     formatInsulinToCarbRatio,
-    formatNumber,
     formatNumericDate,
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
@@ -165,7 +164,9 @@
         <span class="text-muted-foreground/50">•</span>
         <span>{plural(dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{insulinStats.insulinEventCount ?? 0} insulin events</span>
+        <span>
+          {plural(insulinStats.insulinEventCount ?? 0, ["# insulin event", "# insulin events"])}
+        </span>
       </div>
       <ReliabilityBadge reliability={insulinStats?.reliability} />
     </div>
@@ -350,7 +351,8 @@
 
     <div class="space-y-1 text-center text-xs text-muted-foreground">
       <p class="print:hidden">
-        Report generated from {formatNumber(insulinStats.manualBolusCount)} manual boluses between
+        Report generated from
+        {plural(insulinStats.manualBolusCount ?? 0, ["# manual bolus", "# manual boluses"])} between
         {formatNumericDate(startDate)} and {formatNumericDate(endDate)}
       </p>
       <p class="text-muted-foreground/60">
