@@ -165,7 +165,7 @@
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
       <ReservoirPill
         reservoir={realtimeStore.currentReservoir}
-        atMills={realtimeStore.pumpValuesMills}
+        atMills={realtimeStore.reservoirMills}
       />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
       <LinkBatteryPill

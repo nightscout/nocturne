@@ -23,7 +23,7 @@ public sealed record CareLinkLevelReading(
 
     /// <summary>The level a rise is measured from, or null when no level above zero is known.</summary>
     [JsonIgnore]
-    public double? LastLevelAboveZero => Level > 0 ? Level : LevelBeforeZero;
+    public double? LastLevelAboveZero => CareLinkLevels.Of(Level) ?? LevelBeforeZero;
 }
 
 /// <summary>
@@ -31,8 +31,7 @@ public sealed record CareLinkLevelReading(
 /// fill or battery event, only the levels, and a replaced consumable shows as a rise in its level.
 /// </summary>
 /// <remarks>
-/// A rise is measured from the last level above zero. CareLink also sends 0 while the pump's uplink
-/// has a gap, with a fresh upload time, so a 0 is no proof that the consumable ran out.
+/// A rise is measured from the last level above zero, since a 0 is no level (<see cref="CareLinkLevels"/>).
 /// <para/>
 /// A real change happened somewhere between the two readings and is dated at the first: that time
 /// does not move when the same change is offered again, and it can only make the new consumable
@@ -90,8 +89,7 @@ public sealed class CareLinkLevelRise
 
     /// <summary>A reservoir fitted or refilled.</summary>
     /// <remarks>
-    /// Zero is no reading: it can be a gap, and a pump reports it while it rewinds in the middle of a change.
-    /// The level before the reservoir ran out stays remembered, so its refill is still a rise.
+    /// Zero is no reading (<see cref="CareLinkLevels"/>). The level before the reservoir ran out stays remembered, so its refill is still a rise.
     /// </remarks>
     public static readonly CareLinkLevelRise Reservoir = new(
         consumable: "reservoir",
@@ -175,7 +173,7 @@ public sealed class CareLinkLevelRise
 
         if (_readLevel(data) is not { } level
             || !(level >= 0 && level <= _maximumLevel)
-            || (level == 0 && !_zeroIsAReading))
+            || !(CareLinkLevels.IsLevel(level) || _zeroIsAReading))
             return null;
 
         if (string.IsNullOrWhiteSpace(data.MedicalDeviceSerialNumber)
@@ -202,7 +200,7 @@ public sealed class CareLinkLevelRise
     public CareLinkLevelReading? Next(CareLinkLevelReading? previous, CareLinkLevelReading current)
     {
         var samePump = previous is not null && SamePump(previous, current);
-        if (current.Level == 0)
+        if (!CareLinkLevels.IsLevel(current.Level))
         {
             if (!samePump || previous!.LastLevelAboveZero is not { } before)
                 return null;
@@ -240,7 +238,7 @@ public sealed class CareLinkLevelRise
         return new DeviceEvent
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(previous.ObservedAtMills).UtcDateTime,
-            Device = $"CareLink {medicalDeviceFamily ?? "Unknown"}",
+            Device = CareLinkLevels.DeviceName(medicalDeviceFamily),
             SyncIdentifier = key,
             LegacyId = key,
             EventType = _eventType,

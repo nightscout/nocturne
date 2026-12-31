@@ -20,6 +20,7 @@ const { now, store, settings, pillsAt } = vi.hoisted(() => {
       demoMode: false,
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
+      reservoirMills: Date.now() as number | null,
       pumpValuesMills: Date.now() as number | null,
       sensorReadings: undefined as unknown,
       trackerInstances: [] as unknown[],
@@ -106,6 +107,7 @@ describe("StatusRail", () => {
     settings.features.trackerPills.enabled = true;
     store.currentReservoir = 120;
     store.currentLinkBatteryVoltage = null;
+    store.reservoirMills = Date.now();
     store.pumpValuesMills = Date.now();
     store.trackerDefinitions = [SENSOR_DEFINITION];
     store.trackerInstances = [SENSOR_INSTANCE];
@@ -261,14 +263,15 @@ describe("StatusRail", () => {
     expect(railItems(DESKTOP)).toEqual([Cob, Basal, Iob, Loop, Reservoir, LinkBattery, Trackers]);
   });
 
-  it("dates the reservoir and the link battery when the pump went silent", async () => {
+  it("dates the reservoir and the link battery each by its own time when the pump went silent", async () => {
     store.currentLinkBatteryVoltage = 2.93;
-    store.pumpValuesMills = Date.now() - 3 * 3600_000;
+    store.reservoirMills = Date.now() - 3 * 3600_000;
+    store.pumpValuesMills = Date.now() - 5 * 3600_000;
     await render(CurrentBGDisplay);
 
     const desktop = page.getByTestId(DESKTOP);
     await expect.element(desktop.getByText("120.0 U · 3h ago")).toBeVisible();
-    await expect.element(desktop.getByText("2.93 V · 3h ago")).toBeVisible();
+    await expect.element(desktop.getByText("2.93 V · 5h ago")).toBeVisible();
   });
 
   it("shows the same rail, trackers included, in the mobile layout", async () => {
