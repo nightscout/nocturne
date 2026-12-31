@@ -2,6 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage } from "#lib/test-stubs/live-page.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { liveCatalogue } from "#lib/components/reports/custom/workspace/catalogue.fixtures.js";
 import {
@@ -724,20 +726,27 @@ describe("a ready-made report handed off to the new report page", () => {
     localStorage.clear();
     pageState.data = { ...MEMBER };
     pageState.url = new URL("http://localhost/reports/custom/new");
+    pageState.shallow = null;
     await page.viewport(1280, 900);
   });
 
   it("opens the report the link names over the link's days, and drops the link's parameters", async () => {
-    pageState.url = new URL("http://localhost/reports/custom/new?template=glucose&days=14&tab=x");
-    await render(NewCustomReportPage, {});
+    livePage("http://localhost/reports/custom/new?template=glucose&days=14&tab=x");
+    const { unmount } = await render(NewCustomReportPage, {});
 
     await expect.element(page.getByTestId("report-workspace")).toBeVisible();
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Glucose chart");
     await vi.waitFor(() => expect(calls.runs.length).toBeGreaterThan(0));
     expect(calls.runs[0].spec).toMatchObject({ range: { hours: 336 } });
-    expect(pageState.url.searchParams.has("template")).toBe(false);
-    expect(pageState.url.searchParams.has("days")).toBe(false);
-    expect(pageState.url.searchParams.get("tab")).toBe("x");
+    expect(shownAddress().searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("days")).toBe(false);
+    expect(shownAddress().searchParams.get("tab")).toBe("x");
+
+    // Back to the page finds the same address, and does not follow the link again.
+    await unmount();
+    await render(NewCustomReportPage, {});
+    await expect.element(page.getByText("Is there a dawn rise?", { exact: true })).toBeVisible();
+    await expect.element(page.getByTestId("report-workspace")).not.toBeInTheDocument();
   });
 
   it("asks before it replaces an unsaved new report, and keeps the report until the member chooses", async () => {
@@ -757,7 +766,7 @@ describe("a ready-made report handed off to the new report page", () => {
         'You have unsaved changes to a new report. Opening "Glucose chart" replaces them.'
       );
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Mornings, unsaved");
-    expect(pageState.url.searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("template")).toBe(false);
 
     await question.getByRole("button", { name: "Discard my changes" }).click();
     await expect.element(page.getByLabelText("Report title")).toHaveValue("Glucose chart");
@@ -795,6 +804,6 @@ describe("a ready-made report handed off to the new report page", () => {
       .element(page.getByRole("heading", { name: "Start with a question" }))
       .toBeVisible();
     expect(page.getByTestId("report-workspace").elements()).toHaveLength(0);
-    expect(pageState.url.searchParams.has("template")).toBe(false);
+    expect(shownAddress().searchParams.has("template")).toBe(false);
   });
 });

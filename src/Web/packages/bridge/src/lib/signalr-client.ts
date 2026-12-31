@@ -3,8 +3,8 @@ import { createHash } from "crypto";
 import logger from "./logger.js";
 import MessageTranslator from "./message-translator.js";
 import { AlarmLevel, HubEvent } from "../constants.js";
-import { fieldsOf, type Payload } from "./payload.js";
-import type { AlarmEvent } from "../types.js";
+import { fieldsOf, isRecord, type Payload } from "./payload.js";
+import type { AlarmEvent, OverlayAlarms } from "../types.js";
 import type { AlarmAckSubscriber } from "./socketio-server.js";
 
 interface SignalRConfig {
@@ -450,6 +450,7 @@ class SignalRClient {
 
       if (subscribeResult?.success) {
         logger.info("Successfully subscribed to SignalR AlarmHub");
+        await this.messageHandler.handleAlarmRelay();
       } else {
         logger.warn("SignalR AlarmHub subscription failed:", subscribeResult);
       }
@@ -550,19 +551,28 @@ class SignalRClient {
       return null;
     }
     const notify = await this.alarmConnection.invoke<unknown>("CurrentAlarm");
-    if (!notify) return null;
+    return notify ? this.asHeard(notify) : null;
+  }
+
+  private asHeard(notify: unknown): { event: AlarmEvent; alarm: Payload } {
     const event: AlarmEvent =
       fieldsOf(notify).level === AlarmLevel.Urgent ? "urgent_alarm" : "alarm";
     return { event, alarm: this.messageHandler.translateAlarm(event, notify) };
   }
 
   /**
-   * Whether the API says that the last alarm of the web app's overlay was cleared. False while the
-   * AlarmHub connection isn't open: the relay asks once it is.
+   * What the API says of the tenant's v2 alarms. Null while the AlarmHub connection isn't open: the
+   * bridge asks once it is.
    */
-  async overlayAlarmCleared(): Promise<boolean> {
-    if (this.alarmConnection?.state !== "Connected") return false;
-    return (await this.alarmConnection.invoke<unknown>("OverlayAlarmCleared")) === true;
+  async overlayAlarms(): Promise<OverlayAlarms | null> {
+    if (this.alarmConnection?.state !== "Connected") return null;
+    const answer = await this.alarmConnection.invoke<unknown>("OverlayAlarms");
+    if (!isRecord(answer)) return null;
+    const { cleared, sounding } = answer;
+    return {
+      cleared: cleared === true,
+      sounding: Array.isArray(sounding) ? sounding.map((alarm) => this.asHeard(alarm)) : [],
+    };
   }
 
   /**

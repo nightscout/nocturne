@@ -167,9 +167,11 @@
     stroke-width: 6;
   }
 
-  @container (min-width: 42rem) {
-    .line {
-      --surface: var(--card);
+  @media (min-width: 768px) {
+    @container (min-width: 42rem) {
+      .line {
+        --surface: var(--card);
+      }
     }
   }
 

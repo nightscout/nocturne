@@ -7,16 +7,13 @@
     topWidgetPlaceholder,
   } from "./widget-registry";
   import type { ChartJoin } from "./chart-join.svelte.js";
-  import CurrentGlucoseField from "./CurrentGlucoseField.svelte";
-  import StickyGlucoseField from "./StickyGlucoseField.svelte";
+  import DashboardGlucoseField from "./DashboardGlucoseField.svelte";
   import CurrentGlucoseWidget from "./widgets/CurrentGlucoseWidget.svelte";
   import TddWidget from "./widgets/TddWidget.svelte";
   import TirChartWidget from "./widgets/TirChartWidget.svelte";
   import WidgetCard from "./widgets/WidgetCard.svelte";
   import WidgetPlaceholder from "./widgets/WidgetPlaceholder.svelte";
   import { Card } from "#lib/components/ui/card/index.js";
-  import { coachmark } from "@nocturne/coach";
-  import { coachFor } from "#lib/coach-marks/copy.svelte.js";
 
   interface Props {
     /** Ordered list of widget IDs to display */
@@ -53,15 +50,10 @@
   >
     {#each displayWidgets as widgetId (widgetId)}
       {#if widgetId === WidgetId.BgDelta && join}
-        <StickyGlucoseField
+        <DashboardGlucoseField
           {join}
           class={[FREE_COLUMNS[displayWidgets.length], CORNERS[displayWidgets.length]]}
-          data-testid="current-glucose-field"
-          {@attach join.attachField}
-          {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
-        >
-          <CurrentGlucoseField {join} />
-        </StickyGlucoseField>
+        />
       {:else if widgetId === WidgetId.BgDelta}
         <!-- The default widgets are imported with the grid, so the server renders their values. -->
         <CurrentGlucoseWidget />

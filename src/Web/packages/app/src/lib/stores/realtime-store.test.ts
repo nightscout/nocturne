@@ -3588,6 +3588,7 @@ describe("RealtimeStore starting reads", () => {
       const error = quiet();
       refuse();
       const store = await start();
+      store.readsLiveData = () => true;
 
       const refused = READ_LISTS.filter(
         (list) => list !== "notifications" && list !== "therapyState" && store.readRefused(list)
@@ -3595,6 +3596,16 @@ describe("RealtimeStore starting reads", () => {
       expect(refused).toEqual(["boluses"]);
       expect(failedLists(store)).toEqual([]);
       error.mockRestore();
+      store.destroy();
+    });
+
+    it("tells glucose from none for a reader it does not run for", () => {
+      const store = makeStore();
+      store.readsLiveData = () => false;
+      expect(store.readRefused("glucose")).toBe(true);
+      expect(store.readRefused("boluses")).toBe(false);
+      store.readsLiveData = () => true;
+      expect(store.readRefused("glucose")).toBe(false);
       store.destroy();
     });
 

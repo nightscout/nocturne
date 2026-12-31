@@ -11,10 +11,12 @@ export const page = {
   data,
   form: null,
   /**
-   * Written by the `$app/navigation` stub's `pushState` / `replaceState`, as SvelteKit does. Like
-   * `url`, a plain property: a write does not re-run anything that read it.
+   * `state` and `shallow` are written by the `$app/navigation` stub's `pushState` / `replaceState`,
+   * which leave `url` alone, as SvelteKit does. They are plain properties, as `url` is: a write
+   * does not re-run anything that read it, unless the test calls `livePage`.
    */
   state: {} as App.PageState,
+  shallow: null as { params: null; route: null; url: URL } | null,
 };
 
 export { navigating } from "./navigating.svelte.js";

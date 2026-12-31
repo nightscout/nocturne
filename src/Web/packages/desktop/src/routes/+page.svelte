@@ -18,13 +18,20 @@
   let now = $state(Date.now());
 
   onMount(() => {
+    let linkChanges = 0;
+    function readLink() {
+      invoke<boolean>("companion_is_linked")
+        .then((l) => (linked = l))
+        .catch(() => {});
+    }
+
     // Seed from the last-written file and the current link state; live values arrive via events.
     invoke<Reading | null>("get_current_glucose")
-      .then((r) => (reading = r))
+      .then((r) => {
+        if (linkChanges === 0) reading ??= r;
+      })
       .catch(() => {});
-    invoke<boolean>("companion_is_linked")
-      .then((l) => (linked = l))
-      .catch(() => {});
+    readLink();
 
     // Re-tick so "x min ago" stays current between readings.
     const timer = setInterval(() => (now = Date.now()), 30_000);
@@ -36,13 +43,15 @@
         now = Date.now();
       }
     });
-    const unLinked = listen("companion-linked", () => {
-      linked = true;
+    const unLinkChanged = listen("companion-link-changed", () => {
+      linkChanges += 1;
+      reading = null;
+      readLink();
     });
     return () => {
       clearInterval(timer);
       unReading.then((fn) => fn());
-      unLinked.then((fn) => fn());
+      unLinkChanged.then((fn) => fn());
     };
   });
 </script>

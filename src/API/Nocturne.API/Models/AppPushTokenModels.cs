@@ -32,8 +32,8 @@ public sealed class AppPushTokenRequest
     public bool LiveActivityTurnedOn { get; set; }
 
     /// <summary>
-    /// For <c>liveActivityUpdate</c>: when the activity started, in Unix milliseconds. The server renews the activity from
-    /// this time. Without it, a new token counts as an activity that starts now.
+    /// For <c>liveActivityUpdate</c>, and required there: when the activity started, in Unix milliseconds. The server renews
+    /// the activity from this time, and knows from it whether an activity that ended was swiped away.
     /// </summary>
     public long? ActivityStartedMills { get; set; }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { SyncPhase } from "#lib/api/index.js";
   import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
   import { getGoogleHealth } from "#lib/api/generated/googleHealths.generated.remote.js";
@@ -357,9 +358,7 @@
     showSetupDialog = true;
   }
 
-  // replaceState leaves page.url as it was, and each later reload of the page data makes a new one
-  // from it. The address shown is page.shallow.url.
-  const address = $derived(page.shallow?.url ?? page.url);
+  const address = $derived(shownAddress());
 
   /** Drops parameters from the address, so a reload or Back does not follow the link again. */
   function dropParams(...names: string[]) {

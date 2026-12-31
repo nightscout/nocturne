@@ -3,6 +3,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -25,7 +26,7 @@ public class GlookoModeKindsTests
     {
         var now = Day.AddHours(23.9);
 
-        var (part, state) = GlookoModeKinds.Change(Settings(mode), now, [], before: null, new HashSet<Type>(), alarm: null);
+        var (part, state) = GlookoModeKinds.Change(Settings(mode), now, [], before: null, new HashSet<Type>());
 
         part.From!.Value.TimeOfDay.Should().Be(TimeSpan.Zero);
         part.From.Should().BeAfter(GlookoConnectorService.FullWalkStart(now.AddDays(1)));
@@ -42,6 +43,10 @@ public class GlookoModeKindsTests
     [InlineData(GlookoReadMode.V3, "glooko_v3_bg_", 0, GlookoReadMode.V3)]
     [InlineData(GlookoReadMode.Ssv2, "glooko_v3_bg_", 0, GlookoReadMode.V3)]
     [InlineData(GlookoReadMode.Ssv2, "glooko_meter_", 0, GlookoReadMode.Ssv2)]
+    [InlineData(GlookoReadMode.V3, "glooko_ssv2_alarm_", 0, GlookoReadMode.Ssv2)]
+    [InlineData(GlookoReadMode.V3, "glooko_ssv2_alarm_raw_", 0, GlookoReadMode.Ssv2)]
+    [InlineData(GlookoReadMode.Ssv2, "glooko_alarm_", 0, GlookoReadMode.V3)]
+    [InlineData(GlookoReadMode.V2, "glooko_alarm_", 0, GlookoReadMode.V2)]
     public async Task A_lost_state_is_judged_by_the_records_of_the_newest_day(
         GlookoReadMode asked, string stored, int day, GlookoReadMode expected)
     {
@@ -51,6 +56,20 @@ public class GlookoModeKindsTests
                 prefix == stored ? new HashSet<DateTime> { Day.AddDays(day) } : new HashSet<DateTime>()));
 
         judged.Should().Be(expected);
+    }
+
+    /// <summary>An alarm carries the id of the feed it came from, so a change deletes those the new mode reads again and no others.</summary>
+    [Theory]
+    [InlineData(GlookoReadMode.V2, false)]
+    [InlineData(GlookoReadMode.V3, true)]
+    [InlineData(GlookoReadMode.Ssv2, true)]
+    public void A_change_deletes_the_alarms_only_for_a_mode_that_reads_them(GlookoReadMode mode, bool deleted)
+    {
+        var (part, state) = GlookoModeKinds.Change(Settings(mode), Day, [], before: null, new HashSet<Type>());
+
+        part.Kinds.ContainsKey(typeof(SystemEvent)).Should().Be(deleted);
+        if (deleted && part.From is { } from)
+            state.NotBefore.Should().Contain(nameof(SystemEvent), from);
     }
 
     /// <summary>A meal without a guid is stored under a hash as carbs of the app are, and only its time and carbs tell it apart.</summary>

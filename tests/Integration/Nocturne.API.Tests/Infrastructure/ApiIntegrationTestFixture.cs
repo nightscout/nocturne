@@ -467,6 +467,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "goal_events",
         "goals",
         "device_events",
+        "system_events",
         "state_spans",
         "profile_activations",
         "linked_records",

@@ -40,6 +40,7 @@ public class RecordTimesAtTheMillisecondTests : IDisposable
             switch (column.Name)
             {
                 case "DeletedAt":
+                case "CreatedAt" when stored is not IEntityCreated:
                     value.Should().Be(Written, $"{table}.{column.Name} is a row stamp the caller set");
                     break;
                 case var stamp when RowStamps.Contains(stamp):

@@ -76,8 +76,8 @@
         <p class="max-w-prose text-sm text-muted-foreground">
           The last {latest.limitPerType} records of each type that arrived in the last
           {latest.windowDays} days. The record that arrived last is first. These are the values that
-          Nocturne stored, not the original upload. This page does not include sleep, food, or
-          profile settings.
+          Nocturne stored, not the original upload. This page does not include sleep, food, device
+          alarms, or profile settings.
         </p>
       {/if}
     </div>

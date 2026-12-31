@@ -9,27 +9,18 @@ internal sealed class SystemEventEntityConfiguration : IEntityTypeConfiguration<
     public void Configure(EntityTypeBuilder<SystemEventEntity> entity)
     {
         entity
-            .HasIndex(e => e.Mills)
-            .HasDatabaseName("ix_system_events_mills")
-            .IsDescending();
+            .HasIndex(e => new { e.TenantId, e.Mills })
+            .HasDatabaseName("ix_system_events_tenant_mills")
+            .IsDescending(false, true)
+            .HasFilter("deleted_at IS NULL");
 
         entity
-            .HasIndex(e => e.EventType)
-            .HasDatabaseName("ix_system_events_event_type");
+            .HasIndex(e => new { e.TenantId, e.Source, e.Mills })
+            .HasDatabaseName("ix_system_events_tenant_source_mills")
+            .IsDescending(false, false, true)
+            .HasFilter("deleted_at IS NULL");
 
-        entity
-            .HasIndex(e => e.Category)
-            .HasDatabaseName("ix_system_events_category");
-
-        entity
-            .HasIndex(e => new { e.Category, e.Mills })
-            .HasDatabaseName("ix_system_events_category_timestamp")
-            .IsDescending(false, true);
-
-        entity
-            .HasIndex(e => e.Source)
-            .HasDatabaseName("ix_system_events_source");
-
+        // Not partial on deleted_at: a deleted event keeps its id, and one sent again revives that row.
         entity
             .HasIndex(nameof(ITenantScoped.TenantId), nameof(SystemEventEntity.OriginalId))
             .IsUnique()

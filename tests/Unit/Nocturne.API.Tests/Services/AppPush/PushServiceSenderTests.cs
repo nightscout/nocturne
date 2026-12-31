@@ -170,6 +170,43 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(LiveActivityEvents.Update, true)]
+    [InlineData(LiveActivityEvents.Start, false)]
+    public async Task An_expired_token_is_dead_when_it_is_that_of_an_activity(string what, bool dead)
+    {
+        var since = Start.AddHours(-1);
+        _service.Apple.Answer = _ => Task.FromResult<AppleAnswer?>(AppleAnswer.Refusal(410, "ExpiredToken", timestamp: since));
+        var sender = await ToServiceAsync();
+
+        var result = await sender.SendAsync(
+            new Push
+            {
+                Kind = PushKinds.LiveActivity,
+                Token = _push.Token,
+                Environment = _push.Environment,
+                AppId = _push.AppId,
+                Lifetime = _push.Lifetime,
+                LiveActivity = new LiveActivityPush
+                {
+                    Event = what,
+                    StaleAtMills = Start.ToUnixTimeMilliseconds(),
+                    Reading = new PushedReading
+                    {
+                        Value = 110,
+                        Unit = LiveActivityWords.MgDl,
+                        Range = "InRange",
+                        Arrow = "Flat",
+                        Mills = Start.ToUnixTimeMilliseconds(),
+                    },
+                },
+            },
+            default);
+
+        result.Should().Be(new AppPushResult(
+            dead ? AppPushOutcome.DeadToken : AppPushOutcome.Refused, dead ? since : null, "Apple: 410 ExpiredToken"));
+    }
+
+    [Theory]
     [InlineData(403, "InvalidProviderToken", null, 60)]
     [InlineData(403, "BadEnvironmentKeyInToken", null, 60)]
     [InlineData(429, "TooManyProviderTokenUpdates", null, 60)]

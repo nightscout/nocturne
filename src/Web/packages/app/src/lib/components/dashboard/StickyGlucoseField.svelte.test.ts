@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { cdp, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import {
@@ -7,6 +7,16 @@ import {
   type GlucoseFieldState,
   type GlucoseFieldText,
 } from "#lib/utils/glucose-field-text.svelte.js";
+import {
+  anyMotion,
+  downAndUp,
+  expectReadable,
+  glucoseFieldParts as parts,
+  motion,
+  painted,
+  scrollPageTo,
+  stepTo,
+} from "#lib/test-utils/glucose-bar.js";
 import GlucoseField from "./GlucoseField.svelte";
 import Harness from "./StickyGlucoseFieldHarness.test.svelte";
 
@@ -68,75 +78,19 @@ const STATES = {
 
 const root = document.documentElement;
 const field = () => document.querySelector<HTMLElement>('[data-slot="glucose-field"]')!;
-const parts = (name: string) => [...field().querySelectorAll<HTMLElement>(`[data-part=${name}]`)];
 const below = () => page.getByTestId("below").element();
 const isBar = () => field().hasAttribute("data-bar");
-
-const painted = () =>
-  new Promise<void>((resolve) =>
-    requestAnimationFrame(() => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => resolve();
-      port2.postMessage(null);
-    })
-  );
-
-async function scrollTo(y: number) {
-  window.scrollTo(0, y);
-  await painted();
-  await painted();
-}
-
-/** Scrolls and has the field follow, without the wait for a frame that a real scroll has. */
-async function step(y: number) {
-  window.scrollTo(0, y);
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    queueMicrotask(() => callback(0));
-    return 1;
-  });
-  window.dispatchEvent(new Event("scroll"));
-  vi.unstubAllGlobals();
-  await Promise.resolve();
-}
-
-async function motion(value: "reduce" | "no-preference") {
-  await cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value }],
-  });
-}
 
 const NAMES = ["leading", "value", "unit", "arrow", "word", "age"] as const;
 
 /** Each part that is there is on the screen one time, can be read, and touches no other. */
 function readable(text: GlucoseFieldText, chrome: number) {
-  const box = field().getBoundingClientRect();
-  const colored = document.querySelector<HTMLElement>("[data-testid=sticky]")!;
-  const grown = parseFloat(getComputedStyle(field()).getPropertyValue("--grow")) || 0;
-  const lower = colored.getBoundingClientRect().bottom;
   const there = NAMES.filter((name) => {
     if (name === "leading") return parts(name).length > 0;
     if (name === "value" || name === "word") return true;
     return text[name === "arrow" ? "direction" : name];
   });
-  const seen = there.map((name) => {
-    const found = parts(name).filter((part) => part.getBoundingClientRect().width > 0);
-    expect(found, name).toHaveLength(1);
-    const rect = found[0]!.getBoundingClientRect();
-    expect(Number(getComputedStyle(found[0]!).opacity), `${name} shows`).toBeGreaterThanOrEqual(
-      0.4
-    );
-    expect(rect.top, `${name} is below the top`).toBeGreaterThanOrEqual(chrome - 0.5);
-    expect(rect.bottom, `${name} is above the lower edge`).toBeLessThanOrEqual(lower + 0.5);
-    expect(rect.right, `${name} is in the field`).toBeLessThanOrEqual(box.right + 0.5);
-    expect(rect.left, `${name} is on the color`).toBeGreaterThanOrEqual(box.left - grown);
-    return { name, rect };
-  });
-  for (const [i, a] of seen.entries())
-    for (const b of seen.slice(i + 1)) {
-      const wide = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
-      const high = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
-      expect(Math.min(wide, high), `${a.name} touches ${b.name}`).toBeLessThanOrEqual(0.5);
-    }
+  expectReadable(there, chrome);
 }
 
 interface Options {
@@ -164,9 +118,8 @@ async function steps(text: GlucoseFieldText, chrome = 0) {
   const place = below().getBoundingClientRect().top + scrollY;
   const end = 96 + field().offsetHeight + 60;
   const places = new Set<string>();
-  const positions = Array.from({ length: Math.ceil(end / 8) + 1 }, (_, i) => i * 8);
-  for (const y of [...positions, ...positions.toReversed()]) {
-    await step(y);
+  for (const y of downAndUp(end)) {
+    await stepTo(y);
     try {
       readable(text, chrome);
       places.add(parts("value")[0]!.getBoundingClientRect().height.toFixed(1));
@@ -185,7 +138,7 @@ afterEach(async () => {
   root.style.fontSize = "";
   root.style.overflowAnchor = "";
   window.scrollTo(0, 0);
-  await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+  await anyMotion();
 });
 
 const SCREENS = {
@@ -195,7 +148,10 @@ const SCREENS = {
   "1024 px, sidebar closed": [1024, 768, { columns: 3, sidebar: 48 }],
   "768 px": [768, 1024, { columns: 1, sidebar: 256 }],
   "768 px, sidebar closed": [768, 1024, { columns: 3, sidebar: 48 }],
+  "767 px": [767, 1024, { columns: 1, menu: true }],
+  "600 px": [600, 900, { columns: 1, menu: true }],
   "390 px": [390, 844, { columns: 1, menu: true }],
+  "320 px": [320, 568, { columns: 1, menu: true }],
   "667 x 375 px": [667, 375, { columns: 1, menu: true }],
 } satisfies Record<string, [number, number, Options]>;
 type Screen = keyof typeof SCREENS;
@@ -217,7 +173,7 @@ describe("the field on scroll", () => {
         const { rerender } = await mount(options);
         for (const [state, text] of Object.entries(STATES)) {
           await rerender({ text });
-          await scrollTo(0);
+          await scrollPageTo(0);
           try {
             const sizes = await steps(text, "chrome" in options ? options.chrome : 0);
             if (move === "reduce") expect(sizes, "no part travels").toBeLessThanOrEqual(3);
@@ -244,7 +200,7 @@ describe("the bar", () => {
     async (width, height, options) => {
       await page.viewport(width, 900);
       await mount(options);
-      await scrollTo(900);
+      await scrollPageTo(900);
       expect(isBar()).toBe(true);
       expect(barHeight()).toBe(height);
       expect(stuckBottom()).toBeCloseTo((options.chrome ?? 0) + height, 0);
@@ -260,14 +216,14 @@ describe("the bar", () => {
   it("is one line in a third of a narrow page, also for a fast change", async () => {
     await page.viewport(1024, 768);
     await mount({ sidebar: 256, state: "very high, rising fast" });
-    await scrollTo(900);
+    await scrollPageTo(900);
     expect(barHeight()).toBe(44);
   });
 
   it("stays to the end of the page", async () => {
     await page.viewport(1440, 900);
     await mount();
-    await scrollTo(root.scrollHeight);
+    await scrollPageTo(root.scrollHeight);
     expect(stuckBottom()).toBeCloseTo(44, 0);
   });
 
@@ -303,7 +259,7 @@ describe("the bar", () => {
   it("shows a new reading, a new width and an old reading while it is on the way", async () => {
     await page.viewport(1440, 900);
     const { rerender } = await mount({ sidebar: 256 });
-    await scrollTo(190);
+    await scrollPageTo(190);
     expect(field().hasAttribute("data-moving")).toBe(true);
     await rerender({ text: STATES.low });
     await painted();
@@ -325,7 +281,7 @@ describe("the bar", () => {
     // Under the bar, and then above the screen.
     for (const past of [20, 300]) {
       const y = control.getBoundingClientRect().top + scrollY - 40 - 44 + past;
-      await scrollTo(y);
+      await scrollPageTo(y);
       control.focus();
       await painted();
       expect(control.getBoundingClientRect().top).toBeGreaterThanOrEqual(stuckBottom());
@@ -342,7 +298,7 @@ describe("the bar", () => {
     // The browser would keep the place in the page with a scroll of its own.
     root.style.overflowAnchor = "none";
     const { rerender } = await mount({ sidebar: 256 });
-    await scrollTo(190);
+    await scrollPageTo(190);
     const high = parts("value")[0]!.getBoundingClientRect().height;
     for (const [chrome, notice] of [
       [40, 0],
@@ -385,7 +341,7 @@ describe("the bar", () => {
   it("keeps the control of a phone off a wide page", async () => {
     await page.viewport(1440, 900);
     await mount({ menu: true });
-    await scrollTo(900);
+    await scrollPageTo(900);
     expect(barHeight()).toBe(44);
     expect(parts("leading")[0]!.getBoundingClientRect().width).toBe(0);
   });
@@ -401,7 +357,7 @@ describe("the bar", () => {
     expect(at(left + 6, top + 6)).toBe(dot);
 
     expect(at(300, 20)!.closest(".band")).toBeNull();
-    await scrollTo(500);
+    await scrollPageTo(500);
     expect(at(300, 20)!.classList).toContain("band");
     expect(at(300, 60)!.closest("[data-testid=below]")).not.toBeNull();
   });
@@ -414,7 +370,7 @@ describe("the bar", () => {
     control.classList.add("right-0");
     control.addEventListener("click", pressed);
     for (const y of [0, 250]) {
-      await scrollTo(y);
+      await scrollPageTo(y);
       await userEvent.click(control);
     }
     expect(pressed).toHaveBeenCalledTimes(2);
@@ -423,7 +379,7 @@ describe("the bar", () => {
   it("has an icon beside the age while there is no connection", async () => {
     await page.viewport(1440, 900);
     await mount({ state: "no connection" });
-    await scrollTo(900);
+    await scrollPageTo(900);
     expect(isBar()).toBe(true);
     expect(parts("age")[0]!.querySelector("svg")!.getBoundingClientRect().width).toBeGreaterThan(8);
     await expect.element(page.getByRole("img")).toHaveAccessibleName(/No connection/);
@@ -432,7 +388,7 @@ describe("the bar", () => {
   it("is a neutral color with a word for an old reading, and has a word for each range", async () => {
     await page.viewport(1440, 900);
     const { rerender } = await mount();
-    await scrollTo(900);
+    await scrollPageTo(900);
     const words = new Set<string>();
     const colors = new Set<string>();
     for (const state of ["in range", "low", "HIGH", "old"] as const) {

@@ -110,6 +110,10 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
             connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
+            // A sync that failed, such as on a new credential, says nothing newer about the old answer.
+            if (connection.Status != ConnectionStatus.Error)
+                connection.AapsSettingsNotPermitted = ConnectorAapsSettings.FromStored(
+                    await ReadVendorStateAsync(status, ConnectorAapsSettings.VendorStateKey, ct))?.NotPermitted;
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             if (status.StateReason == ConnectorSyncReason.OtherPersonListed)

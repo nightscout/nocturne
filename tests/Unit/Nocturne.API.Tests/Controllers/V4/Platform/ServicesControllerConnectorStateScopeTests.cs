@@ -63,7 +63,7 @@ public class ServicesControllerConnectorStateScopeTests
                     ErrorReason = default(ConnectorSyncReason), TotalRecords = 10, RecordsLast24Hours = 2,
                     OtherPerson = new ListedPerson("p2", "Bob"),
                     ErrorRead = new ConnectorFailedRead(default), SourceEnd = ConnectorSourceEnd.MyLifeCloud,
-                    TypesNotPermitted = ["Boluses"], LastPumpUploadAt = SyncedAt,
+                    TypesNotPermitted = ["Boluses"], AapsSettingsNotPermitted = AapsSettingsNotPermitted.NoToken, LastPumpUploadAt = SyncedAt,
                 },
             ],
         });
@@ -84,6 +84,7 @@ public class ServicesControllerConnectorStateScopeTests
         connector.ErrorRead.Should().BeNull();
         connector.SourceEnd.Should().BeNull();
         connector.TypesNotPermitted.Should().BeEmpty();
+        connector.AapsSettingsNotPermitted.Should().BeNull();
         connector.LastPumpUploadAt.Should().BeNull();
     }
 

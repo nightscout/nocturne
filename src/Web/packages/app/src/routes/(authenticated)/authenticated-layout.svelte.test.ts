@@ -380,6 +380,7 @@ describe("authenticated layout", () => {
     unmount();
 
     appState.page.url = new URL("http://localhost/?welcome=1") as typeof appState.page.url;
+    appState.page.shallow = null;
     Object.assign(appState.page.data, { effectivePermissions: ["glucose.read"] });
     await render(AuthenticatedLayoutHarness, {
       props: { data: layoutData({ tenantless: false }) },

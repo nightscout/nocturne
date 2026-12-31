@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import {
+  AapsSettingsNotPermitted,
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
@@ -68,6 +69,17 @@ describe("ConnectionRow", () => {
       .element(page.getByText(/The token has no right to read sleep sessions/))
       .toBeVisible();
     await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
+  });
+
+  it("says what the site of the connector does not give, without the steps", async () => {
+    await render(ConnectionRow, {
+      connection: { ...connection, aapsSettingsNotPermitted: AapsSettingsNotPermitted.NoToken },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect.element(page.getByText(/this connector has none/)).toBeVisible();
+    expect(page.getByText(/Admin Tools/).elements()).toHaveLength(0);
   });
 
   it.each([

@@ -1076,6 +1076,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DismissedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dismissed_at");
+
                     b.Property<string>("Environment")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1135,6 +1139,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("token_hash");
+
+                    b.Property<DateTime?>("TurnedOnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("turned_on_at");
+
+                    b.Property<int>("UnansweredStarts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("unanswered_starts");
 
                     b.HasKey("Id");
 
@@ -7341,6 +7355,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("DeletedByUser")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted_by_user");
+
                     b.Property<string>("Description")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -7365,34 +7389,35 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("original_id");
 
+                    b.Property<DateTime?>("ReleasedDeleteAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_delete_at");
+
                     b.Property<string>("Source")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("source");
 
+                    b.Property<Guid?>("WriterGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("writer_grant_id");
+
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("Category")
-                        .HasDatabaseName("ix_system_events_category");
-
-                    b.HasIndex("EventType")
-                        .HasDatabaseName("ix_system_events_event_type");
-
-                    b.HasIndex("Mills")
-                        .IsDescending()
-                        .HasDatabaseName("ix_system_events_mills");
-
-                    b.HasIndex("Source")
-                        .HasDatabaseName("ix_system_events_source");
-
-                    b.HasIndex("Category", "Mills")
+                    b.HasIndex("TenantId", "Mills")
                         .IsDescending(false, true)
-                        .HasDatabaseName("ix_system_events_category_timestamp");
+                        .HasDatabaseName("ix_system_events_tenant_mills")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("TenantId", "OriginalId")
                         .IsUnique()
                         .HasDatabaseName("ix_system_events_tenant_original_id")
                         .HasFilter("original_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Source", "Mills")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_system_events_tenant_source_mills")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("system_events");
                 });
