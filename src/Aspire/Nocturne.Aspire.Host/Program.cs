@@ -116,11 +116,7 @@ class Program
             ).WithPublishMetadata(
                 "PostgreSQL bootstrap username",
                 defaultValue: ServiceNames.Defaults.PostgresUsername);
-            var postgresPasswordParameter = builder.AddParameter(
-                ServiceNames.Parameters.PostgresPassword,
-                new GenerateParameterDefault { MinLength = 32, Special = false },
-                secret: true
-            );
+            var postgresPasswordParameter = builder.AddGeneratedSecret(ServiceNames.Parameters.PostgresPassword, 32);
             // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
             var postgresPassword = postgresPasswordParameter.WithPublishMetadata(
                 "PostgreSQL bootstrap password",
@@ -261,10 +257,7 @@ class Program
         // leaves it blank in the .env template.
         // Stryker disable once Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a flipped secret flag (INSTANCE_KEY leaves the installer's secret list), and Special only sets the character set of the value run mode generates
         var instanceKeyParameter = builder
-            .AddParameter(
-                ServiceNames.Parameters.InstanceKey,
-                new GenerateParameterDefault { MinLength = 64, Special = false },
-                secret: true);
+            .AddGeneratedSecret(ServiceNames.Parameters.InstanceKey, 64);
         // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
         var instanceKey = instanceKeyParameter.WithPublishMetadata(
             "Instance key",
@@ -272,10 +265,7 @@ class Program
             required: true);
 
         var dataProtectionKey = builder
-            .AddParameter(
-                ServiceNames.Parameters.DataProtectionKey,
-                new GenerateParameterDefault { MinLength = 64, Special = false },
-                secret: true)
+            .AddGeneratedSecret(ServiceNames.Parameters.DataProtectionKey, 64)
             .WithPublishMetadata(
                 "Data protection key",
                 "Encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne does not start",
@@ -1060,10 +1050,7 @@ class Program
             // compose turns the endpoints on only when the token is set
             // (PortainerComposePublisherExtensions.GateWatchtowerApiOnToken).
             var watchtowerApiToken = builder
-                .AddParameter(
-                    "watchtower-api-token",
-                    new GenerateParameterDefault { MinLength = 32, Special = false },
-                    secret: true)
+                .AddGeneratedSecret("watchtower-api-token", 32)
                 .WithPublishMetadata(
                     "Watchtower API token",
                     "Optional. Any random string, e.g. from openssl rand -hex 24. Lets the API read when Watchtower last checked for updates, so update notices show the install time.");

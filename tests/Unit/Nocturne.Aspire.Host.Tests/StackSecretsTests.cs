@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Nocturne.Aspire.Host.Tests;
 
-public class DatabaseRolePasswordsTests
+public class StackSecretsTests
 {
     private const string Migrator = ServiceNames.Parameters.PostgresMigratorPassword;
     private const string App = ServiceNames.Parameters.PostgresAppPassword;
@@ -55,5 +55,24 @@ public class DatabaseRolePasswordsTests
         password.Default.Should().BeNull();
         await FluentActions.Awaiting(() => password.GetValueAsync(CancellationToken.None).AsTask())
             .Should().ThrowAsync<MissingParameterValueException>();
+    }
+
+    /// <remarks>
+    /// The value is not asked for: a run would write it to the user secrets of whoever runs the tests.
+    /// </remarks>
+    [Fact]
+    public void Only_a_run_keeps_a_generated_secret()
+    {
+        static ParameterDefault? DefaultOf(params string[] args) =>
+            DistributedApplication
+                .CreateBuilder(new DistributedApplicationOptions
+                {
+                    Args = args,
+                    AssemblyName = typeof(StackSecrets).Assembly.GetName().Name,
+                })
+                .AddGeneratedSecret("test-generated-secret", 32).Resource.Default;
+
+        DefaultOf().Should().NotBeNull().And.NotBeOfType<GenerateParameterDefault>("Aspire then does not keep the value");
+        DefaultOf("--operation", "publish", "--publisher", "manifest").Should().BeOfType<GenerateParameterDefault>();
     }
 }

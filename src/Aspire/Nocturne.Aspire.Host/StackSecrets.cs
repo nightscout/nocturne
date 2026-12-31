@@ -5,14 +5,16 @@ using Nocturne.Core.Constants;
 
 namespace Nocturne.Aspire.Host;
 
-/// <summary>The passwords of the PostgreSQL roles that <c>00-init.sh</c> creates.</summary>
+/// <summary>
+/// The secrets the stack needs a value for. A configured one always wins, and a publish has no value for any.
+/// </summary>
 /// <remarks>
-/// A role keeps the password its volume was made with, so in run mode a password nobody configured is a fixed one
-/// and not a generated one: every checkout on a machine shares the volume, and a generated password would lock a
-/// checkout out of the volume another one made. The values are those <c>appsettings.example.json</c> gave, which the
-/// volumes made with that file hold, so changing one locks those out. The published stack has no default.
+/// <para>A generated secret is kept in the AppHost's user secrets, which Aspire does only when asked: the database volume
+/// outlives the start that made it, and opens only with the superuser password and the keys of that start.</para>
+/// <para>The password of a role that <c>00-init.sh</c> creates is a fixed one in run mode: the volumes made with the
+/// values <c>appsettings.example.json</c> gave hold those, so changing one locks those volumes out.</para>
 /// </remarks>
-internal static class DatabaseRolePasswords
+internal static class StackSecrets
 {
     private static readonly Dictionary<string, string> RunModeDefaults = new(StringComparer.Ordinal)
     {
@@ -20,6 +22,11 @@ internal static class DatabaseRolePasswords
         [ServiceNames.Parameters.PostgresAppPassword] = "dev-app-password-change-me",
         [ServiceNames.Parameters.PostgresWebPassword] = "dev-web-password-change-me",
     };
+
+    public static IResourceBuilder<ParameterResource> AddGeneratedSecret(
+        this IDistributedApplicationBuilder builder, string name, int minLength) =>
+        builder.AddParameter(
+            name, new GenerateParameterDefault { MinLength = minLength, Special = false }, secret: true, persist: true);
 
     public static IResourceBuilder<ParameterResource> AddRolePassword(
         this IDistributedApplicationBuilder builder, string name)
