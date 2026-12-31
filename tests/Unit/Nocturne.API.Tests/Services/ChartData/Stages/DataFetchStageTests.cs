@@ -299,7 +299,10 @@ public class DataFetchStageTests
     {
         SensorGlucose At(int minute, double mgdl, SensorGlucoseQuality? quality = null) => new()
         {
-            Id = Guid.NewGuid(), Timestamp = StartTime.ToUtcDateTime().AddMinutes(minute), Mgdl = mgdl, Quality = quality,
+            Id = Guid.NewGuid(),
+            Timestamp = StartTime.ToUtcDateTime().AddMinutes(minute),
+            Mgdl = mgdl,
+            Quality = quality,
         };
         _mockSensorGlucoseRepo
             .Setup(r => r.GetAsync(
