@@ -45,9 +45,9 @@ describe("packing list page", () => {
   });
 
   it("does not bring back a parameter that the address no longer shows", async () => {
-    const shown = new URL(pageState.url.href);
-    pageState.url.searchParams.set("coach", "tour");
-    pageState.shallow = { params: null, route: null, url: shown };
+    const url = new URL(pageState.url.href);
+    pageState.url = new URL(`${url.href}&coach=tour`);
+    pageState.shallow = { params: null, route: null, url };
     await render(PackingListPage, {});
 
     await packed("Test strips").click();

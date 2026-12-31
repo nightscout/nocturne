@@ -43,6 +43,7 @@ onlyBuiltDependencies:
 # carries techniq/layerchart#977 (still open at 2.15.0).
 # runed's useSearchParams copies page.url, which shallow routing leaves as it was, so a write brings
 # back a parameter that replaceState dropped (see src/lib/navigation/shown-address.ts in the app).
+# Drop once runed reads page.shallow itself; 0.38.0 does not.
 patchedDependencies:
   "@microsoft/signalr@8.0.17": patches/@microsoft__signalr@8.0.17.patch
   "bits-ui@2.18.2": patches/bits-ui@2.18.2.patch

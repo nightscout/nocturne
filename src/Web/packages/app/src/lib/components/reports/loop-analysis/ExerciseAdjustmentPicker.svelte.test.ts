@@ -150,10 +150,12 @@ describe("ExerciseAdjustmentPicker", () => {
   });
 
   it("loads the page again at the address that is shown", async () => {
+    const before = pageState.url;
     pageState.url = new URL("http://localhost/reports/loop-analysis/loop-health?coach=tour");
     const url = new URL("http://localhost/reports/loop-analysis/loop-health?days=30");
     pageState.shallow = { params: null, route: null, url };
     onTestFinished(() => {
+      pageState.url = before;
       pageState.shallow = null;
     });
     await open();
