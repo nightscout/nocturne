@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Auth;
@@ -45,14 +46,16 @@ public class AppPushTokenRepository(
 
             // Two grants can register a token that has no row to lock yet.
             await db.LockForTransactionAsync(TokenLockClass, $"{db.TenantId}|{write.Kind}|{hash}", token);
-            var rows = await db.AppPushTokens
+            var locked = await db.AppPushTokens
                 .FromSql($"""
                     SELECT * FROM app_push_tokens
-                    WHERE kind = {write.Kind} AND (token_hash = {hash} OR id = {replaces ?? Guid.Empty}
-                        OR ({onePerInstall} AND grant_id = {owner.GrantId} AND install_id = {write.InstallId}))
+                    WHERE (kind = {write.Kind} AND (token_hash = {hash} OR id = {replaces ?? Guid.Empty}))
+                        OR ({onePerInstall} AND grant_id = {owner.GrantId} AND install_id = {write.InstallId}
+                            AND kind = ANY({AppPushTokenKinds.LiveActivity.ToArray()}))
                     ORDER BY id FOR UPDATE
                     """)
                 .ToListAsync(token);
+            var rows = locked.FindAll(t => t.Kind == write.Kind);
             var held = rows.Find(t => t.TokenHash == hash);
             var own = rows.FindAll(t => t.SubjectId == owner.SubjectId && t.GrantId == owner.GrantId);
             var row = replaces is { } id
@@ -97,6 +100,17 @@ public class AppPushTokenRepository(
             {
                 (row.LastPushedReadingAt, row.LastPushAt) = (null, held?.LastPushAt);
             }
+
+            if (onePerInstall)
+            {
+                foreach (var start in locked.Where(t => t.Kind == AppPushTokenKinds.LiveActivityStart))
+                {
+                    // An app that was opened starts an activity itself, so the server leaves it the time.
+                    if (start.DismissedAt is not null || start.UnansweredStarts > 0)
+                        (start.DismissedAt, start.UnansweredStarts, start.TurnedOnAt) = (null, 0, now);
+                }
+            }
+
             row.InstallId = write.InstallId;
             row.Token = write.Token.ToLowerInvariant();
             row.TokenHash = hash;
@@ -178,6 +192,9 @@ public class AppPushTokenRepository(
                 LastPushAnswer = row.t.LastPushAnswer,
                 CreatedAt = row.t.CreatedAt,
                 ActivityStartedAt = row.t.ActivityStartedAt,
+                UnansweredStarts = row.t.UnansweredStarts,
+                DismissedAt = row.t.DismissedAt,
+                TurnedOnAt = row.t.TurnedOnAt,
                 GrantScopes = row.Scopes,
             })
             .ToListAsync(ct);
@@ -188,14 +205,17 @@ public class AppPushTokenRepository(
         AppPushTarget target, DateTime readingAt, DateTime now, CancellationToken ct = default)
     {
         var hash = CredentialHash.PushToken(target.Token);
+        var unanswered = target.Kind == AppPushTokenKinds.LiveActivityStart ? target.UnansweredStarts + 1 : 0;
         await using var db = await contexts.CreateAsync(ct);
         return await db.AppPushTokens
             .Where(t => t.Id == target.Id && t.TokenHash == hash && t.Environment == target.Environment && t.AppId == target.AppId
-                && t.LastPushAt == target.LastPushAt && t.LastPushedReadingAt == target.LastPushedReadingAt)
+                && t.LastPushAt == target.LastPushAt && t.LastPushedReadingAt == target.LastPushedReadingAt
+                && t.UnansweredStarts == target.UnansweredStarts && t.DismissedAt == target.DismissedAt && t.TurnedOnAt == target.TurnedOnAt)
             .ExecuteUpdateAsync(
                 set => set.SetProperty(t => t.LastPushAt, now)
                     .SetProperty(t => t.LastPushedReadingAt, readingAt)
-                    .SetProperty(t => t.LastPushAnswer, LiveActivityAnswer.None), ct) == 1;
+                    .SetProperty(t => t.LastPushAnswer, LiveActivityAnswer.None)
+                    .SetProperty(t => t.UnansweredStarts, unanswered), ct) == 1;
     }
 
     /// <inheritdoc />
@@ -204,9 +224,12 @@ public class AppPushTokenRepository(
     {
         var hash = CredentialHash.PushToken(target.Token);
         await using var db = await contexts.CreateAsync(ct);
-        await db.AppPushTokens
-            .Where(t => t.Id == target.Id && t.TokenHash == hash && t.LastPushAt == claimedAt)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.LastPushAnswer, answer), ct);
+        var claimed = db.AppPushTokens.Where(t => t.Id == target.Id && t.TokenHash == hash && t.LastPushAt == claimedAt);
+        if (answer == LiveActivityAnswer.Taken)
+            await claimed.ExecuteUpdateAsync(set => set.SetProperty(t => t.LastPushAnswer, answer), ct);
+        else
+            await claimed.ExecuteUpdateAsync(
+                set => set.SetProperty(t => t.LastPushAnswer, answer).SetProperty(t => t.UnansweredStarts, Uncounted(target)), ct);
     }
 
     /// <inheritdoc />
@@ -220,11 +243,17 @@ public class AppPushTokenRepository(
             .ExecuteUpdateAsync(
                 set => set.SetProperty(t => t.LastPushAt, target.LastPushAt)
                     .SetProperty(t => t.LastPushedReadingAt, target.LastPushedReadingAt)
-                    .SetProperty(t => t.LastPushAnswer, target.LastPushAnswer), ct);
+                    .SetProperty(t => t.LastPushAnswer, target.LastPushAnswer)
+                    .SetProperty(t => t.UnansweredStarts, Uncounted(target)), ct);
     }
 
+    /// <summary>The starts without the one that the claim of <paramref name="target"/> counted, unless a registration set them back since.</summary>
+    private static Expression<Func<AppPushTokenEntity, int>> Uncounted(AppPushTarget target) =>
+        t => t.UnansweredStarts == target.UnansweredStarts + 1 ? target.UnansweredStarts : t.UnansweredStarts;
+
     /// <inheritdoc />
-    public async Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, CancellationToken ct = default)
+    public async Task<bool> RemoveDeadAsync(
+        AppPushTarget target, DateTime deadSince, bool dismissed = false, CancellationToken ct = default)
     {
         var hash = CredentialHash.PushToken(target.Token);
         await using var db = await contexts.CreateAsync(ct);
@@ -232,12 +261,28 @@ public class AppPushTokenRepository(
             async token =>
             {
                 // The lock waits for a registration of the same token, and the row is then read as that left it.
-                var dead = await db.AppPushTokens
+                var rows = await db.AppPushTokens
                     .FromSql($"""
                         SELECT * FROM app_push_tokens
-                        WHERE id = {target.Id} AND token_hash = {hash} AND last_registered_at <= {deadSince} FOR UPDATE
+                        WHERE (id = {target.Id} AND token_hash = {hash} AND last_registered_at <= {deadSince})
+                            OR ({dismissed} AND grant_id = {target.Owner.GrantId} AND install_id = {target.InstallId}
+                                AND kind = {AppPushTokenKinds.LiveActivityStart})
+                        ORDER BY id FOR UPDATE
                         """)
                     .ToListAsync(token);
+                var dead = rows.FindAll(t => t.Id == target.Id);
+                if (dismissed && dead.Count > 0)
+                {
+                    // A person who opened the app since then is about to get an activity from it.
+                    foreach (var start in rows.Except(dead))
+                    {
+                        if (start.LastRegisteredAt > deadSince)
+                            start.TurnedOnAt = start.LastRegisteredAt;
+                        else
+                            start.DismissedAt = deadSince;
+                    }
+                }
+
                 db.StagePushTokenRemoval(dead);
                 await db.SaveChangesAsync(token);
                 return dead.Count > 0;

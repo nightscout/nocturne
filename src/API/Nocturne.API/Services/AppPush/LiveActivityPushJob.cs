@@ -85,19 +85,22 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
 
             HaveCurrentReading = true;
             var state = StateOf(update, start, reading.Mills.ToUtcDateTime());
-            if (!LiveActivityTiming.SendsStart(state, Now) && !LiveActivityTiming.SendsUpdate(state, Now))
+            var sendsUpdate = LiveActivityTiming.SendsUpdate(state, Now);
+            if (!sendsUpdate && !LiveActivityTiming.SendsStart(state, Now))
                 return;
 
             var shown = Shown(reading, await _units.UsesMmolAsync(phone.Owner.SubjectId, ct) ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
-            // An update in the same run already says whether the start failed.
-            if (start is not null && LiveActivityTiming.SendsStart(state, Now)
-                && await SendAsync(start, LiveActivityEvents.Start, shown, state, access, ct) is { } started)
+            // The answer says whether the activity is still there, which decides about a start.
+            if (update is not null && sendsUpdate
+                && await SendAsync(update, LiveActivityEvents.Update, shown, state, access, ct) is { } updated)
             {
-                state = state with { StartTriedAt = started.ClaimedAt, StartAnswer = AnswerOf(started.Outcome) };
+                state = updated.Outcome == AppPushOutcome.DeadToken
+                    ? state with { StartedAt = null, Dismissed = updated.Dismissed }
+                    : state with { UpdatedAt = updated.ClaimedAt, UpdateAnswer = AnswerOf(updated.Outcome) };
             }
 
-            if (update is not null && LiveActivityTiming.SendsUpdate(state, Now))
-                await SendAsync(update, LiveActivityEvents.Update, shown, state, access, ct);
+            if (start is not null && LiveActivityTiming.SendsStart(state, Now))
+                await SendAsync(start, LiveActivityEvents.Start, shown, state, access, ct);
         }
 
         /// <param name="target">The token.</param>
@@ -131,11 +134,12 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
                     RenewalFailed = what == LiveActivityEvents.Update && LiveActivityTiming.RenewalFailed(state, Now),
                 },
             };
-            if (await Delivery.DeliverAsync(push, target, readingAt, ct) is not { } delivered)
+            Func<DateTimeOffset, bool>? wasDismissed =
+                what == LiveActivityEvents.Update ? endedAt => LiveActivityTiming.WasDismissed(state, endedAt) : null;
+            if (await Delivery.DeliverAsync(push, target, readingAt, wasDismissed, ct) is not { } delivered)
                 return null;
 
-            if (AnswerOf(delivered.Outcome) is var answer and not LiveActivityAnswer.None)
-                await _tokens.RecordAnswerAsync(target, delivered.ClaimedAt, answer, ct);
+            await _tokens.RecordAnswerAsync(target, delivered.ClaimedAt, AnswerOf(delivered.Outcome), ct);
             return delivered.Outcome == AppPushOutcome.TooMany ? null : delivered;
         }
 
@@ -166,8 +170,10 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
         UpdatedAt = update?.LastPushAt,
         UpdateAnswer = update?.LastPushAnswer ?? LiveActivityAnswer.None,
         CanStart = start is not null,
-        StartTriedAt = start is null ? default : TimeBounds.Later(start.CreatedAt, start.LastPushAt),
-        StartAnswer = start?.LastPushAnswer ?? LiveActivityAnswer.None,
+        StartTriedAt = start is null ? default : TimeBounds.Later(start.TurnedOnAt ?? start.CreatedAt, start.LastPushAt),
+        StartAnswer = start?.LastPushAt > (start?.TurnedOnAt ?? start?.CreatedAt) ? start.LastPushAnswer : null,
+        UnansweredStarts = start?.UnansweredStarts ?? 0,
+        Dismissed = start?.DismissedAt is not null,
     };
 
     private static LiveActivityAnswer AnswerOf(AppPushOutcome outcome) => outcome switch

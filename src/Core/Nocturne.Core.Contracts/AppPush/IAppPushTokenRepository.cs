@@ -75,6 +75,15 @@ public sealed class AppPushTarget
     /// <summary>With <see cref="AppPushTokenKinds.LiveActivityUpdate"/>: when the activity started.</summary>
     public required DateTime? ActivityStartedAt { get; init; }
 
+    /// <summary>With <see cref="AppPushTokenKinds.LiveActivityStart"/>, as the next two: <see cref="LiveActivityState.UnansweredStarts"/>.</summary>
+    public required int UnansweredStarts { get; init; }
+
+    /// <summary>When the person swiped the activity away. Null when they did not, or a token was registered since.</summary>
+    public required DateTime? DismissedAt { get; init; }
+
+    /// <summary>When a registration last ended a dismissal or answered a start. Null when none did.</summary>
+    public required DateTime? TurnedOnAt { get; init; }
+
     /// <summary>What the person let the app do, which their membership can bound further.</summary>
     public required IReadOnlyList<string> GrantScopes { get; init; }
 }
@@ -114,7 +123,8 @@ public interface IAppPushTokenRepository
 
     /// <summary>
     /// Stores <paramref name="write"/> under <paramref name="owner"/>, or puts it in the place of the owner's registration
-    /// <paramref name="replaces"/>, of the same kind.
+    /// <paramref name="replaces"/>, of the same kind. One of a Live Activity shows that its app is there, so it ends a
+    /// dismissal and sets <see cref="AppPushTarget.UnansweredStarts"/> back.
     /// </summary>
     /// <param name="owner">The caller.</param>
     /// <param name="signIn">What the caller came with.</param>
@@ -136,13 +146,15 @@ public interface IAppPushTokenRepository
     /// <summary>
     /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
     /// of any number of callers at once one gets it. The caller decided from <paramref name="target"/> that a push is due.
-    /// False when that is not what the row says any more: another push was claimed since, or it now holds another token,
-    /// environment or app, or is gone.
+    /// False when that is not what the row says any more: another push was claimed since, the person swiped the activity
+    /// away or opened the app, or it now holds another token, environment or app, or is gone. A claimed start counts as
+    /// unanswered until its answer or a registration says otherwise.
     /// </summary>
     Task<bool> ClaimPushAsync(AppPushTarget target, DateTime readingAt, DateTime now, CancellationToken ct = default);
 
     /// <summary>
-    /// Keeps what became of the push that was claimed at <paramref name="claimedAt"/>. Nothing changes when the row holds
+    /// Keeps what became of the push that was claimed at <paramref name="claimedAt"/>. A start that Apple did not take is no
+    /// longer counted. Nothing changes when the row holds
     /// another claim or another token by now.
     /// </summary>
     Task RecordAnswerAsync(AppPushTarget target, DateTime claimedAt, LiveActivityAnswer answer, CancellationToken ct = default);
@@ -155,9 +167,10 @@ public interface IAppPushTokenRepository
 
     /// <summary>
     /// Deletes the token of <paramref name="target"/>, which Apple calls dead since <paramref name="deadSince"/>. One that
-    /// its app registered again after that stays, and so does one that was replaced.
+    /// its app registered again after that stays, and so does one that was replaced. With <paramref name="dismissed"/>, the
+    /// start token of the install keeps that the person swiped the activity away, unless the app registered it after that.
     /// </summary>
-    Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, CancellationToken ct = default);
+    Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, bool dismissed = false, CancellationToken ct = default);
 
     /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
     Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);

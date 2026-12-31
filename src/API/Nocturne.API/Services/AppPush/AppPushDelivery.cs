@@ -39,7 +39,13 @@ internal sealed class AppPushDelivery(
     /// Sends <paramref name="push"/> to <paramref name="target"/> for the reading of <paramref name="readingAt"/>. Null, and
     /// nothing sent, when the claim is refused.
     /// </summary>
-    public async Task<AppPushDelivered?> DeliverAsync(AppPush push, AppPushTarget target, DateTime readingAt, CancellationToken ct)
+    /// <param name="push">The push.</param>
+    /// <param name="target">Its token.</param>
+    /// <param name="readingAt">The time of the reading.</param>
+    /// <param name="wasDismissed">For the token of a Live Activity: whether one that is dead since a time was swiped away.</param>
+    /// <param name="ct">Stops the push.</param>
+    public async Task<AppPushDelivered?> DeliverAsync(
+        AppPush push, AppPushTarget target, DateTime readingAt, Func<DateTimeOffset, bool>? wasDismissed, CancellationToken ct)
     {
         var claimedAt = time.GetUtcNow().UtcDateTime;
         if (!await tokens.ClaimPushAsync(target, readingAt, claimedAt, ct))
@@ -53,9 +59,15 @@ internal sealed class AppPushDelivery(
         }
 
         // Apple gives no time with some answers. Then only a registration after the claim is newer than the answer.
+        var dismissed = false;
         if (result.Outcome == AppPushOutcome.DeadToken)
-            await tokens.RemoveDeadAsync(target, result.DeadSince?.UtcDateTime ?? claimedAt, ct);
-        return new AppPushDelivered(result.Outcome, claimedAt);
+        {
+            var deadSince = result.DeadSince?.UtcDateTime ?? claimedAt;
+            dismissed = wasDismissed?.Invoke(deadSince) ?? false;
+            await tokens.RemoveDeadAsync(target, deadSince, dismissed, ct);
+        }
+
+        return new AppPushDelivered(result.Outcome, claimedAt, dismissed);
     }
 
     private async Task<AppPushResult> SendAsync(AppPush push, AppPushTarget target, CancellationToken ct)
@@ -83,4 +95,5 @@ internal sealed class AppPushDelivery(
 
 /// <param name="Outcome">What became of the push.</param>
 /// <param name="ClaimedAt">When it was claimed.</param>
-internal readonly record struct AppPushDelivered(AppPushOutcome Outcome, DateTime ClaimedAt);
+/// <param name="Dismissed">Whether the answer says that the person swiped the Live Activity away.</param>
+internal readonly record struct AppPushDelivered(AppPushOutcome Outcome, DateTime ClaimedAt, bool Dismissed);

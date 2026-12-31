@@ -66,12 +66,77 @@ public class LiveActivityTimingTests
         {
             StartedAt = startedMinutesAgo is { } minutes ? Ago(minutes) : null,
             StartTriedAt = Ago(triedMinutesAgo),
+            UpdatedAt = Now,
         };
 
         foreach (var answer in Enum.GetValues<LiveActivityAnswer>())
             LiveActivityTiming.SendsStart(state with { StartAnswer = answer }, Now).Should().Be(starts);
         LiveActivityTiming.SendsStart(state with { CanStart = false }, Now).Should().BeFalse();
+        LiveActivityTiming.SendsStart(state with { Dismissed = true }, Now).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(0, 30)]
+    [InlineData(1, 30)]
+    [InlineData(2, 60)]
+    [InlineData(3, 120)]
+    [InlineData(4, 240)]
+    [InlineData(5, 240)]
+    [InlineData(int.MaxValue, 240)]
+    public void The_wait_grows_with_each_start_that_nobody_answers_up_to_four_hours(int unanswered, int minutes)
+    {
+        var state = Running with { StartedAt = null, UnansweredStarts = unanswered };
+
+        LiveActivityTiming.SendsStart(state with { StartTriedAt = Ago(minutes) }, Now).Should().BeTrue();
+        LiveActivityTiming.SendsStart(state with { StartTriedAt = Ago(minutes - 0.1) }, Now).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(450d, 0d, true)]
+    [InlineData(450d, 1d, false)]
+    [InlineData(450d, null, false)]
+    [InlineData(480d, null, true)]
+    public void A_running_activity_is_only_renewed_just_after_an_update_showed_that_it_is_there(
+        double startedMinutesAgo, double? updatedMinutesAgo, bool starts) =>
+        LiveActivityTiming.SendsStart(
+            Running with
+            {
+                StartedAt = Ago(startedMinutesAgo),
+                StartTriedAt = Ago(60),
+                UpdatedAt = updatedMinutesAgo is { } minutes ? Ago(minutes) : null,
+            },
+            Now).Should().Be(starts);
+
+    [Theory]
+    [InlineData(0d, true)]
+    [InlineData(180d, true)]
+    [InlineData(464.9, true)]
+    [InlineData(465d, false)]
+    [InlineData(480d, false)]
+    [InlineData(700d, false)]
+    public void An_activity_that_ends_well_before_the_limit_was_swiped_away(double ageInMinutes, bool dismissed) =>
+        LiveActivityTiming.WasDismissed(Running, Running.StartedAt!.Value.AddMinutes(ageInMinutes)).Should().Be(dismissed);
+
+    [Theory]
+    [InlineData(1, LiveActivityAnswer.Taken, 5d, false)]
+    [InlineData(1, LiveActivityAnswer.Refused, 5d, false)]
+    [InlineData(0, LiveActivityAnswer.None, 5d, false)]
+    [InlineData(0, LiveActivityAnswer.Refused, 5d, true)]
+    [InlineData(0, LiveActivityAnswer.Taken, 5d, true)]
+    [InlineData(0, null, 5d, true)]
+    [InlineData(0, LiveActivityAnswer.None, 430d, true)]
+    public void An_activity_whose_successor_may_be_there_was_not_swiped_away(
+        int unanswered, LiveActivityAnswer? answer, double triedMinutesAgo, bool dismissed) =>
+        LiveActivityTiming.WasDismissed(
+            Running with
+            {
+                StartedAt = Ago(430), UnansweredStarts = unanswered, StartAnswer = answer, StartTriedAt = Ago(triedMinutesAgo),
+            },
+            Now).Should().Be(dismissed);
+
+    [Fact]
+    public void Without_an_activity_none_was_swiped_away() =>
+        LiveActivityTiming.WasDismissed(Running with { StartedAt = null }, Now).Should().BeFalse();
 
     [Fact]
     public void There_is_room_for_two_tries_before_Apple_ends_the_activity() =>
