@@ -1,0 +1,207 @@
+<!--
+  The line from the current glucose field down to the newest reading of the chart. It is decoration:
+  the field says all of it in words. Put it in a positioned box that is exactly the chart's card, so
+  that y 0 is the seam between the two, and the chart's reported pixels are its own.
+-->
+<script lang="ts">
+  import type { GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
+  import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
+  import type { ChartJoin } from "./chart-join.svelte.js";
+  import { LINE_WIDTH, readingLinePath, type FieldEdges } from "./reading-line-path.js";
+
+  const { join }: { join: ChartJoin } = $props();
+
+  const gradient = $props.id();
+
+  const POINT: Partial<Record<GlucoseFieldTone, string>> = {
+    "very-low": "var(--glucose-very-low-text)",
+    low: "var(--glucose-low-text)",
+    "in-range": "var(--glucose-in-range-text)",
+    high: "var(--glucose-high-text)",
+    "very-high": "var(--glucose-very-high-text)",
+    unset: "var(--muted-foreground)",
+    old: "var(--muted-foreground)",
+  };
+
+  let layer = $state<SVGSVGElement>();
+  let edges = $state.raw<FieldEdges | null>(null);
+
+  $effect(() => {
+    const { field } = join;
+    if (!layer || !field) return;
+    const box = layer;
+    const measure = () => {
+      const origin = box.getBoundingClientRect().left;
+      const { left, right } = field.getBoundingClientRect();
+      const next = { left: left - origin, right: right - origin };
+      if (edges?.left !== next.left || edges.right !== next.right) edges = next;
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(field);
+    return () => observer.disconnect();
+  });
+
+  /**
+   * How far apart in time the reading on the field and the newest one on the chart can be and still
+   * be one: the chart draws a reading of the running minute when that minute ends.
+   */
+  const SAME_READING_MS = 60_000;
+  const differs = $derived(
+    join.reading !== null &&
+      join.shown.mills !== undefined &&
+      Math.abs(join.reading.time.getTime() - join.shown.mills) > SAME_READING_MS
+  );
+  // The field holds the reading before a new one for a moment, so a difference counts only when it
+  // stays, as it does while a primary CGM is the current one and another sensor is the newer.
+  let apart = $state(false);
+  $effect(() => {
+    if (!differs) {
+      apart = false;
+      return;
+    }
+    const timer = setTimeout(() => (apart = true), PAIR_HOLD_MS);
+    return () => clearTimeout(timer);
+  });
+
+  const tone = $derived(join.shown.tone);
+  const target = $derived(
+    join.reading && edges && tone !== "none" && !apart
+      ? { ...join.reading, tone, path: readingLinePath(join.reading, edges) }
+      : null
+  );
+  const shows = $derived(target?.path != null);
+
+  // What was last drawn stays while it fades, and through a moment without a position.
+  let drawn = $state.raw<typeof target>(null);
+  $effect.pre(() => {
+    if (target?.path) drawn = target;
+  });
+  const now = $derived(target?.path ? target : drawn);
+</script>
+
+<svg
+  bind:this={layer}
+  class="layer print:hidden"
+  class:gone={!shows}
+  aria-hidden="true"
+  data-testid="reading-line"
+  data-shows={shows}
+>
+  {#if now?.path}
+    {@const { x, y, path } = now}
+    {@const old = now.tone === "old"}
+    <g class="line" style:--field="var(--glucose-field-{now.tone})" style:--point={POINT[now.tone]}>
+      {#if old}
+        <path class="stroke dotted" d={path.whole} />
+        <circle class="hollow" cx={x} cy={y} r="5.5" />
+      {:else}
+        <defs>
+          <linearGradient
+            id={gradient}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            x2="0"
+            y1={path.dripEnd}
+            y2={y}
+          >
+            <stop offset="0" stop-color="var(--field)" />
+            <stop offset="1" stop-color="var(--point)" />
+          </linearGradient>
+        </defs>
+        <path class="edge" d={path.edge} />
+        <path class="drip" d={path.drip} />
+        <path class="stroke" d={path.line} stroke="url(#{gradient})" stroke-width={LINE_WIDTH} />
+        <circle class="halo" cx={x} cy={y} r="10" />
+        <circle class="point" cx={x} cy={y} r="6.5" />
+      {/if}
+    </g>
+  {/if}
+</svg>
+
+<style>
+  .layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    transition: opacity 200ms;
+  }
+
+  /* The wait before the fade carries the line over a moment in which the chart has no position. */
+  .layer.gone {
+    opacity: 0;
+    transition: opacity 200ms 150ms;
+  }
+
+  .line {
+    animation: drop 500ms ease-out;
+  }
+
+  .edge {
+    fill: none;
+    stroke: var(--background);
+    stroke-width: 6;
+  }
+
+  @container (min-width: 42rem) {
+    .edge {
+      stroke: var(--card);
+    }
+  }
+
+  .drip {
+    fill: var(--field);
+  }
+
+  .stroke {
+    fill: none;
+  }
+
+  .dotted {
+    stroke: var(--point);
+    stroke-width: 1.5;
+    stroke-dasharray: 2 4;
+  }
+
+  .halo {
+    fill: var(--point);
+    opacity: 0.22;
+  }
+
+  .point {
+    fill: var(--point);
+    stroke: var(--card);
+    stroke-width: 2;
+  }
+
+  .hollow {
+    fill: var(--card);
+    stroke: var(--point);
+    stroke-width: 2.25;
+  }
+
+  @keyframes drop {
+    from {
+      clip-path: inset(-20px -100vw 100% -100vw);
+    }
+    to {
+      clip-path: inset(-20px -100vw -20px -100vw);
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .line {
+      animation: appear 200ms;
+    }
+  }
+</style>

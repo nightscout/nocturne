@@ -21,13 +21,15 @@
      * populated dashboard fires no status query.
      */
     bypass: boolean;
+    /** Told whether the empty state is in the chart's place. */
+    onEmptyState?: (up: boolean) => void;
     /** Passed through to the empty-state loader; see its docs. */
     recentHistoryReady: boolean;
     /** Passed through to the empty-state loader; see its docs. */
     hasRecentHistory: boolean;
   }
 
-  let { chart, bypass, recentHistoryReady, hasRecentHistory }: Props = $props();
+  let { chart, bypass, onEmptyState, recentHistoryReady, hasRecentHistory }: Props = $props();
 
   /** Short enough that the chart is readable within a second of the reading. */
   const ARRIVAL_FADE_MS = 700;
@@ -38,6 +40,7 @@
   // The chart is rendered once, here, so it is never destroyed and remounted as
   // the empty state comes and goes; it is only hidden behind the empty state.
   const chartHidden = $derived(!bypass && emptyStateShown);
+  $effect.pre(() => onEmptyState?.(chartHidden));
   const chartStays = $derived(bypass || chartConfirmed);
 
   // Data turning up while the empty state is on screen is the tenant's first

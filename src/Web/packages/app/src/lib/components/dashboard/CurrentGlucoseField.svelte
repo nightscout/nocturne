@@ -11,9 +11,15 @@
   import { glucoseFieldText } from "#lib/utils/glucose-field-text.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import GlucoseField from "./GlucoseField.svelte";
+  import type { ChartJoin } from "./chart-join.svelte.js";
   import { uploaderBattery } from "./uploader-battery.js";
 
-  const rest: Pick<ComponentProps<typeof GlucoseField>, "leading" | "class"> = $props();
+  interface Props extends Pick<ComponentProps<typeof GlucoseField>, "leading" | "class"> {
+    /** Told what the field shows, for the line that leaves it. */
+    join?: ChartJoin;
+  }
+
+  const { join, ...rest }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
   const glucose = displayedGlucose(realtimeStore);
@@ -33,6 +39,12 @@
       battery: uploaderBattery(battery.current),
     })
   );
+  const tone = $derived(text.tone);
+  const mills = $derived(glucose.mills);
+  $effect.pre(() => {
+    if (join) join.shown = { tone, mills };
+  });
+
   const announcement = $derived(
     glucoseReadingText(
       glucose,

@@ -6,6 +6,7 @@ import { withinLimit } from "#lib/server/document-limit.js";
 import { pulseUntil } from "#lib/server/document-pulse.js";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
 import { readChart, type ChartRead } from "#lib/utils/chart-read.js";
+import { PLOT_SIZE_COOKIE, wideWindow } from "#lib/components/dashboard/glucose-chart/plot-size.js";
 import { hasPlotSize, renderPlotSnapshot } from "#lib/server/plot-snapshot.js";
 import {
   displayPreferenceLayers,
@@ -116,6 +117,7 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     initialUiSettings: settings?.uiSettings ?? null,
     initialPredictionsAvailable: settings?.predictionsAvailable ?? null,
     plotSnapshot,
+    wideWindow: wideWindow(cookies.get(PLOT_SIZE_COOKIE)),
     firstReading: firstSummary && firstReadingOf(firstSummary),
     firstSummary,
     statistics: readyStatistics === PENDING ? statistics : readyStatistics,
