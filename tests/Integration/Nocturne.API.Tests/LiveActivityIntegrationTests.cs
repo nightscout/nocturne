@@ -82,6 +82,37 @@ public class LiveActivityIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         (await RowsAsync()).Select(row => row.Id).Should().BeEquivalentTo(kept);
     }
 
+    /// <summary>The readings would go on when the permission comes back, against what the person said.</summary>
+    [Fact]
+    public async Task It_can_be_turned_off_while_the_person_may_not_read_glucose()
+    {
+        var app = await ConnectAppAsync(Person);
+        await RegisterAsync(app, On(Update));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var grant = db.OAuthGrants.Single(g => g.SubjectId == Person);
+            grant.Scopes = ["treatments.read"];
+            await db.SaveChangesAsync();
+        }
+
+        (await app.DeleteAsync($"{Route}/live-activity/install-1")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await RowsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>It needs no permission, but only the app that the token belongs to reaches it.</summary>
+    [Fact]
+    public async Task Without_a_connected_app_nothing_is_turned_off()
+    {
+        await RegisterAsync(await ConnectAppAsync(Person), On(Update));
+        using var session = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Person));
+
+        (await session.DeleteAsync($"{Route}/live-activity/install-1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await ApiClient.DeleteAsync($"{Route}/live-activity/install-1")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await RowsAsync()).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task An_install_has_one_activity_and_its_newest_token_counts()
     {

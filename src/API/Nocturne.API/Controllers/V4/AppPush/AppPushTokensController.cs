@@ -28,7 +28,6 @@ namespace Nocturne.API.Controllers.V4.AppPush;
 [Authorize]
 [RequireConnectedApp]
 [DenyDemoSubject]
-[RequireScope(Scope.GlucoseRead)]
 [ErrorEnvelope]
 [Produces("application/json")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -42,6 +41,7 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
 
     /// <summary>The tokens this app registered, the last registered first. None shows the token itself.</summary>
     [HttpGet]
+    [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(IReadOnlyList<AppPushTokenRecord>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -62,11 +62,13 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     /// <para>
     /// For a Live Activity: the app starts the first activity and registers its token, and the token that starts a new one.
     /// The server starts the next activity before Apple ends this one, and the app then registers the token of the new one
-    /// and ends the old one. When the person turns the Live Activity off, the app calls
-    /// <c>DELETE live-activity/{installId}</c>.
+    /// and ends the old one. When the person turns the Live Activity off, the app waits for its registrations to end and
+    /// calls <c>DELETE live-activity/{installId}</c>. A person who only swipes the activity away did not turn it off, so
+    /// the server starts it again, unless the app makes this call.
     /// </para>
     /// </remarks>
     [HttpPost]
+    [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(AppPushTokenRegistration), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -78,6 +80,7 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
 
     /// <summary>Replace a token this app registered with the new one Apple gave for it. The kind stays the same.</summary>
     [HttpPut("{id:guid}")]
+    [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(AppPushTokenRegistration), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -89,6 +92,7 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
 
     /// <summary>Remove a token this app registered.</summary>
     [HttpDelete("{id:guid}")]
+    [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -98,7 +102,8 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
 
     /// <summary>
     /// Turn the Live Activity of an install off: removes both of its tokens. The server sends it no reading after this,
-    /// until the app registers a token again. An install without one gets the same answer.
+    /// until the app registers a token again. An install without one gets the same answer. It also works for a person who
+    /// may not read glucose at the moment, since the readings would go on when they may again.
     /// </summary>
     [HttpDelete("live-activity/{installId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

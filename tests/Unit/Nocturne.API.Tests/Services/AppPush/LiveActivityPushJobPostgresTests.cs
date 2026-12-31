@@ -68,8 +68,9 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
     public async Task A_day_of_readings_arrives_through_restarts_and_nothing_after_it_is_turned_off()
     {
         await using var service = await RunningPushService.WithAppleAsync(_clock);
-        var server = NewServer(PushServiceSenderTests.SenderTo(
-            await service.StartAsync(service.Settings(("Push:Apple:AppIds:0", AppId))), service.CallerKey, _clock));
+        var url = await service.StartAsync(service.Settings(("Push:Apple:AppIds:0", AppId)));
+        AppPushServer Restarted() => NewServer(PushServiceSenderTests.SenderTo(url, service.CallerKey, _clock));
+        var server = Restarted();
         var site = await SeedSiteAsync();
         var person = await SeedPersonAsync(site);
         var startToken = await RegisterAsync(server, site, person, AppPushTokenKinds.LiveActivityStart);
@@ -86,6 +87,9 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
         var seen = 0;
         for (var i = 0; i < 24 * 12; i++)
         {
+            // The server restarts too, at a time that meets no renewal and once while one is under way.
+            if (i is 40 or 86)
+                server = Restarted();
             await StoreAsync(site, Now, 7000 + i);
             readings.Add(_clock.GetUtcNow().ToUnixTimeMilliseconds());
             await server.AskAsync(site);
@@ -131,14 +135,15 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
         }
 
         service.Apple.Received.Should().HaveCount(before);
-        var lines = server.Logs.Logger.Text.Concat(service.Logs.Logger.Text).ToList();
+        var lines = _servers.SelectMany(s => s.Logs.Logger.Text).Concat(service.Logs.Logger.Text).ToList();
         lines.Should().NotBeEmpty().And.NotContain(line =>
             line.Contains("content-state") || line.Contains(startToken) || activities.Keys.Any(line.Contains)
-            || line.Contains("7000") && ValueOfADay().IsMatch(line) || readings.Any(mills => line.Contains($"{mills}")));
+            || ValueOfTheDay().IsMatch(line) || readings.Any(mills => line.Contains($"{mills}")));
     }
 
-    [GeneratedRegex("\"(value|reading)\"|Value = ")]
-    private static partial Regex ValueOfADay();
+    /// <summary>One of the values 7000 to 7287 that stands alone, and not in an id, a time or a longer number.</summary>
+    [GeneratedRegex(@"(?<![\w.:-])7[012]\d\d(?:\.0)?(?![\w:-]|\.\d)")]
+    private static partial Regex ValueOfTheDay();
 
     [Theory]
     [InlineData("throws")]
@@ -259,6 +264,23 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
         server.Sender.Sent.Should().BeEmpty();
     }
 
+    /// <summary>The phone still shows an older one, so the push is as urgent as the first try.</summary>
+    [Theory]
+    [InlineData(AppPushOutcome.Refused)]
+    [InlineData(AppPushOutcome.Failed)]
+    public async Task A_reading_that_did_not_arrive_is_no_repeat(AppPushOutcome outcome)
+    {
+        var (server, site, _) = await PhoneAsync();
+        server.Sender.Answer = new(outcome);
+        await UploadAsync(server, site, 110);
+        server.Sender.Answer = new(AppPushOutcome.Sent);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await server.RunAsync();
+
+        server.Sender.Sent.Select(push => push.LiveActivity!.IsRepeat).Should().Equal(false, false);
+    }
+
     [Theory]
     [InlineData(AppPushOutcome.Refused, 5)]
     [InlineData(AppPushOutcome.Failed, 1)]
@@ -310,11 +332,11 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
         await server.AskAsync(site);
         await server.RunAsync();
 
-        server.Sender.Sent.Should().ContainSingle();
+        server.Sender.Sent.Should().ContainSingle().Which.LiveActivity!.IsRepeat.Should().BeFalse();
     }
 
     [Fact]
-    public async Task Runs_that_overlap_send_a_reading_one_time()
+    public async Task A_claim_that_another_run_made_meanwhile_is_not_made_again()
     {
         var (first, site, _) = await PhoneAsync();
         var second = NewServer();

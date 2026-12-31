@@ -66,7 +66,7 @@ public class LiveActivityTests : PushServiceTest
         JsonNode.DeepEquals(JsonNode.Parse(got.Body), JsonNode.Parse($$$"""
             {"aps":{"timestamp":{{{Start.ToUnixTimeSeconds()}}},"event":"update","stale-date":{{{Stale / 1000}}},
             "content-state":{"value":6.7,"unit":"mmol/L","range":"InRange","arrow":"FortyFiveUp","change":-0.2,
-            "mills":{{{Reading}}},"outsideSensorRange":null,"renewalFailed":true}}}
+            "mills":{{{Reading}}},"outsideSensorRange":null,"renewalFailed":true} } }
             """)).Should().BeTrue("the body is {0}", got.Body);
     }
 

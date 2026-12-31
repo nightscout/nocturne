@@ -126,7 +126,8 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
                     Event = what,
                     Reading = shown,
                     StaleAtMills = staleAt.ToMills(),
-                    IsRepeat = what == LiveActivityEvents.Update && !state.ContentChanged,
+                    IsRepeat = what == LiveActivityEvents.Update
+                        && state is { ContentChanged: false, UpdateAnswer: LiveActivityAnswer.Taken },
                     RenewalFailed = what == LiveActivityEvents.Update && LiveActivityTiming.RenewalFailed(state, Now),
                 },
             };
@@ -154,6 +155,10 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
         }
     }
 
+    /// <remarks>
+    /// The time of the reading stands for the content, since no value is stored with a token. What changes about the same
+    /// reading, such as its range after an edit of a rule, comes with the next repeat.
+    /// </remarks>
     private static LiveActivityState StateOf(AppPushTarget? update, AppPushTarget? start, DateTime readingAt) => new()
     {
         StartedAt = update?.ActivityStartedAt,
