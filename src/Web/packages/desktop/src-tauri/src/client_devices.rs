@@ -143,13 +143,14 @@ pub async fn register(
         capabilities,
     };
 
-    let resp = client
-        .post(format!("{server}/api/v4/client-devices"))
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| ApiError::network(format!("Could not reach {server}: {e}")))?;
+    let resp = crate::http::send(
+        client
+            .post(format!("{server}/api/v4/client-devices"))
+            .bearer_auth(token)
+            .json(&body),
+    )
+    .await
+    .map_err(|e| ApiError::network(format!("Could not reach {server}: {e}")))?;
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -175,14 +176,15 @@ pub async fn active_intents(
     device_id: &str,
 ) -> Result<Vec<DeviceActionIntent>, ApiError> {
     let server = server.trim_end_matches('/');
-    let resp = client
-        .get(format!(
-            "{server}/api/v4/client-devices/{device_id}/active-intents"
-        ))
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| ApiError::network(format!("Could not reach {server}: {e}")))?;
+    let resp = crate::http::send(
+        client
+            .get(format!(
+                "{server}/api/v4/client-devices/{device_id}/active-intents"
+            ))
+            .bearer_auth(token),
+    )
+    .await
+    .map_err(|e| ApiError::network(format!("Could not reach {server}: {e}")))?;
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -217,15 +219,16 @@ pub async fn acknowledge(
     acknowledged_by: &str,
 ) -> Result<AcknowledgeResponse, String> {
     let server = server.trim_end_matches('/');
-    let resp = client
-        .post(format!(
-            "{server}/api/v4/alerts/excursions/{excursion_id}/acknowledge"
-        ))
-        .bearer_auth(token)
-        .json(&serde_json::json!({ "acknowledgedBy": acknowledged_by }))
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach {server}: {e}"))?;
+    let resp = crate::http::send(
+        client
+            .post(format!(
+                "{server}/api/v4/alerts/excursions/{excursion_id}/acknowledge"
+            ))
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "acknowledgedBy": acknowledged_by })),
+    )
+    .await
+    .map_err(|e| format!("Could not reach {server}: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!(

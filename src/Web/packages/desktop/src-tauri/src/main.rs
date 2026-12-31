@@ -194,15 +194,16 @@ async fn start_connect(region: String, app: tauri::AppHandle) -> CommandResult<(
         }
     };
 
-    let response = http_client()?
-        .post(format!(
-            "{server_url}/api/v4/connectors/carelink/connect/start"
-        ))
-        .bearer_auth(&token)
-        .json(&serde_json::json!({ "server": region }))
-        .send()
-        .await
-        .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
+    let response = crate::http::send(
+        http_client()?
+            .post(format!(
+                "{server_url}/api/v4/connectors/carelink/connect/start"
+            ))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "server": region })),
+    )
+    .await
+    .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
 
     let status = response.status().as_u16();
     if !response.status().is_success() {
@@ -487,12 +488,13 @@ async fn list_clock_faces() -> CommandResult<Vec<ClockFaceSummary>> {
     let (server, token) = auth::get_valid_token(&client)
         .await
         .map_err(|e| CommandError::new(e.to_string()))?;
-    let resp = client
-        .get(format!("{server}/api/v4/clockfaces"))
-        .bearer_auth(&token)
-        .send()
-        .await
-        .map_err(|e| CommandError::new(format!("Could not reach {server}: {e}")))?;
+    let resp = crate::http::send(
+        client
+            .get(format!("{server}/api/v4/clockfaces"))
+            .bearer_auth(&token),
+    )
+    .await
+    .map_err(|e| CommandError::new(format!("Could not reach {server}: {e}")))?;
 
     let status = resp.status().as_u16();
     if !resp.status().is_success() {

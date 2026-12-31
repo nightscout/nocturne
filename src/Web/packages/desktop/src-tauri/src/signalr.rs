@@ -35,6 +35,8 @@ const COLLECTIONS: [&str; 6] = [
 /// re-fetch over HTTP rather than parsing payloads, so the event name is all a subscriber needs.
 pub static DATA_EVENTS: [&str; 5] = ["dataUpdate", "create", "update", "delete", "trackerUpdate"];
 
+const NEGOTIATE: &str = "/hubs/data/negotiate?negotiateVersion=1";
+
 type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A connected, authorized DataHub stream that yields device and subscribed data events.
@@ -127,17 +129,15 @@ pub enum HubEvent {
 impl HubConnection {
     /// Negotiates, opens the WebSocket, performs the JSON handshake, and invokes `Authorize` (with
     /// `token`) and `Subscribe`. Returns a connection ready to `recv` device events plus any
-    /// invocation named in `subscribed`. `server` is the tenant base URL (https); the WS URL is
-    /// derived from it.
+    /// invocation named in `subscribed`. `server` is the tenant base URL.
     pub async fn connect(
         server: &str,
         token: &str,
         subscribed: &'static [&'static str],
     ) -> Result<Self, String> {
-        let server = server.trim_end_matches('/');
-        let connection_token = negotiate(server, token).await?;
+        let (server, connection_token) = negotiate(server.trim_end_matches('/'), token).await?;
 
-        let ws_base = to_ws_scheme(server)?;
+        let ws_base = to_ws_scheme(&server)?;
         // The access token also gates the HTTP upgrade (tenant + auth come off the handshake).
         let url = format!(
             "{ws_base}/hubs/data?id={}&access_token={}",
@@ -320,17 +320,19 @@ fn parse_first_arg(value: &serde_json::Value) -> Option<DeviceNotificationMirror
     }
 }
 
-/// `POST {server}/hubs/data/negotiate?negotiateVersion=1` (bearer) → connection token. Honours a
-/// one-hop redirect (`url`/`accessToken`) if the server returns one, falling back to connectionId.
-async fn negotiate(server: &str, token: &str) -> Result<String, String> {
+/// `POST {server}/hubs/data/negotiate?negotiateVersion=1` (bearer) → the base URL that answered
+/// and the connection token, or the connectionId without one. That base URL is https for a server
+/// saved with http behind a proxy that redirects it, and a WebSocket follows no redirect.
+async fn negotiate(server: &str, token: &str) -> Result<(String, String), String> {
     let client = crate::http::client()?;
 
-    let resp = client
-        .post(format!("{server}/hubs/data/negotiate?negotiateVersion=1"))
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| format!("negotiate request failed: {e}"))?;
+    let resp = crate::http::send(
+        client
+            .post(format!("{server}{NEGOTIATE}"))
+            .bearer_auth(token),
+    )
+    .await
+    .map_err(|e| format!("negotiate request failed: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!(
@@ -338,6 +340,13 @@ async fn negotiate(server: &str, token: &str) -> Result<String, String> {
             resp.status().as_u16()
         ));
     }
+
+    let answered = resp
+        .url()
+        .as_str()
+        .strip_suffix(NEGOTIATE)
+        .ok_or("negotiate was redirected to another path")?
+        .to_string();
 
     let body: NegotiateResponse = resp
         .json()
@@ -350,9 +359,11 @@ async fn negotiate(server: &str, token: &str) -> Result<String, String> {
         return Err("negotiate returned a redirect URL, which is unsupported".to_string());
     }
 
-    body.connection_token
+    let connection_token = body
+        .connection_token
         .or(body.connection_id)
-        .ok_or_else(|| "negotiate response had no connection token".to_string())
+        .ok_or("negotiate response had no connection token")?;
+    Ok((answered, connection_token))
 }
 
 /// Sends one JSON record, appending the 0x1e separator.
@@ -422,6 +433,25 @@ fn urlencode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_socket_goes_where_the_negotiation_was_answered() {
+        use crate::http::tests::{ok, redirect, Server};
+
+        let secure = Server::https(ok(r#"{"connectionToken":"ct"}"#));
+        let plain = Server::http(redirect(308, &format!("{}{NEGOTIATE}", secure.url)));
+
+        let direct = negotiate(&secure.url, "at").await.unwrap();
+        let redirected = negotiate(&plain.url, "at").await.unwrap();
+
+        assert_eq!(direct, (secure.url.clone(), "ct".to_string()));
+        assert_eq!(redirected, direct);
+        for request in secure.requests() {
+            assert!(request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer at"));
+        }
+    }
 
     #[test]
     fn ws_scheme_mapping() {

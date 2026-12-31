@@ -1,0 +1,8 @@
+disallowed-methods = [
+    { path = "reqwest::RequestBuilder::send", reason = "use http::send, which keeps the request's token from another server" },
+    { path = "reqwest::Client::execute", reason = "use http::send, which keeps the request's token from another server" },
+    { path = "reqwest::Client::builder", reason = "use http::client, which follows no redirect" },
+    { path = "reqwest::Client::new", reason = "use http::client, which follows no redirect" },
+    { path = "reqwest::ClientBuilder::new", reason = "use http::client, which follows no redirect" },
+    { path = "reqwest::get", reason = "use http::send with http::client" },
+]
