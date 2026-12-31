@@ -206,6 +206,7 @@ describe("RawMmolSchedulesAlert", () => {
 
     glucoseUnits.current = "mg/dl";
     await type("Insulin sensitivity (ISF) from 00:00", "12");
+    await expect.element(page.getByRole("dialog").getByText("mmol/L/U").first()).toBeVisible();
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect

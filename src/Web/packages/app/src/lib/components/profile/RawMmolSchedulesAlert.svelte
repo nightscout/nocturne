@@ -121,7 +121,7 @@
   }
 </script>
 
-{#if canWrite}
+{#if schedulesQuery}
   <div bind:this={notice} tabindex="-1" class="outline-none empty:sr-only">
     {#if schedules.length > 0}
       <section aria-labelledby="raw-mmol-title" class={alertVariants({ variant: "warning" })}>
