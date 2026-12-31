@@ -322,6 +322,8 @@
   }
 
   .word {
+    align-self: flex-start;
+    max-width: 100%;
     margin-top: 1.5rem;
     font-size: 1.375rem;
     font-weight: 700;

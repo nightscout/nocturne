@@ -6,19 +6,21 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fade } from "svelte/transition";
   import { MediaQuery } from "svelte/reactivity";
-  import { untrack, type ComponentProps } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import CurrentGlucoseField from "./CurrentGlucoseField.svelte";
+  import type { ChartJoin } from "./chart-join.svelte.js";
   import { followScroll } from "./glucose-bar.js";
 
-  type FieldProps = Pick<ComponentProps<typeof CurrentGlucoseField>, "join" | "leading">;
-
-  interface Props extends FieldProps, Omit<HTMLAttributes<HTMLElement>, "class"> {
+  interface Props extends Omit<HTMLAttributes<HTMLElement>, "class" | "children"> {
+    /** The field, a `GlucoseField`. */
+    children: Snippet;
+    /** Told what the bar covers, for the line that leaves it. */
+    join?: ChartJoin;
     /** Of the place in the page. The other attributes go to the box that sticks. */
     class?: string;
   }
 
-  const { join, leading, class: className, ...rest }: Props = $props();
+  const { children, join, class: className = "", ...rest }: Props = $props();
 
   const short = new MediaQuery("max-height: 479.98px");
   let lane = $state<HTMLElement>();
@@ -45,7 +47,7 @@
 <div bind:this={lane} class="lane {className}" in:fade={{ duration: 200 }}>
   <div bind:this={stick} class="stick" {...rest}>
     <div class="band"></div>
-    <CurrentGlucoseField {join} {leading} />
+    {@render children()}
   </div>
 </div>
 

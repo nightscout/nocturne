@@ -74,7 +74,7 @@ export function movingParts(
 
   let ageLeft = Infinity;
   if (full.age && bar.age) {
-    const scale = between(1, bar.age.height / full.age.height, shrink);
+    const scale = between(1, bar.age.width / full.age.width, shrink);
     const width = full.age.width * scale;
     const right = between(
       full.age.x + full.age.width,
@@ -87,7 +87,7 @@ export function movingParts(
   }
 
   const { word, value } = full;
-  const wordScale = word && bar.word ? between(1, bar.word.height / word.height, shrink) : 1;
+  const wordScale = word && bar.word ? between(1, bar.word.width / word.width, shrink) : 1;
   let wordTop = visible;
   if (word) {
     const line = full.age ?? full.detail;
@@ -98,7 +98,7 @@ export function movingParts(
   }
 
   if (!value || !bar.value) return moves;
-  const barScale = bar.value.height / value.height;
+  const barScale = bar.value.width / value.width;
   const valueTop = between(value.y, bar.value.y, shrink);
   const room = (wordTop - 12 - valueTop) / value.height;
   let scale = between(1, barScale, shrink);
@@ -106,46 +106,42 @@ export function movingParts(
   const valueLeft = between(value.x, bar.value.x, ease(share / 0.45));
   place("value", valueLeft, valueTop, scale);
 
+  const valueBottom = valueTop + value.height * scale;
   let right = valueLeft + value.width * scale;
-  const middle = valueTop + (value.height * scale) / 2;
-  if (full.unit && bar.unit) {
-    const unitScale = between(1, bar.unit.height / full.unit.height, shrink);
-    const gap = between(
-      full.unit.x - (value.x + value.width),
-      bar.unit.x - (bar.value.x + bar.value.width),
-      shrink
-    );
-    const x = right + gap;
-    const y = between(
-      valueTop + (full.unit.y - value.y) * scale,
-      middle - (full.unit.height * unitScale) / 2,
-      ease((share - 0.5) / 0.45)
-    );
-    place("unit", x, y, unitScale);
-    right = x + full.unit.width * unitScale;
+  const middle = (valueTop + valueBottom) / 2;
+  const { unit, arrow } = full;
+  // Beside the value on one line, which both are before they go down to its middle.
+  const down = ease((share - 0.7) / 0.2);
+  const unitScale = unit && bar.unit ? between(1, bar.unit.width / unit.width, shrink) : 1;
+  const unitTop = unit ? valueTop + (unit.y - value.y) * scale : 0;
+  const arrowScale = arrow && bar.arrow ? between(1, bar.arrow.width / arrow.width, shrink) : 1;
+  const arrowTop = arrow ? valueBottom - (value.y + value.height - arrow.y) * arrowScale : 0;
+  const gapAfter = (part: PartBox, before: PartBox) => part.x - (before.x + before.width);
+
+  if (unit && bar.unit) {
+    const gap = between(gapAfter(unit, value), gapAfter(bar.unit, bar.value), shrink);
+    const height = unit.height * unitScale;
+    place("unit", right + gap, between(unitTop, middle - height / 2, down), unitScale);
+    right += gap + unit.width * unitScale;
   }
-  if (full.arrow && bar.arrow) {
-    const arrowScale = between(1, bar.arrow.height / full.arrow.height, shrink);
-    const beside = valueLeft + value.width * scale + (full.arrow.x - (value.x + value.width));
-    const before = bar.unit ?? bar.value;
-    const after = right + (bar.arrow.x - (before.x + before.width));
-    const x = between(beside, after, ease((share - 0.3) / 0.4));
-    const bottom = valueTop + value.height * scale;
-    const fromBottom = value.y + value.height - full.arrow.y;
-    const y = between(
-      bottom - fromBottom * arrowScale,
-      middle - (full.arrow.height * arrowScale) / 2,
-      ease((share - 0.35) / 0.45)
-    );
-    place("arrow", x, y, arrowScale);
-    right = Math.max(right, x + full.arrow.width * arrowScale);
+  if (arrow && bar.arrow) {
+    const height = arrow.height * arrowScale;
+    const beside = valueLeft + value.width * scale + gapAfter(arrow, value);
+    const after = right + gapAfter(bar.arrow, bar.unit ?? bar.value);
+    // Under the unit only as long as the value is high enough for the two.
+    const room = unit ? arrowTop - unitTop - unit.height * unitScale : Infinity;
+    const across = Math.max(ease((share - 0.3) / 0.4), ease((14 - room) / 12));
+    const x = between(beside, after, across);
+    place("arrow", x, between(arrowTop, middle - height / 2, down), arrowScale);
+    right = Math.max(right, x + arrow.width * arrowScale);
   }
 
   if (word && bar.word) {
     const width = word.width * wordScale;
     const goal = Math.max(bar.word.x, right + GAP);
+    const across = Math.max(ease((share - 0.6) / 0.27), ease((14 - (wordTop - valueBottom)) / 12));
     const x = Math.min(
-      between(word.x, goal, ease((share - 0.6) / 0.27)),
+      between(word.x, goal, across),
       Math.max(Math.min(word.x, bar.word.x), ageLeft - GAP - width)
     );
     place("word", x, between(wordTop, bar.word.y, ease((share - 0.8) / 0.2)), wordScale);
@@ -170,28 +166,19 @@ export function switchedParts({ height, barHeight, full }: FieldShape, hidden: n
   return { word, value: word || (full.value !== undefined && hidden >= full.value.y - 14) };
 }
 
-const FIRST: readonly BarPart[] = ["value", "unit", "arrow"];
-const LAST: readonly BarPart[] = ["word", "age"];
-
-export function switchedMoves(shape: FieldShape, hidden: number): PartMoves {
-  const { full, bar } = shape;
-  const switched = switchedParts(shape, hidden);
+/** The value with its unit and arrow in the bar, above the word and the age that are not yet. */
+export function valueInBar({ full, bar }: FieldShape, hidden: number): PartMoves {
   const moves: PartMoves = {};
-  const toBar = (part: BarPart) => {
+  for (const part of ["value", "unit", "arrow"] as const) {
     const from = full[part];
     const to = bar[part];
-    if (!from || !to) return;
+    if (!from || !to) continue;
     moves[part] = {
       x: to.x - from.x,
       y: hidden + to.y - from.y,
-      scale: to.height / from.height,
+      scale: to.width / from.width,
       opacity: 1,
     };
-  };
-  if (switched.value) FIRST.forEach(toBar);
-  if (switched.word) LAST.forEach(toBar);
-  if (switched.word)
-    for (const part of ["title", "status", "detail"] as const)
-      if (full[part]) moves[part] = { x: 0, y: 0, scale: 1, opacity: 0 };
+  }
   return moves;
 }

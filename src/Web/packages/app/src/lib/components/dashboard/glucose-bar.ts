@@ -1,13 +1,13 @@
 import type { ChartJoin } from "./chart-join.svelte.js";
 import {
   movingParts,
-  switchedMoves,
   switchedParts,
   type BarPart,
   type FieldShape,
   type PartBoxes,
   type PartMoves,
   type Switched,
+  valueInBar,
 } from "./glucose-bar-motion.js";
 
 /** Shows the value for the short fade of a part that changes over, so it can be read all the time. */
@@ -47,6 +47,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
   let frame = 0;
 
   const field = () => stick.querySelector<HTMLElement>('[data-slot="glucose-field"]')!;
+  const face = () => stick.querySelector<HTMLElement>("[role=img]")!;
   const parts = () => [...stick.querySelectorAll<HTMLElement>("[data-part]")];
 
   function boxes(origin: { left: number; top: number }): PartBoxes {
@@ -73,15 +74,15 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
 
   function measure() {
     const element = field();
-    const face = element.querySelector<HTMLElement>("[role=img]")!;
     const wasBar = element.hasAttribute("data-bar");
     const low = short();
     rest();
+    face().style.transform = "";
     element.removeAttribute("data-moving");
     element.toggleAttribute("data-bar", low);
     element.toggleAttribute("data-grows", !low);
     stick.style.minHeight = "";
-    if (!low) stick.style.minHeight = pixels(face.getBoundingClientRect().height);
+    if (!low) stick.style.minHeight = pixels(face().getBoundingClientRect().height);
 
     element.setAttribute("data-moving", "");
     const box = element.getBoundingClientRect();
@@ -89,7 +90,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     element.removeAttribute("data-moving");
 
     element.setAttribute("data-bar", "");
-    const barFace = face.getBoundingClientRect();
+    const barFace = face().getBoundingClientRect();
     const bar = boxes({ left: box.left, top: barFace.top });
     element.toggleAttribute("data-bar", wasBar || low);
 
@@ -137,16 +138,20 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     const past = top - laneTop;
     const hidden = Math.max(0, Math.min(range, past));
     const done = past >= range - 0.5;
-    const bar = done || short();
+    const still = !travels || reducedMotion();
+    const now = switchedParts(shape!, hidden);
+    const bar = done || short() || (still && now.word);
 
     element.toggleAttribute("data-bar", bar);
     element.toggleAttribute("data-moving", !bar && hidden > 0);
     stick.toggleAttribute("data-stuck", done && past > 0);
 
-    const still = !travels || reducedMotion();
-    const now = switchedParts(shape!, hidden);
     if (bar || hidden === 0) rest();
-    else draw(still ? switchedMoves(shape!, hidden) : movingParts(shape!, hidden));
+    else if (!still) draw(movingParts(shape!, hidden));
+    else draw(now.value ? valueInBar(shape!, hidden) : {});
+    // The bar is laid out on the lower edge of the field, and this one is not there yet.
+    face().style.transform =
+      bar && !short() && hidden < range ? `translateY(${pixels(hidden - range)})` : "";
     if (still && switched && !short()) {
       if (switched.value !== now.value) fade(["value", "unit", "arrow"]);
       if (switched.word !== now.word) fade(["word", "age"]);
