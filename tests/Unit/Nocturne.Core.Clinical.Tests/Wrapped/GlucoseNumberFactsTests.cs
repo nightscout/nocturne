@@ -137,6 +137,19 @@ public class GlucoseNumberFactsTests
         facts.FavouriteHistogram.Counts.Sum().Should().Be(12, "40 to 300 mg/dL holds every reading here");
     }
 
+    [Theory]
+    [InlineData(2.2, 2.2, 89)]
+    [InlineData(2.9, 3.0, 81)]
+    public void RepeatedDigitsHistogram_InMmol_StartsAtTheLowestRepeatedValueShown(double lowest, double from, int columns)
+    {
+        var histogram = Compute(Values(Times(Mmol(lowest), 2), Times(Mmol(5.5), 4)), January, GlucoseUnit.Mmol)
+            .RepeatedDigitsHistogram;
+
+        histogram.From.Should().Be(from);
+        histogram.Counts.Should().HaveCount(columns);
+        histogram.Counts[0].Should().Be(from == lowest ? 2 : 0);
+    }
+
     [Fact]
     public void Histograms_StepByATenth_InMmol()
     {

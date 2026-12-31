@@ -266,7 +266,7 @@ public class ClockFaceDataServiceTests
             {
                 GlucoseGapLimitMinutes = 15,
                 GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true, OutsideSensorRange = SensorRangeSide.Above }],
-                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
+                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", RecordId = Guid.NewGuid(), DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
                 DeviceEventMarkers = [new DeviceEventMarkerDto
                 {
@@ -300,6 +300,7 @@ public class ClockFaceDataServiceTests
         chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
+        chart.BolusMarkers[0].RecordId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();
         chart.DeviceEventMarkers.Should().ContainSingle().Which.Notes.Should().BeNull();

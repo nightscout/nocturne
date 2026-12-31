@@ -383,6 +383,15 @@ describe("LegacyDeltaBuffer", () => {
       expect(delta.treatments).toHaveLength(count);
     });
 
+    function sentFor(events: readonly (readonly [StorageEventType, Payload])[]): Payload[] {
+      vi.useFakeTimers({ now: NOW });
+      const emit = vi.fn();
+      const buffer = new LegacyDeltaBuffer(emit);
+      for (const [eventType, event] of events) buffer.add("demo", eventType, { ...event });
+      vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
+      return emit.mock.calls.map(([, , delta]) => delta as Payload);
+    }
+
     it("keeps a food and a profile of any age", () => {
       expect(deltaOf("create", "food", 900 * DAY, {}).food).toHaveLength(1);
       expect(deltaOf("create", "profiles", 900 * DAY, {}).profiles).toHaveLength(1);
@@ -421,7 +430,38 @@ describe("LegacyDeltaBuffer", () => {
       const doc = { _id: "a", mills: NOW - 5 * DAY };
       buffer.add("demo", "create", { colName: "devicestatus", doc });
       vi.advanceTimersByTime(LEGACY_DELTA_WINDOW_MS);
-      expect(emit.mock.calls[0][2]).toEqual({ delta: true, devicestatus: [] });
+      expect(emit.mock.calls[0][2]).toEqual({ delta: true, devicestatus: null });
+    });
+
+    it.each([
+      ["a native V4 status", "create", { colName: "device", recordType: "pumpSnapshot" }],
+      ["a deleted status", "delete", { colName: "devicestatus", doc: { _id: "a", mills: NOW } }],
+    ] as const)("names the key of %s without a list, which would clear", (_, eventType, event) => {
+      expect(sentFor([[eventType, event]])).toEqual([{ delta: true, devicestatus: null }]);
+    });
+
+    it("sends the status that comes beside a native V4 one", () => {
+      const doc = { _id: "a", mills: NOW };
+      expect(
+        sentFor([
+          ["create", { colName: "device", recordType: "pumpSnapshot" }],
+          ["create", { colName: "devicestatus", doc }],
+        ])
+      ).toEqual([{ delta: true, devicestatus: [doc] }]);
+    });
+
+    it.each([
+      ["a native V4 calibration", "create", { colName: "glucose", recordType: "calibration" }],
+      ["a deleted calibration", "delete", { colName: "entries", doc: { _id: "a", type: "cal" } }],
+    ] as const)("leaves cals out for %s, and keeps the readings", (_, eventType, event) => {
+      const reading = { _id: "r", sgv: 100, mills: NOW };
+      expect(sentFor([[eventType, event]])).toEqual([]);
+      expect(
+        sentFor([
+          [eventType, event],
+          ["create", { colName: "entries", doc: reading }],
+        ])
+      ).toEqual([{ delta: true, sgvs: [{ ...reading, mgdl: 100 }] }]);
     });
 
     it("keeps a calibration for two days and a device status for one", () => {

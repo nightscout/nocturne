@@ -21,7 +21,7 @@ export function growthFocus(figure: WrappedGrowthFigure | undefined): Paint | nu
 }
 
 /** GMI is drawn a dot per 0.1%, CV a dot per percentage point. */
-export const growthDotsPerPoint = (figure: WrappedGrowthFigure | undefined) =>
+const growthDotsPerPoint = (figure: WrappedGrowthFigure | undefined) =>
   figure === WrappedGrowthFigure.Gmi ? 10 : 1;
 
 /**

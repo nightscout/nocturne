@@ -148,15 +148,17 @@ public sealed class MemoryCacheLoadsTests : IDisposable
         (await service.GetPublicAccessAsync(_tenantId)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task AGuestSessionRevokedMeanwhile_IsNotCached()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AGuestSessionRevokedOrPausedMeanwhile_IsNotCached(bool paused)
     {
         var grantId = Guid.CreateVersion7();
-        var read = new HeldRead<GuestSessionInfo?>(
-            new GuestSessionInfo(grantId, _tenantId, Guid.CreateVersion7(), [Scope.GlucoseRead], "Caregiver", DateTime.UtcNow.AddHours(1)),
-            after: null);
+        var read = new HeldRead<GuestSessionReading>(
+            new(new GuestSessionInfo(grantId, _tenantId, Guid.CreateVersion7(), [Scope.GlucoseRead], "Caregiver", DateTime.UtcNow.AddHours(1)), Paused: false),
+            new(null, paused));
         var links = new Mock<IGuestLinkService>();
-        links.Setup(l => l.ValidateSessionAsync(grantId, It.IsAny<CancellationToken>())).Returns(read.ReadAsync);
+        links.Setup(l => l.ReadSessionAsync(grantId, It.IsAny<CancellationToken>())).Returns(read.ReadAsync);
         var sessions = new GuestSessionCacheService(_cache);
         var protection = new EphemeralDataProtectionProvider();
         var handler = new GuestSessionHandler(

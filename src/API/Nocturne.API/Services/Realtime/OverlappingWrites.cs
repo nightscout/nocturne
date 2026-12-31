@@ -1,5 +1,8 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Realtime;
 
@@ -27,6 +30,31 @@ internal sealed class OverlappingWrites(
 
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
+
+    /// <summary>
+    /// Tells overlapping writes that this one deleted <paramref name="rows"/> and removes upstream what was sent of them. It
+    /// is noted before what was sent is read: a send that finds the <see cref="Note"/> of the delete alone was stamped
+    /// before that read, which finds it. A delete that notes no more stays local, as a bulk delete does.
+    /// </summary>
+    public void NoteUpstreamDelete(IReadOnlyCollection<Guid> rows) => Note([.. rows.Select(UpstreamDeleteOf)]);
+
+    /// <summary>Whether another write noted an upstream delete of <paramref name="row"/> after <paramref name="since"/>.</summary>
+    /// <param name="row">The row.</param>
+    /// <param name="since">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    public bool IsDeletedUpstream(Guid row, long? since)
+    {
+        var began = since ?? _start;
+        return TakeMoved([UpstreamDeleteOf(row)], ref began).Count > 0;
+    }
+
+    /// <summary>
+    /// Those of <paramref name="documents"/>, of rows other writes deleted since <paramref name="since"/>, that stay
+    /// upstream: the originals of another writer, unless each row that gives one was deleted there too.
+    /// </summary>
+    public IEnumerable<SentDocument> OriginalsThatStay(IEnumerable<DeletedDocument> documents, long since) =>
+        documents.Where(gone => !gone.Document.IsNocturnes && !IsDeletedUpstream(gone.Row, since)).Select(gone => gone.Document);
+
+    private static Guid UpstreamDeleteOf(Guid row) => RecordIdKey.ParseIdToGuid($"upstream delete of {row}");
 
     /// <summary>
     /// The start of one write, taken before it loads or stores a row. A scope that lives through many writes, as a

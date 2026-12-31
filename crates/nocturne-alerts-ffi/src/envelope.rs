@@ -27,6 +27,7 @@ use nocturne_alerts_core::model::{ConditionKind, Container, Node, parse_payload}
 use nocturne_alerts_core::paths::{AUTO_RESOLVE_ROOT, node_child_path};
 use nocturne_alerts_core::supersession::Supersession;
 use nocturne_alerts_core::sustained::{TimerOp, TimerState, TimerStore};
+use nocturne_alerts_core::through_doubt::ThroughDoubt;
 use nocturne_alerts_core::wall_clock::references_wall_clock;
 
 pub(crate) const SCHEMA_VERSION: i64 = 1;
@@ -167,6 +168,10 @@ pub(crate) struct WireTracker {
     renotify_from: Option<DateTime<Utc>>,
     #[serde(default)]
     watched_until: Option<DateTime<Utc>>,
+    /// As the engine returned it; one it cannot read is as none
+    /// (engine-semantics.md §6.6).
+    #[serde(default)]
+    through_doubt: Option<Value>,
 }
 
 impl WireTracker {
@@ -212,6 +217,7 @@ impl WireTracker {
             renotify_from: self.renotify_from,
             watched_until: self.watched_until,
         };
+        let through_doubt = self.through_doubt.as_ref().and_then(ThroughDoubt::read);
         let restored = match TrackerStateKind::from_wire(s) {
             Some(state) => TrackerState {
                 state,
@@ -222,10 +228,12 @@ impl WireTracker {
                 awaiting_rearm: self.awaiting_rearm,
                 held_since: self.held_since,
                 lifecycle,
+                through_doubt,
             },
             None => TrackerState {
                 held_since: self.held_since,
                 lifecycle,
+                through_doubt,
                 ..TrackerState::recovered(
                     self.active_excursion_ordinal,
                     self.last_excursion_ordinal,
@@ -317,6 +325,9 @@ pub(crate) fn tracker_json(tracker: &ExcursionTracker, rule_id: Uuid) -> Value {
             t.insert("held_since".into(), format_instant(at).into());
         }
         s.lifecycle.write(&mut t);
+        if let Some(record) = &s.through_doubt {
+            t.insert("through_doubt".into(), record.to_json());
+        }
     }
     Value::Object(t)
 }

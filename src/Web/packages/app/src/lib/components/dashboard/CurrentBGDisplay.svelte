@@ -14,7 +14,7 @@
     glucoseUnits,
     hiddenLegacyFallbacks,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { directionGlyph, shownDirection } from "@nocturne/ui/glucose";
+  import { directionGlyph } from "@nocturne/ui/glucose";
   import StatusPill from "#lib/components/status-pills/StatusPill.svelte";
   import IOBPill from "#lib/components/status-pills/IOBPill.svelte";
   import COBPill from "#lib/components/status-pills/COBPill.svelte";
@@ -43,7 +43,7 @@
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { trackUnwashedFill } from "./glucose-tile-wash-state.svelte";
   import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
@@ -99,10 +99,8 @@
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  // The trend of a stale reading is dropped: it describes a reading that is no longer current.
-  const displayBgDelta = $derived(
-    value === null || isStale ? "" : formatGlucoseDelta(rawBgDelta, units)
-  );
+  const trend = $derived(shownTrend(glucose, isStale));
+  const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
@@ -152,10 +150,7 @@
   // ---- Nightscout layout ----
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const arrow = $derived(
-    value === null || direction === null || isStale ? "" : directionGlyph(direction)
-  );
+  const arrow = $derived(trend?.direction == null ? "" : directionGlyph(trend.direction));
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );

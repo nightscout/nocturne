@@ -32,6 +32,26 @@ fn walk<'a>(node: &'a Node, negated: bool, leaves: &mut Vec<(&'a Node, bool)>) {
     }
 }
 
+/// The paths of the `sustained` nodes under an even number of `not`s, `root`
+/// at `path`.
+pub(crate) fn sustained_that_argue_for(root: &Node, path: String) -> Vec<String> {
+    let mut paths = Vec::new();
+    walk_sustained(root, path, false, &mut paths);
+    paths
+}
+
+fn walk_sustained(node: &Node, path: String, negated: bool, paths: &mut Vec<String>) {
+    let below = negated ^ matches!(node.payload(), Payload::Not(_));
+    if let Some(container) = node.container() {
+        for (i, child) in container.children().enumerate() {
+            walk_sustained(child, node_child_path(&path, i, child), below, paths);
+        }
+    }
+    if !negated && matches!(node.payload(), Payload::Sustained(_)) {
+        paths.push(path);
+    }
+}
+
 /// Every node of `root` in pre-order with its condition path (§2.3), `root`
 /// at `root_path`. Leaves come in leaf-id order.
 #[must_use]

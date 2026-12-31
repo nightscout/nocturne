@@ -93,6 +93,23 @@ describe("the sitemap", () => {
     for (const path of ["/scalar", "/studio", "/blog/quiet"]) expect(xml).not.toContain(path);
   });
 
+  it("and the three other places that link the setup guide are behind its switch", () => {
+    // The address, and not the folder of its components.
+    const address = /docs\/setup-guide(?!\/)/;
+    const linking = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .map((name) => name.replaceAll("\\", "/"))
+      .filter(
+        (name) => /\.(?:svelte|svx|ts)$/.test(name) && !/setup-guide\/|\.test\.ts$/.test(name)
+      )
+      .filter((name) => readFileSync(resolve(src, name), "utf8").match(address));
+    expect(linking.sort()).toEqual([
+      "lib/components/docs/SetupGuideLink.svelte",
+      "lib/components/docs/SetupGuideRow.svelte",
+      "lib/llms.ts",
+      "lib/seo/pages.ts",
+    ]);
+  });
+
   it("has the blog only while a post is listed, and search skips the empty blog", () => {
     const index = `<loc>${SITE}/blog</loc>`;
     expect(xml).toContain(index);

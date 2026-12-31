@@ -53,6 +53,7 @@ describe("Finish", () => {
     ["failed", words("some or all of the history is missing")],
     ["running", words("may still be running")],
     ["partial", words("not all of it")],
+    ["nothing", words("Nothing was copied from Nightscout.")],
     ["complete", words("now has a copy of")],
   ] as const)("describes a %s import as it ended", async (importResult, lead) => {
     await renderFinish("migration", { importResult });
@@ -79,6 +80,24 @@ describe("Finish", () => {
 
     await expect.element(page.getByRole("heading", { name: heading })).toBeVisible();
     await expect.element(page.getByText(body)).toBeVisible();
+  });
+
+  it("says where the plan can be seen again, to a person who has one", async () => {
+    const plan = page.getByText("To see your plan here again, open the link from the guide.");
+    const props = {
+      path: "fresh" as const,
+      source: null,
+      importResult: null,
+      voice: patientVoice(null),
+      onContinue: noop,
+      onTakeTour: noop,
+    };
+    const view = await render(Finish, { ...props, hasPlan: true });
+    await expect.element(plan).toBeVisible();
+    await view.unmount();
+
+    await render(Finish, props);
+    await expect.element(plan).not.toBeInTheDocument();
   });
 
   it("ends the core by continuing to the setup hub", async () => {

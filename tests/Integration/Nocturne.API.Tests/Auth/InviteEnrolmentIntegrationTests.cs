@@ -45,8 +45,8 @@ public class InviteEnrolmentIntegrationTests : ApiIntegrationTestBase
     public async Task An_account_linked_to_a_disabled_provider_is_left_as_it_was_by_an_invite_enrolment()
     {
         var (name, count) = await EnrolUnderTheUsernameOfAsync(heldBy: """
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@providerId, 'Retired provider', @issuer, 'retired', false, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@providerId, 'Retired provider', @issuer, 'retired', false, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             INSERT INTO subject_oidc_identities (id, subject_id, provider_id, oidc_subject_id, issuer, email, linked_at)
             VALUES (gen_random_uuid(), @id, @providerId, @username, @issuer, 'dormant@example.com', now());
             """);

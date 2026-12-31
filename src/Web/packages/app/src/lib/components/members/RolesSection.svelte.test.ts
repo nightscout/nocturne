@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import type { TenantRoleDto } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 let roles: TenantRoleDto[];
@@ -45,6 +46,15 @@ describe("RolesSection", () => {
     createImpl = () => Promise.resolve({});
     updateImpl = () => Promise.resolve({});
     deleteImpl = () => Promise.resolve();
+  });
+
+  it("says what a Follower can see and do", async () => {
+    roles = [caretaker, followerRole];
+    await render(RolesSection);
+
+    await expect
+      .element(page.getByRole("group", { name: "Follower" }))
+      .toMatchTextContent(followerWords);
   });
 
   it("offers no Statistics row, and says Reports covers statistics", async () => {
@@ -97,9 +107,14 @@ describe("RolesSection", () => {
 
     await expect.element(page.getByText("Role updated successfully.")).toBeVisible();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    expect(sent).toMatchObject({
+    expect(sent).toEqual({
       id: caretaker.id,
-      request: { name: "Carer", permissions: ["glucose.read"] },
+      request: {
+        name: "Carer",
+        description: undefined,
+        permissions: ["glucose.read"],
+        seen: { name: "Caretaker", description: undefined, permissions: ["glucose.read"] },
+      },
     });
   });
 
@@ -445,5 +460,21 @@ describe("a list that is not read", () => {
 
     await expect.element(page.getByText(/Could not load the roles/)).toBeVisible();
     expect(page.getByText("No roles configured").elements()).toHaveLength(0);
+  });
+
+  it("reads again when asked, and shows what it read", async () => {
+    let failed = true;
+    unread = remoteQuery(() => (failed ? undefined : [{ id: "r1", name: "Night nurse" }]), {
+      error: () => (failed ? new Error("no answer") : undefined),
+      refresh: () => {
+        failed = false;
+      },
+    });
+    await render(RolesSection);
+
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByText("Night nurse")).toBeVisible();
+    expect(page.getByText(/Could not load the roles/).elements()).toHaveLength(0);
   });
 });

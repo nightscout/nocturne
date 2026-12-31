@@ -46,7 +46,8 @@ public sealed partial class GlucoseCard : UserControl
         BgValueText.Text = GlucoseFormatHelper.FormatReading(reading, settings.Unit);
         BgValueText.Foreground = brush;
 
-        var direction = DirectionHelper.ShownDirection(reading);
+        var isStale = TimeAgoHelper.IsStale(reading.GetTimestamp());
+        var direction = DirectionHelper.ShownDirection(reading, isStale);
         var rotation = DirectionHelper.GetFluentRotation(direction);
         TrendArrowText.Text = direction is null
             ? ""
@@ -56,13 +57,12 @@ public sealed partial class GlucoseCard : UserControl
         TrendArrowText.Foreground = brush;
         TrendArrowRotation.Angle = rotation ?? 0;
 
-        var delta = GlucoseRangeHelper.FormatDelta(reading.Delta, settings.Unit);
+        var delta = GlucoseRangeHelper.FormatDelta(DirectionHelper.ShownDelta(reading, isStale), settings.Unit);
         DeltaText.Text = delta;
         UnitText.Text = GlucoseFormatHelper.FormatReadingUnit(reading, settings.Unit);
 
         TimeAgoText.Text = TimeAgoHelper.Format(reading.GetTimestamp());
 
-        var isStale = TimeAgoHelper.IsStale(reading.GetTimestamp());
         if (isStale)
         {
             BgValueText.Opacity = 0.5;

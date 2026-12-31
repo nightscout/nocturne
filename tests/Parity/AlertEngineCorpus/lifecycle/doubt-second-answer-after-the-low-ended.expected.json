@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-second-answer-after-the-low-ended",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T13:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "hysteresis_started",
+        "tracker": {
+          "state": "hysteresis",
+          "excursion": 1,
+          "hysteresis_started_at": "2026-01-05T12:05:00Z",
+          "snoozed_until": "2026-01-05T13:01:00Z",
+          "snooze_count": 1
+        },
+        "next_change_at": "2026-01-05T12:05:00.000000100Z"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T13:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:06:00Z",
+        "snoozed_until": "2026-01-05T13:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 2
+        },
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

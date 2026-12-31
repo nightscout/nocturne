@@ -1077,3 +1077,156 @@ fn arrivals_are_optional_and_checked() {
 fn the_long_gap_is_thirty_minutes() {
     assert_eq!(crate::nocturne_alerts_long_gap_ms(), 30 * 60 * 1000);
 }
+
+/// "Below 70, unless a basal over 1 runs", at `now`; `basal` is what the
+/// context says of it.
+fn low_unless_a_basal(now: &str, basal: &Value, word: &str, tracker: &Value) -> Value {
+    let mut context =
+        json!({ "latest_value": 60, "latest_timestamp": now, "last_reading_at": now });
+    if let (Some(context), Some(basal)) = (context.as_object_mut(), basal.as_object()) {
+        context.extend(basal.clone());
+    }
+    evaluate(&json!({
+        "schema_version": 1,
+        "rule": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "condition_type": "composite",
+            "condition_params": { "schema_version": 2, "operator": "and", "conditions": [
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } },
+                { "type": "not", "not": { "child": {
+                    "type": "temp_basal",
+                    "temp_basal": { "metric": "rate", "operator": ">", "value": 1 },
+                } } },
+            ] },
+            "temp_basal_unknown": word,
+        },
+        "context": context,
+        "now": now,
+        "tracker": tracker,
+    }))
+}
+
+/// The tracker that a known basal left after an acknowledged low, through
+/// `tracker_close_elapsed_hysteresis`, and the next doubt from it.
+fn closed_by_a_basal() -> (Value, impl Fn(&Value) -> Value) {
+    let doubt = json!({ "active_temp_basal_unknown": true });
+    let opened = low_unless_a_basal("2026-01-05T12:00:00Z", &doubt, "not_met", &Value::Null);
+    let answered = act(&json!({
+        "schema_version": 1,
+        "tracker": opened["tracker"],
+        "action": { "type": "acknowledge" },
+        "now": "2026-01-05T12:01:00Z",
+    }));
+    let over = json!({ "active_temp_basal": {
+        "rate": 2, "scheduled_rate": 1, "started_at": "2026-01-05T11:00:00Z",
+    } });
+    let known = low_unless_a_basal(
+        "2026-01-05T12:05:00Z",
+        &over,
+        "not_met",
+        &answered["tracker"],
+    );
+    let closed = close_elapsed(&json!({
+        "schema_version": 1,
+        "tracker": known["tracker"],
+        "now": "2026-01-05T12:05:00Z",
+    }));
+    (closed["tracker"].clone(), move |tracker: &Value| {
+        low_unless_a_basal("2026-01-05T12:10:00Z", &doubt, "not_met", tracker)
+    })
+}
+
+#[test]
+fn through_doubt_is_threaded_as_it_is_and_one_that_cannot_be_read_sounds() {
+    let (tracker, next) = closed_by_a_basal();
+    assert_eq!(tracker["state"], json!("idle"));
+    assert_eq!(tracker["through_doubt"]["answered_mgdl"], json!(60));
+    let kept = next(&tracker);
+    assert_eq!(kept["result"]["answer_kept"], json!(true));
+    assert_eq!(
+        kept["tracker"]["acknowledged_at"],
+        json!("2026-01-05T12:01:00Z")
+    );
+
+    let unreadable = [
+        ("whole", Value::Null),
+        ("whole", json!("{}")),
+        ("whole", json!([])),
+        ("rule", json!("0")),
+        ("rule", json!("0000000000000000")),
+        ("at", json!("yesterday")),
+        ("at", json!("0000-01-01T00:00:00Z")),
+        ("mgdl", json!("60")),
+        ("judged_at", Value::Null),
+        ("before", json!({ "mgdl": 60 })),
+        ("answered_mgdl", json!(true)),
+        ("answer", json!({ "snooze_count": -1 })),
+        (
+            "answer",
+            json!({ "acknowledged_at": "0000-01-01T00:00:00Z" }),
+        ),
+        ("answer", json!({})),
+        ("answer", Value::Null),
+    ];
+    for (field, value) in unreadable {
+        let mut stored = tracker.clone();
+        if field == "whole" {
+            stored["through_doubt"] = value.clone();
+        } else {
+            stored["through_doubt"][field] = value.clone();
+        }
+        let response = next(&stored);
+        assert_eq!(response["ok"], json!(true), "{field} {value}");
+        assert_eq!(
+            response["result"]["transition"],
+            json!("opened"),
+            "{field} {value}"
+        );
+        assert!(
+            response["result"].get("answer_kept").is_none(),
+            "{field} {value}"
+        );
+        assert!(
+            response["tracker"].get("acknowledged_at").is_none(),
+            "{field} {value}"
+        );
+    }
+}
+
+#[test]
+fn the_record_is_the_same_for_62_and_62_0() {
+    let doubt = |latest: &str| {
+        let mgdl: Value = serde_json::from_str(latest).unwrap();
+        let context = json!({ "active_temp_basal_unknown": true, "latest_value": mgdl });
+        let now = "2026-01-05T12:00:00Z";
+        low_unless_a_basal(now, &context, "not_met", &Value::Null)["tracker"]["through_doubt"]
+            .to_string()
+    };
+    assert!(doubt("62").contains(r#""mgdl":62,"#));
+    assert_eq!(doubt("62"), doubt("62.0"));
+}
+
+#[test]
+fn tracker_process_drops_through_doubt() {
+    let (tracker, next) = closed_by_a_basal();
+    let processed = process(&json!({
+        "schema_version": 1,
+        "tracker": tracker,
+        "condition_met": false,
+        "now": "2026-01-05T12:06:00Z",
+    }));
+    assert!(processed["tracker"].get("through_doubt").is_none());
+    assert!(
+        next(&processed["tracker"])["result"]
+            .get("answer_kept")
+            .is_none()
+    );
+}
+
+#[test]
+fn temp_basal_unknown_names_a_word() {
+    assert_error(
+        &low_unless_a_basal("2026-01-05T12:00:00Z", &json!({}), "met", &Value::Null),
+        "unknown temp_basal_unknown 'met'",
+    );
+}

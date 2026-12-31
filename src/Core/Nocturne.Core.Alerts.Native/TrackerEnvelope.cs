@@ -247,6 +247,13 @@ public sealed record RustLifecycleTransition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AfterGap { get; init; }
 
+    /// <summary>
+    /// A <see cref="RustLifecycleOutcome.Renotify"/> after glucose that got worse ended the answer
+    /// (docs/alerts/engine-semantics.md §6.6).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Worse { get; init; }
+
     /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/>'s interval repeats so far; the wire carries it only when above zero.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Count { get; init; }

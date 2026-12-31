@@ -7,7 +7,8 @@ namespace Nocturne.API.Services.V4;
 /// holds. A stored record ends a suspension: the store, at the start of the first suspension that follows
 /// it (<see cref="StateSpanSuccessionRule.Follows"/>), a resume (<see cref="PumpModeSpanClock.Transition.Ended"/>), or
 /// its expiry (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>).
-/// Any other end (<see cref="EndedByARecord"/>), as one a person set, is no record's, and no fold moves it. A late
+/// Any other end (<see cref="EndedByARecord"/>), as one a person set, is no record's, and no fold moves it, but a resume
+/// event moves one that a status gave (<see cref="MayBeCut"/>). A late
 /// resume dated inside a suspension a record ended cuts it at its own time (<see cref="PumpModeSpanClock.CutEnd"/>), and a suspension opened inside that
 /// cut takes the end the record gave, unless the store ends it sooner, and is then ended by that record too. A resume
 /// reaches only a suspension that is open at its time (<see cref="OpenAt"/>). A suspension a transition opens inside
@@ -20,8 +21,10 @@ namespace Nocturne.API.Services.V4;
 /// <param name="pumpModes">The pump-mode spans the fold holds.</param>
 /// <param name="resumes">The stored resumes the fold read, whose ends are a record's.</param>
 /// <param name="suspends">When the stored suspends the fold read, the batch's among them, are dated.</param>
+/// <param name="endedByAStatus">Of a fold of events, <see cref="IPumpTransitionRecords.EndedByAStatus"/>.</param>
 internal sealed class PumpSuspensionEnds(
-    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends)
+    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends,
+    IReadOnlySet<StateSpan>? endedByAStatus = null)
 {
     private static readonly string Category = nameof(StateSpanCategory.PumpMode);
 
@@ -54,18 +57,29 @@ internal sealed class PumpSuspensionEnds(
             && pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp == span.EndTimestamp
                 && EndOf(s) != s.StartTimestamp));
 
+    /// <summary>
+    /// Whether a resume dated inside <paramref name="span"/> cuts it: a record ended it, or a status did and the resume is an
+    /// event.
+    /// </summary>
+    public bool MayBeCut(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
+        EndedByARecord(span, opener) || endedByAStatus?.Contains(span) == true;
+
+    /// <summary>The first resume the fold read that is dated after <paramref name="at"/>, if any.</summary>
+    public PumpModeSpanClock.Transition? FirstResumeAfter(DateTime at) =>
+        resumes.Where(r => r.At > at).OrderBy(r => r.At).Cast<PumpModeSpanClock.Transition?>().FirstOrDefault();
+
     /// <summary>Whether <paramref name="at"/> falls inside a suspension that has an end.</summary>
     public bool Holds(DateTime at) => pumpModes.Any(s =>
         PumpModeLines.IsSuspension(s.State) && s.StartTimestamp < at && EndOf(s) > at);
 
     /// <summary>
-    /// The end a resume dated inside <paramref name="span"/> gives it when a record ended the span, kept as the
-    /// end a suspension opened inside the cut takes; none otherwise.
+    /// The end a resume dated inside <paramref name="span"/> gives it when it may be cut (<see cref="MayBeCut"/>), kept as
+    /// the end a suspension opened inside the cut takes; none otherwise.
     /// </summary>
     public DateTime? Cut(
         StateSpan span, PumpModeSpanClock.Transition transition, PumpModeSpanClock.Transition? opener = null)
     {
-        if (!EndedByARecord(span, opener) || PumpModeSpanClock.CutEnd(span, transition, opener) is not { } end)
+        if (!MayBeCut(span, opener) || PumpModeSpanClock.CutEnd(span, transition, opener) is not { } end)
             return null;
         _cuts.Add(new(end, span.EndTimestamp!.Value, span.EndedByExpiry()));
         return end;

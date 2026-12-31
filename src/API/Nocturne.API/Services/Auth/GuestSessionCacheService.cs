@@ -34,12 +34,19 @@ public sealed class GuestSessionCacheService
         => _cache.TryGetValue(CacheKey(tenantId, grantId), out session);
 
     /// <summary>
-    /// Runs <paramref name="validate"/> and caches the resolution, or the absence of one, for the grant on the given
-    /// tenant.
+    /// Runs <paramref name="read"/> and caches the session it answers with, or the absence of one, for the grant on the
+    /// given tenant. A pause is not cached, so the link works again at once on every instance of the API.
     /// </summary>
-    public Task<GuestSessionInfo?> LoadAsync(Guid tenantId, Guid grantId, Func<Task<GuestSessionInfo?>> validate)
-        => _cache.LoadAsync(CacheKey(tenantId, grantId), async () =>
-            new LoadedValue<GuestSessionInfo>(await validate(), CacheTtl));
+    public async Task<GuestSessionReading> LoadAsync(Guid tenantId, Guid grantId, Func<Task<GuestSessionReading>> read)
+    {
+        var reading = new GuestSessionReading(null, Paused: false);
+        await _cache.LoadAsync(CacheKey(tenantId, grantId), async () =>
+        {
+            reading = await read();
+            return new LoadedValue<GuestSessionInfo>(reading.Session, reading.Paused ? null : CacheTtl);
+        });
+        return reading;
+    }
 
     /// <summary>Evicts the cached resolution. Call on revoke or dismiss.</summary>
     public void Evict(Guid tenantId, Guid grantId)

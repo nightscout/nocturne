@@ -1,0 +1,12 @@
+If you run your own Caddy rather than the bundled one, it sets the headers for
+you. A Caddy site-address wildcard matches one label, like an X.509 wildcard and
+unlike DNS, so the share hosts have to be named separately:
+
+```caddyfile
+nocturne.example.com, *.nocturne.example.com, *.share.nocturne.example.com {
+    tls {
+        dns <your-provider> {env.PROVIDER_API_TOKEN}
+    }
+    reverse_proxy http://127.0.0.1:8080
+}
+```

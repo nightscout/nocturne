@@ -332,12 +332,20 @@ public class TenantResolutionMiddleware
         TenantlessAllowedPaths.Any(p => p.SoleTenantAtApex && p.Matches(path, method));
 
     /// <summary>
-    /// Whether a request is served even though the resolved tenant is inactive.
+    /// Whether a request is served, without a tenant, even though the resolved tenant is inactive.
+    /// <see cref="IsSignOut"/> names the one request served as the inactive tenant.
     /// </summary>
     /// <param name="path">The request path.</param>
     /// <param name="method">The request method, or null to ask about any method.</param>
     public static bool IsInactiveTenantAllowed(string path, string? method = null) =>
         InactiveTenantAllowedPaths.Any(p => p.Matches(path, method));
+
+    /// <summary>
+    /// Whether a request is an app's sign-out, which an inactive tenant still serves as that tenant. The app forgets its
+    /// tokens whatever the answer is, so one that is refused leaves them working when the tenant is active again.
+    /// </summary>
+    private static bool IsSignOut(string path, string method) =>
+        HttpMethods.IsPost(method) && path.Equals("/api/oauth/revoke", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The path prefix of the public year-in-review endpoints, served only on <c>wrapped.{BaseDomain}</c>.</summary>
     public const string WrappedPublicPrefix = "/api/v4/public/wrapped/";
@@ -483,7 +491,7 @@ public class TenantResolutionMiddleware
             return;
         }
 
-        if (!tenantContext.IsActive)
+        if (!tenantContext.IsActive && !IsSignOut(path, context.Request.Method))
         {
             if (IsInactiveTenantAllowed(path, context.Request.Method))
             {

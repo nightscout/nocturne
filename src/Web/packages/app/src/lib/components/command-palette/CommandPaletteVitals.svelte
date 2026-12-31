@@ -4,9 +4,9 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { formatGlucoseDelta } from "#lib/utils/formatting.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
     displayedGlucose,
     isCurrentReadingStale,
@@ -18,16 +18,14 @@
   const units = $derived(glucoseUnits.current);
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
-  const bgDelta = $derived(glucose.bgDelta);
   const timeSince = $derived(realtimeStore.timeSinceReading);
 
   const displayBG = $derived(
     value === null ? "" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
-  const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const trend = $derived(shownTrend(glucose, isStale));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const isDimmed = $derived(isStale || isDisconnected);
   const hasData = $derived(value !== null);
@@ -42,13 +40,13 @@
     <span class="font-mono font-semibold {statusClass}">
       {displayBG}
     </span>
-    {#if !isStale}
+    {#if trend}
       <span class="flex items-center gap-1 text-muted-foreground">
-        {#if direction !== null}
-          {@const Icon = getDirectionInfo(direction).icon}
-          <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
+        {#if trend.direction !== null}
+          {@const Icon = getDirectionInfo(trend.direction).icon}
+          <Icon class="h-3.5 w-3.5 {deltaColorClass(trend.direction)}" />
         {/if}
-        {displayDelta}
+        {formatGlucoseDelta(trend.change, units)}
       </span>
     {/if}
     <span class="ml-auto text-xs {isDisconnected ? 'text-destructive' : 'text-muted-foreground'}">

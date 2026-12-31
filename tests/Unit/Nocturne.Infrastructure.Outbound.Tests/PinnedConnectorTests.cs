@@ -1,8 +1,7 @@
 using System.Net;
-using System.Net.Sockets;
-using System.Text;
 using FluentAssertions;
 using Nocturne.Infrastructure.Outbound;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Outbound.Tests;
@@ -18,27 +17,15 @@ namespace Nocturne.Infrastructure.Outbound.Tests;
 /// agree". The host names used never resolve, so a request that arrives at the listener can only
 /// have got there through the pinned address.
 /// </remarks>
-public class PinnedConnectorTests : IDisposable
+public class PinnedConnectorTests : IAsyncLifetime
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-    private readonly CancellationTokenSource _stopping = new();
-    private int _accepted;
+    private readonly WireRecordingServer _server = new();
 
-    public PinnedConnectorTests()
-    {
-        _listener.Start();
-        _ = Task.Run(ServeAsync);
-    }
+    public Task InitializeAsync() => Task.CompletedTask;
 
-    public void Dispose()
-    {
-        _stopping.Cancel();
-        _listener.Dispose();
-        _stopping.Dispose();
-        GC.SuppressFinalize(this);
-    }
+    public async Task DisposeAsync() => await _server.DisposeAsync();
 
-    private int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+    private int Port => new Uri(_server.Url).Port;
 
     private static OutboundDestination.AddressResolver ResolvesTo(params string[] addresses) =>
         (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>(
@@ -54,7 +41,7 @@ public class PinnedConnectorTests : IDisposable
         var response = await client.GetAsync($"http://pinned.invalid:{Port}/status");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _accepted.Should().Be(1);
+        _server.Connections.Should().Be(1);
     }
 
     [Fact]
@@ -76,7 +63,7 @@ public class PinnedConnectorTests : IDisposable
 
         (await act.Should().ThrowAsync<HttpRequestException>())
             .Which.ToString().Should().Contain("169.254.169.254");
-        _accepted.Should().Be(0, "the connection must not be made at all");
+        _server.Connections.Should().Be(0, "the connection must not be made at all");
     }
 
     [Fact]
@@ -90,7 +77,7 @@ public class PinnedConnectorTests : IDisposable
         var act = async () => await client.GetAsync($"http://split.invalid:{Port}/");
 
         await act.Should().ThrowAsync<HttpRequestException>();
-        _accepted.Should().Be(0);
+        _server.Connections.Should().Be(0);
     }
 
     [Fact]
@@ -117,7 +104,7 @@ public class PinnedConnectorTests : IDisposable
         var act = async () => await client.GetAsync($"http://hooks.invalid:{Port}/");
 
         await act.Should().ThrowAsync<HttpRequestException>();
-        _accepted.Should().Be(0);
+        _server.Connections.Should().Be(0);
     }
 
     [Fact]
@@ -149,7 +136,7 @@ public class PinnedConnectorTests : IDisposable
             await act.Should().NotThrowAsync();
         else
             await act.Should().ThrowAsync<HttpRequestException>();
-        _accepted.Should().Be(permit is true ? 1 : 0);
+        _server.Connections.Should().Be(permit is true ? 1 : 0);
     }
 
     [Fact]
@@ -171,33 +158,4 @@ public class PinnedConnectorTests : IDisposable
         {
             Timeout = TimeSpan.FromSeconds(10),
         };
-
-    /// <summary>Answers every connection with a bare 200 and closes.</summary>
-    private async Task ServeAsync()
-    {
-        while (!_stopping.IsCancellationRequested)
-        {
-            TcpClient connection;
-            try
-            {
-                connection = await _listener.AcceptTcpClientAsync(_stopping.Token);
-            }
-            catch (Exception)
-            {
-                return;
-            }
-
-            Interlocked.Increment(ref _accepted);
-
-            using (connection)
-            {
-                var stream = connection.GetStream();
-                var request = new byte[4096];
-                await stream.ReadAtLeastAsync(request, 1, throwOnEndOfStream: false, _stopping.Token);
-                await stream.WriteAsync(
-                    Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
-                    _stopping.Token);
-            }
-        }
-    }
 }

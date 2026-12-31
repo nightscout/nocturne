@@ -60,6 +60,7 @@ export default defineConfig({
         new URL("./src/lib/test-stubs/app-navigation.ts", import.meta.url)
       ),
       "$app/paths": fileURLToPath(new URL("./src/lib/test-stubs/app-paths.ts", import.meta.url)),
+      "$app/state": fileURLToPath(new URL("./src/lib/test-stubs/app-state.ts", import.meta.url)),
       "$app/server": fileURLToPath(new URL("./src/lib/test-stubs/app-server.ts", import.meta.url)),
     },
   },

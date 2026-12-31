@@ -105,6 +105,37 @@ public class LegacyIdTombstoneLookupPlanTests() : MigratedDatabase("legacy_id_to
                     .DeletedAsync(db, [.. ids], CancellationToken.None)).ToHashSet();
             });
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(200)]
+    public async Task TheLookupOfTreatmentsDeletedAfterAReplacement_ProbesTheLegacyIdIndexes(int count)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedAsync(
+            tenant, "temp_basals",
+            "(id, tenant_id, start_timestamp, origin, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
+            "gen_random_uuid(), @tid, now() - make_interval(mins => g), 'Algorithm', {0}, {1}, {2}, now(), now()");
+        await using var conn = await OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
+
+        (await new DecomposedTreatmentKeys(new TestNocturneDbContextFactory(ctx), TimeProvider.System)
+            .GetDeletedAfterReplacedAsync([.. Enumerable.Range(1, count).Select(i => $"user-{i}")])).Should().BeEmpty();
+
+        var reads = capture.Commands.Where(c => c.CommandText.Contains("temp_basals", StringComparison.Ordinal)).ToList();
+        reads.Should().HaveCount(2);
+        foreach (var read in reads)
+        {
+            var plan = await QueryPlans.ExplainAsync(conn, read);
+            plan.Descendants("Index Name").Where(name => name.StartsWith("ix_temp_basals", StringComparison.Ordinal))
+                .Should().NotBeEmpty().And.OnlyContain(
+                    name => name.StartsWith("ix_temp_basals_tenant_legacy_id", StringComparison.Ordinal), plan.ToString());
+            plan.ToString().Should().NotMatchRegex(
+                "\"Node Type\": \"Seq Scan\",[^{}]*\"Relation Name\": \"temp_basals\"");
+        }
+    }
+
     /// <summary>The last command that read the record table, ahead of the re-creation block lookup that follows it.</summary>
     private static NpgsqlCommand TableRead(QueryPlans.LastReaderCapture capture) =>
         capture.Commands.Last(c => !c.CommandText.Contains("recreation_blocks", StringComparison.Ordinal));
