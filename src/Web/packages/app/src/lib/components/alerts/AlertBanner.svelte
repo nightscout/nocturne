@@ -77,7 +77,7 @@
   $effect(() => {
     const ids = visibleAlerts.map((a) => a.id ?? "");
     if (untrack(() => announced)?.ids.some((id) => !ids.includes(id))) announced = undefined;
-    // One that is quiet is heard when it starts to alarm.
+    // One that is quiet is heard when it starts to alarm, and none a second time after a snooze.
     const starts = visibleAlerts.filter((a) => actions.isAlarming(a) && !known.has(a.id ?? ""));
     for (const alert of starts) known.add(alert.id ?? "");
     // The full-screen alert speaks for itself.

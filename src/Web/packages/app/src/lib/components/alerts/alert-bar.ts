@@ -46,6 +46,7 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   let sizes: { open: number; closed: number } | null = null;
   let measured = "";
   let lastStop: number | undefined;
+  let lastScroll: number | undefined;
   let places = new Map<string, Place>();
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -80,9 +81,7 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
 
   function settle(id: string) {
     clearTimeout(settling.get(id));
-    const buttons = [
-      ...bar.querySelectorAll(`[data-alert="${CSS.escape(id)}"] :is(button, [aria-disabled])`),
-    ];
+    const buttons = bar.querySelectorAll(`[data-alert="${CSS.escape(id)}"] button`);
     for (const button of buttons) button.setAttribute("aria-disabled", "true");
     settling.set(
       id,
@@ -105,8 +104,11 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
     const stop = parseFloat(getComputedStyle(start).top) || 0;
     const from = start.getBoundingClientRect().top;
     const stuck = from < stop - 0.5;
-    const focused = bar.querySelector<HTMLElement>(":focus-visible");
-    // Closing would take the control away that the keyboard is on.
+    // Closing would take the control away that the keyboard is on. A bar that it has opened stays open
+    // for a press of the mouse too.
+    const focused = bar.querySelector<HTMLElement>(
+      bar.hasAttribute("data-held") ? ":focus" : ":focus-visible"
+    );
     const held = closes > 0 && stuck && focused !== null;
     const close = closes > 0 && !held && from <= stop - closes + 0.5;
     const heldHeight = Math.min(open, window.innerHeight * HELD_SHARE);
@@ -134,17 +136,24 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
       bar.animate([{ translate: `0 ${lastStop - stop}px` }, { translate: "0 0" }], SLIDE);
     lastStop = stop;
 
-    const lower = Math.max(stop + height, bar.getBoundingClientRect().bottom);
+    // On the pages that hold the bar in a fixed box it is whole wherever they are scrolled to.
+    const { scrollY } = window;
+    const whole = scrollY > 0 && !stuck ? bar.getBoundingClientRect().bottom : 0;
+    const lower = Math.max(stop + height, Math.min(whole, window.innerHeight * HELD_SHARE));
     root.style.setProperty("--alert-scroll-padding", pixels(lower + SCROLL_GAP));
 
     const now = placesNow();
-    if (changed)
+    const unscrolled = scrollY === lastScroll;
+    lastScroll = scrollY;
+    if (changed || unscrolled)
       for (const [id, place] of now) {
         const before = places.get(id);
         const onScreen = before ? Math.abs(place.screen - before.screen) : Infinity;
         // A scroll that closes the bar moves it on the screen too, which is no change of its rows.
         const moved =
-          rows || !before ? onScreen : Math.min(onScreen, Math.abs(place.bar - before.bar));
+          rows || unscrolled || !before
+            ? onScreen
+            : Math.min(onScreen, Math.abs(place.bar - before.bar));
         if (moved > SAME_PLACE) settle(id);
       }
     places = now;
@@ -164,7 +173,16 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   };
   /** Whether the press that is on its way began too early. It can end long after. */
   let early: boolean | undefined;
-  const begin = (event: PointerEvent) => (early = settles(event));
+  let ended: ReturnType<typeof setTimeout> | undefined;
+  const begin = (event: PointerEvent) => {
+    clearTimeout(ended);
+    early = settles(event);
+  };
+  // A press can end with no click. The click of a tap comes a little after its end.
+  const end = () => {
+    clearTimeout(ended);
+    ended = setTimeout(() => (early = undefined), SETTLE_MS);
+  };
   const guard = (event: MouseEvent) => {
     // The keyboard is on its button already, and a click with no pointer before it is judged now.
     const refused = event.detail > 0 && (early ?? settles(event));
@@ -187,6 +205,8 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   // On its way from one control to the next the focus is nowhere, so the bar waits a frame.
   bar.addEventListener("focusin", next);
   bar.addEventListener("focusout", next);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
   window.addEventListener("scroll", next, { passive: true });
   window.addEventListener("resize", again);
   void document.fonts.ready.then(() => bar.isConnected && again());
@@ -198,6 +218,9 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
       for (const timer of settling.values()) clearTimeout(timer);
       observer.disconnect();
       words.disconnect();
+      clearTimeout(ended);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
       window.removeEventListener("scroll", next);
       window.removeEventListener("resize", again);
       root.style.removeProperty("--alert-bar-height");

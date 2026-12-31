@@ -577,6 +577,7 @@ describe("an alarm on the dashboard", () => {
       await dashboard();
       await expect.element(page.getByText("Very low glucose").first()).toBeVisible();
       await vi.waitFor(() => expect(line()?.dataset.shows).toBe("true"));
+      await vi.waitFor(() => expect(answers()[0]!.ariaDisabled).not.toBe("true"));
       const seam = top(plot());
       const end = top(bar()) + bar().offsetHeight + 160;
       const stops = downAndUp(end).filter((_, i) => i % 2 === 0);

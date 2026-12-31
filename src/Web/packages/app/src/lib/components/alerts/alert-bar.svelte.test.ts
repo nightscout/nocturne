@@ -241,7 +241,7 @@ describe("the alert bar on a desktop", () => {
 });
 
 describe("the page around the alert bar", () => {
-  it("does not move at its end when an alert comes, changes or ends", async () => {
+  it("does not move at its end when an alert changes or the window does", async () => {
     active = [alert("a"), alert("b")];
     await mount({ rest: 1400 });
     await scrollPageTo(root.scrollHeight);
@@ -279,6 +279,48 @@ describe("the page around the alert bar", () => {
       reached.add(`${on.closest<HTMLElement>("[data-alert]")!.dataset.alert} ${on.ariaLabel}`);
     }
     expect(reached.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("scrolls to a control after a bar that is taller than the screen", async () => {
+    await page.viewport(320, 568);
+    root.style.fontSize = "200%";
+    active = ["a", "b", "c"].map((id) => alert(id));
+    await mount();
+    expect(bar().offsetHeight).toBeGreaterThan(568 - 100);
+    (page.getByTestId("before").element() as HTMLElement).focus();
+    await painted();
+    await painted();
+    const { top, bottom } = page.getByTestId("before").element().getBoundingClientRect();
+    expect(bottom).toBeLessThanOrEqual(568);
+    expect(top).toBeGreaterThanOrEqual(below() - 0.5);
+  });
+
+  it("stays open for the mouse when the keyboard has opened it", async () => {
+    await mount();
+    await scrollPageTo(600);
+    (page.getByTestId("before").element() as HTMLElement).focus({ preventScroll: true });
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await vi.waitFor(() => expect(snoozes()).toBe(4));
+    await settled();
+    const at = middle(bar().querySelector('[aria-label="Snooze for 5 minutes"]')!);
+    await mouse("mousePressed", at);
+    await painted();
+    await painted();
+    await mouse("mouseReleased", at);
+    await vi.waitFor(() => expect(calls.snoozed).toHaveLength(1));
+  });
+
+  it("settles rows that something above them has moved", async () => {
+    active = [alert("a"), alert("b")];
+    const { rerender } = await mount();
+    await settled();
+    const at = middle(answer("b"));
+    await rerender({ above: row("a").offsetHeight });
+    await painted();
+    await painted();
+    await press(at);
+    await painted();
+    expect(calls.acknowledged).toEqual([]);
   });
 
   it("slides with the header, and measures where it ends", async () => {
@@ -386,12 +428,13 @@ describe("a press on the alert bar", () => {
     "does not reach the next alert with a second fast tap, below a header that slides: %s",
     async (slides) => {
       active = [alert("a"), alert("b")];
-      await mount({ chrome: 0, slides });
+      const { rerender } = await mount({ chrome: slides ? 56 : 0, slides });
       await scrollPageTo(600);
       await settled();
       const at = middle(answer("a"));
       await press(at);
       await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+      if (slides) await rerender({ chrome: 0 });
       active = [alert("b")];
       flushSync();
       for (let i = 0; i < 3; i++) {
