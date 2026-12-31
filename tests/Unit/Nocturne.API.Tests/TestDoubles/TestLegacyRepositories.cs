@@ -29,7 +29,8 @@ internal static class TestLegacyRepositories
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             bolusCalculations ?? Mock.Of<IBolusCalculationRepository>(),
             profileActivations ?? Mock.Of<IProfileActivationRepository>(),
-            sitePlacements ?? NoSitePlacements());
+            sitePlacements ?? NoSitePlacements(),
+            reader ?? new CategoryReadContext());
 
     private static ISitePlacementRepository NoSitePlacements()
     {

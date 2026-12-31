@@ -128,7 +128,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         var summary = await share.GetFromJsonAsync<JsonNode>("/api/v4/summary");
         ((double)summary!["basal"]!["rate"]!).Should().BeApproximately(Under + Extended, 1e-9, "an extended bolus runs now");
         foreach (var url in byId)
+        {
+            var served = await share.GetFromJsonAsync<JsonNode>(url);
+            (served as JsonArray ?? served!["result"]!.AsArray()).Should().ContainSingle(url);
             ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
+        }
     }
 
     /// <summary>Reads that must have answered for the search to mean anything.</summary>
@@ -157,7 +161,6 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         "/api/v4/Statistics/convert/", "/api/v4/Statistics/estimated-a1c/", "/api/v4/Statistics/gmi/", "/api/v4/tenant-invites/",
         "/api/v4/ui-settings/", "/openapi/", "/scalar/",
     ];
-
 
     /// <summary>
     /// Where <paramref name="node"/> has the profile's name, a scheduled rate under any name, or a rate of the schedule
