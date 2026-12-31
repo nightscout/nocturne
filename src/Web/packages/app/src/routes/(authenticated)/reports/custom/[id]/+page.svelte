@@ -12,6 +12,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { readReport } from "@nocturne/charts/core";
   import { runPeriods } from "#lib/components/reports/custom/run-periods.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
@@ -184,7 +185,7 @@
   });
 
   async function copyLink() {
-    if (await copyToClipboard(page.url.href)) toast.success("Nocturne copied the link.");
+    if (await copyToClipboard(shownAddress().href)) toast.success("Nocturne copied the link.");
     else toast.error("Could not copy the link. Copy it from the address bar.");
   }
 </script>

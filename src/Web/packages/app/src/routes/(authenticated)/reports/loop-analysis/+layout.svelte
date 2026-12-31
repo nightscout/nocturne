@@ -3,8 +3,8 @@
   envelope every page shares, both kept while the pages change below them.
 -->
 <script lang="ts">
-  import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { LoopAnalysisComparison } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { useReportFilters } from "#lib/hooks/report-slots.svelte.js";
@@ -39,7 +39,10 @@
     if (!analysis.current) return;
     await goto(
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- loopAnalysisPath resolves the path
-      loopAnalysisPath(analysis.current, writeLoopAnalysisFilter(next, page.url.searchParams)),
+      loopAnalysisPath(
+        analysis.current,
+        writeLoopAnalysisFilter(next, shownAddress().searchParams)
+      ),
       {
         replace: true,
         reset: false,

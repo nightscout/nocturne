@@ -9,6 +9,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: vi.fn((url: string) => {
     pageState.url = new URL(url) as typeof pageState.url;
+    pageState.shallow = null;
     return Promise.resolve();
   }),
 }));
@@ -41,6 +42,18 @@ describe("packing list page", () => {
     await expect.element(packed("Test strips")).toBeChecked();
     await expect.element(packed("Pen needles")).not.toBeChecked();
     await expect.element(page.getByText("1/2 packed")).toBeVisible();
+  });
+
+  it("does not bring back a parameter that the address no longer shows", async () => {
+    const shown = new URL(pageState.url.href);
+    pageState.url.searchParams.set("coach", "tour");
+    pageState.shallow = { params: null, route: null, url: shown };
+    await render(PackingListPage, {});
+
+    await packed("Test strips").click();
+
+    await expect.element(page.getByText("1/2 packed")).toBeVisible();
+    expect([...pageState.url.searchParams.keys()]).toEqual(["d"]);
   });
 
   it("agrees with the count on any packed flag a link carries", async () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { SEVERITY_STYLES, alertLevel, type AlertLevel } from "#lib/utils/severity-style.js";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -119,7 +120,7 @@
 
   // Navigation functions
   function updateUrl(date: Date) {
-    const url = new URL(page.url.href);
+    const url = new URL(shownAddress().href);
     const today = thisMonth();
     const isCurrentMonth =
       today.getMonth() === date.getMonth() && today.getFullYear() === date.getFullYear();
@@ -321,7 +322,7 @@
     completingDefinition = null;
     completingDefaultDate = null;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- reloads the current page's URL, already resolved
-    goto(page.url.toString(), { refreshAll: true });
+    goto(shownAddress().href, { refreshAll: true });
   }
 </script>
 
