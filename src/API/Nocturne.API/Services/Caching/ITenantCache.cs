@@ -27,7 +27,8 @@ namespace Nocturne.API.Services.Caching;
 /// and is what <see cref="RemoveFamilyAsync(string, CancellationToken)"/> clears. The local tier
 /// sits on <see cref="Microsoft.Extensions.Caching.Memory.IMemoryCache"/>, holds any value
 /// including <c>null</c> and value types, and is never invalidated, so it suits only TTLs short
-/// enough to absorb a write.
+/// enough to absorb a write. What a write must evict from the memory cache goes through
+/// <see cref="MemoryCacheLoads"/> instead.
 /// </para>
 /// <para>
 /// Concurrent misses of one key in either tier run one factory between them (<see cref="CacheFlights"/>).
