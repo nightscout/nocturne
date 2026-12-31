@@ -45,6 +45,16 @@ vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => mocked.settings),
 }));
+// Writes the keys of the tour marks on the element they are for.
+vi.mock("@nocturne/coach", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nocturne/coach")>()),
+  coachmark: (steps: { key: string } | { key: string }[]) => (node: HTMLElement) => {
+    node.dataset.coach = [steps]
+      .flat()
+      .map(({ key }) => key)
+      .join(" ");
+  },
+}));
 vi.mock(
   "#lib/watercolour-deferral.svelte.js",
   () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
@@ -462,6 +472,19 @@ describe("the states of the joined dashboard", () => {
       expect(shows()).toBe(false);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("takes the tour marks of the tile, and leaves the chart its own", async () => {
+    await joined();
+    const marked = (key: string) => [
+      ...document.querySelectorAll<HTMLElement>(`[data-coach~="${key}"]`),
+    ];
+    for (const key of ["quick-tour.current-bg", "share-tour.reading"])
+      expect(marked(key)).toEqual([fieldCell()]);
+    for (const key of ["quick-tour.chart", "share-tour.chart"]) {
+      expect(marked(key)).toHaveLength(1);
+      expect(marked(key)[0]!.contains(plot())).toBe(true);
     }
   });
 
