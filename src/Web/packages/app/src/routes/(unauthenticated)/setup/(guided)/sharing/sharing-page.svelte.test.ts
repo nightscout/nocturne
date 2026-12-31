@@ -119,6 +119,18 @@ beforeEach(() => {
   share = { enabled: false, scopes: [], shareableScopes: SHAREABLE, fullHistory: false };
 });
 
+function failRoles() {
+  state.roles = undefined as never;
+  state.rolesError = new Error("no answer");
+}
+
+function readsRolesOnRetry() {
+  state.refreshRoles.mockImplementationOnce(async () => {
+    state.roles = SEEDED_ROLES;
+    state.rolesError = undefined;
+  });
+}
+
 describe("sharing guided page", () => {
   it("offers a handed-off session a sign-in in place of each way to share", async () => {
     pageState.data.isHandedOffSession = true;
@@ -304,15 +316,15 @@ describe("sharing guided page", () => {
   });
 
   it("offers to read the roles again when that failed", async () => {
-    state.roles = undefined as never;
-    state.rolesError = new Error("no answer");
+    failRoles();
     await render(SharingPage);
     await card("school").click();
 
     await expect.element(flow("school").getByText("Could not load the roles.")).toBeVisible();
-    await flow("school").getByRole("button").click();
+    readsRolesOnRetry();
+    await flow("school").getByRole("button", { name: "Try again" }).click();
 
-    expect(state.refreshRoles).toHaveBeenCalled();
+    await expect.element(flow("school").getByTestId("create-invite-card")).toBeVisible();
   });
 
   it("keeps the invites of a family and a school apart when both are open", async () => {
@@ -474,6 +486,38 @@ describe("sharing guided page", () => {
       expect(handover.getByText("Allow multiple uses").elements()).toHaveLength(0);
       expect(handover.getByText("Only last 24 hours").elements()).toHaveLength(0);
       expect(document.querySelector('[data-testid^="sharing-audience-"]')).toBeNull();
+    });
+
+    it("says that the roles load before it can make the owner invite", async () => {
+      state.roles = undefined as never;
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByRole("status", { name: "Loading" })).toBeVisible();
+      expect(handover.getByTestId("create-invite-card").elements()).toHaveLength(0);
+    });
+
+    it("says that the roles did not load, and makes the owner invite after a retry", async () => {
+      failRoles();
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByText("Could not load the roles.")).toBeVisible();
+      expect(handover.getByTestId("create-invite-card").elements()).toHaveLength(0);
+      readsRolesOnRetry();
+      await handover.getByRole("button", { name: "Try again" }).click();
+
+      await expect.element(handover.getByRole("radio", { name: /Owner/ })).toBeChecked();
+      expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    });
+
+    it("keeps the owner invite when a later read of the roles fails", async () => {
+      state.rolesError = new Error("no answer");
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByTestId("create-invite-card")).toBeVisible();
+      expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
     });
 
     it("creates the invite, shows the link, and waits for them to accept", async () => {
