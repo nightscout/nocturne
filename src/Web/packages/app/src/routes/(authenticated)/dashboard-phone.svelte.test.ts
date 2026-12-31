@@ -649,6 +649,31 @@ describe("an alarm on the dashboard", () => {
     expectReadable(["leading", "value", "unit", "arrow", "word", "age"], bottom);
   });
 
+  it.each([120, 200, 280])(
+    "gives the glucose field its form at once when the keyboard opens it at %i px",
+    async (y) => {
+      await page.viewport(390, 844);
+      alerts.active = [alarm()];
+      await dashboard();
+      await scrollPageTo(y);
+      await userEvent.keyboard("{Shift}");
+      alertBar().querySelector<HTMLElement>("[data-answer] button")!.focus();
+      await vi.waitFor(() => expect(alertBar().hasAttribute("data-held")).toBe(true));
+      await painted();
+      await painted();
+      const shape = () => [
+        root.style.scrollPaddingTop,
+        bar().hasAttribute("data-stuck"),
+        bar().querySelector("[data-part=value]")!.getBoundingClientRect().height,
+      ];
+      const before = shape();
+      window.dispatchEvent(new Event("scroll"));
+      await painted();
+      await painted();
+      expect(shape()).toEqual(before);
+    }
+  );
+
   it("stays below the header of another page, and goes up with it", async () => {
     await page.viewport(390, 844);
     alerts.active = [alarm()];
