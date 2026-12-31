@@ -9,6 +9,7 @@
     getConnectorCapabilities,
     triggerConnectorSync,
   } from "#lib/api/generated/services.generated.remote.js";
+  import { held } from "#lib/api/held-query.js";
   import {
     ConnectionKind,
     ConnectionStatus,
@@ -192,7 +193,9 @@
       : null
   );
   const selectedConnectorCapabilities = $derived(
-    selectedConnectorId ? (getConnectorCapabilities(selectedConnectorId).current ?? null) : null
+    selectedConnectorId
+      ? (held(getConnectorCapabilities(selectedConnectorId)).current ?? null)
+      : null
   );
   const selectedConnectorStatus = $derived.by<ConnectorStatusWithDescription | null>(() => {
     if (!selectedConnectorId) return null;

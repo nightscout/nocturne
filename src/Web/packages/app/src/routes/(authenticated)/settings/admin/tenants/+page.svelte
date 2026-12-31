@@ -34,6 +34,7 @@
     getMyTenants,
     validateSlug,
   } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { held } from "#lib/api/held-query.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
@@ -226,7 +227,7 @@
       return;
     }
 
-    const result = validateSlug({ slug: value });
+    const result = held(validateSlug({ slug: value }));
 
     // loading=true: fetch in progress; !current: result not yet populated
     if (result.loading || !result.current) {

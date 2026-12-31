@@ -30,9 +30,8 @@ export const SUMMARY_DEADLINE_MS = 30_000;
 type Reading = ReadingIdentity | null | undefined;
 
 /**
- * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query and its answer once
- * every object `getSummary()` returned for it is garbage collected, and a call made while its
- * request is open then asks again.
+ * The query {@link keepSummaryFresh} holds while it runs, for the reason `held` in
+ * `#lib/api/held-query.js` gives, also while nothing reads it.
  */
 let heldQuery: ReturnType<typeof getSummary> | undefined;
 

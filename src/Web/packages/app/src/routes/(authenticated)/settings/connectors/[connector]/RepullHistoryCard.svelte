@@ -5,6 +5,7 @@
     getConnectorCapabilities,
     resetConnectorCursor,
   } from "#lib/api/generated/services.generated.remote.js";
+  import { held } from "#lib/api/held-query.js";
   import { SyncDataType } from "@nocturne/api-client";
   import type { SyncResult } from "@nocturne/api-client";
   import {
@@ -43,7 +44,7 @@
   const canRepull = $derived(canRepullHistory(effectivePermissions));
 
   const allDataTypes: SyncDataType[] = Object.values(SyncDataType);
-  const capabilities = $derived(getConnectorCapabilities(connectorId).current ?? null);
+  const capabilities = $derived(held(getConnectorCapabilities(connectorId)).current ?? null);
   const supported = $derived(capabilities?.supportedDataTypes ?? []);
   const dataTypes = $derived<SyncDataType[]>(
     supported.length > 0 ? allDataTypes.filter((type) => supported.includes(type)) : allDataTypes
