@@ -30,6 +30,12 @@ public class V4TreatmentWritesTests
     private readonly HashSet<Guid> _connectors = [];
     private readonly HashSet<Guid> _unsent = [];
 
+    /// <summary>The rows reads serve another copy in place of.</summary>
+    private readonly HashSet<Guid> _hidden = [];
+
+    /// <summary>The rows upstream has a document of their own for.</summary>
+    private readonly HashSet<Guid> _withADocument = [];
+
     private readonly RecentWrites _recent = new(TimeProvider.System);
 
     /// <summary>What another write does while the first document is on its way.</summary>
@@ -89,11 +95,11 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((Treatment dose, string _, CancellationToken _) => dose);
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
-                new TreatmentReadBack([.. rows.Select(row => _servedOtherwise.GetValueOrDefault(Guid.Parse(row.Created.Id!)) ?? ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
+                new TreatmentReadBack([.. rows.Select(row => Guid.Parse(row.Created.Id!)).Select(id => _hidden.Contains(id) ? null : _servedOtherwise.GetValueOrDefault(id) ?? ServedAs(id))], new HashSet<Guid>()));
         _sent.Setup(s => s.GetRowsOnlyTheirDocumentHoldsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid>());
         _sent.Setup(s => s.GetRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Intersect(_withADocument).ToHashSet());
         _sent.Setup(s => s.GetDeletedRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _sent.Setup(s => s.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -459,6 +465,27 @@ public class V4TreatmentWritesTests
             true => [(4d, (double?)null)],
             false => new (double?, double?)[] { (4, 25) },
         });
+    }
+
+    /// <summary>Reads serve another copy of the bolus, and the document of the meal holds it, or never did.</summary>
+    [Theory]
+    [InlineData(true, null, 4d)]
+    [InlineData(false, DataSources.NightscoutConnector, 4d)]
+    [InlineData(false, null, null)]
+    public async Task AnEditOfTheCarbsOfAHiddenBolus_SendsTheMealWhole_WhenItsDocumentHoldsIt(bool sent, string? source, double? insulin)
+    {
+        var carbs = Carbs(source);
+        (_bolus.LegacyId, carbs.LegacyId, _bolus.DataSource) = ("meal", "meal", source);
+        _servedOtherwise[carbs.Id] = LegacyTreatmentTables.AssembleWritten([carbs])[0];
+        _hidden.Add(_bolus.Id);
+        if (sent)
+            _withADocument.Add(_bolus.Id);
+        else
+            _unsent.Add(_bolus.Id);
+
+        await SendAsync(carbs, EditedCarbs(carbs));
+
+        Updates.Should().Equal(("meal", insulin, 25d));
     }
 
     /// <summary>Another app sent the carbs of the pulled meal too, and reads show its row in place of the meal's.</summary>

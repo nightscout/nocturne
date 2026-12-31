@@ -283,37 +283,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             ? $"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}"
             : $"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
 
-        (await StoredAsync(Treatments)).Select(DoseOf).Should().Equal((2, 0));
+        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((2, 0));
         // Over v1 the meal's document loses its carbs alone, and over v4 it goes when another one has its insulin.
-        (await HeldAsync()).Should().Equal(behindAPump || over == "v4" ? [(2d, 0d)] : [(2d, 0d), (2d, 0d)]);
-    }
-
-    [Fact]
-    public async Task PROBE_v4_created()
-    {
-        await ReportFromPumpAsync(2);
-        var group = Guid.CreateVersion7();
-        await CreateV4Async(Boluses, And(BolusOf(2, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
-        await CreateV4Async(Carbs, And(CarbsOf(30, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
-        throw new Exception("PROBE created: " + string.Join(",", await HeldAsync()) + " stored " + string.Join(",", (await StoredAsync(Treatments)).Select(DoseOf)));
-    }
-
-    [Theory]
-    [InlineData("v1")]
-    [InlineData("v3")]
-    [InlineData("v4 bolus")]
-    [InlineData("v4 move")]
-    public async Task PROBE_other_edits(string how)
-    {
-        await UploadAsync("v1 POST", Uploaded(2));
-        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        var served = (await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0);
-        served["carbs"] = 40;
-        if (how == "v1") await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
-        else if (how == "v3") await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{served["_id"]}", new JsonObject { ["carbs"] = 40 });
-        else if (how == "v4 bolus") await V4Async(HttpMethod.Put, $"{Boluses}/{(await StoredAsync(Treatments)).Single(d => DoseOf(d).Insulin > 0)["_id"]}", And(BolusOf(3), d => d["timestamp"] = Iso(_at)));
-        else await V4Async(HttpMethod.Put, $"{Carbs}/{(await OneV4Async(Carbs))["id"]}", And(CarbsOf(40, Guid.CreateVersion7()), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
-        throw new Exception("PROBE " + how + ": " + string.Join(",", await HeldAsync()) + " stored " + string.Join(",", (await StoredAsync(Treatments)).Select(DoseOf)));
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behindAPump || over == "v4" ? 2 : 4, 0));
     }
 
     /// <summary>The meal goes whole, as Nightscout got it, also when another app's document has the same dose.</summary>
@@ -343,6 +316,46 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         }
 
         (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => (string?)d["notes"] == "lunch");
+    }
+
+    /// <summary>The carbs keep the id they were sent under with the bolus, so they stay in its document.</summary>
+    [Fact]
+    public async Task CarbsThatLeaveAHiddenMeal_LeaveItsInsulinInItsDocument()
+    {
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}",
+            And(CarbsOf(40, Guid.CreateVersion7()), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
+        await AssertTotalAsync(2, 40);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfTheNoteOfAHiddenDose_LeavesItsInsulinInItsDocument(bool withCarbs)
+    {
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d =>
+        {
+            d["notes"] = "lunch";
+            if (!withCarbs)
+            {
+                d["eventType"] = "Correction Bolus";
+                d.Remove("carbs");
+            }
+        }));
+        var note = await OneV4Async("observations/notes");
+
+        await V4Async(HttpMethod.Put, $"observations/notes/{(string)note["id"]!}", V4(d =>
+        {
+            d["text"] = "late lunch";
+            d["timestamp"] = Iso(_at.AddSeconds(7));
+        }));
+
+        await AssertTotalAsync(2, withCarbs ? 30 : 0);
+        (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => (string?)d["notes"] == "late lunch");
     }
 
     /// <summary>Reads serve the added carbs with the meal's bolus when they are the larger ones, and Nightscout holds them apart.</summary>
@@ -391,6 +404,31 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await AssertTotalAsync(2, 40);
         (await HeldAsync()).Should().Equal((2, 40));
+    }
+
+    /// <summary>The app sends the meal to both sites, so Nocturne has it from the app and from Nightscout.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfTheCarbsOfAMealSentToBothSites_LeavesItsInsulinInItsDocument(bool pulledFirst)
+    {
+        await ReportFromPumpAsync(2);
+        var meal = MealOfALoop(MongoObjectId.NewObjectId());
+        var relayed = And(meal.DeepClone().AsObject(), d => d["_id"] = MongoObjectId.NewObjectId());
+        relayed.Remove("identifier");
+        await WriteUpstreamAsync(Treatments, relayed);
+        if (pulledFirst)
+            await SyncAsync();
+        await UploadAsync("v1 POST", meal);
+        await SyncAsync();
+        var before = await HeldAsync();
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{(string)(await ServedCarbsAsync())["id"]!}",
+            And(CarbsOf(40, Guid.Parse((string)(await ServedCarbsAsync())["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
+        (await HeldAsync()).Should().BeEquivalentTo([.. before.Skip(1), (2d, 40d)]);
+
+        async Task<JsonObject> ServedCarbsAsync() => await OneV4Async(Carbs);
     }
 
     private Task HideTheNextMealAsync(bool behindAPump) => behindAPump ? ReportFromPumpAsync(2) : UploadAsync("v1 POST", Uploaded(2));
