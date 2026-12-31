@@ -1692,7 +1692,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             },
             standsWithoutCheck: deleted => deleted.Count == 0,
             ct: ct);
-        await BroadcastDeleteAsync(ctx, result, origin, ct);
+        await BroadcastDeleteAsync(result, origin, ct);
         return result;
     }
 
@@ -1793,12 +1793,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             },
             standsWithoutCheck: _ => false,
             ct: ct);
-        await BroadcastDeleteAsync(ctx, result, origin, ct);
+        await BroadcastDeleteAsync(result, origin, ct);
         return result.Count;
     }
 
     private async Task BroadcastDeleteAsync(
-        NocturneDbContext ctx, AuditedSoftDeleteResult<TEntity> result, WriteOrigin origin, CancellationToken ct)
+        AuditedSoftDeleteResult<TEntity> result, WriteOrigin origin, CancellationToken ct)
     {
         if (result.Collapsed)
         {
@@ -1807,8 +1807,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
         else
         {
-            var promoted = await LoadAsync(ctx, result.Promoted, ct);
-            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
+            var promoted = await LoadToAnnounceAsync(result.Promoted);
+            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadToAnnounceAsync(result.Reidentified)];
             await RaiseBroadcastAsync(
                 [], updated, result.Entities.Select(ToDomain).ToList(), origin, ct,
                 promoted: promoted, reannounced: true, deletedCopies: result.Copies);
@@ -2094,22 +2094,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them. The write
-    /// has committed and is still to be announced, so this neither fails nor is cancelled.
+    /// The live records of <paramref name="ids"/>, in a context of their own, which has not tracked them. The write that
+    /// changed them beside its own has committed and is still to be announced, so this neither fails nor is cancelled.
     /// </summary>
-    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves)
+    private protected async Task<IReadOnlyList<TModel>> LoadToAnnounceAsync(IReadOnlyCollection<Guid> ids)
     {
-        if (moves.Separated.Count == 0)
+        if (ids.Count == 0)
             return [];
 
         try
         {
             await using var ctx = await ContextFactory.CreateAsync(CancellationToken.None);
-            return await LoadAsync(ctx, [.. moves.Separated], CancellationToken.None);
+            return await LoadAsync(ctx, ids, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            Logger.LogWarning(ex, "The {Type} rows that left their duplicate group could not be read", typeof(TModel).Name);
+            Logger.LogWarning(ex, "The {Type} rows of the duplicate groups that a write changed could not be read", typeof(TModel).Name);
             return [];
         }
     }
@@ -2445,7 +2445,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     joined: moves.Joined,
                     regrouped: regrouped,
                     outranked: moves.Hidden,
-                    separated: await LoadSeparatedAsync(moves));
+                    separated: await LoadToAnnounceAsync(moves.Separated));
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);
@@ -2709,7 +2709,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             try
             {
-                await row.AnnounceAsync(ctx, origin, CancellationToken.None);
+                await row.AnnounceAsync(origin, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -2801,7 +2801,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return await deleted.Select(e => e.SysUpdatedAt).SingleAsync(ct);
         }
 
-        public override Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct) =>
-            _retired is { } retired ? repository.BroadcastDeleteAsync(ctx, retired, origin, ct) : Task.CompletedTask;
+        public override Task AnnounceAsync(WriteOrigin origin, CancellationToken ct) =>
+            _retired is { } retired ? repository.BroadcastDeleteAsync(retired, origin, ct) : Task.CompletedTask;
     }
 }

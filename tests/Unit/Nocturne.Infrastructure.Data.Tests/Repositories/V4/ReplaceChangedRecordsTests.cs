@@ -1,5 +1,7 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -38,12 +40,13 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly NocturneDbContext _linkerContext;
     private readonly RecordingRecordChanges _changes = new();
+    private readonly Commits _commits = new();
     private readonly BolusRepository _boluses;
     private readonly CarbIntakeRepository _carbs;
 
     public ReplaceChangedRecordsTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant, interceptors: _commits);
         _context = _db.CreateContext();
         _context.TenantId = Tenant;
         _linkerContext = _db.CreateContext();
@@ -509,6 +512,57 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         committed!.Updated.Select(bolus => (bolus.Id, bolus.Insulin)).Should().Equal((stored.Id, 1.5));
         _changes.Failure = null;
         (await ReplaceAsync(changes)).Should().BeEmpty();
+    }
+
+    /// <summary>The API can stop between the commit and the relink, which is the one step that a cancellation ends.</summary>
+    [Fact]
+    public async Task A_change_that_is_cancelled_once_it_has_committed_says_which_rows_it_committed()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        using var stopping = new CancellationTokenSource();
+        _commits.Next = stopping.Cancel;
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.ReplaceChangedAsync(
+            Source, [Change(Bolus(NewKey, 1.5), OldKey)], WriteOrigin.Live, stopping.Token)).Should().ThrowAsync<OperationCanceledException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Should().ContainSingle().Which.Insulin.Should().Be(1.5);
+        _changes.Changes.Should().NotContain(change => change.Updated.Count > 0, "it was cancelled before it was announced");
+    }
+
+    /// <summary>What a connector deleted is known from the announcement alone, and the next sync finds nothing left to delete.</summary>
+    [Fact]
+    public async Task A_delete_that_is_cancelled_once_it_has_committed_is_announced_with_the_copy_that_took_its_place()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await StoreAsync(Bolus("foreign", 6, DataSources.TidepoolConnector));
+        (await ShownAsync()).Should().ContainSingle("the two are one dose");
+        var shown = (await _boluses.GetAsync(Noon.AddHours(-1), Noon.AddHours(1), null, null)).Single();
+        _changes.Clear();
+        using var stopping = new CancellationTokenSource();
+        _commits.Next = stopping.Cancel;
+
+        await FluentActions.Awaiting(() => _boluses.DeleteFromSourceAsync(
+            shown.DataSource!, [shown.LegacyId!], WriteOrigin.Live, stopping.Token)).Should().NotThrowAsync();
+
+        var change = _changes.Changes.Should().ContainSingle(announced => announced.Deleted.Count > 0).Subject;
+        change.Deleted.Should().ContainSingle().Which.Should().BeOfType<Bolus>().Which.Id.Should().Be(shown.Id);
+        change.Updated.Should().ContainSingle().Which.Should().BeOfType<Bolus>().Which.Id.Should().NotBe(shown.Id);
+    }
+
+    /// <summary>Runs <see cref="Next"/> after the next commit, once.</summary>
+    private sealed class Commits : DbTransactionInterceptor
+    {
+        public Action? Next { get; set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            var next = Next;
+            Next = null;
+            next?.Invoke();
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

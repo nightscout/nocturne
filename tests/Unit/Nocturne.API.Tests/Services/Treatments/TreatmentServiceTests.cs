@@ -689,10 +689,7 @@ public class TreatmentServiceTests
     {
         var stored = new Treatment
         {
-            Id = "note",
-            EventType = "Note",
-            Mills = 1_790_000_000_000,
-            Notes = "x",
+            Id = "note", EventType = "Note", Mills = 1_790_000_000_000, Notes = "x",
             AdditionalProperties = new() { ["other"] = "old" },
         };
         var before = JsonSerializer.Serialize(stored);
@@ -1072,7 +1069,8 @@ public class TreatmentServiceTests
         {
             await service.SendChangedByConnectorAsync([bolus]);
             await service.ChangingByConnectorAsync(
-                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]), () => Task.FromResult<BulkWrite<Bolus>>([bolus]));
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]),
+                () => Task.FromResult(new BulkWrite<Bolus>([bolus], 0) { Updated = [bolus] }));
             await service.CreateTreatmentsAsync([new Treatment()]);
         }
 

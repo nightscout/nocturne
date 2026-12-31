@@ -1435,7 +1435,7 @@ internal class TreatmentService : ITreatmentService
             return await change();
 
         var stayed = await _store.GetStayedDocumentsAsync(await rows(), CancellationToken.None);
-        return await CommittedWrite.HandingOnAsync(change, changed => _meals.SendChangedByConnectorAsync(changed, stayed));
+        return await CommittedWrite.HandingOnAsync(change, changed => _meals.SendChangedByConnectorAsync(changed.Updated, stayed));
     }
 
     /// <inheritdoc />

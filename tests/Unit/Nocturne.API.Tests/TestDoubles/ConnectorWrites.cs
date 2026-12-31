@@ -34,7 +34,7 @@ internal static class ConnectorWrites
                 .Returns((Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<BulkWrite<T>>> change) =>
                     CommittedWrite.HandingOnAsync(change, rows =>
                     {
-                        changed?.Invoke(rows);
+                        changed?.Invoke(rows.Updated);
                         return Task.CompletedTask;
                     }));
         }

@@ -120,7 +120,7 @@ public static class CommittedWrite
 
     /// <summary>
     /// Runs <paramref name="write"/> and gives what it wrote to <paramref name="handOn"/>, also when it failed after its
-    /// commit. The failure is then thrown.
+    /// commit. The failure is then thrown, unless <paramref name="handOn"/> throws one of its own.
     /// </summary>
     public static async Task<BulkWrite<TRecord>> HandingOnAsync<TRecord>(
         Func<Task<BulkWrite<TRecord>>> write, Func<BulkWrite<TRecord>, Task> handOn)
