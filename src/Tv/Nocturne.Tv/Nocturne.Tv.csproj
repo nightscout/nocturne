@@ -17,4 +17,12 @@
         <ProjectReference Include="..\Nocturne.Tv.Core\Nocturne.Tv.Core.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- QRCoder brings these for pictures and a payment format that the app does not use. They are newer than the
+             TV's own, which it loads in place of any the app brings, so they stay out of the package. -->
+        <PackageReference Include="System.Drawing.Common" VersionOverride="5.0.3" ExcludeAssets="all" />
+        <PackageReference Include="System.Text.Encoding.CodePages" VersionOverride="5.0.0" ExcludeAssets="all" />
+        <PackageReference Include="System.Runtime.CompilerServices.Unsafe" VersionOverride="5.0.0" ExcludeAssets="all" />
+    </ItemGroup>
+
 </Project>

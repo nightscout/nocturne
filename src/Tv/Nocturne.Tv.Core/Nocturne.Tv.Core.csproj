@@ -22,6 +22,7 @@
         <PackageReference Include="System.Text.Encodings.Web" VersionOverride="4.7.2" />
         <!-- Holds IAsyncDisposable for a project that uses this one on a newer .NET, which gets no copy from SignalR. -->
         <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="1.1.1" />
+        <PackageReference Include="QRCoder" />
     </ItemGroup>
 
     <ItemGroup>

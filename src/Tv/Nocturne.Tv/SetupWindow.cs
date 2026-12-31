@@ -43,7 +43,7 @@ internal sealed class SetupWindow
         if (!_open)
             return;
         var page = _setup.View;
-        var shown = $"{page.Title}\n{page.Text}\n{page.Code}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        var shown = $"{page.Title}\n{page.Text}\n{page.Code}\n{page.Scan}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
         if (shown == _shown)
             return;
         Rebuild(page);
@@ -92,6 +92,9 @@ internal sealed class SetupWindow
             y += 220;
         }
 
+        if (page.Scan is { } scan)
+            _content.Add(Square(scan));
+
         if (page.Field is { } start)
         {
             var frame = Look.Box(160, y, 1100, 100, Look.Row, 20);
@@ -115,6 +118,17 @@ internal sealed class SetupWindow
 
         for (var i = 0; i < page.Rows.Count; i++, y += 104)
             _content.Add(Row(page.Rows[i], y, i == page.Selected));
+    }
+
+    /// <summary>The QR code, right of the rows. Its squares are whole pixels, so that their edges stay sharp.</summary>
+    private static View Square(string text)
+    {
+        var code = QrCode.Of(text);
+        var square = 480 / code.Side;
+        var view = Look.Box(1320, 380, code.Side * square, code.Side * square, Color.White);
+        foreach (var (x, y, width) in code.Bars)
+            view.Add(Look.Box(x * square, y * square, width * square, square, Color.Black));
+        return view;
     }
 
     private static View Row(SetupRow row, int y, bool selected)

@@ -23,3 +23,9 @@ The way `AlertOverlay` draws over what is playing follows Tizen Notifier, https:
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+The QR code comes from QRCoder, https://github.com/Shane32/QRCoder, which has the same license:
+
+> Copyright (c) 2013-2025 Raffael Herrmann
+>
+> Copyright (c) 2024-2025 Shane Krueger

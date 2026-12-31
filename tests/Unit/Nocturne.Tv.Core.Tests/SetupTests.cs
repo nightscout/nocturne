@@ -118,6 +118,7 @@ public class SetupTests : IDisposable
         Choose("No, only hide alerts here");
         RunUntil("Approve this TV");
         _setup.View.Code.Should().Be("ABCD-EFGH");
+        _setup.View.Scan.Should().Be("https://alex.example.test/device");
         _actions.Linked.Should().BeEmpty("nobody approved it yet");
 
         _actions.Approved.SetResult();
@@ -196,6 +197,28 @@ public class SetupTests : IDisposable
 
         _setup.View.Text.Should().StartWith("The person who approved this TV may not see alerts");
         _actions.Linked.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("https://alex.example.test/oauth/device?user_code=ABCD-EFGH", true)]
+    [InlineData("http://192.168.1.5:1612/oauth/device?user_code=ABCD-EFGH", true)]
+    [InlineData("tel:+15550100", false)]
+    [InlineData("/oauth/device", false)]
+    [InlineData("", false)]
+    public void Only_a_web_address_is_shown_to_scan(string address, bool shown) =>
+        new PairingCode("ABCD-EFGH", "", address, DateTimeOffset.UtcNow).ToScan.Should().Be(shown ? address : null);
+
+    [Fact]
+    public void An_address_too_long_to_scan_from_the_screen_is_left_out() =>
+        new PairingCode("ABCD-EFGH", "", "https://alex.example.test/" + new string('a', 300), DateTimeOffset.UtcNow).ToScan.Should().BeNull();
+
+    [Fact]
+    public void A_QR_code_has_a_light_border_and_its_three_corner_marks()
+    {
+        var code = QrCode.Of("https://alex.example.test/oauth/device?user_code=ABCD-EFGH");
+
+        code.Bars.Should().OnlyContain(b => b.X >= 4 && b.Y >= 4 && b.X + b.Width <= code.Side - 4 && b.Y < code.Side - 4);
+        code.Bars.Should().Contain((4, 4, 7)).And.Contain((code.Side - 11, 4, 7)).And.Contain((4, code.Side - 5, 7));
     }
 
     [Fact]

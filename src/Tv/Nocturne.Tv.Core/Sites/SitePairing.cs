@@ -8,9 +8,20 @@ namespace Nocturne.Tv.Core.Sites;
 /// <summary>What the TV shows while someone connects it from their phone or computer.</summary>
 /// <param name="Code">The code to type.</param>
 /// <param name="Address">Where to type it.</param>
-/// <param name="AddressWithCode">The same place with the code filled in, for a QR code.</param>
+/// <param name="AddressWithCode">The same place with the code filled in.</param>
 /// <param name="ExpiresAt">When the code stops working.</param>
-public sealed record PairingCode(string Code, string Address, string AddressWithCode, DateTimeOffset ExpiresAt);
+public sealed record PairingCode(string Code, string Address, string AddressWithCode, DateTimeOffset ExpiresAt)
+{
+    /// <summary>
+    /// What to put in a QR code, or null when it is no web address, or one so long that a phone could not read it
+    /// from the screen.
+    /// </summary>
+    public string? ToScan =>
+        AddressWithCode.Length <= 250 && Uri.TryCreate(AddressWithCode, UriKind.Absolute, out var address)
+        && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp)
+            ? address.AbsoluteUri
+            : null;
+}
 
 /// <summary>How a pairing ended.</summary>
 public enum PairingOutcome
