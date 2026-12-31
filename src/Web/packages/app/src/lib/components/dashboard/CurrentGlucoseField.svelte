@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte";
+  import { onDestroy, type ComponentProps } from "svelte";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
@@ -41,9 +41,11 @@
   );
   const tone = $derived(text.tone);
   const mills = $derived(glucose.mills);
+  const owner = {};
   $effect.pre(() => {
-    join?.show({ tone, mills });
+    join?.show({ tone, mills }, owner);
   });
+  onDestroy(() => join?.leave(owner));
 
   const announcement = $derived(
     glucoseReadingText(

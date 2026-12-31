@@ -138,13 +138,15 @@ function watchTip(): { changes: string[]; stop: () => void } {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
 
 describe.each([
-  { device: "phone", width: 390, height: 844 },
-  { device: "desktop", width: 1280, height: 900 },
-])("dashboard quick tour on a new site with no CGM readings ($device)", ({ width, height }) => {
+  { device: "phone", width: 390, height: 844, first: "current-bg", title: "Your glucose, live" },
+  { device: "desktop", width: 1280, height: 900, first: "widgets", title: "Customisable widgets" },
+])("dashboard quick tour on a new site with no CGM readings ($device)", (options) => {
+  const { width, height, first, title } = options;
+
   beforeEach(async () => {
     releaseWatercolour();
     // The default top grid. The Current glucose widget in it carries the reading's mark once its
-    // chunk has loaded; until then the reading has no step on the page.
+    // chunk has loaded; until then a wide page has no step for the reading.
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta]);
     await page.viewport(width, height);
   });
@@ -156,7 +158,7 @@ describe.each([
     });
 
     // The first-reading check is still loading: the chart is up, but the tour starts elsewhere.
-    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: title })).toBeVisible();
 
     // The realtime store's starting read lands with nothing in it: the site has no readings yet.
     await screen.rerender({ currentReadingLoaded: true });
@@ -165,9 +167,8 @@ describe.each([
     tip.stop();
 
     // A tip the reader has not acted on stays up: it is neither withdrawn nor swapped for another.
-    expect(tip.changes.slice(tip.changes.indexOf("tip on screen (quick-tour.widgets)"))).toEqual([
-      "tip on screen (quick-tour.widgets)",
-    ]);
+    const shown = `tip on screen (quick-tour.${first})`;
+    expect(tip.changes.slice(tip.changes.indexOf(shown))).toEqual([shown]);
     expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
   });
 
@@ -180,7 +181,7 @@ describe.each([
       },
     });
 
-    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: title })).toBeVisible();
     await settle();
     tip.stop();
 
@@ -192,6 +193,10 @@ describe.each([
       props: { data: pageData, currentReadingLoaded: true },
     });
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: title })).toBeVisible();
+    if (first !== "widgets") {
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+    }
     await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await settle();

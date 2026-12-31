@@ -76,8 +76,12 @@ describe("the document of a dashboard with Current glucose last", () => {
     expect(box).not.toContain("style=");
   });
 
-  it("holds the tile for a phone, and for any other order", async () => {
-    expect(await served(false, last)).toEqual({ field: false, tile: true });
+  it("holds the field alone for a phone, whatever the order", async () => {
+    for (const widgets of [last, [WidgetId.BgDelta, WidgetId.TirChart], [WidgetId.Tdd]])
+      expect(await served(false, widgets)).toEqual({ field: true, tile: false });
+  });
+
+  it("holds the tile for a wide window in any other order", async () => {
     expect(await served(true, [...last].reverse())).toEqual({ field: false, tile: true });
   });
 });

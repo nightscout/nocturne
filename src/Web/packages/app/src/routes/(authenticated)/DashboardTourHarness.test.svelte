@@ -25,6 +25,7 @@
   } = $props();
 
   const realtimeStore = createTestRealtimeStore();
+  realtimeStore.readsLiveData = () => data.canViewRealtimeData;
   $effect.pre(() => {
     realtimeStore.currentReadingLoaded = currentReadingLoaded;
     realtimeStore.entries = readings;
