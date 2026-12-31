@@ -92,13 +92,14 @@ internal sealed class PushServiceSender : IAppPushSender
                     Token = push.Token,
                     LifetimeSeconds = (int)push.Lifetime.TotalSeconds,
                     CollapseId = push.CollapseId,
+                    LiveActivity = push.LiveActivity,
                 }),
             };
             request.Headers.Authorization = _key;
             using var response = await client.SendAsync(request, bound.Token);
             var body = await response.Content.ReadAsByteArrayAsync(bound.Token);
             return response.StatusCode == HttpStatusCode.OK
-                ? Read(Parse<PushAnswer>(body), push.Environment)
+                ? Read(Parse<PushAnswer>(body), push)
                 : Read(response, Parse<PushRefusal>(body));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
@@ -112,20 +113,24 @@ internal sealed class PushServiceSender : IAppPushSender
         }
     }
 
-    private AppPushResult Read(PushAnswer? answer, string environment)
+    private AppPushResult Read(PushAnswer? answer, AppPush push)
     {
+        var environment = push.Environment;
         var detail = $"Apple: {answer?.Status} {Word(answer?.Reason)}";
         return answer switch
         {
             { Outcome: PushOutcomes.Accepted } => new(AppPushOutcome.Sent),
             { Outcome: PushOutcomes.Refused, Reason: "Unregistered" or "BadDeviceToken" } =>
                 new(AppPushOutcome.DeadToken, Since(answer.TokenInvalidSinceMills), detail),
+            // The token of an activity ends with it.
+            { Outcome: PushOutcomes.Refused, Reason: "ExpiredToken" } when push.LiveActivity is { Event: LiveActivityEvents.Update } =>
+                new(AppPushOutcome.DeadToken, Since(answer.TokenInvalidSinceMills), detail),
             // A 403 is about the key of the service, and the 5xx and this 429 are about Apple. Every other refusal is
             // about this push, also the 429 for too many pushes to one phone.
             { Outcome: PushOutcomes.Refused, Status: 403 or >= 500 }
                 or { Outcome: PushOutcomes.Refused, Reason: "TooManyProviderTokenUpdates" } =>
-                Fault(detail, Seconds(answer.RetryAfterSeconds), environment),
-            { Outcome: PushOutcomes.Refused } => new(AppPushOutcome.Failed, Detail: detail),
+                Fault(detail, Seconds(answer.RetryAfterSeconds), environment) with { Outcome = AppPushOutcome.Refused },
+            { Outcome: PushOutcomes.Refused } => new(AppPushOutcome.Refused, Detail: detail),
             { Outcome: PushOutcomes.NoAnswer } => Fault("Apple: no answer", environment: environment),
             _ => Fault("an answer that is not one of a push service"),
         };
@@ -144,7 +149,7 @@ internal sealed class PushServiceSender : IAppPushSender
                 Hold(wait);
                 return new(AppPushOutcome.TooMany, Detail: detail);
             case PushRefusals.InvalidRequest or PushRefusals.UnknownKind or PushRefusals.UnknownApp or PushRefusals.TooLarge:
-                return new(AppPushOutcome.Failed, Detail: detail);
+                return new(AppPushOutcome.Refused, Detail: detail);
             default:
                 return Fault(detail, wait);
         }

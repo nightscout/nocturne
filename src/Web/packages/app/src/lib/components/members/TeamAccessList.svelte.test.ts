@@ -33,8 +33,6 @@ function props(teams: TenantTeamAccess[], linkedTeamId: string | null) {
     canStop: true,
     canDecide: false,
     roles: [],
-    rolesFailed: false,
-    onRetryRoles: () => {},
     limitForced: false,
     linkedTeamId,
     onStop: () => {},

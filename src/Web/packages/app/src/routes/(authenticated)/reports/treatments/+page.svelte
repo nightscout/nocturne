@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { Debounced } from "runed";
 
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import {
     TreatmentsDataTable,
     TreatmentEditDialog,
@@ -30,6 +31,8 @@
     entryCategoryName,
   } from "#lib/constants/entry-category-labels.svelte.js";
 
+  import { canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -97,13 +100,19 @@
       temporaryTargets: reportsResource.current?.temporaryTargets,
     })
   );
+  const withheld = $derived(reportsResource.current?.withheld ?? []);
   const dateInfo = $derived(reportsResource.date);
+
+  const writableKinds = $derived(
+    Object.values(ENTRY_CATEGORIES).filter((category) => canWriteEntryKind(category.id))
+  );
+  const canWrite = $derived(writableKinds.length > 0);
 
   const counts = $derived(countLogRecords(allRows));
 
   // State
-  const initialCategory = page.url.searchParams.get("category");
-  const initialSearch = page.url.searchParams.get("search");
+  const initialCategory = shownAddress().searchParams.get("category");
+  const initialSearch = shownAddress().searchParams.get("search");
 
   let activeCategory = $state<LogCategoryFilter>(
     isLogCategoryFilter(initialCategory) ? initialCategory : "all"
@@ -163,7 +172,7 @@
   let restoredFromUrl = false;
   $effect(() => {
     if (restoredFromUrl || !reportsResource.current) return;
-    const token = page.url.searchParams.get(EDIT_PARAM);
+    const token = shownAddress().searchParams.get(EDIT_PARAM);
     if (!token) {
       restoredFromUrl = true;
       return;
@@ -178,7 +187,7 @@
       editDialogOpen = true;
     } else {
       // Stale / out-of-range link: drop the param so the URL isn't misleading.
-      const url = new URL(page.url.href);
+      const url = new URL(shownAddress().href);
       url.searchParams.delete(EDIT_PARAM);
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
       replaceState(url, page.state);
@@ -206,40 +215,43 @@
 
   // Handlers
   // Filters are reflected in the URL via SvelteKit shallow routing, so a filtered
-  // log can be refreshed and shared and `page.url` stays authoritative (the edit
-  // dialog reads it to keep its `?edit=` param in sync).
-  function setFilterParam(name: string, value: string) {
-    const url = new URL(page.url.href);
-    if (value) url.searchParams.set(name, value);
-    else url.searchParams.delete(name);
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
+  // log can be refreshed and shared.
+  function setFilterParams(params: Record<string, string>) {
+    const url = new URL(shownAddress().href);
+    for (const [name, value] of Object.entries(params)) {
+      if (value) url.searchParams.set(name, value);
+      else url.searchParams.delete(name);
+    }
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with its filters changed, already resolved
     replaceState(url, page.state);
   }
 
   function setCategory(category: LogCategoryFilter) {
     activeCategory = category;
-    setFilterParam("category", category === "all" ? "" : category);
+    setFilterParams({ category: category === "all" ? "" : category });
   }
 
   function setSearch(value: string) {
     searchQuery = value;
-    setFilterParam("search", value.trim());
+    setFilterParams({ search: value.trim() });
   }
 
   const VIEW_PARAM = "view";
   const DELETED_VIEW = "deleted";
   let showDeleted = $state(
-    page.url.searchParams.get(VIEW_PARAM) === DELETED_VIEW && restorableKinds().length > 0
+    shownAddress().searchParams.get(VIEW_PARAM) === DELETED_VIEW && restorableKinds().length > 0
   );
 
   function setShowDeleted(show: boolean) {
     showDeleted = show;
-    setFilterParam(VIEW_PARAM, show ? DELETED_VIEW : "");
+    setFilterParams({ [VIEW_PARAM]: show ? DELETED_VIEW : "" });
   }
 
   function clearFilters() {
-    setSearch("");
-    setCategory("all");
+    searchQuery = "";
+    activeCategory = "all";
+    // One write: a second one would start from the address before the first.
+    setFilterParams({ search: "", category: "" });
   }
 
   type DeletedRow = LoggedRecord & Pick<LogRecord, "kind">;
@@ -422,9 +434,18 @@
       />
     {/if}
 
+    {#if withheld.length > 0}
+      <NotAvailable parts={withheld.map(entryCategoryName)} class="py-0" />
+    {/if}
+
     <!-- Category Tabs — view toggle, print chaff -->
     <div class="print:hidden">
-      <TreatmentCategoryTabs {activeCategory} categoryCounts={counts} onChange={setCategory} />
+      <TreatmentCategoryTabs
+        {activeCategory}
+        categoryCounts={counts}
+        {withheld}
+        onChange={setCategory}
+      />
     </div>
 
     <!-- Filters Panel — search + add controls, print chaff -->
@@ -459,25 +480,27 @@
                 Deleted records
               </Button>
             {/if}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props }: { props: Record<string, unknown> })}
-                  <Button {...props} size="sm">
-                    <Plus class="mr-1 h-4 w-4" />
-                    Add treatment
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end">
-                {#each Object.values(ENTRY_CATEGORIES) as cat (cat.id)}
-                  {@const Icon = addKindIcons[cat.id]}
-                  <DropdownMenu.Item onclick={() => handleAddTreatment(cat.id)}>
-                    <Icon class="mr-2 h-4 w-4 {cat.colorClass}" />
-                    {entryCategoryName(cat.id)}
-                  </DropdownMenu.Item>
-                {/each}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+            {#if canWrite}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger>
+                  {#snippet child({ props }: { props: Record<string, unknown> })}
+                    <Button {...props} size="sm">
+                      <Plus class="mr-1 h-4 w-4" />
+                      Add treatment
+                    </Button>
+                  {/snippet}
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end">
+                  {#each writableKinds as cat (cat.id)}
+                    {@const Icon = addKindIcons[cat.id]}
+                    <DropdownMenu.Item onclick={() => handleAddTreatment(cat.id)}>
+                      <Icon class="mr-2 h-4 w-4 {cat.colorClass}" />
+                      {entryCategoryName(cat.id)}
+                    </DropdownMenu.Item>
+                  {/each}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
           </div>
         </div>
 
@@ -512,9 +535,10 @@
         <div class="w-full overflow-x-auto print:overflow-visible">
           <TreatmentsDataTable
             rows={filteredRows}
-            onDelete={confirmDelete}
-            onBulkDelete={confirmBulkDelete}
-            onRowClick={handleRowClick}
+            withheld={activeCategory !== "all" && withheld.includes(activeCategory)}
+            onDelete={canWrite ? confirmDelete : undefined}
+            onBulkDelete={canWrite ? confirmBulkDelete : undefined}
+            onRowClick={canWrite ? handleRowClick : undefined}
           />
         </div>
       </Card.Content>

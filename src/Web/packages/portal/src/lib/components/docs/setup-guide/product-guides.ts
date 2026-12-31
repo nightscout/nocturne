@@ -19,9 +19,13 @@ const GROUP_OF: Readonly<Record<Role, GuideGroup>> = {
 /** The quick start sends a person to the setup of the app, and explains no product. */
 const GENERAL = "/docs/getting-started";
 
-/** The page that these link to helps with a step, but does not explain the product. */
+/**
+ * The page that these link to helps with a step, but does not explain the product, or is the guide
+ * of another product.
+ */
 export const WITHOUT_A_GUIDE: readonly ProductId[] = [
   "myfitnesspal",
+  "school-account",
   "phone-browser",
   "sugarmate",
   "sugarpixel",

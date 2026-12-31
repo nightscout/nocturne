@@ -18,5 +18,5 @@ internal abstract class RecordRetirement : IRecordRetirement
     public abstract Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct);
 
     /// <summary>Announces the delete and the copies it promoted, as any other delete of the row's repository.</summary>
-    public abstract Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct);
+    public abstract Task AnnounceAsync(WriteOrigin origin, CancellationToken ct);
 }

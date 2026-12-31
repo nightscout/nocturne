@@ -1,4 +1,4 @@
-import type { Chapter, ChapterId, Plan, PlanStep } from "./plan.js";
+import { setUpBy, type Chapter, type ChapterId, type Plan, type PlanStep } from "./plan.js";
 import { product as productOf, type ProductId } from "./products.js";
 
 /** Nothing waits for it, and the guide never offers it as the next part. */
@@ -68,7 +68,7 @@ export function connections(
   const allDone = (steps: PlanStep[]) =>
     steps.length > 0 && steps.every((step) => isDone(step, done));
   const about = (chapters: readonly Chapter[], product: ProductId) =>
-    chapters.flatMap(({ steps }) => steps).filter((step) => step.product === product);
+    chapters.flatMap(({ steps }) => steps).filter((step) => setUpBy(step).includes(product));
 
   const first = firstSource(plan);
   const reading = chapterOf(plan, "first-reading");
@@ -77,7 +77,7 @@ export function connections(
   const prepared = plan.chapters.filter(({ id }) => id === "get-ready");
   const making = plan.chapters.filter(({ id }) => !AROUND.includes(id));
 
-  const products = plan.chapters.flatMap(({ steps }) => steps.flatMap((s) => s.product ?? []));
+  const products = plan.chapters.flatMap(({ steps }) => steps.flatMap(setUpBy));
   for (const product of products) {
     if (allDone(about(prepared, product))) ready.add(product);
     if (product === first || !allDone(about(making, product))) continue;

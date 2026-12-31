@@ -359,7 +359,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting alarm: {Title}", alarm.Title);
-            _overlayAlarms.Raised(_tenantAccessor.TenantId);
+            _overlayAlarms.Raised(_tenantAccessor.TenantId, alarm);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(HubEvent.Alarm, new[] { alarm });
@@ -370,7 +370,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting urgent alarm: {Title}", urgentAlarm.Title);
-            _overlayAlarms.Raised(_tenantAccessor.TenantId);
+            _overlayAlarms.Raised(_tenantAccessor.TenantId, urgentAlarm);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(HubEvent.UrgentAlarm, new[] { urgentAlarm });
@@ -381,7 +381,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting clear alarm: {Title}", clearAlarm.Title);
-            _overlayAlarms.Cleared(_tenantAccessor.TenantId);
+            _overlayAlarms.Cleared(_tenantAccessor.TenantId, clearAlarm);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendEventAsync(reach == AlarmClearReach.Every ? HubEvent.ClearAlarm : HubEvent.OverlayClearAlarm, new[] { clearAlarm });

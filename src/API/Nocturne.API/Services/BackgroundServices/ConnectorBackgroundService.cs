@@ -434,39 +434,80 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// </summary>
     internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>How many tenants' listeners connect at once.</summary>
-    private const int ConcurrentConnects = 8;
+    /// <summary>How many tenants' listeners one connector starts and stops at once.</summary>
+    internal const int ConcurrentListeners = 8;
 
     /// <summary>
-    /// Runs <paramref name="start"/> for each tenant, several at once: in sequence, a pass would take the
-    /// sum of the <see cref="ConnectTimeout"/> of every source that does not answer. A failure of one
-    /// tenant is logged and does not reach the others.
+    /// Stops the listeners of the tenants that are not in <paramref name="active"/> and runs
+    /// <paramref name="start"/> for each that is, on the terms of <see cref="ForEachListenerAsync"/>. The stops
+    /// are queued ahead of the starts and share the limit with them. A failure of one tenant is logged and does not
+    /// reach the others.
     /// </summary>
-    protected Task StartListenersAsync(
-        IReadOnlyList<ActiveTenant> tenants,
+    protected Task SuperviseListenersAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        IReadOnlyList<ActiveTenant> active,
         Func<ActiveTenant, CancellationToken, Task> start,
-        CancellationToken cancellationToken) =>
+        Func<TClient, Task> disposeAsync,
+        CancellationToken cancellationToken)
+    {
+        var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
+        var stops = clients
+            .Where(listener => !activeIds.Contains(listener.Key))
+            .Select<KeyValuePair<Guid, TClient>, Func<CancellationToken, Task>>(
+                listener => _ => StopInactiveAsync(listener.Key, listener.Value));
+        var starts = active.Select<ActiveTenant, Func<CancellationToken, Task>>(
+            tenant => ct => StartOrLogAsync(tenant, ct));
+
+        return ForEachListenerAsync([.. stops, .. starts], (work, ct) => work(ct), cancellationToken);
+
+        Task StopInactiveAsync(Guid tenantId, TClient client)
+        {
+            Logger.LogInformation(
+                "Stopping the {ConnectorName} real-time listener for tenant {TenantId}, which is not active",
+                ConnectorName, tenantId);
+            return RemoveListenerAsync(clients, tenantId, client, disposeAsync);
+        }
+
+        async Task StartOrLogAsync(ActiveTenant tenant, CancellationToken ct)
+        {
+            try
+            {
+                await start(tenant, ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                Logger.LogWarning(
+                    ex,
+                    "Unexpected error starting real-time listener for tenant {TenantSlug}",
+                    tenant.Slug);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stops every listener in <paramref name="clients"/>, on the terms of <see cref="ForEachListenerAsync"/>.
+    /// </summary>
+    protected Task StopListenersAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients, Func<TClient, Task> disposeAsync) =>
+        ForEachListenerAsync(
+            [.. clients],
+            (listener, _) => RemoveListenerAsync(clients, listener.Key, listener.Value, disposeAsync),
+            CancellationToken.None);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> for each of <paramref name="items"/>, <see cref="ConcurrentListeners"/> at once:
+    /// in sequence, it would take the sum of the <see cref="ConnectTimeout"/> of every source that does not answer.
+    /// </summary>
+    private static Task ForEachListenerAsync<T>(
+        IReadOnlyList<T> items, Func<T, CancellationToken, Task> work, CancellationToken cancellationToken) =>
         Parallel.ForEachAsync(
-            tenants,
+            items,
             new ParallelOptions
             {
-                MaxDegreeOfParallelism = ConcurrentConnects,
+                MaxDegreeOfParallelism = ConcurrentListeners,
                 CancellationToken = cancellationToken
             },
-            async (tenant, ct) =>
-            {
-                try
-                {
-                    await start(tenant, ct);
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-                {
-                    Logger.LogWarning(
-                        ex,
-                        "Unexpected error starting real-time listener for tenant {TenantSlug}",
-                        tenant.Slug);
-                }
-            });
+            async (item, ct) => await work(item, ct));
 
     /// <summary>
     /// Reports whether a real-time listener must be started for a tenant, evicting and disposing a
@@ -531,25 +572,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             ConnectorName, tenantSlug);
         await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
         return false;
-    }
-
-    /// <summary>Stops the listeners of the tenants that are not in <paramref name="active"/>.</summary>
-    protected async Task StopInactiveListenersAsync<TClient>(
-        ConcurrentDictionary<Guid, TClient> clients,
-        IReadOnlyList<ActiveTenant> active,
-        Func<TClient, Task> disposeAsync)
-    {
-        var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
-        foreach (var (tenantId, client) in clients)
-        {
-            if (activeIds.Contains(tenantId))
-                continue;
-
-            Logger.LogInformation(
-                "Stopping the {ConnectorName} real-time listener for tenant {TenantId}, which is not active",
-                ConnectorName, tenantId);
-            await RemoveListenerAsync(clients, tenantId, client, disposeAsync);
-        }
     }
 
     private async Task RemoveListenerAsync<TClient>(

@@ -13,6 +13,7 @@ interface Device {
   stored?: string | null;
   storageBlocked?: boolean;
   saveData?: boolean;
+  lowScreen?: boolean;
   /** How long ago the server rendered the reading in the page; no reading when absent. */
   readingAgeMs?: number;
   /** What the tab holds of a setup guide plan, and the fragment of the address. */
@@ -48,7 +49,11 @@ function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
       : null;
   const listeners = new Map<string, () => void>();
   const addEventListener = (event: string, listener: () => void) => listeners.set(event, listener);
+  const matchMedia = (query: string) => ({
+    matches: query === "(max-height: 479.98px)" && device.lowScreen === true,
+  });
   runInNewContext(inline, {
+    matchMedia,
     document: { documentElement: root, querySelector, addEventListener },
     addEventListener,
     setInterval,
@@ -117,6 +122,11 @@ describe("app.html's script", () => {
     expect(run({ saveData: true }).saveData).toBe("");
     expect(run({ saveData: false }).saveData).toBeUndefined();
     expect(run().saveData).toBeUndefined();
+  });
+
+  it("marks a low screen, and no other", () => {
+    expect(run({ lowScreen: true }).lowScreen).toBe("");
+    expect(run().lowScreen).toBeUndefined();
   });
 
   it.each([
@@ -195,4 +205,9 @@ describe("a setup guide plan", () => {
   ])("holds nothing back with %s", (_, device) => {
     expect(run(device).planHeld).toBeUndefined();
   });
+});
+
+it("leaves the browser to keep the page off the notch of a phone", () => {
+  expect(appHtml).toContain('<meta name="viewport"');
+  expect(appHtml).not.toContain("viewport-fit");
 });

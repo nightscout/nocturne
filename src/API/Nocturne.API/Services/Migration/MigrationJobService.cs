@@ -61,7 +61,15 @@ public interface IMigrationJobService
 
     /// <exception cref="KeyNotFoundException">Thrown when the migration job is not found for the given tenant.</exception>
     Task CancelAsync(Guid tenantId, Guid jobId);
-    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId);
+    /// <summary>Lists the calling tenant's migration jobs, newest first.</summary>
+    /// <param name="tenantId">The tenant whose jobs are listed.</param>
+    /// <param name="savedNightscoutUrl">
+    /// The address the tenant's Nightscout connector has now, for <see cref="MigrationJobInfo.IsFromSavedNightscout"/>.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default);
+
     Task<TestMigrationConnectionResult> TestConnectionAsync(
         TestMigrationConnectionRequest request,
         CancellationToken ct = default
@@ -328,16 +336,31 @@ public class MigrationJobService : IMigrationJobService
             _logger.LogInformation("Cancel requested for migration job {JobId} which is no longer running", jobId);
     }
 
-    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId)
+    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync();
+        await using var db = await _contexts.CreateAsync(ct);
 
         var runs = await db.MigrationRuns.AsNoTracking()
             .Where(r => r.TenantId == tenantId)
             .OrderByDescending(r => r.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(ct);
+        var infos = runs.Select(MigrationJob.InfoFromRecord).ToList();
+        if (string.IsNullOrEmpty(savedNightscoutUrl))
+            return infos;
 
-        return runs.Select(MigrationJob.InfoFromRecord).ToList();
+        var saved = MigrationJob.ApiSourceIdentifier(
+            savedNightscoutUrl, MigrationJob.ResolveInstanceKey(_serviceProvider.GetService<IConfiguration>()));
+        var savedSources = await db.MigrationSources
+            .Where(s => s.TenantId == tenantId && s.SourceIdentifier == saved)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        return
+        [
+            .. runs.Zip(infos, (run, info) => info.Mode == MigrationMode.Api
+                ? info with { IsFromSavedNightscout = savedSources.Contains(run.SourceId) }
+                : info),
+        ];
     }
 
     private async Task<MigrationRunEntity?> FindRunAsync(Guid tenantId, Guid jobId)
@@ -1443,6 +1466,7 @@ internal class MigrationJob
             HasFailures = HasFailures(state, outcomes),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
             FailureCause = RunFailureCause(state, run.ErrorMessage),
+            DocumentsMigrated = outcomes.Sum(c => c.DocumentsMigrated),
             DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }

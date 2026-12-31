@@ -6,6 +6,7 @@ import SocketIOServer from "./socketio-server.js";
 import MessageTranslator from "./message-translator.js";
 import { signHandshakeTicket, signOverviewTicket } from "./handshake-ticket.js";
 import { connectClient, socketEvent } from "../test-stubs/socket-events.js";
+import type { OverlayAlarms } from "../types.js";
 
 const SECRET = "test-instance-key-0123456789";
 const TENANT_ID = "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b";
@@ -239,87 +240,423 @@ describe("a tenant's relay that is lost and comes back", () => {
     expect(client.id).toBe(id);
   });
 
-  describe("whose alarm was cleared meanwhile", () => {
-    /** The all-clears a page hears; `probe` waits until everything sent before it arrived. */
-    async function listen() {
-      const heard: string[] = [];
-      const { client } = await kinds.browser("rhys", (opened) => {
-        for (const event of ["clear_alarm", "alarm", "urgent_alarm"])
-          opened.on(event, () => heard.push(event));
-      });
-      const probe = async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const last = socketEvent(client, "create");
-        relay.handleStorageCreate({ colName: "treatments", doc: { _id: "probe", insulin: 9 } });
-        await last;
-      };
-      return { client, heard, probe };
+  describe("and the v2 alarms of its web app and alarm clients", () => {
+    /** The API's side: what sounds, and whether the last thing it sent the overlay is an all-clear. */
+    let api: OverlayAlarms;
+    let raises: number;
+
+    beforeEach(() => {
+      api = { cleared: false, sounding: [] };
+      raises = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ tenantRelay: true, historyClamped: false }),
+        }))
+      );
+      server.overlayAlarms = async (slug) => (slug === "rhys" ? structuredClone(api) : null);
+    });
+
+    /** Raises an alarm at the API; it reaches the bridge only when `relayed`. */
+    function raise(title: string, relayed: boolean, level = 2) {
+      const event = level === 2 ? "urgent_alarm" : "alarm";
+      const alarm = { level, title, raiseId: `raise-${++raises}` };
+      api = { cleared: false, sounding: [...api.sounding, { event, alarm }] };
+      if (relayed) relay.handleAlarm(event, alarm);
     }
 
-    it("tells a page that connects, and that page alone", async () => {
-      relay.handleRelayState(true);
-      const first = await listen();
-      server.overlayAlarmCleared = async (slug) => slug === "rhys";
+    /** Ends every alarm at the API by an all-clear. */
+    function clear(relayed: boolean) {
+      api = { cleared: true, sounding: [] };
+      if (relayed) relay.handleClearAlarm({ clear: true });
+    }
 
-      const second = await listen();
+    type Kind = "browser" | "alarm";
 
-      await vi.waitFor(() => expect(second.heard).toEqual(["clear_alarm"]));
-      await first.probe();
-      expect(first.heard).toEqual([]);
-    });
-
-    it.each(["the first relay", "the relay's return"])("tells every page at %s", async (when) => {
-      if (when !== "the first relay") {
-        relay.handleRelayState(true);
-        relay.handleRelayState(false);
+    /** What a client hears; `probe` waits until everything sent before it arrived. */
+    async function listen(kind: Kind) {
+      const heard: string[] = [];
+      const listenTo = (client: ClientSocket) => {
+        client.on("clear_alarm", () => heard.push("clear"));
+        for (const event of ["alarm", "urgent_alarm"])
+          client.on(event, (alarm: Record<string, unknown>) => {
+            expect(alarm).not.toHaveProperty("raiseId");
+            heard.push(String(alarm.title));
+          });
+      };
+      let client: ClientSocket;
+      if (kind === "browser") ({ client } = await kinds.browser("rhys", listenTo));
+      else {
+        client = open("/alarm", "rhys");
+        listenTo(client);
+        await socketEvent(client, "connect");
+        await client.emitWithAck("subscribe", { accessToken: "aaps-token" });
       }
-      const { heard } = await listen();
-      server.overlayAlarmCleared = async () => true;
+      const probe = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const last = socketEvent(client, "announcement");
+        relay.handleAnnouncement({ title: "probe", message: "probe" });
+        await last;
+      };
+      return { heard, probe };
+    }
 
-      relay.handleRelayState(true);
+    /** Clients of both kinds that connected after the bridge had asked what sounds. */
+    async function connected() {
+      await relay.handleAlarmRelay();
+      return Promise.all([listen("browser"), listen("alarm")]);
+    }
 
-      await vi.waitFor(() => expect(heard).toEqual(["clear_alarm"]));
-    });
-
-    it("tells nobody while the API says it sounds, does not know, or cannot be asked", async () => {
-      relay.handleRelayState(true);
-      const { heard, probe } = await listen();
-
-      for (const answer of [async () => false, async () => Promise.reject(new Error("gone"))]) {
-        server.overlayAlarmCleared = answer;
-        relay.handleRelayState(false);
-        relay.handleRelayState(true);
+    async function hear(clients: Awaited<ReturnType<typeof connected>>, expected: string[]) {
+      for (const { heard, probe } of clients) {
         await probe();
+        expect(heard).toEqual(expected);
       }
+    }
 
-      expect(heard).toEqual([]);
+    it("sends one raised in the gap when it is over, once", async () => {
+      const clients = await connected();
+
+      raise("in the gap", false);
+      relay.handleAlarmRelay();
+      await hear(clients, ["in the gap"]);
+      relay.handleAlarmRelay();
+
+      await hear(clients, ["in the gap"]);
+    });
+
+    it("sends neither the one heard just before the gap nor the one heard just after it twice", async () => {
+      const clients = await connected();
+
+      raise("before", true);
+      raise("first in the gap", false);
+      raise("last in the gap", false);
+      relay.handleAlarmRelay();
+      raise("after", true);
+
+      await vi.waitFor(() => expect(clients[1].heard).toHaveLength(4));
+      for (const { heard, probe } of clients) {
+        await probe();
+        expect(heard.toSorted()).toEqual([
+          "after",
+          "before",
+          "first in the gap",
+          "last in the gap",
+        ]);
+      }
+    });
+
+    it("sends one that the API raised as the bridge asked, by whichever way it comes first", async () => {
+      const clients = await connected();
+      let answer!: (answer: OverlayAlarms) => void;
+      server.overlayAlarms = () => new Promise((resolve) => (answer = resolve));
+
+      relay.handleAlarmRelay();
+      raise("live first", true);
+      answer(structuredClone(api));
+      await hear(clients, ["live first"]);
+
+      relay.handleAlarmRelay();
+      raise("answer first", false);
+      answer(structuredClone(api));
+      await hear(clients, ["live first", "answer first"]);
+      relay.handleAlarm("urgent_alarm", api.sounding[1].alarm);
+
+      await hear(clients, ["live first", "answer first"]);
+    });
+
+    it("sends one raised again under the same title, since it is another raise", async () => {
+      const clients = await connected();
+      raise("low", true);
+
+      api.sounding = [];
+      raise("low", false);
+      relay.handleAlarmRelay();
+
+      await hear(clients, ["low", "low"]);
+    });
+
+    it("does not send one that was cleared or acknowledged in the gap", async () => {
+      const clients = await connected();
+      const [page, alarmClient] = clients;
+
+      raise("in the gap", false);
+      clear(false);
+      relay.handleAlarmRelay();
+
+      await hear([page], ["clear"]);
+      await hear([alarmClient], []);
+    });
+
+    it("sends the all-clear before an alarm of another group that sounds on", async () => {
+      const [page] = await connected();
+      raise("before", true);
+
+      raise("in the gap", false);
+      api = { cleared: true, sounding: api.sounding.slice(1) };
+      relay.handleAlarmRelay();
+
+      await hear([page], ["before", "clear", "in the gap"]);
+    });
+
+    it("sends the most severe one last", async () => {
+      const clients = await connected();
+      raise("warning", false, 1);
+      raise("urgent", false, 2);
+
+      relay.handleAlarmRelay();
+
+      await hear(clients, ["warning", "urgent"]);
+    });
+
+    it.each(["everyone", "the overlay"])(
+      "asks again when an all-clear for %s comes while the API is asked",
+      async (reach) => {
+        const clients = await connected();
+        const answers: ((answer: OverlayAlarms) => void)[] = [];
+        server.overlayAlarms = () => new Promise((resolve) => answers.push(resolve));
+        raise("in the gap", false);
+        const stale = structuredClone(api);
+
+        relay.handleAlarmRelay();
+        clear(reach === "everyone");
+        if (reach === "the overlay") relay.handleOverlayClearAlarm({ clear: true });
+        answers[0](stale);
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        answers[1](structuredClone(api));
+
+        for (const { heard, probe } of clients) {
+          await probe();
+          expect(heard).not.toContain("in the gap");
+        }
+      }
+    );
+
+    it.each(["it does not know", "it cannot be asked"])("sends nothing when %s", async (when) => {
+      const clients = await connected();
+      server.overlayAlarms = async () => {
+        if (when === "it cannot be asked") throw new Error("gone");
+        return { cleared: false, sounding: [] };
+      };
+
+      relay.handleAlarmRelay();
+
+      await hear(clients, []);
+    });
+
+    it("asks again after a question that failed", async () => {
+      const clients = await connected();
+      server.alarmQuestionRetryMs = 10;
+      raise("in the gap", false);
+      const { overlayAlarms } = server;
+      let failures = 2;
+      server.overlayAlarms = async (slug) => {
+        if (failures-- > 0) throw new Error("gone");
+        return overlayAlarms(slug);
+      };
+
+      await relay.handleAlarmRelay();
+
+      await vi.waitFor(() => expect(clients[1].heard).toHaveLength(1));
+      await hear(clients, ["in the gap"]);
+    });
+
+    it("knows an alarm it sent by a group that the API keeps cut", async () => {
+      const clients = await connected();
+      const alarm = { level: 2, title: "long group", group: "g".repeat(500), raiseId: "long" };
+      relay.handleAlarm("urgent_alarm", alarm);
+      api.sounding = [
+        { event: "urgent_alarm", alarm: { ...alarm, group: alarm.group.slice(0, 100) } },
+      ];
+
+      await relay.handleAlarmRelay();
+
+      await hear(clients, ["long group"]);
+    });
+
+    it("knows an alarm it sent however many others came after it", async () => {
+      const clients = await connected();
+      raise("sounds on", true);
+      const [soundsOn] = api.sounding;
+      for (let i = 0; i < 600; i++) raise("again and again", true, 1);
+
+      api.sounding = [soundsOn];
+      await relay.handleAlarmRelay();
+
+      for (const { heard, probe } of clients) {
+        await probe();
+        expect(heard.filter((title) => title === "sounds on")).toHaveLength(1);
+      }
+    });
+
+    it("reaches an alarm client before the transport it shares with /storage is closed", async () => {
+      await connected();
+      relay.handleRelayState(true);
+      const storage = open("/storage", "rhys");
+      await storage.emitWithAck("subscribe", { accessToken: "a", collections: ["treatments"] });
+      const shared = storage.io.socket("/alarm");
+      clients.push(shared);
+      const heard: string[] = [];
+      shared.on("urgent_alarm", ({ title }: { title: string }) => heard.push(title));
+      await shared.emitWithAck("subscribe", { accessToken: "a" });
+      relay.handleRelayState(false);
+      raise("in the gap", false);
+      const { overlayAlarms } = server;
+      server.overlayAlarms = async (slug) => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return overlayAlarms(slug);
+      };
+
+      await relay.handleAlarmRelay();
+      relay.handleRelayState(true);
+
+      await vi.waitFor(() => expect(heard).toEqual(["in the gap"]));
+    });
+
+    it("sends another tenant's clients nothing", async () => {
+      const clients = await connected();
+      const other = new MessageTranslator(server, "sam", OTHER_TENANT_ID);
+      server.overlayAlarms = async (slug) =>
+        slug === "sam"
+          ? {
+              cleared: false,
+              sounding: [{ event: "alarm", alarm: { title: "Sam's", raiseId: "s" } }],
+            }
+          : null;
+
+      other.handleAlarmRelay();
+
+      await hear(clients, []);
+    });
+
+    it("drops the answer of a tenant whose slug names another by then", async () => {
+      let answer!: (answer: OverlayAlarms) => void;
+      server.overlayAlarms = () => new Promise((resolve) => (answer = resolve));
+      relay.handleAlarmRelay();
+      server.disconnectTenant("rhys");
+      const heardBefore = answer;
+      server.overlayAlarms = async () => null;
+      const clients = await connected();
+
+      raise("the earlier tenant's", false);
+      heardBefore(structuredClone(api));
+
+      await hear(clients, []);
+    });
+
+    describe("after a restart of the bridge", () => {
+      it("sends clients that wait each alarm that sounds, since it cannot tell who heard it", async () => {
+        const clients = await Promise.all([listen("browser"), listen("alarm")]);
+        raise("before the restart", false);
+
+        relay.handleAlarmRelay();
+
+        await hear(clients, ["before the restart"]);
+      });
+
+      it("sends it to clients that come back later, until it is cleared", async () => {
+        raise("before the restart", false);
+        const clients = await connected();
+        await hear(clients, ["before the restart"]);
+
+        clear(true);
+        const later = await Promise.all([listen("browser"), listen("alarm")]);
+
+        await hear([later[0]], ["clear"]);
+        await hear([later[1]], []);
+      });
+
+      it("sends it to no client that connects long after", async () => {
+        raise("before the restart", false);
+        await relay.handleAlarmRelay();
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockImplementation(() => now + 11 * 60_000);
+
+        const later = [await listen("alarm")];
+
+        vi.mocked(Date.now).mockRestore();
+        await hear(later, []);
+      });
+
+      it("sends it one raised before it came back while the API still waits to be asked", async () => {
+        raise("nobody was connected", true);
+
+        await hear(await Promise.all([listen("browser"), listen("alarm")]), [
+          "nobody was connected",
+        ]);
+      });
+
+      it("counts the time for clients to come back from the restart, not from a later gap", async () => {
+        await relay.handleAlarmRelay();
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockImplementation(() => now + 11 * 60_000);
+        raise("in a later gap", false);
+        await relay.handleAlarmRelay();
+
+        const later = [await listen("alarm")];
+
+        vi.mocked(Date.now).mockRestore();
+        await hear(later, []);
+      });
+
+      it.each([true, false])(
+        "sends a client that comes back one raised before it did, when the API was asked: %s",
+        async (asked) => {
+          if (asked) await relay.handleAlarmRelay();
+          raise("nobody was connected", true);
+          if (!asked) await relay.handleAlarmRelay();
+
+          await hear(await Promise.all([listen("browser"), listen("alarm")]), [
+            "nobody was connected",
+          ]);
+        }
+      );
+
+      it("still sends the alarm of an alert rule when the API cannot say what v2 alarms sound", async () => {
+        raise("before the restart", false);
+        await relay.handleAlarmRelay();
+        server.overlayAlarms = async () => Promise.reject(new Error("gone"));
+        server.currentAlarm = async () => ({ event: "alarm", alarm: { title: "a rule's" } });
+
+        await hear([await listen("alarm")], ["a rule's"]);
+      });
+    });
+
+    it("tells a page that connects of the all-clear, and that page alone", async () => {
+      const [first] = await connected();
+      clear(false);
+
+      const second = await listen("browser");
+
+      await vi.waitFor(() => expect(second.heard).toEqual(["clear"]));
+      await hear([first], []);
     });
 
     it("does not clear an alarm that was raised while the API was asked", async () => {
-      relay.handleRelayState(true);
-      const { heard, probe } = await listen();
-      let answer!: (cleared: boolean) => void;
-      server.overlayAlarmCleared = () => new Promise((resolve) => (answer = resolve));
+      const [page] = await connected();
+      let answer!: (answer: OverlayAlarms) => void;
+      server.overlayAlarms = () => new Promise((resolve) => (answer = resolve));
 
-      relay.handleRelayState(true);
-      relay.handleAlarm("urgent_alarm", { level: 2, title: "Urgent Low" });
-      answer(true);
-      await probe();
+      relay.handleAlarmRelay();
+      raise("new", true);
+      answer({ cleared: true, sounding: [] });
 
-      expect(heard).toEqual(["urgent_alarm"]);
+      await hear([page], ["new"]);
     });
 
     it("clears it although another tenant's alarm was raised meanwhile", async () => {
-      relay.handleRelayState(true);
-      const { heard } = await listen();
-      let answer!: (cleared: boolean) => void;
-      server.overlayAlarmCleared = () => new Promise((resolve) => (answer = resolve));
+      const [page] = await connected();
+      let answer!: (answer: OverlayAlarms) => void;
+      server.overlayAlarms = () => new Promise((resolve) => (answer = resolve));
 
-      relay.handleRelayState(true);
+      relay.handleAlarmRelay();
       new MessageTranslator(server, "sam", OTHER_TENANT_ID).handleAlarm("alarm", { level: 1 });
-      answer(true);
+      answer({ cleared: true, sounding: [] });
 
-      await vi.waitFor(() => expect(heard).toEqual(["clear_alarm"]));
+      await hear([page], ["clear"]);
     });
   });
 

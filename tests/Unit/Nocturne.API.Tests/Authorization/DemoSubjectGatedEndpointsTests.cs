@@ -57,6 +57,7 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(AppPushTokensController), nameof(AppPushTokensController.RegisterAppPushToken) },
         { typeof(AppPushTokensController), nameof(AppPushTokensController.UpdateAppPushToken) },
         { typeof(AppPushTokensController), nameof(AppPushTokensController.RemoveAppPushToken) },
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.TurnOffLiveActivity) },
 
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
         // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.

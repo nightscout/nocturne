@@ -19,6 +19,7 @@
   const { data, sidebar = 256, onstore }: Props = $props();
 
   const store = createTestRealtimeStore();
+  store.readsLiveData = () => data.canViewRealtimeData;
   // svelte-ignore state_referenced_locally
   onstore(store);
 </script>

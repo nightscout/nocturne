@@ -7,7 +7,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -52,6 +54,34 @@ public sealed class AapsSettingsNightscoutIntegrationTests(
         await SyncAsync();
 
         (await HistoryAsync()).Should().Equal(("4.0.0", _at.AddHours(-3)));
+    }
+
+    [Fact]
+    public async Task The_connection_says_what_the_connector_needs_until_a_token_reads_the_settings()
+    {
+        (await NotPermittedAsync()).Should().BeNull("no AAPS 4 uploads to the site yet");
+
+        await WriteAsync("aaps", Signed(-3, "4.0.0"));
+        await Nightscout.InsertAsync("devicestatus", new JsonObject
+        {
+            ["app"] = "AAPS",
+            ["created_at"] = Iso(_at),
+            ["pump"] = new JsonObject { ["extended"] = new JsonObject { ["Version"] = "4.0.0" } },
+        });
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.NoToken);
+
+        await UseUrlAsync($"{_upstream.Url}/?token=nobody-0123456789abcdef");
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.TokenRefused);
+
+        await UseUrlAsync($"{_upstream.Url}/?token={Nightscout.AccessToken}");
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    private async Task<AapsSettingsNotPermitted?> NotPermittedAsync()
+    {
+        await SyncAsync();
+        return ConnectorAapsSettings.FromStored(
+            await _state.VendorAsync(DataSources.NightscoutConnector, ConnectorAapsSettings.VendorStateKey))?.NotPermitted;
     }
 
     [Fact]

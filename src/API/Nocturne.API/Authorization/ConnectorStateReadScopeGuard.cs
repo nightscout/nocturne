@@ -56,6 +56,7 @@ internal static class ConnectorStateReadScopeGuard
             connector.ErrorRead = null;
             connector.SourceEnd = null;
             connector.TypesNotPermitted = [];
+            connector.AapsSettingsNotPermitted = null;
             connector.LastPumpUploadAt = null;
             connector.TimeZone = null;
             if (connector.Status != ConnectionStatus.Imported)

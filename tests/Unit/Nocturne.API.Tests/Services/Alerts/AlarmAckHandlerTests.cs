@@ -74,6 +74,21 @@ public class AlarmAckHandlerTests
         _legacy.VerifyNoOtherCalls();
     }
 
+    /// <summary>The bridge sends 0 for a level that a client left out.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task An_ack_of_no_level_silences_and_clears_nothing(int level)
+    {
+        var urgent = await _tenant.SeedAsync();
+
+        var result = await CreateHandler().AckAsync(level, "default", 60_000, actingFor: null, CancellationToken.None);
+
+        (result.Success, result.StillSounds).Should().Be((false, true));
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
+        _legacy.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task An_ack_relayed_for_a_subscriber_puts_the_subscriber_on_the_timeline()
     {

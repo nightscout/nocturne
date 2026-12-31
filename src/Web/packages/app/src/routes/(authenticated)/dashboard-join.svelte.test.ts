@@ -68,84 +68,13 @@ import {
 } from "#lib/stores/appearance-store.svelte.js";
 import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { dashboardPageData as pageData } from "#lib/test-fixtures/dashboard-page-data.js";
 import DashboardJoinHarness from "./DashboardJoinHarness.test.svelte";
 
 type HarnessProps = ComponentProps<typeof DashboardJoinHarness>;
 
 const MINUTE = 60_000;
 const LAST: TopWidgetId[] = [WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta];
-
-const pageData: HarnessProps["data"] = {
-  tenantless: false,
-  opening: null,
-  reportTimeZone: null,
-  dataSourceLabels: [],
-  regionEnergyUnits: null,
-  isAuthenticated: true,
-  hasAccount: true,
-  isShareHost: false,
-  isWrappedHost: false,
-  canViewRealtimeData: true,
-  showBackupSignInPrompt: false,
-  showRecoveryEmailPrompt: false,
-  recoveryEmailHasAddress: false,
-  relayNotice: { show: false },
-  relayAlertStatus: { show: false },
-  tenantTargets: [],
-  isDemo: false,
-  isGuestSession: false,
-  isPlatformAdmin: false,
-  isPlatformAccessGrant: false,
-  isHandedOffSession: false,
-  tenantSlug: "sleepy",
-  baseDomain: null,
-  guestExpiresAt: null,
-  nextResetAt: null,
-  nextVisitorResetAt: null,
-  demoKind: null,
-  lastSignIn: null,
-  identityOffer: null,
-  dashboardSlugs: [],
-  effectivePermissions: ["*"],
-  limitTo24Hours: false,
-  refusedAsDemoSubject: false,
-  refusedStaffWritesAsDemoSubject: false,
-  demoPersona: null,
-  onboardingComplete: true,
-  pillRows: { desktop: 1, mobile: 1 },
-  sidebarOpen: true,
-  displayPreferences: [],
-  displayLanguage: "en",
-  serverPreferences: null,
-  tenantPreferences: null,
-  user: {
-    subjectId: "subject-1",
-    name: "Test User",
-    roles: [],
-    permissions: [],
-  },
-  initialChartData: {
-    ...transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-      glucoseData: [],
-    }),
-    readAt: 0,
-  },
-  plotSnapshot: null,
-  wideWindow: true,
-  initialUiSettings: null,
-  initialPredictionsAvailable: null,
-  firstReading: null,
-  firstSummary: null,
-  statistics: null,
-  streamedChartData: null,
-  pulse: null,
-  servedAt: null,
-  PeoplePage: null,
-};
 
 const summary = $state<{ current?: object }>({});
 mocked.summary = summary;
@@ -469,7 +398,7 @@ describe("the line from the current glucose field to the newest reading", () => 
   it("does not remember, in a window made wide again, what the field showed before", async () => {
     await joined({ second: 20, age: 5 });
     await page.viewport(767, 1000);
-    await vi.waitFor(() => expect(fieldCell()).toBeNull());
+    await vi.waitFor(() => expect(fieldCell()!.closest("[data-slot=card]")).toBeNull());
     const mills = store.now - 10_000;
     store.entries = [
       ...store.entries,
@@ -695,6 +624,133 @@ describe("the states of the joined dashboard", () => {
   });
 });
 
+describe("the bar that the field becomes on scroll", () => {
+  const field = () => fieldCell()!.querySelector<HTMLElement>("[data-slot=glucose-field]")!;
+  const isBar = () => field().hasAttribute("data-bar");
+  const lowerEdge = () => fieldCell()!.getBoundingClientRect().bottom;
+
+  async function scrollTo(y: number) {
+    window.scrollTo(0, y);
+    await painted();
+    await painted();
+  }
+  beforeEach(() => window.scrollTo(0, 0));
+  afterEach(() => window.scrollTo(0, 0));
+
+  it.each([1440, 1024, 768])(
+    "keeps the line from its lower edge to the reading until that is under it, %i px",
+    async (width) => {
+      await page.viewport(width, 700);
+      await joined();
+      const height = document.documentElement.scrollHeight;
+      const seam = card().getBoundingClientRect().top + scrollY;
+      let met = 0;
+      for (let y = 0; y <= seam + 500; y += 24) {
+        await scrollTo(y);
+        expect(document.documentElement.scrollHeight).toBe(height);
+        expect(card().getBoundingClientRect().top + scrollY).toBeCloseTo(seam, 0);
+        const reading = newestDrawn();
+        if (reading.y > lowerEdge() + 4) {
+          onTheReading();
+          expect(strokeAt("start").y).toBeGreaterThanOrEqual(lowerEdge() - 1);
+          met++;
+        } else if (reading.y < lowerEdge()) expect(shows()).toBe(false);
+      }
+      expect(met).toBeGreaterThan(8);
+      expect(isBar()).toBe(true);
+      expect(shows()).toBe(false);
+
+      await scrollTo(0);
+      expect(isBar()).toBe(false);
+      await vi.waitFor(() => onTheReading());
+    }
+  );
+
+  it("is above a tooltip of the chart", async () => {
+    await joined();
+    await scrollTo(card().getBoundingClientRect().top + scrollY + 100);
+    expect(isBar()).toBe(true);
+    const { left, top, width, height } = plot().getBoundingClientRect();
+    const at = { clientX: left + width * 0.75, clientY: lowerEdge() + 30, bubbles: true };
+    const under = document.elementFromPoint(at.clientX, at.clientY)!;
+    expect(at.clientY).toBeLessThan(top + height);
+    for (const type of ["pointerenter", "pointermove"])
+      under.dispatchEvent(new PointerEvent(type, at));
+    const tooltip = await vi.waitFor(() => {
+      const shown = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(shown).not.toBeNull();
+      return shown!;
+    });
+    tooltip.style.pointerEvents = "auto";
+    const value = fieldCell()!.querySelector("[data-testid=field-value]")!.getBoundingClientRect();
+    tooltip.style.position = "fixed";
+    Object.assign(tooltip.style, { left: `${value.left - 20}px`, top: "0px" });
+    await painted();
+    const over = document.elementFromPoint(value.left + 5, value.top + 5)!;
+    expect(field().contains(over)).toBe(true);
+    const below = document.elementFromPoint(value.left - 10, lowerEdge() + 5);
+    expect(tooltip.contains(below), "it is still above the chart").toBe(true);
+  });
+
+  it.each([
+    [844, 390, LAST],
+    [1024, 400, [WidgetId.BgDelta]],
+  ] as [number, number, TopWidgetId[]][])(
+    "leads down from the bar that a low screen starts with, %i x %i px",
+    async (width, height, widgets) => {
+      await page.viewport(width, height);
+      await joined({ widgets });
+      expect(isBar()).toBe(true);
+      expect(field().offsetHeight).toBe(44);
+      expect(strokeAt("start").x).toBeCloseTo(strokeAt("end").x, 0);
+      expect(strokeAt("start").y - lowerEdge()).toBeLessThan(36);
+    }
+  );
+
+  it("starts the line beside the bar where that is wider than its column", async () => {
+    await page.viewport(1024, 700);
+    predictionMinutes.current = 240;
+    await joined({ sidebar: 256 });
+    const { left } = fieldCell()!.getBoundingClientRect();
+    await scrollTo(card().getBoundingClientRect().top + scrollY - 30);
+    expect(isBar()).toBe(true);
+    onTheReading();
+    expect(strokeAt("start").x).toBeLessThan(left - 20);
+  });
+
+  it("keeps one value on the dashboard beside the tile of the sidebar, and one place that speaks", async () => {
+    await joined();
+    await scrollTo(600);
+    expect(isBar()).toBe(true);
+    expect(document.querySelectorAll("[data-testid=field-value]")).toHaveLength(1);
+    expect(tile()).toBeNull();
+    const reading = store.entries[0]!.sgv;
+    store.entries = [{ _id: "new", type: "sgv", mills: store.now, sgv: 118 }] as never;
+    summary.current = { mills: store.now, sgv: 118, status: GlucoseStatus.InRange, delta: 2 };
+    expect(reading).not.toBe(118);
+    await vi.waitFor(() => {
+      const spoken = [...document.querySelectorAll("[aria-live], [role=status]")].filter((el) =>
+        el.textContent!.includes("118")
+      );
+      expect(spoken).toHaveLength(1);
+      expect(fieldCell()!.contains(spoken[0]!)).toBe(true);
+    });
+  });
+
+  it.each([
+    ["the widget is in another place", 1440, [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd]],
+    ["the widget is left out", 1440, [WidgetId.TirChart, WidgetId.Tdd]],
+  ] as [string, number, TopWidgetId[]][])("is not there while %s", async (_, width, widgets) => {
+    await page.viewport(width, 700);
+    await dashboard({ widgets });
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await scrollTo(500);
+    expect(document.querySelector("[data-slot=glucose-field]")).toBeNull();
+    expect(document.documentElement.style.getPropertyValue("--glucose-bar-height")).toBe("");
+    expect(document.documentElement.style.scrollPaddingTop).toBe("");
+  });
+});
+
 describe("the dashboard of today", () => {
   function apart() {
     expect(layer()).toBeNull();
@@ -709,6 +765,14 @@ describe("the dashboard of today", () => {
     if (gap === undefined) return;
     const grid = document.querySelector<HTMLElement>("[data-slot=card]")!.getBoundingClientRect();
     expect(card().getBoundingClientRect().top - grid.bottom).toBe(gap);
+  }
+
+  /** The field is at the top of the page, not one of the widgets. */
+  function onThePhone() {
+    onTheReading();
+    expect(fieldCell()!.closest("[data-slot=card]")).toBeNull();
+    expect(fieldCell()!.getBoundingClientRect().top).toBe(0);
+    expect(tile()).toBeNull();
   }
 
   it.each([
@@ -757,8 +821,7 @@ describe("the dashboard of today", () => {
   it("is what a window ends in that the server took for a wide one, and the other way round", async () => {
     await page.viewport(390, 1000);
     const narrow = await dashboard({ data: { wideWindow: true } });
-    await vi.waitFor(() => chartApart());
-    expect(tile()).not.toBeNull();
+    await vi.waitFor(() => onThePhone());
     await narrow.unmount();
 
     await page.viewport(1440, 1000);
@@ -766,19 +829,18 @@ describe("the dashboard of today", () => {
     await vi.waitFor(() => onTheReading());
   });
 
-  it("stays on a phone, and follows a window that is made wider and narrower", async () => {
+  it("ends at a phone's width, and follows a window that is made wider and narrower", async () => {
     await page.viewport(767, 1000);
     await dashboard();
-    await vi.waitFor(() => expect(tile()).not.toBeNull());
-    await settled();
-    chartApart();
+    await vi.waitFor(() => onThePhone());
 
     await page.viewport(768, 1000);
     await vi.waitFor(() => onTheReading());
     expect(tile()).toBeNull();
+    expect(fieldCell()!.closest("[data-slot=card]")).not.toBeNull();
 
     await page.viewport(767, 1000);
-    await vi.waitFor(() => chartApart());
+    await vi.waitFor(() => onThePhone());
   });
 
   it("stays in the Nightscout theme", async () => {

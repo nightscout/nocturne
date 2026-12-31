@@ -1323,10 +1323,11 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<AppPushTokens>();
         services.AddScoped<GrantAccess>();
         services.AddPushService();
-        services.AddSingleton<WidgetPushRequests>();
-        services.AddHostedService(sp => sp.GetRequiredService<WidgetPushRequests>());
-        services.AddScoped<IRecordChangeSubscriber, WidgetPushSubscriber>();
+        services.AddSingleton<AppPushRequests>();
+        services.AddHostedService(sp => sp.GetRequiredService<AppPushRequests>());
+        services.AddScoped<IRecordChangeSubscriber, AppPushSubscriber>();
         services.AddScheduledJob<WidgetPushJob>();
+        services.AddScheduledJob<LiveActivityPushJob>();
 
         // Notification action handlers (scoped -- they may depend on scoped services)
         services.AddScoped<INotificationActionHandler, MealMatchActionHandler>();
@@ -1497,6 +1498,7 @@ public static class ServiceRegistrationExtensions
     {
         services.AddScoped<IDataSourceService, DataSourceService>();
         services.AddScoped<IConnectionService, ConnectionService>();
+        services.AddScoped<ILatestRecordsService, LatestRecordsService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         services.AddScoped<IConnectorConfigurationGuard>(sp =>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
@@ -50,6 +51,8 @@
   import { chartTimeHref } from "./day-in-review";
   import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
+  import { omittedTracks } from "./omitted-tracks";
+  import ChartAccessNote from "./ChartAccessNote.svelte";
   import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
@@ -96,6 +99,8 @@
      * move.
      */
     headerBelowPlot?: boolean;
+    /** Directly below the plot, above the header that is there: see `headerBelowPlot`. */
+    belowPlot?: Snippet;
     /** See {@link trackNewestReading}. */
     onNewestReading?: (position: NewestReadingPosition | null) => void;
     /** The times of the readings to report first, for {@link trackNewestReading}. */
@@ -120,6 +125,7 @@
     legend = createLegendState(),
     title,
     headerBelowPlot = false,
+    belowPlot: ownBelowPlot,
     onNewestReading,
     currentReadings,
   }: Props = $props();
@@ -535,9 +541,11 @@
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       timeHref={chartTimeHref()}
+      omittedTracks={omittedTracks(engine.withheldCategories, !!page.data.isShareHost)}
     >
       {#snippet belowPlot()}
         {#if headerBelow}
+          {@render ownBelowPlot?.()}
           {@render header()}
           {@render zoomIndicator()}
         {/if}
@@ -568,6 +576,7 @@
         {/if}
       {/snippet}
     </GlucoseChartView>
+    <ChartAccessNote view={engine} />
   </CardContent>
 {/snippet}
 

@@ -415,7 +415,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         var delivery = await DispatchOneAsync(Channel(ChannelType.DeviceAction, "no-such-kind"));
 
         delivery.Status.Should().Be("failed");
-        delivery.LastError.Should().Be("Unknown device_action target kind 'no-such-kind'");
+        delivery.LastError.Should().Be("The device_action channel names no known device kind");
     }
 
     [Theory]

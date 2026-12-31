@@ -171,7 +171,8 @@ internal static class ModelConventions
         // read: an index of the user's deletes lacks the rows ListDeleted also shows, and off an index of
         // every deleted row the user's list fetches each row the system swept before it. For 9 user deletes
         // behind 100k swept rows of one tenant that took 136 ms and 56k buffers, against 0.03 ms and 10.
-        foreach (var entity in DeletedListedEntities.Select(t => modelBuilder.Entity(t)))
+        // DeletedRowsReadEntities take the first family's index for its tenant and filter alone: their reads need no order.
+        foreach (var entity in DeletedListedEntities.Concat(DeletedRowsReadEntities).Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(ISoftDeletable.DeletedAt), nameof(IIdentified.Id))
                 .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_deleted_at")

@@ -44,6 +44,14 @@ public interface ISourceOwnedDataReader
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
 
     /// <summary>
+    /// The last <paramref name="limit"/> records of each type from <paramref name="origin"/>, by when they were stored
+    /// and not by when they happened. It covers those stored from <paramref name="arrivedSince"/> on, with the
+    /// ones the app hides, and leaves out a type that has none.
+    /// </summary>
+    Task<IReadOnlyList<ArrivedRecords>> LatestArrivalsAsync(
+        RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct);
+
+    /// <summary>
     /// Both origin handles of every row a connection is listed by, and the source of every food log entry,
     /// timed from <paramref name="since"/> on.
     /// </summary>
@@ -75,7 +83,7 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, DateTime since, CancellationToken ct);
 
     /// <summary>
-    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
+    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> stored under an id that starts with
     /// <paramref name="idPrefix"/>.
     /// </summary>
     Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(string source, Type model, string idPrefix, CancellationToken ct);

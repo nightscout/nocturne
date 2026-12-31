@@ -1894,7 +1894,7 @@ public class TreatmentPublisherTests
     private void Replaces(params Bolus[] changed) =>
         _mockBolusRepository
             .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(changed);
+            .ReturnsAsync(new BulkWrite<Bolus>(changed, 0) { Updated = changed });
 
     [Fact]
     public async Task ReplaceChangedBolusesAsync_SendsTheRowsItChangedToWriteBack()
@@ -1905,7 +1905,7 @@ public class TreatmentPublisherTests
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
         _mockTreatmentService.Verify(s => s.ChangingByConnectorAsync(
-            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()), Times.Once);
+            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<Bolus>>>>()), Times.Once);
     }
 
     /// <summary>The rows are read as the change matches them: by sync key, or by legacy id, and of its source alone.</summary>
@@ -1921,8 +1921,8 @@ public class TreatmentPublisherTests
             .ReturnsAsync([bySyncKey, byLegacyId, anothers]);
         IReadOnlyCollection<Guid> named = [];
         _mockTreatmentService
-            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()))
-            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<Bolus>>> _) =>
+            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<Bolus>>>>()))
+            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<BulkWrite<Bolus>>> _) =>
             {
                 named = await rows();
                 return [];

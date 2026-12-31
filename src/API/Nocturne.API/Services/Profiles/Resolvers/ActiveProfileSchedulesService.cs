@@ -11,7 +11,8 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// snapshot when it carries one, else the stored version in force, cut at every version boundary.
 /// </summary>
 /// <remarks>
-/// Versions are told apart by their entries' times and values, so a profile re-uploaded unchanged is not a change.
+/// Versions are told apart by what they read over the day (<see cref="ScheduleEntryTime.DayFromMidnight{T}"/>), so a
+/// profile re-uploaded unchanged is not a change.
 /// </remarks>
 internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesService
 {
@@ -54,10 +55,10 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
                 .GroupBy(ScalingOf)
                 .MaxBy(g => g.Sum(s => Length(s, toMs)))!.Key;
 
-            var basal = await InForceAsync(profileSpans, toMs, _basal, r => r.Entries, s => s.Basal, ValueKey, ct);
-            var carbRatio = await InForceAsync(profileSpans, toMs, _carbRatio, r => r.Entries, s => s.CarbRatio, ValueKey, ct);
-            var sensitivity = await InForceAsync(profileSpans, toMs, _sensitivity, r => r.Entries, s => s.Sensitivity, ValueKey, ct);
-            var targets = await InForceAsync(profileSpans, toMs, _targetRange, r => r.Entries, s => s.Targets, RangeKey, ct);
+            var basal = await InForceAsync(profileSpans, toMs, _basal, r => r.Entries, s => s.Basal, ScheduleEntryTime.DayFromMidnight, ValueKey, ct);
+            var carbRatio = await InForceAsync(profileSpans, toMs, _carbRatio, r => r.Entries, s => s.CarbRatio, ScheduleEntryTime.DayFromMidnight, ValueKey, ct);
+            var sensitivity = await InForceAsync(profileSpans, toMs, _sensitivity, r => r.Entries, s => s.Sensitivity, ScheduleEntryTime.DayFromMidnight, ValueKey, ct);
+            var targets = await InForceAsync(profileSpans, toMs, _targetRange, r => r.Entries, s => s.Targets, ScheduleEntryTime.DayFromMidnight, RangeKey, ct);
 
             result.Add(new ActiveProfileSchedules
             {
@@ -109,6 +110,7 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
     /// <param name="repo">The repository that supplies the stored record versions for the profile.</param>
     /// <param name="storedEntries">Reads the entries of a stored record version.</param>
     /// <param name="snapshotEntries">Reads the entries of an activation snapshot, or null when it has none.</param>
+    /// <param name="dayOf">Reads a schedule's entries as a day from midnight.</param>
     /// <param name="entryKey">Gives the time and values that identify an entry when schedules are compared.</param>
     /// <param name="ct">Cancels the operation.</param>
     private async Task<(List<TEntry> Entries, ScheduleChangeInfo Changes)> InForceAsync<TRecord, TEntry>(
@@ -117,19 +119,24 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
         IProfileScopedRepository<TRecord> repo,
         Func<TRecord, List<TEntry>> storedEntries,
         Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries,
-        Func<TEntry, (int Seconds, string Values)> entryKey,
+        Func<IEnumerable<TEntry>, List<TEntry>> dayOf,
+        Func<TEntry, string> entryKey,
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped
     {
         var versions = await _versions.GetVersionsAsync(repo, profileSpans[0].ProfileName, ct);
         string Key(List<TEntry> entries) =>
-            string.Join(';', entries.Select(entryKey).OrderBy(k => k.Seconds).Select(k => $"{k.Seconds}={k.Values}"));
+            string.Join(';', entries.Select(entryKey));
 
         var slices = new List<Slice<TEntry>>();
         foreach (var span in profileSpans)
         {
             slices.AddRange(ActiveSchedule.EntriesOver(span, toMs, versions, storedEntries, snapshotEntries)
-                .Select(slice => new Slice<TEntry>(slice.StartMills, slice.EndMills, slice.Entries, Key(slice.Entries))));
+                .Select(slice =>
+                {
+                    var day = dayOf(slice.Entries);
+                    return new Slice<TEntry>(slice.StartMills, slice.EndMills, day, Key(day));
+                }));
         }
 
         var longest = slices
@@ -154,10 +161,9 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
             });
     }
 
-    private static (int, string) ValueKey(ScheduleEntry entry) =>
-        (ScheduleEntryTime.SecondsOf(entry.TimeAsSeconds, entry.Time), entry.Value.ToString("R", CultureInfo.InvariantCulture));
+    private static string ValueKey(ScheduleEntry entry) =>
+        string.Create(CultureInfo.InvariantCulture, $"{entry.TimeAsSeconds}={entry.Value:R}");
 
-    private static (int, string) RangeKey(TargetRangeEntry entry) =>
-        (ScheduleEntryTime.SecondsOf(entry.TimeAsSeconds, entry.Time),
-            string.Create(CultureInfo.InvariantCulture, $"{entry.Low:R}-{entry.High:R}"));
+    private static string RangeKey(TargetRangeEntry entry) =>
+        string.Create(CultureInfo.InvariantCulture, $"{entry.TimeAsSeconds}={entry.Low:R}-{entry.High:R}");
 }

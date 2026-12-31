@@ -8,9 +8,9 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
@@ -34,6 +34,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     private readonly ISecretEncryptionService _encryptionService;
     private readonly ISignalRBroadcastService _broadcastService;
     private readonly IAuditContext _auditContext;
+    private readonly ITenantAccessor _tenant;
     private readonly IConfiguration _configuration;
     private readonly IOnlySite _onlySite;
     private readonly PrivateOrigins _privateOrigins;
@@ -53,6 +54,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <param name="encryptionService">Encrypts connector secrets and addresses on save and decrypts them on read.</param>
     /// <param name="broadcastService">Broadcasts each configuration change to connected clients.</param>
     /// <param name="auditContext">Gives the calling subject, which a demo account's write and a secret's adoption are decided on.</param>
+    /// <param name="tenant">The tenant of the scope, whose caches a write empties.</param>
     /// <param name="configuration">The application configuration a connector's effective configuration is bound from.</param>
     /// <param name="onlySite">Tells whether the connector starts from <paramref name="configuration"/>.</param>
     /// <param name="privateOrigins">Picks the addresses a platform administrator approves with a save.</param>
@@ -67,6 +69,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         ISecretEncryptionService encryptionService,
         ISignalRBroadcastService broadcastService,
         IAuditContext auditContext,
+        ITenantAccessor tenant,
         IConfiguration configuration,
         IOnlySite onlySite,
         PrivateOrigins privateOrigins,
@@ -82,6 +85,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         _encryptionService = encryptionService;
         _broadcastService = broadcastService;
         _auditContext = auditContext;
+        _tenant = tenant;
         _configuration = configuration;
         _onlySite = onlySite;
         _privateOrigins = privateOrigins;
@@ -230,11 +234,14 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried);
 
         await StoreReadingAsync(canonicalName, configJson, ct);
-        if (await save(canonicalName, configJson, encryptedAddressesJson) is not { } entity)
+        var stored = await WriteDocumentAsync(
+            canonicalName, () => save(canonicalName, configJson, encryptedAddressesJson), approvedOrigins);
+        if (stored is null)
             return null;
 
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
-        return await AnnounceSavedConfigurationAsync(entity, approvedOrigins, modifiedBy, ct);
+        await AnnounceSavedConfigurationAsync(canonicalName, modifiedBy);
+        return stored;
     }
 
     /// <inheritdoc />
@@ -250,12 +257,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var canonicalName = ConnectorNames.Canonical(connectorName);
         var (configJson, encryptedAddressesJson) =
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried: null);
+        var secretsJson = EncryptedJson(secrets);
 
         await StoreReadingAsync(canonicalName, configJson, ct);
-        var entity = await _configurations.SaveConfigurationWithSecretsAsync(
-            canonicalName, configJson, encryptedAddressesJson, EncryptedJson(secrets), modifiedBy, ct);
+        await WriteDocumentAsync(
+            canonicalName,
+            async () => await _configurations.SaveConfigurationWithSecretsAsync(
+                canonicalName, configJson, encryptedAddressesJson, secretsJson, modifiedBy, ct),
+            approvedOrigins: null);
         _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
-        await AnnounceSavedConfigurationAsync(entity, approvedOrigins: null, modifiedBy, ct);
+        await AnnounceSavedConfigurationAsync(canonicalName, modifiedBy);
     }
 
     /// <summary>
@@ -279,24 +290,30 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             await _configurations.SetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, reading, ct);
     }
 
-    private async Task<StoredConnectorConfiguration> AnnounceSavedConfigurationAsync(
-        ConnectorConfigurationRecord entity, IReadOnlyCollection<string>? approvedOrigins, string? modifiedBy, CancellationToken ct)
+    /// <summary>
+    /// Runs a person's <paramref name="write"/> of a whole configuration document and, for a platform administrator,
+    /// stores the approvals before the caches are told, so the sync they start may already use them.
+    /// </summary>
+    private async Task<StoredConnectorConfiguration?> WriteDocumentAsync(
+        string canonicalName, Func<Task<ConnectorConfigurationRecord?>> write, IReadOnlyCollection<string>? approvedOrigins)
     {
-        await EndSignInHoldAsync(entity, ct);
-        var stored = StoredOf(entity);
-        if (_auditContext.IsPlatformAdmin)
-            await ApproveAddressesAsync(stored.Response, approvedOrigins ?? [], ct);
-        InvalidateCaches(entity);
-
-        await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
+        StoredConnectorConfiguration? stored = null;
+        await WriteAsync(canonicalName, write, async written =>
         {
-            ConnectorName = entity.ConnectorName,
+            stored = StoredOf(written);
+            if (_auditContext.IsPlatformAdmin)
+                await ApproveAddressesAsync(stored.Response, approvedOrigins ?? [], CancellationToken.None);
+        });
+        return stored;
+    }
+
+    private Task AnnounceSavedConfigurationAsync(string canonicalName, string? modifiedBy) =>
+        _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
+        {
+            ConnectorName = canonicalName,
             ChangeType = "updated",
             ModifiedBy = modifiedBy
         });
-
-        return stored;
-    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> GetOriginsToApproveAsync(
@@ -374,16 +391,18 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         ConnectorSecretSaver? saver,
         CancellationToken ct = default)
     {
-        var entity = await StoreSecretsAsync(connectorName, secrets, modifiedBy, ct);
-        await EndSignInHoldAsync(entity, ct);
-        InvalidateCaches(entity);
+        var canonicalName = ConnectorNames.Canonical(connectorName);
+        await EnsureNotDemoSubjectAsync(connectorName, ct);
+        var secretsJson = EncryptedJson(secrets);
+        await WriteAsync(canonicalName, async () => await _configurations.SaveSecretsAsync(canonicalName, secretsJson, modifiedBy, ct));
+        _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
 
         var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
 
         // Broadcast secrets update (note: doesn't reveal actual secrets)
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
         {
-            ConnectorName = entity.ConnectorName,
+            ConnectorName = canonicalName,
             ChangeType = "secrets_updated",
             ModifiedBy = modifiedBy
         });
@@ -414,20 +433,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
         return true;
-    }
-
-    private async Task<ConnectorConfigurationRecord> StoreSecretsAsync(
-        string connectorName,
-        Dictionary<string, string> secrets,
-        string? modifiedBy,
-        CancellationToken ct)
-    {
-        await EnsureNotDemoSubjectAsync(connectorName, ct);
-
-        var entity = await _configurations.SaveSecretsAsync(
-            ConnectorNames.Canonical(connectorName), EncryptedJson(secrets), modifiedBy, ct);
-        _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
-        return entity;
     }
 
     private async Task EnsureMayWriteSecretsAsync(string connectorName, CancellationToken ct)
@@ -625,9 +630,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
-        var entity = await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct);
-        await EndSignInHoldAsync(entity, ct);
-        InvalidateCaches(entity);
+        await WriteAsync(canonicalName, async () => await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct));
         _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", connectorName, isActive);
 
         // Broadcast enable/disable change
@@ -640,33 +643,40 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <summary>
-    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers, and marks the notice about it as
-    /// answered (<see cref="ConnectorSignInNotices"/>). A connector's own write
-    /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
+    /// Runs a person's <paramref name="write"/> of the connector's configuration, ends the
+    /// <see cref="ConnectorSignInHold"/> it answers, marks the notice about it as answered
+    /// (<see cref="ConnectorSignInNotices"/>), and does what <paramref name="then"/> adds. The write is stored by then,
+    /// so a caller who leaves must not stop any of it. A connector's own write during a run
+    /// (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
     /// </summary>
-    private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
+    private Task WriteAsync(
+        string canonicalName,
+        Func<Task<ConnectorConfigurationRecord?>> write,
+        Func<ConnectorConfigurationRecord, Task>? then = null) =>
+        _cacheInvalidators.InvalidateAfterAsync(canonicalName, _tenant.TenantId, async () =>
+        {
+            if (await write() is not { } written)
+                return false;
+
+            if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
+                await _configurations.RemoveVendorStateAsync(
+                    canonicalName, ConnectorVendorStateKeys.SignInHold, CancellationToken.None);
+            await AnswerSignInNoticeAsync(written);
+            if (then is not null)
+                await then(written);
+            return true;
+        });
+
+    private async Task AnswerSignInNoticeAsync(ConnectorConfigurationRecord written)
     {
-        if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
-            await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
         try
         {
-            await ConnectorSignInNotices.AnsweredAsync(_configurations, written, ct);
+            await ConnectorSignInNotices.AnsweredAsync(_configurations, written, CancellationToken.None);
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Could not mark the sign-in notice of {ConnectorName} as answered", written.ConnectorName);
         }
-    }
-
-    /// <summary>
-    /// Tells every tenant-keyed cache — auth tokens, sessions, the pollers' schedules — that this
-    /// connector's stored configuration changed, so the next sync reads it afresh, a minute after
-    /// the write.
-    /// </summary>
-    private void InvalidateCaches(ConnectorConfigurationRecord written)
-    {
-        foreach (var invalidator in _cacheInvalidators)
-            invalidator.Invalidate(written.ConnectorName, written.TenantId);
     }
 
     /// <inheritdoc />
@@ -675,14 +685,14 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         await EnsureNotDemoSubjectAsync(connectorName, ct);
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
-        var entity = await _configurations.DeleteAsync(canonicalName, ct);
+        var entity = await _cacheInvalidators.InvalidateAfterAsync(
+            canonicalName, _tenant.TenantId, () => _configurations.DeleteAsync(canonicalName, ct));
 
         if (entity == null)
         {
             return false;
         }
 
-        InvalidateCaches(entity);
         _logger.LogInformation("Deleted configuration for connector {ConnectorName}", connectorName);
 
         // Broadcast deletion
@@ -706,10 +716,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (kept?.Other is not { } other || other.Id != personId)
             return false;
 
-        await _configurations.SetVendorStateAsync(
-            name, FollowedPerson.VendorStateKey, JsonSerializer.SerializeToNode(new FollowedPerson(other, null))!, ct);
-        if (await _configurations.FindAsync(name, ct) is { } stored)
-            InvalidateCaches(stored);
+        await _cacheInvalidators.InvalidateAfterAsync(name, _tenant.TenantId, () => _configurations.SetVendorStateAsync(
+            name, FollowedPerson.VendorStateKey, JsonSerializer.SerializeToNode(new FollowedPerson(other, null))!, ct));
         _logger.LogInformation("Connector {ConnectorName} stores the data of the person its account lists now", name);
         return true;
     }

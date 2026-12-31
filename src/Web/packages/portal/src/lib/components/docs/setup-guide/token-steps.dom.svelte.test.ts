@@ -150,10 +150,10 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(said(text)).toContain("asks only for the address, and not for the token");
     expect(text.fixes[0]).toMatchObject({ problem: "LoopFollow shows no glucose" });
     expect(text.fixes[0].fix).toContain("Copy the token to Access Token again");
-    expect(said(text)).toContain("also when the token is wrong or missing");
+    expect(said(text)).toContain("also when the token is missing");
     expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
     expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
-    expect(said(enter("sugarmate"))).not.toContain("wrong or missing");
+    expect(said(enter("sugarmate"))).not.toContain("also when the token");
   });
 
   it("gives read access only", () => {

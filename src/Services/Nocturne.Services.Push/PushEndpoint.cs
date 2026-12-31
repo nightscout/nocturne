@@ -56,11 +56,12 @@ internal sealed class PushEndpoint(
             if (body.ValueKind == JsonValueKind.Object
                 && body.TryGetProperty("kind", out var kind)
                 && kind.ValueKind == JsonValueKind.String
-                && !kind.ValueEquals(PushKinds.Widget))
+                && !kind.ValueEquals(PushKinds.Widget)
+                && !kind.ValueEquals(PushKinds.LiveActivity))
             {
                 return (null, Refuse(
                     StatusCodes.Status400BadRequest, PushRefusals.UnknownKind,
-                    $"this service does not know the kind; it knows {PushKinds.Widget}"));
+                    $"this service does not know the kind; it knows {PushKinds.Widget} and {PushKinds.LiveActivity}"));
             }
 
             if (body.Deserialize<PushRequest>(Json) is { } request)
@@ -91,10 +92,12 @@ internal sealed class PushEndpoint(
             return Refuse(StatusCodes.Status403Forbidden, PushRefusals.UnknownApp, "this service does not send for the app");
         if (request.LifetimeSeconds is < 0 or > PushRequest.LongestLifetimeSeconds)
             return Invalid($"lifetimeSeconds is not from 0 to {PushRequest.LongestLifetimeSeconds}");
+        if (WhyNotOfItsKind(request) is { } why)
+            return Invalid(why);
         if (apple.Key is not { } key)
             return NotConfigured();
 
-        var result = await client.SendAsync(Widget(request, key), ct);
+        var result = await client.SendAsync(Push(request, key), ct);
         Log(caller, request, result);
         return result.Outcome switch
         {
@@ -105,6 +108,19 @@ internal sealed class PushEndpoint(
             _ => NotConfigured(),
         };
     }
+
+    private static string? WhyNotOfItsKind(PushRequest request) => request switch
+    {
+        { Kind: PushKinds.Widget, CollapseId: null } => "a widget push has a collapseId",
+        { Kind: PushKinds.Widget, LiveActivity: not null } => "a widget push has no liveActivity",
+        { Kind: PushKinds.LiveActivity, CollapseId: not null } => "a liveActivity push has no collapseId",
+        { Kind: PushKinds.LiveActivity, LiveActivity: null } => "a liveActivity push has a liveActivity",
+        { LiveActivity: { } activity } => LiveActivityPayload.WhyInvalid(activity),
+        _ => null,
+    };
+
+    private ApnsPush Push(PushRequest request, ApnsKey key) =>
+        request.LiveActivity is { } activity ? LiveActivity(request, activity, key) : Widget(request, key);
 
     /// <remarks>
     /// The headers and the body are those of Apple's page "Updating widgets with WidgetKit push notifications". It
@@ -119,11 +135,31 @@ internal sealed class PushEndpoint(
         PushType = "widgets",
         Priority = ApnsPriority.Immediate,
         Payload = """{"aps":{"content-changed":true}}""",
-        Expiration = request.LifetimeSeconds == 0
-            ? DateTimeOffset.UnixEpoch
-            : time.GetUtcNow().AddSeconds(request.LifetimeSeconds),
+        Expiration = Expiration(request),
         CollapseId = request.CollapseId,
     };
+
+    /// <remarks>
+    /// The headers and the body are those of Apple's page "Starting and updating Live Activities with ActivityKit push
+    /// notifications". It names no collapse id. A second start would show a second activity, so a start has one try.
+    /// </remarks>
+    private ApnsPush LiveActivity(PushRequest request, LiveActivityPush activity, ApnsKey key) => new()
+    {
+        Key = key,
+        Environment = request.Environment,
+        Token = request.Token,
+        Topic = $"{request.AppId}.push-type.liveactivity",
+        PushType = "liveactivity",
+        // Apple counts only the pushes of the higher priority.
+        Priority = activity.IsRepeat ? ApnsPriority.Normal : ApnsPriority.Immediate,
+        Payload = LiveActivityPayload.Of(activity, time.GetUtcNow()),
+        Expiration = Expiration(request),
+        SendsOnce = activity.Event == LiveActivityEvents.Start,
+    };
+
+    private DateTimeOffset Expiration(PushRequest request) => request.LifetimeSeconds == 0
+        ? DateTimeOffset.UnixEpoch
+        : time.GetUtcNow().AddSeconds(request.LifetimeSeconds);
 
     private void Log(string caller, PushRequest request, ApnsResult result)
     {

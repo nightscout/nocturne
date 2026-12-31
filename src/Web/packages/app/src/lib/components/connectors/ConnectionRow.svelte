@@ -109,6 +109,7 @@
       {/if}
       <TypesNotPermittedNote
         types={connection.typesNotPermitted}
+        aapsSettings={connection.aapsSettingsNotPermitted}
         class="text-sm text-muted-foreground"
       />
     </span>

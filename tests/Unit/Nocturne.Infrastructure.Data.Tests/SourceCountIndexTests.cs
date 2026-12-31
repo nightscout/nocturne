@@ -24,7 +24,7 @@ public partial class SourceCountIndexTests
 
         byDevice.Should().HaveCountGreaterThan(20, "an empty set would let the index checks below pass vacuously");
         reads.Keys.Except(byDevice).Select(t => t.Entity)
-            .Should().Equal([typeof(StateSpanEntity)], "a table whose count reads no device column needs no device index");
+            .Should().BeEquivalentTo([typeof(StateSpanEntity), typeof(SystemEventEntity)], "a table whose count reads no device column needs no device index");
 
         byDevice
             .Where(t => !HasDeviceSourceIndex(db, t) || !HasDataSourcePartIndex(db, t))

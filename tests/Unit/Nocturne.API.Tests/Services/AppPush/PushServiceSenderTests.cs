@@ -163,10 +163,47 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Outcome.Should().Be(dead ? AppPushOutcome.DeadToken : AppPushOutcome.Failed);
+        result.Outcome.Should().Be(dead ? AppPushOutcome.DeadToken : AppPushOutcome.Refused);
         result.DeadSince.Should().Be(reason == "Unregistered" ? since : null);
         result.Detail.Should().Be($"Apple: {status} {reason}");
         Held(sender).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(LiveActivityEvents.Update, true)]
+    [InlineData(LiveActivityEvents.Start, false)]
+    public async Task An_expired_token_is_dead_when_it_is_that_of_an_activity(string what, bool dead)
+    {
+        var since = Start.AddHours(-1);
+        _service.Apple.Answer = _ => Task.FromResult<AppleAnswer?>(AppleAnswer.Refusal(410, "ExpiredToken", timestamp: since));
+        var sender = await ToServiceAsync();
+
+        var result = await sender.SendAsync(
+            new Push
+            {
+                Kind = PushKinds.LiveActivity,
+                Token = _push.Token,
+                Environment = _push.Environment,
+                AppId = _push.AppId,
+                Lifetime = _push.Lifetime,
+                LiveActivity = new LiveActivityPush
+                {
+                    Event = what,
+                    StaleAtMills = Start.ToUnixTimeMilliseconds(),
+                    Reading = new PushedReading
+                    {
+                        Value = 110,
+                        Unit = LiveActivityWords.MgDl,
+                        Range = "InRange",
+                        Arrow = "Flat",
+                        Mills = Start.ToUnixTimeMilliseconds(),
+                    },
+                },
+            },
+            default);
+
+        result.Should().Be(new AppPushResult(
+            dead ? AppPushOutcome.DeadToken : AppPushOutcome.Refused, dead ? since : null, "Apple: 410 ExpiredToken"));
     }
 
     [Theory]
@@ -185,7 +222,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Outcome.Should().Be(AppPushOutcome.Failed);
+        result.Outcome.Should().Be(AppPushOutcome.Refused);
         Held(sender).Should().Be(TimeSpan.FromSeconds(seconds));
         Held(sender, PushEnvironments.Sandbox).Should().BeNull("Apple's two services are apart");
         _service.Apple.Received.Should().ContainSingle();
@@ -249,7 +286,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: detail));
+        result.Should().Be(new AppPushResult(holds ? AppPushOutcome.Failed : AppPushOutcome.Refused, Detail: detail));
         Held(sender).Should().Be(holds ? Minute : null);
         Held(sender, PushEnvironments.Sandbox).Should().Be(Held(sender));
         _service.Apple.Received.Should().BeEmpty();
@@ -273,7 +310,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
             },
             default);
 
-        result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "400 unknownKind"));
+        result.Should().Be(new AppPushResult(AppPushOutcome.Refused, Detail: "400 unknownKind"));
         Held(sender).Should().BeNull();
     }
 
@@ -312,7 +349,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         (await sending.WaitAsync(Eventually.DefaultPatience))
             .Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "no answer in time"));
         Held(sender).Should().Be(Minute);
-        PushServiceSender.Timeout.Should().BeLessThan(WidgetPushJob.SendTimeout);
+        PushServiceSender.Timeout.Should().BeLessThan(AppPushDelivery.SendTimeout);
     }
 
     [Fact]

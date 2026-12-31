@@ -304,14 +304,19 @@ internal class TreatmentService : ITreatmentService
         if (uploads.Count == 0)
             return null;
 
-        var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
+        IReadOnlyList<Treatment> ofTheApp = [.. TreatmentFallbackKey.OfTheApp(typed, uploads).OrderBy(DoseDistance)];
         var own = await FindUploadBesideDoseAsync(ofTheApp)
             ?? ofTheApp.FirstOrDefault(IsRepeated)
-            ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)));
-        return own ?? (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(IsRepeated)
-            .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
-            .FirstOrDefault();
+            ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(IsOfTheUploader).ThenBy(DoseDistance));
+        var served = (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken)).Where(IsRepeated);
+        // A part of the upload that reads show apart from its dose is sent again as they show it.
+        return own is null
+            ? served.OrderByDescending(IsOfTheUploader).ThenBy(DoseDistance).FirstOrDefault()
+            : served.FirstOrDefault(part => own.LegacyId is { Length: > 0 } && part.LegacyId == own.LegacyId && DoseDistance(part) == 0) ?? own;
+
+        bool IsOfTheUploader(Treatment stored) => TreatmentFallbackKey.IsSameUploader(typed, stored);
+
+        int DoseDistance(Treatment stored) => TreatmentFallbackKey.DoseDistance(typed, stored);
 
         bool IsRepeated(Treatment stored) =>
             EffectiveProfileSwitch.AreAlike(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored);
@@ -349,8 +354,8 @@ internal class TreatmentService : ITreatmentService
     /// read it.
     /// </summary>
     /// <remarks>
-    /// Null too for one that a write under its legacy id cannot replace. One stored through v4 has no such id. Carbs served
-    /// apart from the bolus they were sent with share its id, so the write would drop the bolus. A profile switch the clamp
+    /// Null too for one that a write under its legacy id cannot replace. One stored through v4 has no such id. Carbs and a
+    /// calculation served apart from the bolus they were sent with share its id, so the write would drop the bolus. A profile switch the clamp
     /// hides is kept as stored by <see cref="ITreatmentDecomposer"/>, so the answer would name a change that was lost.
     /// </remarks>
     private async Task<Treatment?> FindHiddenAsync(
@@ -362,11 +367,20 @@ internal class TreatmentService : ITreatmentService
         await using var job = TenantJobScope.Open(
             _services!, _services!.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
         return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>()) is { LegacyId: { Length: > 0 } key } found
-            && !EffectiveProfileSwitch.IsAnySwitch(found)
-            && (found.Insulin is not null || !TreatmentFallbackKey.HoldsFood(found)
-                || await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is null)
+            && !EffectiveProfileSwitch.IsAnySwitch(found) && (found.Insulin is not null || !await SharesItsIdAsync(found, key))
             ? found
             : null;
+
+        async Task<bool> SharesItsIdAsync(Treatment part, string key)
+        {
+            var isCalculation = part.EventType == TreatmentTypes.BolusWizard;
+            if ((isCalculation || TreatmentFallbackKey.HoldsFood(part))
+                && await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is not null)
+                return true;
+            return isCalculation
+                && await job.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().GetByLegacyIdAsync(key, cancellationToken) is { } carbs
+                && carbs.Id != part.RecordId && carbs.Id != part.CarbsRecordId;
+        }
     }
 
     private bool CanBeHidden(long earliest) =>
@@ -1428,16 +1442,14 @@ internal class TreatmentService : ITreatmentService
     /// <remarks>
     /// The documents that stayed are read before the change, which can take a record out of the duplicate group that names them.
     /// </remarks>
-    public async Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
-        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record
+    public async Task<BulkWrite<T>> ChangingByConnectorAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<BulkWrite<T>>> change) where T : class, IV4Record
     {
         if (_meals is null || NightscoutPull.IsUnderWay)
             return await change();
 
         var stayed = await _store.GetStayedDocumentsAsync(await rows(), CancellationToken.None);
-        var changed = await change();
-        await _meals.SendChangedByConnectorAsync(changed, stayed);
-        return changed;
+        return await CommittedWrite.HandingOnAsync(change, changed => _meals.SendChangedByConnectorAsync(changed.Updated, stayed));
     }
 
     /// <inheritdoc />

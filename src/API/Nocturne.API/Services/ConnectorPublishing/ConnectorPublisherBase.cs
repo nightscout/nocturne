@@ -232,28 +232,12 @@ internal abstract class ConnectorPublisherBase
     /// (<see cref="ITreatmentService.SendChangedByConnectorAsync"/>), also when it failed after its commit: the next publish
     /// of them finds nothing changed.
     /// </summary>
-    protected async Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
-        where TRecord : class, IV4Record
-    {
-        BulkWrite<TRecord> written;
-        try
-        {
-            written = await write();
-        }
-        catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
-        {
-            await SendAsync(committed);
-            throw;
-        }
-
-        await SendAsync(written);
-        return written;
-
-        Task SendAsync(BulkWrite<TRecord> committed) =>
-            _treatments is null || committed.Updated.Count == 0
+    protected Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
+        where TRecord : class, IV4Record =>
+        CommittedWrite.HandingOnAsync(write, written =>
+            _treatments is null || written.Updated.Count == 0
                 ? Task.CompletedTask
-                : _treatments.SendChangedByConnectorAsync(committed.Updated);
-    }
+                : _treatments.SendChangedByConnectorAsync(written.Updated));
 
     private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>
         writes is [var whole]

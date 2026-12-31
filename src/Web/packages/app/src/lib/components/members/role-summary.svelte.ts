@@ -9,7 +9,7 @@ const FOLLOWER_READS = [
 ];
 
 /** What the words need not name: control of the person's own phones. */
-const FOLLOWER_OWN_DEVICES = ["device.notify", "device.actuate"];
+export const OWN_DEVICE_PERMISSIONS = ["device.notify", "device.actuate"];
 
 export interface RoleSummaryWords {
   lead: string;
@@ -49,7 +49,7 @@ export function roleSummary(
     ],
     alerts: "If they acknowledge an alert, it stops for them only.",
     others: (role.permissions ?? []).filter(
-      (p) => !FOLLOWER_READS.includes(p) && !FOLLOWER_OWN_DEVICES.includes(p)
+      (p) => !FOLLOWER_READS.includes(p) && !OWN_DEVICE_PERMISSIONS.includes(p)
     ),
   };
 }
