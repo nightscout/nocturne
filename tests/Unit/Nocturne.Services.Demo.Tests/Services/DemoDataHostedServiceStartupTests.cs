@@ -379,7 +379,9 @@ public class DemoDataHostedServiceStartupTests
     {
         var api = new FakeDemoApi
         {
-            LastResetAt = Now.AddDays(-1), NextResetAt = Now.AddMinutes(nextResetInMinutes), PendingPolls = 1,
+            LastResetAt = Now.AddDays(-1),
+            NextResetAt = Now.AddMinutes(nextResetInMinutes),
+            PendingPolls = 1,
         };
         api.Readings(Now.AddDays(-91), Now.AddMinutes(-2));
 
