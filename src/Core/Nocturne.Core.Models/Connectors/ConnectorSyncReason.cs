@@ -183,6 +183,12 @@ public enum ConnectorSyncReason
     GlookoGlucoseUnitUnknown,
 
     /// <summary>
+    /// The sensitivities and targets of the newest pump settings were left out: Glooko named no glucose unit, or they
+    /// are impossible in the one it named.
+    /// </summary>
+    GlookoSettingsUnitUnknown,
+
+    /// <summary>
     /// The account signed in, but Glooko names another person as its current patient, so nothing is stored.
     /// </summary>
     GlookoOtherPatient,

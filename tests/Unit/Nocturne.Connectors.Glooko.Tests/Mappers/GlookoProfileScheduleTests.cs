@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -18,7 +19,7 @@ public class GlookoProfileScheduleTests
         new GlookoProfileMapper("glooko-connector", NullLogger.Instance).TransformDeviceSettingsToProfiles(
             JsonSerializer.Deserialize<GlookoV3DeviceSettingsResponse>(
                 "{\"deviceSettings\":{\"pumps\":{\"pump-1\":{"
-                + string.Join(",", snapshots.Select((s, i) => $"\"2026-04-0{i + 1}T10:00:00Z\":{s}")) + "}}}}")!);
+                + string.Join(",", snapshots.Select((s, i) => $"\"2026-04-0{i + 1}T10:00:00Z\":{s}")) + "}}}}")!, GlucoseUnit.MgDl);
 
     private static Profile? Ssv2(params string[] snapshots) =>
         new GlookoSettingsProfileMapper("glooko-connector", NullLogger.Instance, TimeProvider.System)
