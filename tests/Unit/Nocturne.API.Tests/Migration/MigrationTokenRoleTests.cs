@@ -124,6 +124,34 @@ public class MigrationTokenRoleTests
         tokens.Values.Should().AllSatisfy(scopes => scopes.Should().Equal(Scope.GlucoseRead));
     }
 
+    /// <summary>
+    /// A token keeps the names of its roles only when each has the source's meaning here, because a client that
+    /// writes the listed token back gives it what the names confer here.
+    /// </summary>
+    [Theory]
+    [InlineData("""["*:*:read"]""", """["readable"]""", true)]
+    [InlineData("""["*:*:read"]""", """["readable","readable"]""", true)]
+    [InlineData("""["*"]""", """["admin","readable"]""", true)]
+    [InlineData("""["api:entries:read"]""", """["readable"]""", false)]
+    [InlineData("""["*:*:read","api:treatments:create"]""", """["readable"]""", false)]
+    [InlineData("""["*:*:read"]""", """["readable","unknown"]""", false)]
+    public async Task A_token_keeps_its_role_names_only_when_they_mean_the_same_here(
+        string readableOnSource, string roles, bool kept)
+    {
+        await using var provider = BuildProvider(Source(
+            () => Json(HttpStatusCode.OK, $$"""
+                [{"name":"admin","permissions":["*"]},{"name":"readable","permissions":{{readableOnSource}}}]
+                """),
+            subjects: $$"""[{"_id":"a","name":"Tablet","roles":{{roles}},"accessToken":"tablet-0000000000000001"}]"""));
+        await SeedLocalRolesAsync(provider);
+
+        await RunAsync(provider, "subjects");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        var grant = await db.OAuthGrants.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        grant.RoleNames.Should().Equal(kept ? System.Text.Json.JsonSerializer.Deserialize<string[]>(roles) : null);
+    }
+
     [Fact]
     public async Task A_role_whose_permission_is_text_counts_and_one_with_none_blocks_no_other()
     {

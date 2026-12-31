@@ -3379,7 +3379,8 @@ internal class MigrationJob
                             TokenHash: tokenHash,
                             LegacyTokenDigest: legacyDigest,
                             CreatedBySubjectId: starter?.SubjectId,
-                            ExpiresAt: starter?.AccessEndsAt),
+                            ExpiresAt: starter?.AccessEndsAt,
+                            RoleNames: RolesConferring(scopes, subject.Roles, nocturneRoles)),
                         token);
                     await unit.Context.SaveChangesAsync(token);
                     return grantId;
@@ -3452,6 +3453,20 @@ internal class MigrationJob
         List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
         (roleNames ?? []).Where(name => name != "denied")
             .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
+
+    /// <summary>
+    /// <paramref name="roleNames"/>, when the instance defines each of them and they confer exactly
+    /// <paramref name="scopes"/> here; null otherwise. A client that writes a listed token back gives it what its
+    /// roles confer here (<c>AuthorizationService.ResolveScopesAsync</c>), so a name with another meaning than on
+    /// the source would change what the token may do, and one with none yet could gain one.
+    /// </summary>
+    private static List<string>? RolesConferring(
+        IReadOnlySet<string> scopes, List<string> roleNames, Dictionary<string, AuthRole> nocturneRoles) =>
+        roleNames.All(nocturneRoles.ContainsKey)
+        && Scope.Normalize(ScopeTranslator.FromPermissions(roleNames.SelectMany(name => nocturneRoles[name].Permissions)))
+            .SetEquals(Scope.Normalize(scopes))
+            ? roleNames
+            : null;
 
     /// <summary>
     /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on

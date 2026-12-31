@@ -29,6 +29,7 @@ public sealed record NewOAuthGrant(
 /// </summary>
 /// <param name="CreatedBySubjectId">The member who adopted it; null for a system write.</param>
 /// <param name="ExpiresAt">When it stops authenticating; null when it does not.</param>
+/// <param name="RoleNames">Its roles on the source, when they confer <paramref name="Scopes"/> here too.</param>
 public sealed record AdoptedLegacyCredential(
     Guid SubjectId,
     string Label,
@@ -37,7 +38,8 @@ public sealed record AdoptedLegacyCredential(
     string? LegacySecretHash = null,
     string? LegacyTokenDigest = null,
     Guid? CreatedBySubjectId = null,
-    DateTime? ExpiresAt = null);
+    DateTime? ExpiresAt = null,
+    IReadOnlyList<string>? RoleNames = null);
 
 /// <summary>
 /// The member who makes a device credential, a grant held by the tenant's device subject, and when
