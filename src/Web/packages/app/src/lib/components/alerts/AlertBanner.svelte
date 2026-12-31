@@ -72,14 +72,16 @@
 
   /** Long enough to be spoken. After it the alert is on the page once, in its row. */
   const ANNOUNCED_MS = 10_000;
-  const known = new Set<string>();
+  const known: string[] = [];
   let announced = $state.raw<{ ids: string[]; text: string }>();
   $effect(() => {
     const ids = visibleAlerts.map((a) => a.id ?? "");
     if (untrack(() => announced)?.ids.some((id) => !ids.includes(id))) announced = undefined;
     // One that is quiet is heard when it starts to alarm, and none a second time after a snooze.
-    const starts = visibleAlerts.filter((a) => actions.isAlarming(a) && !known.has(a.id ?? ""));
-    for (const alert of starts) known.add(alert.id ?? "");
+    const starts = visibleAlerts.filter(
+      (a) => actions.isAlarming(a) && !known.includes(a.id ?? "")
+    );
+    known.push(...starts.map((a) => a.id ?? ""));
     // The full-screen alert speaks for itself.
     const spoken = starts.filter((a) => a.severity !== "critical");
     if (spoken.length === 0) return;

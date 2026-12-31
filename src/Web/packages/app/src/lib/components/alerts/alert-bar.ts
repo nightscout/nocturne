@@ -168,7 +168,8 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   };
 
   const settles = ({ target }: Event) => {
-    const id = (target as Element).closest<HTMLElement>("[data-alert]")?.dataset.alert;
+    if (!(target instanceof Element)) return false;
+    const id = target.closest<HTMLElement>("[data-alert]")?.dataset.alert;
     return id !== undefined && settling.has(id);
   };
   /** Whether the press that is on its way began too early. It can end long after. */
