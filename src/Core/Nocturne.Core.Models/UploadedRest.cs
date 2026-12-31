@@ -78,6 +78,10 @@ public static class UploadedRest
     /// <summary>Whether the field spells out a dose: xDrip+'s list of injections, Trio's raw pump values, AAPS's extended bolus.</summary>
     public static bool RestatesDose(string name) => DoseInAnotherForm.Contains(name);
 
+    /// <summary>Whether <paramref name="record"/> keeps a field that spells out the dose it was sent with (<see cref="RestatesDose"/>).</summary>
+    public static bool KeepsAnotherFormOfTheDose(IReadOnlyDictionary<string, object?>? record) =>
+        Object(KeptField.Value(record, Key)) is { } kept && KeptField.Value(kept, DoseKey) is not null;
+
     /// <summary>
     /// The fields of <paramref name="replaced"/>, the document an edit takes the place of, that the edit would
     /// lose, since <paramref name="edit"/> is of a record stored before any were kept. A record that keeps some

@@ -153,7 +153,8 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
         return ("update", changes);
     }
 
-    private static string? BuildUpdateChanges(EntityEntry entry)
+    /// <summary>The recorded properties of <paramref name="entry"/> that changed, each with its old and new value, or null when none did.</summary>
+    internal static string? BuildUpdateChanges(EntityEntry entry)
     {
         var changes = new Dictionary<string, object>();
 
