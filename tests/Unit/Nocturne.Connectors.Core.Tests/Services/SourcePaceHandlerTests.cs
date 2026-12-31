@@ -105,6 +105,42 @@ public class SourcePaceHandlerTests
             .Should().BeOnOrAfter(_clock.GetUtcNow().AddMinutes(3));
     }
 
+    private async Task<HttpResponseMessage> AskAsync(int person, HttpStatusCode? limitedWith)
+    {
+        using var call = Sync(person);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "readings");
+        if (limitedWith is { } status)
+            request.LimitedWith(status);
+        return await _client.SendAsync(request);
+    }
+
+    /// <summary>Some sources limit with another status, which means something else to other sources and requests.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity, true)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, null, false)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, HttpStatusCode.UnprocessableEntity, true)]
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity, false)]
+    public async Task TheStatusARequestNamesAsItsLimit_ReachesThePaceAsA429Does(
+        HttpStatusCode answered, HttpStatusCode? named, bool limited)
+    {
+        await ShareAsync(1, 2);
+        _source.Otherwise = _ =>
+        {
+            var response = FakeHttpHandler.Status(answered);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromMinutes(3));
+            return response;
+        };
+
+        (await AskAsync(1, named)).StatusCode.Should().Be(answered);
+
+        var turn = _pace.RetryAt(new SourceConnection(new Guid(1, 0, 0, new byte[8]), "pacetest"));
+        if (limited)
+            turn.Should().BeOnOrAfter(_clock.GetUtcNow().AddMinutes(3));
+        else
+            turn.Should().BeNull();
+    }
+
     /// <summary>One site may reach a private address that another is refused.</summary>
     [Fact]
     public async Task ATenantWhoseRequestIsNeverSent_DoesNotShareTheAddress()
