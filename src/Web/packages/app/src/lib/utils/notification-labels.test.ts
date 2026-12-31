@@ -184,7 +184,13 @@ describe("resolveNotificationLabel", () => {
           label: "Kitchen tablet",
         },
         { count: 1, address: "203.0.113.7", app: null, key: "paused_member_key", label: null },
-        { count: 1, address: null, app: "Trio", key: "paused_member_app_connection", label: "Trio" },
+        {
+          count: 1,
+          address: null,
+          app: "Trio",
+          key: "paused_member_app_connection",
+          label: "Trio",
+        },
         { count: 1, address: null, app: "Loop", key: "paused_member_app_connection", label: null },
       ];
       const lines = [

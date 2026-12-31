@@ -179,7 +179,8 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.ApiKeyRefused]: {
       name: "Refused keys",
-      description: "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
+      description:
+        "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
     },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",
