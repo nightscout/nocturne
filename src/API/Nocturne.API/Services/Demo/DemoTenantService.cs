@@ -226,6 +226,9 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     private async Task ProvisionHeldAsync(Guid hostId, CancellationToken ct)
     {
+        if (!IsLiveDemo(await _tenants.GetAsync(hostId, ct)))
+            return;
+
         await ConfigureAccessAsync(hostId, ct);
         if (await _tenants.GetAsync(hostId, ct) is { } host)
             await ProvisionClinicHeldAsync(host, ct);
@@ -344,7 +347,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             var ownerId = await subjects.CreateAsync(new NewSubject(person.DisplayName, IsDemoSubject: true), t);
             await members.AddMemberAsync(
                 new NewTenantMember(tenantId, ownerId, [ownerRoleId], Label: person.DisplayName, Username: PersonOwnerUsername)
-                { How = MembershipJoinHow.System, By = null },
+                    { How = MembershipJoinHow.System, By = null },
                 t);
             await unit.Context.SaveChangesAsync(t);
             return ownerId;
@@ -463,7 +466,14 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await _tenantService.SeedAfterResetAsync(tenantId, ct);
     }
 
-    private static bool IsDemoPerson(TenantRecord tenant) => tenant is { IsDemo: true, DemoConfig.Kind: DemoTenantKind.Person };
+    private static bool IsDemoPerson(TenantRecord tenant) => IsLiveDemo(tenant) && tenant.DemoConfig?.Kind == DemoTenantKind.Person;
+
+    /// <summary>
+    /// Whether a provision may open the tenant to visitors, and a reset may empty and replace it and retire its accounts:
+    /// a demo tenant whose deletion has not begun. Emptying takes minutes, so it is asked of the row as it is now before
+    /// each step.
+    /// </summary>
+    private static bool IsLiveDemo([NotNullWhen(true)] TenantRecord? tenant) => tenant is { IsDemo: true, DeletionStartedAt: null };
 
     /// <summary>
     /// Applies the demo tenant's access configuration: re-seeds what a wipe left it without
@@ -557,54 +567,79 @@ public sealed class DemoTenantService : IDemoPersonaReader
         return host.Id;
     }
 
-    /// <summary>
-    /// Whether a reset may empty and replace the tenant: a demo tenant, and none whose deletion has begun, since the new
-    /// row would not carry the mark. Asked of the row as it is now, before each step that deletes.
-    /// </summary>
-    private static bool MayBeWiped([NotNullWhen(true)] TenantRecord? tenant) => tenant is { IsDemo: true, DeletionStartedAt: null };
-
-    /// <returns>Whether the host was reset; false when it is gone or <see cref="MayBeWiped"/> refuses it.</returns>
+    /// <returns>Whether the host was reset; false when it is gone or no longer a demo.</returns>
     private async Task<bool> ResetHeldAsync(Guid hostId, CancellationToken ct)
     {
         var host = await _tenants.GetAsync(hostId, ct);
-        if (!MayBeWiped(host))
+        if (!IsLiveDemo(host))
             return false;
 
+        var people = await FindPeopleAsync(host, ct);
         try
         {
-            await ReplaceAsync(host, await FindPeopleAsync(host, ct), ct);
+            return await ReplaceAsync(host, people, ct);
         }
         catch (Exception)
         {
+            await RepairAsync(host, people);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Provisions the demo again after a failed reset, then clears what is cached of its tenants, whose rows may be gone.
+    /// Takes no token, since a caller that gave up leaves the demo without accounts as a failure does, and logs its own
+    /// failures, so the reset's is the one reported.
+    /// </summary>
+    private async Task RepairAsync(TenantRecord host, IReadOnlyList<(TenantRecord Tenant, DemoClinicPerson Person)> people)
+    {
+        try
+        {
+            await ProvisionHeldAsync(host.Id, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Provisioning demo {TenantId} again after a failed reset failed", host.Id);
+        }
+
+        foreach (var tenantId in people.Select(p => p.Tenant.Id).Prepend(host.Id))
+        {
             try
             {
-                // Not the caller's token: a caller that gave up leaves the demo without accounts as a failure does.
-                await ProvisionHeldAsync(host.Id, CancellationToken.None);
+                await _cache.RemoveTenantAsync(tenantId, CancellationToken.None);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Provisioning demo {TenantId} again after a failed reset failed", host.Id);
+                _logger.LogError(ex, "Clearing the cache of demo tenant {TenantId} failed", tenantId);
             }
-
-            throw;
         }
-
-        return true;
     }
 
-    private async Task ReplaceAsync(
+    private async Task<bool> ReplaceAsync(
         TenantRecord host, IReadOnlyList<(TenantRecord Tenant, DemoClinicPerson Person)> people, CancellationToken ct)
     {
-        await DrainAsync(host.Id, ct);
+        // Due until the wipe replaces the row, so a demo service that restarts resets again and does not keep half a demo.
+        await _tenants.UpdateAsync(
+            host.Id, new TenantEdit(DemoConfig: new DemoConfigEdit(NextResetAt: _time.GetUtcNow().UtcDateTime)), ct);
+
+        // The host last and wiped first: its seed may still be writing, and what it adds in between is left to the cascade.
         foreach (var (site, _) in people)
             await DrainAsync(site.Id, ct);
+        await DrainAsync(host.Id, ct);
+
+        if (!IsLiveDemo(await _tenants.GetAsync(host.Id, ct)))
+            return false;
 
         // Each subject is found only through a row a later step deletes: the demo member by its host membership and each
         // person's owner by their site's membership, which the wipes take, and the persona by the team. Retired first, so
         // a reset that fails or is retried part-way never leaves one that nothing can find again.
         await RetireDemoSubjectAsync(await FindDemoMemberSubjectIdAsync(host.Id, ct), ct);
         foreach (var (site, _) in people)
-            await RetireDemoSubjectAsync(await FindPersonOwnerAsync(site.Id, ct), ct, leftOwnerless: site.Id);
+        {
+            if (IsLiveDemo(await _tenants.GetAsync(site.Id, ct)))
+                await RetireDemoSubjectAsync(await FindPersonOwnerAsync(site.Id, ct), ct, leftOwnerless: site.Id);
+        }
+
         await RetireDemoSubjectAsync(await FindClinicPersonaAsync(host, ct), ct);
         if (host.DemoConfig?.ClinicTeamId is { } teamId)
             await RemoveClinicTeamAsync(teamId, ct);
@@ -614,6 +649,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await WipeAsync(site.Id, ct);
 
         await ProvisionHeldAsync(host.Id, ct);
+        return true;
     }
 
     /// <summary>
@@ -675,30 +711,20 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     /// <summary>
     /// Empties the tenant's tables in small steps (<see cref="TenantDrain"/>), so that the cascade of
-    /// <see cref="WipeAsync"/> fits in one statement. Its row is not marked as being deleted, since it is replaced and
-    /// stays in use. A reset that stops here goes on from there the next time.
+    /// <see cref="WipeAsync"/> fits in one statement. A reset that stops here goes on from there the next time.
     /// </summary>
     private async Task DrainAsync(Guid tenantId, CancellationToken ct)
     {
-        if (!MayBeWiped(await _tenants.GetAsync(tenantId, ct)))
-            return;
-
-        try
-        {
+        if (IsLiveDemo(await _tenants.GetAsync(tenantId, ct)))
             await TenantDrain.RunAsync(_factory, tenantId, ct);
-        }
-        catch (Exception)
-        {
-            await _cache.RemoveTenantAsync(tenantId, CancellationToken.None);
-            throw;
-        }
     }
 
     /// <summary>
     /// Deletes the tenant's <c>tenants</c> row and re-inserts it with the same id, slug and share token
     /// (<see cref="SnapshotTenant"/>), letting the database's cascade from <c>tenants</c> clear what
-    /// <see cref="DrainAsync"/> left in every table, then clears the tenant cache of it. A tenant that
-    /// <see cref="MayBeWiped"/> refuses is left alone.
+    /// <see cref="DrainAsync"/> left in every table, then clears the tenant cache of it. A tenant that is
+    /// not a live demo is left alone (<see cref="IsLiveDemo"/>): the new row would carry neither its flag nor the mark of
+    /// its deletion.
     /// </summary>
     /// <remarks>
     /// The cascade keeps the wipe exhaustive without a hand-maintained table list to drift (guarded by
@@ -715,7 +741,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             {
                 unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
                 var current = await TenantRowWrites.ReadToReplaceAsync(unit, tenants, _tenantRows, tenantId, token);
-                if (!MayBeWiped(current))
+                if (!IsLiveDemo(current))
                     return;
 
                 await TenantDrain.PrepareCascadeAsync(unit.Context, token);
@@ -754,7 +780,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             ShareTokenEncrypted: tenant.ShareTokenEncrypted,
             ShareTokenSetAt: tenant.ShareTokenSetAt,
             DemoConfig: new DemoTenantConfig(
-                tenant.DemoConfig?.NextResetAt,
+                NextResetAt: null,
                 _time.GetUtcNow().UtcDateTime,
                 tenant.DemoConfig?.AccessMode ?? "open",
                 tenant.DemoConfig?.BackfillDays ?? 90,
@@ -952,7 +978,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await members.AddMemberAsync(
                 new NewTenantMember(
                     tenantId, subjectId, [demoRoleId], Label: DemoMemberName, Username: DemoMemberUsername, LimitTo24Hours: false)
-                { How = MembershipJoinHow.System, By = null },
+                    { How = MembershipJoinHow.System, By = null },
                 ct);
             return;
         }

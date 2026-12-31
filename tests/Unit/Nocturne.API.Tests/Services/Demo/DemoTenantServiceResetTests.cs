@@ -129,7 +129,7 @@ public class DemoTenantServiceResetTests : IDisposable
         await FluentActions.Awaiting(() => _service.ResetAsync()).Should().ThrowAsync<IOException>();
 
         keys.Where(key => _rows.TryGetValue(key, out _)).Should().BeEmpty();
-        _tenantCache.Verify(c => c.RemoveTenantAsync(tenantId, CancellationToken.None), Times.Once);
+        _tenantCache.Verify(c => c.RemoveTenantAsync(tenantId, CancellationToken.None), Times.AtLeastOnce);
     }
 
     [Fact]
@@ -465,6 +465,24 @@ public class DemoTenantServiceResetTests : IDisposable
         config.NextVisitorResetAt.Should().Be(NextVisitorReset);
         config.BackfillDays.Should().Be(90);
         config.LastResetAt.Should().NotBeNull();
+        config.NextResetAt.Should().BeNull("the reset that was due is done, and the demo service records the next one after its seed");
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_LeavesATenantThatIsNotADemoAsItIs()
+    {
+        var tenantId = SeedDemoTenant();
+        await using (var db = _db.CreateContext())
+        {
+            await db.Tenants.ExecuteUpdateAsync(t => t.SetProperty(x => x.IsDemo, false).SetProperty(x => x.AllowPublicDocs, false));
+            await db.TenantMembers.Where(m => m.Username == DemoTenantService.DemoMemberUsername).ExecuteDeleteAsync();
+        }
+
+        await _service.ProvisionAsync(tenantId);
+
+        await using var after = _db.CreateContext();
+        (await after.Tenants.SingleAsync()).AllowPublicDocs.Should().BeFalse();
+        (await after.TenantMembers.AnyAsync(m => m.Username == DemoTenantService.DemoMemberUsername)).Should().BeFalse();
     }
 
     [Fact]

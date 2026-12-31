@@ -372,6 +372,22 @@ public class DemoDataHostedServiceStartupTests
         api.Calls.Where(c => c == FakeDemoApi.SeedStatus).Should().HaveCount(4, "it reads the status until the seed is done");
     }
 
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(60, 0)]
+    public async Task A_start_after_an_unfinished_reset_resets_again_whatever_is_left(int nextResetInMinutes, int resets)
+    {
+        var api = new FakeDemoApi
+        {
+            LastResetAt = Now.AddDays(-1), NextResetAt = Now.AddMinutes(nextResetInMinutes), PendingPolls = 1,
+        };
+        api.Readings(Now.AddDays(-91), Now.AddMinutes(-2));
+
+        await RunStartupAsync(Config(), api);
+
+        api.Calls.Count(c => c == FakeDemoApi.Reset).Should().Be(resets);
+    }
+
     [Fact]
     public async Task A_regeneration_ticks_once_the_newest_day_is_in_and_logs_once_the_whole_seed_is_done()
     {
@@ -792,6 +808,7 @@ public class DemoDataHostedServiceStartupTests
         public FakeTimeProvider Clock { get; set; } = null!;
         public TaskCompletionSource FirstTick { get; set; } = new();
         public DateTime? LastResetAt { get; set; }
+        public DateTime? NextResetAt { get; set; }
         public DateTime? NextVisitorResetAt { get; set; }
         public HttpStatusCode VisitorResetAnswer { get; set; } = HttpStatusCode.NoContent;
         public DateTime? VisitorResetCalledAt { get; private set; }
@@ -895,7 +912,7 @@ public class DemoDataHostedServiceStartupTests
 
                 case "POST /api/v4/admin/demo/provision":
                 case "GET /api/v4/admin/demo/status":
-                    return Ok(new { tenantId = "demo", isActive = true, lastResetAt = LastResetAt, nextVisitorResetAt = NextVisitorResetAt });
+                    return Ok(new { tenantId = "demo", isActive = true, lastResetAt = LastResetAt, nextResetAt = NextResetAt, nextVisitorResetAt = NextVisitorResetAt });
 
                 case "GET /api/v4/glucose/sensor":
                     if (FailedReads > 0)

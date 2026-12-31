@@ -96,7 +96,9 @@ public class DemoDataHostedService : BackgroundService
         {
             var reset = new ResetResult(tenantState.LastResetAt, ResetFailed: false);
             var follow = Follow.PeopleOnly;
-            if (await TryReadRunningSeedAsync(stoppingToken) is { } running)
+            // The API makes the next reset due as a reset starts and clears it as that one succeeds.
+            var resetUnfinished = tenantState.NextResetAt <= UtcNow;
+            if (!resetUnfinished && await TryReadRunningSeedAsync(stoppingToken) is { } running)
             {
                 _logger.LogInformation("Following the demo seed still running");
                 follow = follow with { Host = await AwaitNewestDayAsync(() => Task.FromResult(running), stoppingToken) };
@@ -104,7 +106,7 @@ public class DemoDataHostedService : BackgroundService
             else
             {
                 var history = await RetryAsync(TryReadGlucoseHistoryAsync, 5, "Glucose history read", stoppingToken);
-                if (ShouldRegenerateOnStartup(_config, UtcNow, reset.LastResetUtc, history))
+                if (resetUnfinished || ShouldRegenerateOnStartup(_config, UtcNow, reset.LastResetUtc, history))
                 {
                     (reset, follow) = await RegenerateAsync(stoppingToken);
                 }

@@ -33,8 +33,7 @@ public sealed class DemoApiClient
     /// <summary>
     /// How long a reset may take: 15 s locally for a 365-day host, about four minutes at the fifteen times slower
     /// production runs. One given up while it deletes the history keeps what it deleted, so the next goes on from there.
-    /// Shorter than the 600 s after which PostgreSQL ends a session idle in a transaction
-    /// (<c>IdleInTransactionTimeoutSeconds</c>), because the transaction that holds the reset's lock is idle throughout.
+    /// Bounded by <c>PostgresRuntimeOptions.ApplyIdleInTransactionTimeout</c>.
     /// </summary>
     internal static readonly TimeSpan ResetTimeout = TimeSpan.FromMinutes(8);
 
