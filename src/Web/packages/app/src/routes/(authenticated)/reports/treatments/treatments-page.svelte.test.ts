@@ -6,6 +6,7 @@ import { contextQuery, remoteCommand } from "#lib/test-stubs/remote-resource.js"
 const start = Date.UTC(2026, 0, 5, 9, 0);
 
 const remote = vi.hoisted(() => ({
+  withheld: [] as string[],
   remove: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -62,6 +63,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
           { id: "override-1", state: "Custom", givenName: "Jogging", startMills: start - 60_000 },
         ],
         temporaryTargets: [],
+        withheld: remote.withheld,
         dateRange: { from: "2026-01-01", to: "2026-01-07", dayCount: 7 },
       }),
       {
@@ -81,7 +83,48 @@ describe("Treatment Log page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     remote.remove.mockReset();
+    remote.withheld = [];
+    pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
+    pageState.data = { effectivePermissions: ["*"] };
     vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("offers no change of the records to a viewer who may only read them", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read", "glucose.read"] };
+    await render(TreatmentsPage);
+
+    await expect.element(rowOf("Jogging")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Add treatment" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("says which kinds of record the access leaves out, and counts none of them", async () => {
+    remote.withheld = ["note", "temporaryTarget"];
+    await render(TreatmentsPage);
+
+    await expect
+      .element(page.getByText("Not available with your access: Notes, Temporary targets"))
+      .toBeVisible();
+    const notes = page.getByRole("tab", { name: "Notes" });
+    await expect.element(notes).not.toMatchTextContent(/\d/);
+    await expect.element(page.getByRole("tab", { name: "Overrides" })).toMatchTextContent(/1/);
+
+    await notes.click();
+    await expect
+      .element(page.getByRole("cell", { name: "Not available with your access" }))
+      .toBeVisible();
+    await expect.element(page.getByText("No records found.")).not.toBeInTheDocument();
+  });
+
+  it("says that there are no records of a kind that is served and empty", async () => {
+    await render(TreatmentsPage);
+
+    await page.getByRole("tab", { name: "Notes" }).click();
+    await expect.element(page.getByText("No records found.")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
   });
 
   it("shows the deleted records in place of the log, and goes back", async () => {

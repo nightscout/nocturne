@@ -126,7 +126,7 @@
   {#if configQuery.error}
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3">
-        <TriangleAlert class="h-5 w-5 text-destructive" />
+        <TriangleAlert class="h-5 w-5 shrink-0 text-destructive" />
         <div>
           <p class="font-medium">The alarm settings did not load</p>
           <p class="text-sm text-muted-foreground">

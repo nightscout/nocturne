@@ -39,6 +39,29 @@ public class BatteryServiceTests
             NullLogger<BatteryService>.Instance);
     }
 
+    /// <summary>A CareLink status can leave its level out, and the one before it still stands. A pump that reports none has none.</summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("CareLink BLE", 40, -1)]
+    [InlineData("loop://phone", null, 0)]
+    public async Task GetBatteryStatistics_WhenTheNewestStatusHasNoLevel(string device, int? expected, int hoursFromNow)
+    {
+        var now = _clock.GetUtcNow();
+        GivenUploaderReadings();
+        _pumpSnapshots.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new PumpSnapshot { Device = device, Timestamp = now.AddHours(-1).UtcDateTime, BatteryPercent = 40 },
+                new PumpSnapshot { Device = device, Timestamp = now.UtcDateTime },
+            ]);
+
+        var statistics = (await _service.GetBatteryStatisticsAsync()).Single();
+
+        statistics.CurrentLevel.Should().Be(expected);
+        statistics.LastReadingMills.Should().Be(now.AddHours(hoursFromNow).ToUnixTimeMilliseconds());
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetChargeCycles_TwoNightlyCharges_CountsOneCompletedCycle()

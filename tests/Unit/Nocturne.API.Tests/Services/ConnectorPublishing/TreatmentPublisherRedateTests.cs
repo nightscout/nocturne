@@ -29,6 +29,8 @@ public class TreatmentPublisherRedateTests
     private readonly Mock<IBasalRateResolver> _basalRates = new();
     private readonly List<(Guid Id, DateTime At)[]> _written = [];
     private readonly List<TempBasal> _writtenSpans = [];
+    private readonly List<Guid[]> _sent = [];
+    private Guid? _unchanged;
     private readonly TreatmentPublisher _publisher;
 
     public TreatmentPublisherRedateTests()
@@ -37,11 +39,13 @@ public class TreatmentPublisherRedateTests
             .ReturnsAsync((Func<long, double?>)(_ => 0.8));
         _calculations.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<BolusCalculation>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<BolusCalculation> rows, WriteOrigin _, CancellationToken _) =>
-                _written.Add([.. rows.Select(row => (row.Id, row.Timestamp))]));
+                _written.Add([.. rows.Select(row => (row.Id, row.Timestamp))]))
+            .ReturnsAsync((IEnumerable<BolusCalculation> rows, WriteOrigin _, CancellationToken _) => Written(rows));
         _tempBasals.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<TempBasal>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<TempBasal> rows, WriteOrigin _, CancellationToken _) => _writtenSpans.AddRange(rows));
+            .Callback((IEnumerable<TempBasal> rows, WriteOrigin _, CancellationToken _) => _writtenSpans.AddRange(rows))
+            .ReturnsAsync((IEnumerable<TempBasal> rows, WriteOrigin _, CancellationToken _) => Written(rows));
         _publisher = new TreatmentPublisher(
-            new Mock<ITreatmentService>().RunsConnectorWrites().Object,
+            new Mock<ITreatmentService>().RunsConnectorWrites(rows => _sent.Add([.. rows.Select(row => row.Id)])).Object,
             TestLegacyRepositories.Of(bolusCalculations: _calculations.Object, tempBasals: _tempBasals.Object),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
@@ -53,6 +57,12 @@ public class TreatmentPublisherRedateTests
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
+    }
+
+    private BulkWrite<T> Written<T>(IEnumerable<T> rows) where T : IV4Record
+    {
+        List<T> written = [.. rows];
+        return new BulkWrite<T>(written, 0) { Updated = [.. written.Where(row => row.Id != _unchanged)] };
     }
 
     private static BolusCalculation Calculation(string? legacyId, DateTime at, string source = Source) =>
@@ -82,6 +92,54 @@ public class TreatmentPublisherRedateTests
         _written.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new[] { (moved.Id, Noon.AddHours(-1)), (twice.Id, Noon.AddHours(-2)) });
         anotherSources.Timestamp.Should().Be(Noon);
+    }
+
+    /// <summary>A row that holds what the source reads for it by the time it is written is not among them.</summary>
+    [Fact]
+    public async Task What_a_redate_changed_is_sent_upstream()
+    {
+        var (moved, unchanged) = (Calculation("a", Noon), Calculation("b", Noon));
+        Stored(moved, unchanged);
+        _unchanged = unchanged.Id;
+
+        await _publisher.RedateBolusCalculationsAsync(
+            [Calculation("a", Noon.AddHours(-1)), Calculation("b", Noon.AddHours(-1))], Source);
+
+        _sent.Should().ContainSingle().Which.Should().Equal(moved.Id);
+    }
+
+    [Fact]
+    public async Task What_a_write_committed_before_it_failed_is_sent_upstream()
+    {
+        var moved = Calculation("a", Noon);
+        Stored(moved);
+        _calculations.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<BolusCalculation>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<BolusCalculation> rows, WriteOrigin _, CancellationToken _) =>
+            {
+                var failure = new StoreDown();
+                CommittedWrite.Attach(failure, Written(rows));
+                return Task.FromException<BulkWrite<BolusCalculation>>(failure);
+            });
+
+        (await _publisher.RedateBolusCalculationsAsync([Calculation("a", Noon.AddHours(-1))], Source)).Should().BeFalse();
+
+        _sent.Should().ContainSingle().Which.Should().Equal(moved.Id);
+    }
+
+    [Fact]
+    public async Task What_a_batch_wrote_is_sent_upstream_when_a_later_one_fails()
+    {
+        var hours = Enumerable.Range(0, StoredRedate.WriteChunk + 1).ToList();
+        Stored([.. hours.Select(hour => Calculation($"calculation-{hour}", Noon.AddHours(hour)))]);
+        _calculations.Setup(r => r.BulkUpsertAsync(
+                It.Is<IEnumerable<BolusCalculation>>(rows => rows.Count() == 1), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new StoreDown());
+
+        var redated = await _publisher.RedateBolusCalculationsAsync(
+            hours.Select(hour => Calculation($"calculation-{hour}", Noon.AddHours(hour - 1))), Source);
+
+        redated.Should().BeFalse();
+        _sent.Should().ContainSingle().Which.Should().HaveCount(StoredRedate.WriteChunk);
     }
 
     [Fact]

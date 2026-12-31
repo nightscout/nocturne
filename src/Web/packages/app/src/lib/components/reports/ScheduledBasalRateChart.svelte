@@ -5,30 +5,22 @@
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
+    /** A day in order from midnight, as the API sends it. */
     entries: ScheduleEntry[];
   }
 
   let { entries }: Props = $props();
 
-  function getTimeAsSeconds(entry: ScheduleEntry): number {
-    if (entry.timeAsSeconds != null) return entry.timeAsSeconds;
-    if (!entry.time) return 0;
-    const parts = entry.time.split(":");
-    const hours = parseInt(parts[0] ?? "0", 10);
-    const minutes = parseInt(parts[1] ?? "0", 10);
-    const seconds = parseInt(parts[2] ?? "0", 10);
-    return hours * 3600 + minutes * 60 + seconds;
-  }
+  const HOURS_IN_DAY = 24;
 
   const chartData = $derived.by(() => {
-    if (entries.length === 0) return [];
-
-    const sorted = [...entries].sort((a, b) => getTimeAsSeconds(a) - getTimeAsSeconds(b));
-
-    return sorted.map((entry) => ({
-      hour: getTimeAsSeconds(entry) / 3600,
+    const steps = entries.map((entry) => ({
+      hour: (entry.timeAsSeconds ?? 0) / 3600,
       rate: entry.value ?? 0,
     }));
+    const last = steps.at(-1);
+    // curveStepAfter draws a step only up to the point after it.
+    return last ? [...steps, { ...last, hour: HOURS_IN_DAY }] : [];
   });
 
   function niceMax(val: number): number {
@@ -61,7 +53,7 @@
         color: "var(--insulin-scheduled-basal)",
       },
     ]}
-    xDomain={[0, 23]}
+    xDomain={[0, HOURS_IN_DAY]}
     yDomain={[0, yMax]}
     padding={{ top: 4, right: 20, bottom: 2, left: 20 }}
     props={{

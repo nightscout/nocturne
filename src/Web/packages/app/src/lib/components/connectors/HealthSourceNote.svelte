@@ -2,6 +2,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import {
     healthMetricLabel,
     healthSourceName,
@@ -25,7 +26,7 @@
   /** The measurements for which this connector is one of several sources. */
   const shared = $derived(
     readable.flatMap((metric) => {
-      const list = healthSourceQuery(metric).current;
+      const list = held(healthSourceQuery(metric)).current;
       const sources = list?.sources ?? [];
       const preferred = preferredSource(list);
       return preferred &&

@@ -3,7 +3,7 @@ import type { TransformedChartData } from "@nocturne/charts/core";
 import { getGlucoseColor, markGlucoseRuns, type GlucoseThresholds } from "@nocturne/charts/core";
 import type { GlucosePoint } from "@nocturne/charts";
 import type { ReadGap } from "#lib/stores/window-list.svelte.js";
-import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { followsHole } from "./glucose-cadence";
 
 /**
@@ -14,7 +14,8 @@ import { followsHole } from "./glucose-cadence";
  * from the one before it starts a run, as the server's own marks do.
  *
  * `gap` is the period the entries may lack readings of. Live readings fill it when only a read
- * failed, so a run starts in it only where {@link followsHole} finds readings missing.
+ * failed, so a run starts in it only where {@link followsHole} finds readings missing. The same
+ * holds where readings without a value came: they are left out, and never drawn as 0.
  */
 export function mergeRealtimeGlucose(
   chartData: TransformedChartData | null,
@@ -31,37 +32,51 @@ export function mergeRealtimeGlucose(
   const byMills = new Map<number, GlucosePoint>();
   for (const p of base) byMills.set(p.time.getTime(), p);
 
+  const valueless: number[] = [];
   for (const e of entries) {
     if (
       e.type !== "sgv" ||
       e.mills == null ||
-      e.sgv == null ||
       e.mills < fromMs ||
       e.mills > toMs ||
       byMills.has(e.mills)
     ) {
       continue;
     }
+    const sgv = measuredMgdl(e.sgv);
+    if (sgv === null) {
+      valueless.push(e.mills);
+      continue;
+    }
     byMills.set(e.mills, {
       time: new Date(e.mills),
-      sgv: e.sgv,
+      sgv,
       direction: e.direction,
       dataSource: e.data_source,
       outsideSensorRange: rangeSideOf(e.outsideSensorRange),
-      color: getGlucoseColor(e.sgv, colourBy),
+      color: getGlucoseColor(sgv, colourBy),
     });
   }
 
   const merged = [...byMills.values()].sort((a, b) => a.time.getTime() - b.time.getTime());
   const points = markGlucoseRuns(merged, chartData?.glucoseGapLimitMinutes ?? 0);
-  return gap ? breakAcross(points, gap) : points;
+  if (!gap && valueless.length === 0) return points;
+  return breakAtHoles(
+    points,
+    (before, after) =>
+      (gap !== null && before < gap.toMs && after > gap.fromMs) ||
+      valueless.some((time) => time > before && time < after)
+  );
 }
 
-function breakAcross(points: GlucosePoint[], { fromMs, toMs }: ReadGap): GlucosePoint[] {
+function breakAtHoles(
+  points: GlucosePoint[],
+  mayLackReadings: (before: number, after: number) => boolean
+): GlucosePoint[] {
   const times = points.map((point) => point.time.getTime());
   const holes = followsHole(times);
   return points.map((point, i) =>
-    holes[i] && !point.startsRun && times[i - 1] < toMs && times[i] > fromMs
+    holes[i] && !point.startsRun && mayLackReadings(times[i - 1], times[i])
       ? { ...point, startsRun: true }
       : point
   );

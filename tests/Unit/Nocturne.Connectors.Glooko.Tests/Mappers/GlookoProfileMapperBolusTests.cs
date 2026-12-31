@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
@@ -71,7 +72,7 @@ public class GlookoProfileMapperBolusTests
                     },
                 },
             },
-        }).Single();
+        }, GlucoseUnit.MgDl).Single();
 
     [Theory]
     [InlineData("Profile")]

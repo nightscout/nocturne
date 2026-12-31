@@ -492,6 +492,7 @@ export class RealtimeStore {
       if (answer === null) return this.markFailed("therapyState");
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
+      this.reservoirMills = answer.state?.reservoirMills ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
       this.sensorReadings = {
         transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
@@ -684,9 +685,12 @@ export class RealtimeStore {
   currentLinkBatteryVoltage = $state<number | null>(null);
 
   /**
-   * When the reservoir and the link battery were true, null when that is not known. They stay held
-   * while the pump is silent.
+   * When the reservoir was true, null when that is not known. It stays held while the pump is
+   * silent.
    */
+  reservoirMills = $state<number | null>(null);
+
+  /** When the link battery was true, as {@link reservoirMills}. */
   pumpValuesMills = $state<number | null>(null);
 
   /**

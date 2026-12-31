@@ -770,12 +770,12 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         var service = NewService(options, fakes: fakes);
         var item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
-        item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, pumpReadAt));
+        item.Devices.Should().Be(new TenantOverviewDevices(87.5, pumpReadAt, 60, pumpReadAt));
 
         fakes.Default = new TenantData();
         item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
-        item.Devices.Should().Be(new TenantOverviewDevices(null, null, null));
+        item.Devices.Should().Be(new TenantOverviewDevices(null, null, null, null));
     }
 
     [Fact]

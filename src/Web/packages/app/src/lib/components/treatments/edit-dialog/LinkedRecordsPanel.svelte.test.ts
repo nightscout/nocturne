@@ -22,3 +22,15 @@ it("shows linked insulin in U, and a linked BG check in the unit of the reader",
   await expect.element(page.getByText("4.00U", { exact: true })).toBeVisible();
   await expect.element(page.getByText("5.5 mmol/L", { exact: true })).toBeVisible();
 });
+
+it("shows no number for a linked BG check without a value", async () => {
+  const mills = Date.UTC(2026, 2, 1, 8, 30);
+  const records: EntryRecord[] = [
+    { kind: "bolus", data: { id: "b1", mills, insulin: 4 } },
+    { kind: "bgCheck", data: { id: "g1", mills, glucose: 0, mgdl: 0 } },
+  ];
+  await render(LinkedRecordsPanel, { records, activeRecordId: "b1", onSwitch: vi.fn() });
+
+  await expect.element(page.getByText("\u2014", { exact: true })).toBeVisible();
+  await expect.element(page.getByText(/mg\/dL/)).not.toBeInTheDocument();
+});

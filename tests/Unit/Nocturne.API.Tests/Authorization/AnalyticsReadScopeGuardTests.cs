@@ -257,6 +257,18 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
+    public void ChartData_NamesTheCategoriesItLeavesOut()
+    {
+        List<string> Withheld(params string[] scopes) =>
+            ChartDataReadScopeGuard.Redact(new DashboardChartData(), Granted(scopes)).WithheldCategories;
+
+        Withheld(Scope.FullAccess).Should().BeEmpty();
+        Withheld().Should().Equal(ChartDataReadScopeGuard.AdmissionScopes);
+        Withheld(Scope.GlucoseReadWrite, Scope.DevicesRead).Should().Equal(
+            Scope.TreatmentsRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead, Scope.FoodRead);
+    }
+
+    [Fact]
     public void ChartData_NoScopes_EmptiesEveryCategory()
     {
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted());
@@ -363,6 +375,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<DashboardChartData>().Subject;
+        data.WithheldCategories.Should().Contain(Scope.TreatmentsRead);
         data.GlucoseData.Should().HaveCount(1);
         data.IobSeries.Should().BeEmpty();
         data.HeartRateSeries.Should().BeEmpty();
@@ -1051,6 +1064,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
         data.LinkBatteryVoltage.Should().BeNull();
         data.TransmitterBatteryPercent.Should().BeNull();
@@ -1084,6 +1099,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();
     }
@@ -1200,7 +1217,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var pumps = new Mock<IPumpSnapshotRepository>();
         pumps.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PumpSnapshot { Reservoir = 42, BatteryPercent = 80, BatteryVoltage = 1.4 });
+            .ReturnsAsync(new PumpSnapshot { Reservoir = 42, BatteryPercent = 80, BatteryVoltage = 1.4, Timestamp = DateTime.UtcNow });
 
         var sensorReports = new Mock<ISensorStateReportRepository>(MockBehavior.Strict);
 
@@ -1220,6 +1237,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
     }
 
@@ -1439,7 +1458,7 @@ public partial class AnalyticsReadScopeGuardTests
                 period.HasSufficientData = false;
                 period.EntryCount = 0;
             }
-            if (glucose || treatments)
+            if (treatments)
             {
                 period.TreatmentSummary = null;
                 period.InsulinDelivery = null;
@@ -1463,7 +1482,7 @@ public partial class AnalyticsReadScopeGuardTests
     [InlineData(new[] { Scope.GlucoseRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.ReportsRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
-    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead, Scope.DevicesRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, new[] { StatisticsPart.SensorWarmups })]
     public void MultiPeriod_ASharesPeriods_NameTheCategoriesItDoesNotShow(string[] scopes, StatisticsPart[] withheld)

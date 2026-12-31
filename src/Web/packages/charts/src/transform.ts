@@ -38,6 +38,7 @@ export function transformChartData(data: DashboardChartDataDto) {
   });
 
   return {
+    withheldCategories: data.withheldCategories ?? [],
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,

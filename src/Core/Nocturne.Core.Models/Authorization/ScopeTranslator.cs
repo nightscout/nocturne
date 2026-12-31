@@ -49,6 +49,9 @@ public static class ScopeTranslator
     {
         /// <summary>The scopes the <c>admin</c> verb carries; empty when the collection has no admin tier.</summary>
         public string[] Admin { get; init; } = [];
+
+        /// <summary>Whether Nightscout keeps data in this collection, which <see cref="GrantsReadEverything"/> asks for.</summary>
+        public bool HoldsNightscoutData { get; init; }
     }
 
     private static readonly string[] WriteVerbs = ["create", "update", "delete"];
@@ -63,11 +66,11 @@ public static class ScopeTranslator
     /// </summary>
     private static readonly Collection[] Collections =
     [
-        new("entries", [Scope.GlucoseRead], [Scope.GlucoseReadWrite]),
-        new("treatments", [Scope.TreatmentsRead], [Scope.TreatmentsReadWrite]),
-        new("devicestatus", [Scope.DevicesRead], [Scope.DevicesReadWrite]),
-        new("food", [Scope.FoodRead], [Scope.FoodReadWrite]),
-        new("profile", [Scope.TherapyRead], [Scope.TherapyReadWrite]),
+        new("entries", [Scope.GlucoseRead], [Scope.GlucoseReadWrite]) { HoldsNightscoutData = true },
+        new("treatments", [Scope.TreatmentsRead], [Scope.TreatmentsReadWrite]) { HoldsNightscoutData = true },
+        new("devicestatus", [Scope.DevicesRead], [Scope.DevicesReadWrite]) { HoldsNightscoutData = true },
+        new("food", [Scope.FoodRead], [Scope.FoodReadWrite]) { HoldsNightscoutData = true },
+        new("profile", [Scope.TherapyRead], [Scope.TherapyReadWrite]) { HoldsNightscoutData = true },
 
         // Nightscout has no resource for these. Each takes its own, because a scope that shared a
         // Shiro form with another would translate back as both.
@@ -94,7 +97,7 @@ public static class ScopeTranslator
         new(
             "activity",
             [Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead],
-            [Scope.HeartRateReadWrite, Scope.StepCountReadWrite, Scope.SleepReadWrite]),
+            [Scope.HeartRateReadWrite, Scope.StepCountReadWrite, Scope.SleepReadWrite]) { HoldsNightscoutData = true },
     ];
 
     /// <summary>
@@ -166,10 +169,13 @@ public static class ScopeTranslator
     }
 
     /// <summary>
-    /// Whether <paramref name="grantedScopes"/> read everything the legacy <c>*:*:read</c> grants.
+    /// Whether <paramref name="grantedScopes"/> read everything Nightscout has data for. The legacy
+    /// <c>*:*:read</c> grants more: alerts, reports and identity, which a Nightscout client never asks for.
     /// </summary>
     public static bool GrantsReadEverything(IReadOnlySet<string> grantedScopes) =>
-        ReadEverything.All(required => Scope.Satisfies(grantedScopes, required));
+        Collections.Where(collection => collection.HoldsNightscoutData)
+            .SelectMany(collection => collection.Read)
+            .All(required => Scope.Satisfies(grantedScopes, required));
 
     /// <summary>
     /// Whether <paramref name="grantedScopes"/> write everything the legacy wildcard write verbs grant.

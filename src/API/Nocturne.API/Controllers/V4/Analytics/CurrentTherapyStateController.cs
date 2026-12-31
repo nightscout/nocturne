@@ -5,6 +5,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
+using Nocturne.API.Services.Devices;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -54,8 +55,9 @@ public class CurrentTherapyStateController : ControllerBase
     /// values are the last ones known, at any age: a client must show how old they are, or stop showing them as current.
     /// </summary>
     /// <remarks>
-    /// Nothing here ends when the pump or its uploader stops reporting. `pumpValuesMills` dates the
-    /// reservoir and the batteries of the pump, `pumpLastReportedMills` dates the mode, and
+    /// Nothing here ends when the pump or its uploader stops reporting. `reservoirMills` and
+    /// `pumpBatteryPercentMills` date those two levels, `pumpValuesMills` the voltages,
+    /// `pumpLastReportedMills` dates the mode, and
     /// `transmitterBatteryMills` and `sensorLifeLeftMills` date the sensor values. None moves until there
     /// is new data. The server applies no age limit of its own.
     /// </remarks>
@@ -71,7 +73,8 @@ public class CurrentTherapyStateController : ControllerBase
             ? await CurrentPumpModeAsync(cancellationToken)
             : (null, null);
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
-        var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
+        var levels = await LastPumpLevels.ReadAsync(_pumpSnapshotRepository, asOf: null, cancellationToken);
+        var latestPump = levels?.Newest;
         var sensor = readsDevices ? await _sensorStateReports.GetLastReadingsAsync(cancellationToken) : null;
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
             _targetRangeResolver,
@@ -83,11 +86,13 @@ public class CurrentTherapyStateController : ControllerBase
                 CurrentPumpMode = pumpMode,
                 PumpModeStartMills = pumpModeStart,
                 SensitivityPercent = sensitivityPercent,
-                Reservoir = latestPump?.Reservoir,
-                PumpBatteryPercent = latestPump?.BatteryPercent,
+                Reservoir = levels?.Reservoir,
+                ReservoirMills = levels?.ReservoirMills,
+                PumpBatteryPercent = levels?.BatteryPercent,
+                PumpBatteryPercentMills = levels?.BatteryMills,
                 PumpBatteryVoltage = latestPump?.BatteryVoltage,
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
-                PumpValuesMills = latestPump is null ? null : ChartDataService.PumpContactMills(latestPump),
+                PumpValuesMills = ValuesMills(levels),
                 PumpLastReportedMills = await PumpLastReportedAsync(latestPump, pumpModeStart, cancellationToken),
                 TransmitterBatteryPercent = sensor?.TransmitterBatteryPercent?.Value,
                 TransmitterBatteryMills = sensor?.TransmitterBatteryPercent?.ArrivedAt.ToMills(),
@@ -115,6 +120,12 @@ public class CurrentTherapyStateController : ControllerBase
             .FirstOrDefault();
         return PumpModeLines.ModeOf(latest?.State) is { } mode ? (mode, latest!.StartMills) : (null, null);
     }
+
+    /// <summary>The time of the oldest value shown, so that a client that dates all of them by it shows none as newer than it is.</summary>
+    private static long? ValuesMills(LastPumpLevels? levels) =>
+        levels is null
+            ? null
+            : new[] { ChartDataService.PumpContactMills(levels.Newest), levels.ReservoirMills, levels.BatteryMills }.Min();
 
     private async Task<long?> PumpLastReportedAsync(
         Nocturne.Core.Models.V4.PumpSnapshot? latest, long? modeStart, CancellationToken cancellationToken)
@@ -169,16 +180,31 @@ public class CurrentTherapyStateResponse
 
     /// <summary>
     /// Insulin remaining in the pump reservoir (units), from the most recent pump
-    /// snapshot. Null when no pump has reported a reservoir value — e.g. Omnipod
+    /// snapshot. A CareLink snapshot can leave it out for a time: then the last level of that pump.
+    /// Null when no pump has reported a reservoir value — e.g. Omnipod
     /// pods report no numeric reservoir until they drop below 50 U.
     /// </summary>
     public double? Reservoir { get; set; }
 
     /// <summary>
+    /// When <see cref="Reservoir"/> was true, in Unix milliseconds: the pump clock of the snapshot it came from, or
+    /// the snapshot's own time when it has none. For a level that a person typed in, the time they gave. Null when
+    /// there is no level.
+    /// </summary>
+    public long? ReservoirMills { get; set; }
+
+    /// <summary>
     /// Pump battery level as a percentage (0–100) from the most recent pump
-    /// snapshot, or null when the pump reports no battery percentage.
+    /// snapshot, or null when the pump reports no battery percentage. A CareLink snapshot can leave it out
+    /// for a time: then the last level of that pump.
     /// </summary>
     public int? PumpBatteryPercent { get; set; }
+
+    /// <summary>
+    /// When <see cref="PumpBatteryPercent"/> was true, as <see cref="ReservoirMills"/> says it. Null when there is no
+    /// percentage.
+    /// </summary>
+    public long? PumpBatteryPercentMills { get; set; }
 
     /// <summary>
     /// Pump battery voltage from the most recent pump snapshot, or null when the
@@ -194,8 +220,8 @@ public class CurrentTherapyStateResponse
     public double? LinkBatteryVoltage { get; set; }
 
     /// <summary>
-    /// When the reservoir and battery values were true, in Unix milliseconds: the pump clock of the
-    /// snapshot they came from, or the snapshot's own time when it has none. An uploader that cannot reach
+    /// When the oldest of the reservoir and battery values was true, in Unix milliseconds: the pump clock of the
+    /// snapshot it came from, or the snapshot's own time when it has none. An uploader that cannot reach
     /// the pump keeps sending its last values, and they do not become newer. For a reservoir level that a
     /// person typed in, the time they gave. Null when there is no snapshot.
     /// </summary>

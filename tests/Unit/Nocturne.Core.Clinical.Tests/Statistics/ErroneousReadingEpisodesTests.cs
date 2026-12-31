@@ -78,6 +78,18 @@ public class ErroneousReadingEpisodesTests
         Enumerable.Range(0, count).Select(i => new ErroneousEpisodeMeterReading { Mills = From + i * 20_000L, Mgdl = 100 });
 
     [Fact]
+    public void TheRangeOfAnEpisode_LeavesOutReadingsWithoutAValue_AndIsEmptyWhereNoneHasOne()
+    {
+        ErroneousReadingEpisode Of(double first, double second) => Episodes(Build(Series(
+            At(100, first, SensorGlucoseQuality.Invalid, "G7:Errors/info2"),
+            At(105, second, SensorGlucoseQuality.Invalid, "G7:Errors/info2")))).Single();
+
+        (Of(0, 50).MinMgdl, Of(0, 50).MaxMgdl).Should().Be((50, 50));
+        (Of(0, 0).MinMgdl, Of(0, 0).MaxMgdl).Should().Be((null, null));
+        Of(0, 0).InvalidCount.Should().Be(2);
+    }
+
+    [Fact]
     public void InvalidReadings_WithAnUncertainOneBetween_FormOneEpisode()
     {
         var report = Build(Series(

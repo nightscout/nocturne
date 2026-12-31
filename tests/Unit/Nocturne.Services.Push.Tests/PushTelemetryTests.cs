@@ -58,6 +58,28 @@ public class PushTelemetryTests : PushServiceTest
         held.SetResult(null);
         await first;
 
+        // The digits of these are in no time, id or duration of a log line.
+        var activity = request with
+        {
+            Kind = PushKinds.LiveActivity,
+            CollapseId = null,
+            LiveActivity = new LiveActivityPush
+            {
+                Event = LiveActivityEvents.Update,
+                StaleAtMills = 1_987_654_321_987,
+                Reading = new PushedReading { Value = 9876.54321, Unit = "mg/dL", Range = "UrgentHigh", Arrow = "TripleUp", Mills = 1_987_654_123_987 },
+            },
+        };
+        foreach (var answer in new[] { AppleAnswer.Accepted, AppleAnswer.Refusal(400, "BadTopic") })
+        {
+            Apple.Answer = _ => Task.FromResult<AppleAnswer?>(answer);
+            await SendAsync(JsonContent.Create(activity));
+        }
+
+        await SendAsync(JsonContent.Create(activity with { AppId = token }));
+        await SendAsync(JsonContent.Create(activity with { CollapseId = "9876.54321" }));
+        Apple.Answer = null;
+
         await SendAsync(new StringContent(token));
         await SendAsync(JsonContent.Create(new JsonObject { ["kind"] = "widget", [token] = token }));
         await SendAsync(JsonContent.Create(new JsonObject { ["kind"] = token, ["token"] = token }));
@@ -77,7 +99,7 @@ public class PushTelemetryTests : PushServiceTest
         Logs.Logger.Text.Should().Contain(line => line.Contains("InvalidProviderToken"));
         Logs.Logger.Text.Should().Contain(line => line.Contains("Request starting"), "every level is watched");
         var key = ApplePem.Split('\n')[1];
-        string[] secrets = [token, CallerKey, wrongKey, shortKey, key, .. new[] { CallerKey, wrongKey }.Select(Digest), "content-changed"];
+        string[] secrets = [token, CallerKey, wrongKey, shortKey, key, .. new[] { CallerKey, wrongKey }.Select(Digest), "content-changed", "9876.54321", "19876541", "UrgentHigh", "TripleUp", "content-state"];
         foreach (var text in answers.Concat(_spans.Seen).Concat(_measurements).Concat(_console.Seen).Concat(Logs.Logger.Text))
             secrets.Where(secret => text.Contains(secret, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty("of {0}", text);
 
