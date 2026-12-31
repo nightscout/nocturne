@@ -5,6 +5,7 @@ import {
   siteRefusal,
   siteUrl,
   type SiteLinkMedium,
+  type SiteRefusal,
 } from "./address.js";
 
 export interface ReaderSiteOptions {
@@ -38,7 +39,7 @@ export class ReaderSite {
   readonly domain: string;
   readonly valid: boolean;
   /** Why Nocturne cannot be there, see `siteRefusal`. */
-  readonly refusal: "ip" | "http" | undefined;
+  readonly refusal: SiteRefusal | undefined;
   /**
    * The domain without a port, once it is usable in a command, a DNS record or the configuration of
    * a proxy. The installers take no port.

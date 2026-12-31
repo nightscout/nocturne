@@ -32,18 +32,22 @@ export function isSiteAddress(value: string): boolean {
   );
 }
 
+export type SiteRefusal = "ip" | "http" | "port";
+
 /**
- * Why Nocturne cannot be at what the reader gave, when that is more than a mistake in it. A passkey
- * belongs to a domain name, and only a page on https can use one. An http address without a port is
- * the https one on almost every server, but the port of an http address never speaks https.
+ * Why Nocturne cannot be at what the reader gave, when there is more to say than that it is not a
+ * domain. A passkey belongs to a domain name, and only a page on https can use one. An http address
+ * without a port is the https one on almost every server, but the port of an http address never
+ * speaks https.
  */
-export function siteRefusal(value: string): "ip" | "http" | undefined {
+export function siteRefusal(value: string): SiteRefusal | undefined {
   const domain = normaliseSite(value);
   const parts = domain.split(":");
   const labels = parts[0].split(".");
   // Two colons are an IPv6 address, which has no name in front of them.
   const isV4 = labels.length === 4 && labels.every((label) => /^\d+$/.test(label));
   if (isV4 || (parts.length > 2 && /^\[?[0-9a-f]*$/.test(parts[0]))) return "ip";
+  if (isDomain(parts[0]) && parts.length > 1 && !isSiteAddress(domain)) return "port";
   return /^\s*http:/i.test(value) && domain.includes(":") ? "http" : undefined;
 }
 
