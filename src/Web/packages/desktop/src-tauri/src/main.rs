@@ -366,10 +366,19 @@ fn companion_link_status() -> LinkStatus {
 
 #[tauri::command]
 fn companion_unlink(app: tauri::AppHandle) -> CommandResult<()> {
-    auth::clear().map_err(CommandError::new)?;
+    let ended = auth::clear().map_err(CommandError::new)?;
     // Unlink definitively withdraws every device actuation: flashes stop and the tray clears now;
     // the actuation loop drops its state and registration on its next pass.
     alert_actuation::on_unlink(&app);
+    // This runs on the main thread, so the request goes elsewhere.
+    if let Some(ended) = ended {
+        tauri::async_runtime::spawn(async move {
+            match http_client() {
+                Ok(client) => ended.revoke(&client).await,
+                Err(e) => eprintln!("unlink: could not revoke the grant: {}", e.message),
+            }
+        });
+    }
     Ok(())
 }
 

@@ -28,6 +28,9 @@ const CRED_USER: &str = "default";
 // Refresh this many seconds before the access token expires.
 const REFRESH_SKEW_SECS: i64 = 60;
 
+// Nothing waits for the answer to a revocation, so this only bounds how long one stays open.
+const REVOKE_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+
 static LINK: Link<Keyring> = Link::new(Keyring);
 
 // Serialized as the Credential Manager secret.
@@ -201,8 +204,7 @@ pub async fn await_authorization(
                     .map(|s| s.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default(),
             };
-            LINK.replace(&creds)?;
-            return Ok(());
+            return LINK.adopt(client, creds);
         }
 
         // Non-2xx: interpret the standard device-flow error codes.
@@ -269,14 +271,33 @@ impl<S: SecretStore> Link<S> {
         self.read().ok().flatten()
     }
 
-    fn replace(&self, creds: &StoredCreds) -> Result<(), String> {
+    /// Stores `creds` and returns the link it replaced.
+    fn replace(&self, creds: &StoredCreds) -> Result<Option<EndedLink>, String> {
         let _writing = self.lock_writes();
-        self.write(creds)
+        let ended = self.load();
+        self.write(creds)?;
+        Ok(ended.map(EndedLink))
     }
 
-    fn clear(&self) -> Result<(), String> {
+    /// Stores the credential of a new link, and has the grant revoked that is held no longer: the one it
+    /// replaced, or the new one when it cannot be stored.
+    fn adopt(&self, client: &reqwest::Client, creds: StoredCreds) -> Result<(), String> {
+        let (outcome, unwanted) = match self.replace(&creds) {
+            Ok(replaced) => (Ok(()), replaced),
+            Err(e) => (Err(e), Some(EndedLink(creds))),
+        };
+        if let Some(unwanted) = unwanted {
+            unwanted.revoke_in_background(client);
+        }
+        outcome
+    }
+
+    /// Deletes the credential and returns the link that ended.
+    fn clear(&self) -> Result<Option<EndedLink>, String> {
         let _writing = self.lock_writes();
-        self.secrets.delete()
+        let ended = self.load();
+        self.secrets.delete()?;
+        Ok(ended.map(EndedLink))
     }
 
     async fn valid_token(&self, client: &reqwest::Client) -> Result<(String, String), TokenError> {
@@ -300,28 +321,39 @@ impl<S: SecretStore> Link<S> {
         }
 
         let answer = request_refresh(client, &creds).await;
-        self.settle_refresh(&creds, answer)
+        let (outcome, unwanted) = self.settle_refresh(&creds, answer);
+        if let Some(unwanted) = unwanted {
+            unwanted.revoke_in_background(client);
+        }
+        outcome
     }
 
     /// Applies the answer to a refresh of `spent`, unless an unlink or a new link ended that
     /// credential during the request. The answer, a refusal included, then says nothing about what is
-    /// stored now.
+    /// stored now, and the tokens it brought are returned to be revoked.
     fn settle_refresh(
         &self,
         spent: &StoredCreds,
         answer: Result<StoredCreds, TokenError>,
-    ) -> Result<(String, String), TokenError> {
+    ) -> (Result<(String, String), TokenError>, Option<EndedLink>) {
         let _writing = self.lock_writes();
-        let stored = self
-            .read()
-            .map_err(TokenError::Transient)?
-            .ok_or_else(not_linked)?;
-        if stored != *spent {
-            return Ok(stored.into_token());
+        let stored = match self.read() {
+            Ok(stored) => stored,
+            Err(e) => return (Err(TokenError::Transient(e)), None),
+        };
+        match stored {
+            Some(stored) if stored == *spent => {
+                let outcome = answer.and_then(|refreshed| {
+                    self.write(&refreshed).map_err(TokenError::Transient)?;
+                    Ok(refreshed.into_token())
+                });
+                (outcome, None)
+            }
+            stored => (
+                stored.map(StoredCreds::into_token).ok_or_else(not_linked),
+                answer.ok().map(EndedLink),
+            ),
         }
-        let refreshed = answer?;
-        self.write(&refreshed).map_err(TokenError::Transient)?;
-        Ok(refreshed.into_token())
     }
 }
 
@@ -332,6 +364,45 @@ impl StoredCreds {
 
     fn into_token(self) -> (String, String) {
         (self.api_url, self.access_token)
+    }
+}
+
+/// A link this computer no longer holds, whose grant is still valid on its server.
+#[must_use = "the grant stays valid on the server until it is revoked"]
+pub struct EndedLink(StoredCreds);
+
+impl EndedLink {
+    /// Asks the server to revoke the grant (RFC 7009). A failure is only logged: the credential is
+    /// gone from this computer either way, and nothing is left to try again with.
+    pub async fn revoke(self, client: &reqwest::Client) {
+        let Self(creds) = self;
+        if creds.refresh_token.is_empty() {
+            return;
+        }
+        let answer = client
+            .post(format!("{}/api/oauth/revoke", creds.api_url))
+            .timeout(REVOKE_TIMEOUT)
+            .form(&[
+                ("token", creds.refresh_token.as_str()),
+                ("token_type_hint", "refresh_token"),
+                ("client_id", creds.client_id.as_str()),
+            ])
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status);
+        if let Err(e) = answer {
+            eprintln!(
+                "unlink: the server did not revoke the grant: {}",
+                crate::error_chain(&e)
+            );
+        }
+    }
+
+    /// [`Self::revoke`] without making the caller wait. Needs a tokio runtime, which the main thread
+    /// does not have.
+    fn revoke_in_background(self, client: &reqwest::Client) {
+        let client = client.clone();
+        tokio::spawn(async move { self.revoke(&client).await });
     }
 }
 
@@ -471,8 +542,14 @@ pub fn server_url() -> Option<String> {
     LINK.load().map(|c| c.api_url)
 }
 
-/// Removes the stored credential (unlink).
-pub fn clear() -> Result<(), String> {
+/// Which link is stored: the client id, which every link registers anew. The access token changes
+/// with each refresh, and the server address stays the same when a link to it is made again.
+pub fn link_id() -> Option<String> {
+    LINK.load().map(|c| c.client_id)
+}
+
+/// Removes the stored credential (unlink) and returns the link that ended, to be revoked.
+pub fn clear() -> Result<Option<EndedLink>, String> {
     LINK.clear()
 }
 
@@ -677,68 +754,157 @@ mod tests {
         creds(api_url, "new", now_unix() + 3600)
     }
 
-    /// Fails, where `accept` would wait forever for a request that a broken refresh never sends.
-    fn accept_soon(listener: &std::net::TcpListener) -> std::net::TcpStream {
-        listener.set_nonblocking(true).unwrap();
-        for _ in 0..1000 {
-            if let Ok((socket, _)) = listener.accept() {
-                socket.set_nonblocking(false).unwrap();
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(10)))
-                    .unwrap();
-                return socket;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("no refresh request arrived");
+    /// A server on this machine that takes requests one at a time until it is dropped.
+    struct Server {
+        url: String,
+        requests: std::sync::mpsc::Receiver<String>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
 
-    /// Asks a link whose access token has expired for a token. Its server runs `meanwhile` once it has
-    /// the refresh request, then sends `answer`. Returns the outcome and what is stored after it.
-    async fn refresh_while(
-        answer: (&'static str, &'static str),
-        meanwhile: impl FnOnce(&Link<Memory>) + Send + 'static,
-    ) -> (Result<(String, String), TokenError>, Option<StoredCreds>) {
-        use std::io::{Read, Write};
+    impl Drop for Server {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let link = std::sync::Arc::new(Link::new(Memory::default()));
-        link.replace(&creds(&url, "old", 0)).unwrap();
+    impl Server {
+        /// `answer` gets each request and returns its answer, or `None` to leave it without one.
+        fn start(
+            mut answer: impl FnMut(&str) -> Option<(&'static str, &'static str)> + Send + 'static,
+        ) -> Self {
+            use std::io::Write;
 
-        let server_link = link.clone();
-        let server = std::thread::spawn(move || {
-            let mut socket = accept_soon(&listener);
-            let mut request = Vec::new();
-            let mut buf = [0u8; 1024];
-            while !String::from_utf8_lossy(&request).contains("refresh_token=old-rt") {
-                let n = socket.read(&mut buf).unwrap();
-                assert_ne!(n, 0, "the request ended without the refresh token");
-                request.extend_from_slice(&buf[..n]);
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let (sender, requests) = std::sync::mpsc::channel();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+            let stopped = stop.clone();
+            std::thread::spawn(move || {
+                let mut unanswered = Vec::new();
+                while !stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                    let Ok((mut socket, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    let request = read_request(&mut socket);
+                    let answer = answer(&request);
+                    let _ = sender.send(request);
+                    let Some((status, body)) = answer else {
+                        unanswered.push(socket);
+                        continue;
+                    };
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                }
+            });
+            Self {
+                url,
+                requests,
+                stop,
             }
-            meanwhile(&server_link);
-            let (status, body) = answer;
-            write!(
-                socket,
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-        });
+        }
 
-        let client = reqwest::Client::builder()
+        /// The next request, once the tasks in the background had the time to send it.
+        async fn next_request(&self) -> String {
+            for _ in 0..500 {
+                if let Ok(request) = self.requests.try_recv() {
+                    return request;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no request arrived");
+        }
+
+        async fn expect_revocation_of(&self, name: &str) {
+            let request = self.next_request().await;
+            assert!(request.starts_with("POST /api/oauth/revoke "), "{request}");
+            assert!(
+                request.ends_with(&format!(
+                    "token={name}-rt&token_type_hint=refresh_token&client_id=old-client"
+                )),
+                "{request}"
+            );
+        }
+
+        async fn expect_no_request(&self) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert_eq!(self.requests.try_recv().ok(), None);
+        }
+    }
+
+    fn read_request(socket: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut request = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = socket.read(&mut buf).unwrap();
+            assert_ne!(n, 0, "the request ended early");
+            request.extend_from_slice(&buf[..n]);
+            let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .map_or(0, |length| length.parse().unwrap());
+            if body.len() >= length {
+                return String::from_utf8(request).unwrap();
+            }
+        }
+    }
+
+    const REVOKED: Option<(&str, &str)> = Some(("200 OK", ""));
+
+    fn client() -> reqwest::Client {
+        reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(10))
             .build()
-            .unwrap();
-        let outcome = link.valid_token(&client).await;
-        server.join().unwrap();
-        (outcome, link.load())
+            .unwrap()
+    }
+
+    /// Asks a link whose access token has expired for a token. Its server runs `meanwhile` once it has
+    /// the refresh request, then sends `answer`. Returns the outcome, what is stored after it, and the
+    /// server, which then has the requests that followed.
+    async fn refresh_while(
+        answer: (&'static str, &'static str),
+        meanwhile: impl FnOnce(&Link<Memory>) + Send + 'static,
+    ) -> (
+        Result<(String, String), TokenError>,
+        Option<StoredCreds>,
+        Server,
+    ) {
+        let link = std::sync::Arc::new(Link::new(Memory::default()));
+        let server_link = link.clone();
+        let mut meanwhile = Some(meanwhile);
+        let server = Server::start(move |request| {
+            if !request.contains("grant_type=refresh_token&refresh_token=old-rt") {
+                return REVOKED;
+            }
+            meanwhile.take().expect("one refresh")(&server_link);
+            Some(answer)
+        });
+        link.write(&creds(&server.url, "old", 0)).unwrap();
+
+        let outcome = link.valid_token(&client()).await;
+        server.next_request().await;
+        (outcome, link.load(), server)
     }
 
     #[tokio::test]
     async fn a_refresh_replaces_the_credential_it_started_from() {
-        let (outcome, stored) = refresh_while(REFRESHED, |_| {}).await;
+        let (outcome, stored, server) = refresh_while(REFRESHED, |_| {}).await;
 
         let stored = stored.unwrap();
         assert_eq!(stored.access_token, "refreshed-at");
@@ -746,43 +912,55 @@ mod tests {
         assert_eq!(stored.client_id, "old-client");
         assert!(stored.is_fresh());
         assert_eq!(outcome.unwrap(), (stored.api_url, stored.access_token));
+        server.expect_no_request().await;
     }
 
     #[tokio::test]
     async fn a_refused_refresh_of_the_stored_credential_is_not_linked() {
-        let (outcome, stored) = refresh_while(REFUSED, |_| {}).await;
+        let (outcome, stored, _) = refresh_while(REFUSED, |_| {}).await;
 
         assert!(matches!(outcome, Err(TokenError::NotLinked(_))));
         assert_eq!(stored.unwrap().access_token, "old-at");
     }
 
     #[tokio::test]
-    async fn a_refresh_that_ends_after_an_unlink_stores_nothing() {
-        let (outcome, stored) = refresh_while(REFRESHED, |link| link.clear().unwrap()).await;
+    async fn a_refresh_that_ends_after_an_unlink_stores_nothing_and_revokes_its_tokens() {
+        let (outcome, stored, server) = refresh_while(REFRESHED, |link| {
+            let _ended = link.clear().unwrap();
+        })
+        .await;
 
         assert!(matches!(outcome, Err(TokenError::NotLinked(_))));
         assert_eq!(stored, None);
+        server.expect_revocation_of("refreshed").await;
     }
 
     #[tokio::test]
     async fn a_refresh_that_ends_after_a_new_link_returns_the_new_link() {
         for answer in [REFRESHED, REFUSED] {
-            let (outcome, stored) =
-                refresh_while(answer, |link| link.replace(&new_link(NEW_SERVER)).unwrap()).await;
+            let (outcome, stored, server) = refresh_while(answer, |link| {
+                let _ended = link.replace(&new_link(NEW_SERVER)).unwrap();
+            })
+            .await;
 
             assert_eq!(
                 outcome.unwrap(),
                 (NEW_SERVER.to_string(), "new-at".to_string())
             );
             assert_eq!(stored.unwrap().access_token, "new-at");
+            if answer == REFRESHED {
+                server.expect_revocation_of("refreshed").await;
+            } else {
+                server.expect_no_request().await;
+            }
         }
     }
 
     #[tokio::test]
     async fn a_new_link_to_the_same_server_also_outlives_the_refresh_of_the_old_one() {
-        let (outcome, stored) = refresh_while(REFRESHED, |link| {
+        let (outcome, stored, _) = refresh_while(REFRESHED, |link| {
             let server = link.load().unwrap().api_url;
-            link.replace(&new_link(&server)).unwrap()
+            let _ended = link.replace(&new_link(&server)).unwrap();
         })
         .await;
 
@@ -823,7 +1001,7 @@ mod tests {
             reading,
         });
         let old = creds(OLD_SERVER, "old", 0);
-        link.replace(&old).unwrap();
+        link.write(&old).unwrap();
 
         std::thread::scope(|scope| {
             let refreshed = creds(OLD_SERVER, "refreshed", now_unix() + 3600);
@@ -836,16 +1014,142 @@ mod tests {
 
     #[test]
     fn an_unlink_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
-        let stored = stored_after_change_during_settle(|link| link.clear().unwrap());
+        let stored = stored_after_change_during_settle(|link| {
+            let _ended = link.clear().unwrap();
+        });
 
         assert_eq!(stored, None);
     }
 
     #[test]
     fn a_new_link_cannot_fall_between_the_check_and_the_write_of_a_refresh() {
-        let stored =
-            stored_after_change_during_settle(|link| link.replace(&new_link(NEW_SERVER)).unwrap());
+        let stored = stored_after_change_during_settle(|link| {
+            let _ended = link.replace(&new_link(NEW_SERVER)).unwrap();
+        });
 
         assert_eq!(stored.unwrap().access_token, "new-at");
+    }
+
+    fn linked(api_url: &str) -> Link<Memory> {
+        let link = Link::new(Memory::default());
+        link.write(&creds(api_url, "old", now_unix() + 3600))
+            .unwrap();
+        link
+    }
+
+    #[tokio::test]
+    async fn an_unlink_deletes_the_credential_and_then_revokes_the_grant() {
+        let server = Server::start(|_| REVOKED);
+        let link = linked(&server.url);
+
+        let ended = link.clear().unwrap().unwrap();
+        assert_eq!(link.load(), None);
+        server.expect_no_request().await;
+
+        ended.revoke(&client()).await;
+        server.expect_revocation_of("old").await;
+    }
+
+    #[tokio::test]
+    async fn an_unlink_holds_with_a_server_that_does_not_answer_or_refuses() {
+        for answer in [None, Some(("500 Internal Server Error", ""))] {
+            let server = Server::start(move |_| answer);
+            let link = linked(&server.url);
+
+            let ended = link.clear().unwrap().unwrap();
+            tokio::time::timeout(REVOKE_TIMEOUT * 3, ended.revoke(&client()))
+                .await
+                .expect("the revocation gives up");
+
+            server.expect_revocation_of("old").await;
+            assert_eq!(link.load(), None);
+        }
+    }
+
+    #[test]
+    fn an_unlink_without_a_link_ends_nothing() {
+        assert!(Link::new(Memory::default()).clear().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_credential_without_a_refresh_token_is_not_sent() {
+        let server = Server::start(|_| REVOKED);
+        let mut held = creds(&server.url, "old", 0);
+        held.refresh_token.clear();
+
+        EndedLink(held).revoke(&client()).await;
+
+        server.expect_no_request().await;
+    }
+
+    #[tokio::test]
+    async fn a_new_link_revokes_the_one_it_replaces() {
+        let server = Server::start(|_| REVOKED);
+        let link = linked(&server.url);
+
+        link.adopt(&client(), new_link(NEW_SERVER)).unwrap();
+
+        assert_eq!(link.load().unwrap().access_token, "new-at");
+        server.expect_revocation_of("old").await;
+    }
+
+    #[tokio::test]
+    async fn a_new_link_does_not_wait_for_the_server_of_the_old_one() {
+        let server = Server::start(|_| None);
+        let link = linked(&server.url);
+
+        let started = std::time::Instant::now();
+        link.adopt(&client(), new_link(NEW_SERVER)).unwrap();
+
+        assert!(started.elapsed() < REVOKE_TIMEOUT / 2);
+        server.expect_revocation_of("old").await;
+    }
+
+    /// Reads and deletes, and refuses every write.
+    struct ReadOnly(Memory);
+
+    impl SecretStore for ReadOnly {
+        fn read(&self) -> Result<Option<String>, String> {
+            self.0.read()
+        }
+
+        fn write(&self, _secret: &str) -> Result<(), String> {
+            Err("the store is full".into())
+        }
+
+        fn delete(&self) -> Result<(), String> {
+            self.0.delete()
+        }
+    }
+
+    fn read_only(stored: &StoredCreds) -> Link<ReadOnly> {
+        let memory = Memory::default();
+        memory
+            .write(&serde_json::to_string(stored).unwrap())
+            .unwrap();
+        Link::new(ReadOnly(memory))
+    }
+
+    #[tokio::test]
+    async fn a_new_link_that_cannot_be_stored_is_revoked_and_the_old_one_stays() {
+        let server = Server::start(|_| REVOKED);
+        let link = read_only(&creds(OLD_SERVER, "kept", now_unix() + 3600));
+
+        let unstored = creds(&server.url, "old", now_unix() + 3600);
+        assert!(link.adopt(&client(), unstored).is_err());
+
+        server.expect_revocation_of("old").await;
+        assert_eq!(link.load().unwrap().access_token, "kept-at");
+    }
+
+    #[test]
+    fn a_refresh_that_cannot_be_stored_does_not_end_the_link() {
+        let old = creds(OLD_SERVER, "old", 0);
+        let refreshed = creds(OLD_SERVER, "refreshed", now_unix() + 3600);
+
+        let (outcome, unwanted) = read_only(&old).settle_refresh(&old, Ok(refreshed));
+
+        assert!(matches!(outcome, Err(TokenError::Transient(_))));
+        assert!(unwanted.is_none());
     }
 }
