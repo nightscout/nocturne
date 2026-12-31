@@ -213,17 +213,23 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
         (row.Rate, row.Origin).Should().Be((hasSchedule ? 0.5 : null, expected));
     }
 
-    [Fact]
-    public async Task A_schedule_saved_between_two_pages_is_the_one_both_follow()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_row_follows_the_schedule_that_was_saved_during_the_run(bool hadSchedule)
     {
         var tenant = await TenantAsync();
-        await ScheduleAsync(tenant, 1);
+        if (hadSchedule)
+            await ScheduleAsync(tenant, 1);
         await WrongAsync(tenant, "a", percent: -50);
         await WrongAsync(tenant, "b", percent: -50, at: At.AddHours(1));
         var run = RunAsync(tenant, pageSize: 1, pause: TimeSpan.FromSeconds(2));
-        await Eventually.UntilAsync("the first page", async () => (await RowsAsync(tenant)).Any(row => row.Rate == 0.5));
+        await Eventually.UntilAsync("the first page", async () => (await RowsAsync(tenant)).Any(row => row.Rate != 4));
 
-        await ExecuteAsync(tenant, "UPDATE basal_schedules SET entries_json = replace(entries_json::text, ': 1', ': 3')::jsonb WHERE tenant_id = @tenant");
+        if (hadSchedule)
+            await ExecuteAsync(tenant, "UPDATE basal_schedules SET entries_json = replace(entries_json::text, ': 1', ': 3')::jsonb WHERE tenant_id = @tenant");
+        else
+            await ScheduleAsync(tenant, 3);
         await run;
 
         (await RowAsync(tenant, "b")).Rate.Should().Be(1.5, "a save moves only the rows that have a rate of the schedule by then");

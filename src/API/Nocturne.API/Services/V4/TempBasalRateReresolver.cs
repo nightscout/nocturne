@@ -35,7 +35,7 @@ public interface ITempBasalRateReresolver
     /// <param name="ct">Cancels the operation.</param>
     Task AfterProfilesChangedAsync(CancellationToken ct);
 
-    /// <summary>For temp basals that were given a schedule-derived rate while a schedule could change.</summary>
+    /// <summary>For percent temp basals that were given a rate, or none, while a schedule could change.</summary>
     /// <param name="first">The start of the first of them.</param>
     /// <param name="last">The start of the last of them.</param>
     /// <param name="ct">Cancels the operation.</param>

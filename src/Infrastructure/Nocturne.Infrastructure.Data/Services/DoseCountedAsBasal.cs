@@ -39,7 +39,7 @@ public static class DoseCountedAsBasal
     /// <param name="Next">The last row the page read, or null when there is no other.</param>
     /// <param name="Corrected">How many rows it corrected.</param>
     /// <param name="Changed">How many it left.</param>
-    /// <param name="Relative">The times of the first and the last corrected row whose rate the schedule now gives.</param>
+    /// <param name="Relative">The times of the first and the last corrected row whose rate is the schedule's, if one is in force there.</param>
     public readonly record struct Page(TimedKey? Next, int Corrected, int Changed, (DateTime First, DateTime Last)? Relative);
 
     /// <summary>Gives the rate and the scheduled rate of percent temp basals, in their order.</summary>
@@ -104,7 +104,7 @@ public static class DoseCountedAsBasal
             ? []
             : await db.ExecuteInTransactionAsync(
                 token => CorrectAsync([.. unchanged.Select(t => t.Id)], token), detachBeforeEachAttempt: _ => true, ct: ct);
-        var starts = corrected.Where(t => t.RateFromSchedule).Select(t => t.Timestamp).Order().ToList();
+        var starts = corrected.Where(t => t.Percent is not null).Select(t => t.Timestamp).Order().ToList();
         return new Page(page.Next, corrected.Count, changed.Count, starts.Count > 0 ? (starts[0], starts[^1]) : null);
 
         // The rows are read again under their lock, since an upload or an edit can have written one meanwhile.

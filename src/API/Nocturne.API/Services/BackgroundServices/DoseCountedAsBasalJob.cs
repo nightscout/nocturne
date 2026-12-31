@@ -59,7 +59,7 @@ internal sealed class DoseCountedAsBasalJob(
                 (next, corrected, changed) = (page.Next, corrected + page.Corrected, changed + page.Changed);
                 // A schedule saved since the scope first read the schedules passed over rows that still had the wrong rate.
                 if (page.Relative is { } span)
-                    await reresolver.WithinAsync(span.First, span.Last, ct);
+                    await reresolver.WithinAsync(span.First, span.Last, CancellationToken.None);
                 await Task.Delay(pause ?? (page.Corrected > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead), ct);
             }
         }
