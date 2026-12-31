@@ -1,18 +1,19 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { page as appPage } from "#lib/test-stubs/app-state.js";
 
 const hub = vi.hoisted(() => ({
   status: undefined as unknown,
   asked: 0,
   dismiss: vi.fn(),
+  query: undefined as unknown,
 }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () => {
     hub.asked += 1;
-    return remoteQuery(() => hub.status);
+    return hub.query ?? remoteQuery(() => hub.status);
   },
   dismissSetupStrip: hub.dismiss,
 }));
@@ -30,6 +31,7 @@ beforeEach(() => {
   appPage.data.effectivePermissions = ["*"];
   hub.status = status(true);
   hub.asked = 0;
+  hub.query = undefined;
   hub.dismiss.mockReset().mockResolvedValue(status(false));
 });
 
@@ -138,5 +140,37 @@ describe("SetupStrip", () => {
 
     await expect.element(strip()).toMatchTextContent(/3 of 6 set up/);
     await expect.element(strip()).not.toMatchTextContent(/not sent/);
+  });
+
+  describe("in two places", () => {
+    const notSent = {
+      key: SetupHubItemKey.Alerts,
+      state: SetupHubItemState.Open,
+      alertsProblem: { cause: AlertsProblemCause.Stopped, notSent: true, ruleName: "Night low" },
+    };
+
+    it.each([
+      [[notSent], "alerts", true],
+      [[notSent], "rest", false],
+      [[], "alerts", false],
+      [[], "rest", true],
+    ] as const)("%# has each thing in one of them", async (items, part, there) => {
+      hub.status = { ...status(true), items };
+      await render(SetupStrip, { part });
+      await expect.poll(() => strip().elements().length).toBe(there ? 1 : 0);
+    });
+  });
+
+  it("asks again when another part of the page holds an older answer", async () => {
+    let answer: unknown = status(true, "old");
+    const read = vi.fn(async () => answer);
+    hub.query = createQueryResource(read);
+    await hub.query;
+    answer = { ...status(true, "new"), resolvedCount: 4 };
+
+    await render(SetupStrip);
+
+    await expect.element(strip()).toMatchTextContent(/4 of 6 set up/);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

@@ -106,7 +106,6 @@ export function followAlertBar({ start, bar, phone }: Options) {
     event.preventDefault();
     event.stopPropagation();
   };
-  const focusMoved = () => queueMicrotask(() => bar.isConnected && update(false));
 
   const observer = new ResizeObserver(() => {
     if (measured === `${bar.offsetWidth} ${getComputedStyle(root).fontSize}`) update(false);
@@ -117,8 +116,9 @@ export function followAlertBar({ start, bar, phone }: Options) {
   const words = new MutationObserver(again);
   words.observe(bar, { subtree: true, childList: true, characterData: true });
   bar.addEventListener("click", guard, true);
-  bar.addEventListener("focusin", focusMoved);
-  bar.addEventListener("focusout", focusMoved);
+  // On its way from one control to the next the focus is nowhere, so the bar waits a frame.
+  bar.addEventListener("focusin", next);
+  bar.addEventListener("focusout", next);
   window.addEventListener("scroll", next, { passive: true });
   window.addEventListener("resize", again);
   void document.fonts.ready.then(() => bar.isConnected && again());

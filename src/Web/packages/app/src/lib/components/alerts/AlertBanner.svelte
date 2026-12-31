@@ -67,27 +67,31 @@
   /** Long enough to be spoken. After it the alert is on the page once, in its row. */
   const ANNOUNCED_MS = 10_000;
   const known = new Set<string>();
-  let announced = $state("");
+  let announced = $state.raw<{ ids: string[]; text: string }>();
   $effect(() => {
+    const ids = visibleAlerts.map((a) => a.id ?? "");
+    if (untrack(() => announced)?.ids.some((id) => !ids.includes(id))) announced = undefined;
     const fresh = visibleAlerts.filter((a) => !known.has(a.id ?? ""));
-    if (fresh.length === 0) return;
     for (const alert of fresh) known.add(alert.id ?? "");
     // The full-screen alert speaks for itself.
     const spoken = fresh.filter((a) => a.severity !== "critical" || !actions.isAlarming(a));
     if (spoken.length === 0) return;
-    announced = formatList(
-      spoken.map((a) => `${severityLabel(a.severity)}: ${a.ruleName ?? "Alert"}`),
-      "unit"
-    );
+    announced = {
+      ids: spoken.map((a) => a.id ?? ""),
+      text: formatList(
+        spoken.map((a) => `${severityLabel(a.severity)}: ${a.ruleName ?? "Alert"}`),
+        "unit"
+      ),
+    };
   });
   $effect(() => {
     if (!announced) return;
-    const timer = setTimeout(() => (announced = ""), ANNOUNCED_MS);
+    const timer = setTimeout(() => (announced = undefined), ANNOUNCED_MS);
     return () => clearTimeout(timer);
   });
 </script>
 
-<span role="alert" class="sr-only print:hidden">{announced}</span>
+<span role="alert" class="sr-only print:hidden">{announced?.text}</span>
 {#if visibleAlerts.length > 0}
   <div bind:this={start} class="top-(--app-alert-top,0px)"></div>
   <div
@@ -252,6 +256,11 @@
   /* A control that the page scrolls to does not stop under the bar. The glucose bar sets its own. */
   :global(:root:has([data-slot="alert-bar"])) {
     scroll-padding-top: var(--alert-scroll-padding, 0px);
+  }
+
+  /* The bar is on the screen already, so the page does not scroll when the focus goes into it. */
+  :global([data-slot="alert-bar"] button) {
+    scroll-margin-top: -100vh;
   }
 
   /* A chart's tooltip is at the end of the document, and one near the top would cover the button. */
