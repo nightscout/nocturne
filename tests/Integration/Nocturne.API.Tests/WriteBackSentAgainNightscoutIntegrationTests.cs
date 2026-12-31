@@ -422,6 +422,34 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     /// <summary>
+    /// A meal is on the document that had stayed for the dose, which a pump and another app report too, the app without
+    /// those carbs. Its carbs leave that document with it.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(45d)]
+    public async Task CarbsTakenBack_LeaveADocumentThatStayed_WhenAnotherAppHasTheDoseWithoutThem(double? othersCarbs)
+    {
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d =>
+        {
+            var at = _at.AddSeconds(3);
+            (d["created_at"], d["date"], d["data_source"], d["carbs"]) = (Iso(at), at.ToUnixTimeMilliseconds(), DataSources.AndroidAps, othersCarbs);
+            if (othersCarbs is null)
+                d["eventType"] = "Correction Bolus";
+        }));
+        await UploadAsync("v1 POST", Uploaded(2));
+        await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
+        var meal = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", MealOfALoop(meal));
+
+        await TakeBackAsync("v1 POST", MealOfALoop(meal, isValid: false));
+
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Carbs).Should().Be(othersCarbs ?? 0);
+        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(othersCarbs ?? 0);
+    }
+
+    /// <summary>
     /// Somebody deletes the one document that <paramref name="which"/> picks in Nightscout. Up to 15.0.6 it does not find a
     /// document by the string _id that write-back gave it.
     /// </summary>

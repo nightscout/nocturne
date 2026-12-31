@@ -293,8 +293,10 @@ internal sealed class V4TreatmentWrites(
             : outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
         if (created.Count > 0)
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
-        // The records sent again first, for which their documents move away from what they had held.
-        foreach (var update in outgoing.Except(created).OrderBy(o => changes.SentAgain.Contains(o.Key, StringComparer.OrdinalIgnoreCase) ? 0 : 1))
+        // The records sent again first, for which their documents move away from what they had held. A hidden meal last: it
+        // takes the place of a document that stayed, which a copy of its dose without one would make again.
+        foreach (var update in outgoing.Except(created)
+                     .OrderBy(o => changes.SentAgain.Contains(o.Key, StringComparer.OrdinalIgnoreCase) ? 0 : o.Treatment.GoesUnderItsId ? 2 : 1))
             await to.AbsorbAsync(update.Treatment, update.Absorbs, ct);
 
         await KeepStoredAgainAsync(
@@ -402,12 +404,7 @@ internal sealed class V4TreatmentWrites(
                 .SelectMany(half => copies[half.Id]).Select(copy => copy.Row).Distinct(),
         ];
         var stayed = await sentRecords.GetStayedDocumentsAsync(reports, ct);
-        // The copy whose own document has the dose takes the place of the one that stayed, and would leave that to be made
-        // again for a copy without one.
-        var inTheirOwn = await sentRecords.GetRowsInTheirDocumentAsync(reports, ct);
-        var heldByThose = halves.Select(half => copies[half.Id].Select(copy => copy.Row).ToList())
-            .Where(rows => rows.Exists(inTheirOwn.Contains)).SelectMany(rows => rows).Except(inTheirOwn).ToHashSet();
-        foreach (var row in (await StoredAsync(reports, ct)).Where(row => !heldByThose.Contains(row.Id)))
+        foreach (var row in await StoredAsync(reports, ct))
         {
             if (!stayed.ContainsKey(row.Id) && await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is null)
                 continue;

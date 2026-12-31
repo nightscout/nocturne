@@ -1090,20 +1090,15 @@ public class V4TreatmentWritesTests
 
     /// <summary>
     /// A meal went onto the document that had stayed for a pump's dose, and its app takes it back. The dose is written there
-    /// without the carbs, unless a report that has no document of its own still holds them there, or the document of
-    /// another copy has the dose.
+    /// without the carbs, unless a report that has no document of its own still holds them there.
     /// </summary>
     [Theory]
-    [InlineData(true, null, false, true)]
-    [InlineData(true, CopyHeldIn.NoOther, false, false)]
-    [InlineData(true, CopyHeldIn.ItsOwn, false, true)]
-    [InlineData(false, null, false, false)]
-    [InlineData(true, null, true, false)]
-    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, CopyHeldIn? carbsStillIn, bool inAnothers, bool written)
+    [InlineData(true, null, true)]
+    [InlineData(true, CopyHeldIn.NoOther, false)]
+    [InlineData(true, CopyHeldIn.ItsOwn, true)]
+    [InlineData(false, null, false)]
+    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, CopyHeldIn? carbsStillIn, bool written)
     {
-        var another = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-2" };
-        if (inAnothers)
-            _withADocument.Add(another.Id);
         var group = Guid.CreateVersion7();
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
         var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
@@ -1112,7 +1107,6 @@ public class V4TreatmentWritesTests
         var carbsStillReported = carbsStillIn is not null;
         Copies([
             new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
-            new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, another.Id, HadDocument: true, CopyHeldIn.ItsOwn),
             .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, HadDocument: true, carbsStillIn!.Value) } : []]);
         _sent.Setup(s => s.GetHeldCopyKeyAsync(pump.Id, It.IsAny<CancellationToken>())).ReturnsAsync(wasOnIt ? "app-1" : null);
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -1126,12 +1120,54 @@ public class V4TreatmentWritesTests
         foreach (var half in new IV4Record[] { bolus, carbs })
             changes.Deleted[half.Id] = V4TreatmentChanges.RowOf(half)!;
 
-        await SendAsync(changes, pump, pumpsCarbs, another);
+        await SendAsync(changes, pump, pumpsCarbs);
 
         _updates.Where(t => t.LegacyId == "pump-1").Select(t => (t.Insulin, t.Carbs)).Should().Equal(written ? [(2d, (double?)null)] : new (double?, double?)[] { });
     }
 
-    /// <summary>As above, of a meal whose carbs the pump reports, and whose dose is a bolus or the extended part of one.</summary>
+    /// <summary>
+    /// Another app reports the meal too, in a document of its own that takes the place of the one that stayed. Written
+    /// after it, the pump's dose would be there a second time.
+    /// </summary>
+    [Fact]
+    public async Task AMealStillReported_IsWrittenAfterThePumpsDose()
+    {
+        // The rows come in the order of their ids' hashes.
+        for (var run = 0; run < 12; run++)
+        {
+            var (group, others) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+            var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
+            var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
+            var pump = new Bolus { Id = Guid.NewGuid(), Timestamp = At, Insulin = 2, LegacyId = "pump-1", DataSource = "pump-connector" };
+            var another = new Bolus { Id = Guid.NewGuid(), Timestamp = At, Insulin = 2, LegacyId = "app-2", CorrelationId = others };
+            var itsCarbs = new CarbIntake { Id = Guid.NewGuid(), Timestamp = At, Carbs = 30, LegacyId = "app-2", CorrelationId = others };
+            Copies(
+                new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
+                new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, another.Id, HadDocument: true, CopyHeldIn.ItsOwn));
+            foreach (var reported in new[] { pump.Id, another.Id })
+                _sent.Setup(s => s.GetHeldCopyKeyAsync(reported, It.IsAny<CancellationToken>())).ReturnsAsync("loop-1");
+            _sent.Setup(s => s.IsWrittenOntoAsync("app-2", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HashSet<Guid> { bolus.Id });
+            _hidden.Add(another.Id);
+            _servedOtherwise[itsCarbs.Id] = LegacyTreatmentTables.AssembleWritten([itsCarbs])[0];
+            _withADocument.Add(another.Id);
+            _connectors.Add(pump.Id);
+            Removes(_ => false);
+            var changes = new V4TreatmentChanges(
+                Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+            { Touched = new HashSet<Guid>(), AreTakenBack = true };
+            foreach (var half in new IV4Record[] { bolus, carbs })
+                changes.Deleted[half.Id] = V4TreatmentChanges.RowOf(half)!;
+            _updates.Clear();
+
+            await SendAsync(changes, pump, another, itsCarbs);
+
+            Updates.Where(sent => sent.Key != "loop-1").Should().Equal(("pump-1", 2d, null), ("app-2", 2d, 30d));
+        }
+    }
+
+    /// <summary>A meal is taken back whose carbs the pump reports, and whose dose is a bolus or the extended part of one.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
