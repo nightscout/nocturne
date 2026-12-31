@@ -157,6 +157,20 @@ describe("the field of the current glucose", () => {
     }
   });
 
+  it.each(themes)(
+    "has words that stand out more than the number on a grey field: $name",
+    (theme) => {
+      const host = surfaceOf(theme);
+      const strong = painted("--glucose-field-strong", host);
+
+      for (const field of ["old", "none"]) {
+        const surface = painted(`--glucose-field-${field}`, host);
+        const number = contrast(painted(`--glucose-field-${field}-foreground`, host), surface);
+        expect(contrast(strong, surface), field).toBeGreaterThan(1.3 * number);
+      }
+    }
+  );
+
   it.each(themes.filter(isLight))("is the range's own colour: $name", (theme) => {
     const host = surfaceOf(theme);
 
