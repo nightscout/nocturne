@@ -383,7 +383,9 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         notices.Select(n => (n.Owner, n.SourceId)).Should().BeEquivalentTo(
             owners.SelectMany(owner => keys.Select(key => (owner, key.ToString()))));
         notices.Should().OnlyContain(n => n.Actions.Contains("manage-keys") && n.Metadata.Contains("Synthetic key"));
-        notices.Should().OnlyContain(n => n.Subtitle == "api_key_in_records_full_access_subtitle");
+        notices.Should().OnlyContain(n => n.Subtitle == (n.Owner == Fixture.OwnerSubjectId.ToString()
+            ? "api_key_in_records_full_access_subtitle"
+            : "api_key_in_records_member_full_access_subtitle"));
         notices.Should().OnlyContain(n => values.All(value => !(n.Metadata + n.Subtitle).Contains(value)));
         values.Should().OnlyContain(value => !_log.Text.Contains(value));
         (await RowsAsync("oauth_grants")).Where(row => keys.Any(key => row.Contains(key.ToString())))
