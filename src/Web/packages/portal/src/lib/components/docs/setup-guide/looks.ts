@@ -47,6 +47,7 @@ const LOGOS: Partial<Record<ProductId | SensorId | PumpId, string>> = {
   iaps: "iaps",
   xdrip: "xdrip",
   xdrip4ios: "xdrip4ios",
+  zukka: "zukka",
   juggluco: "juggluco",
   spike: "spike",
   glucotracker: "glucotracker",

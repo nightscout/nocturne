@@ -56,6 +56,7 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   rockit: SOURCE,
   xdrip: SOURCE,
   xdrip4ios: SOURCE,
+  zukka: SOURCE,
   juggluco: SOURCE,
   spike: SOURCE,
   glucotracker: SOURCE,

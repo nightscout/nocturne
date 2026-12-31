@@ -565,3 +565,45 @@ it("has a label for each need and limit of a product", () => {
   }
   expect(stepProduct({ id: "x", kind: "open-site" }).name).toBe("Nocturne");
 });
+
+it("says where xDrip4iOS and Zukka have the settings, in their own words", () => {
+  const body = (step: PlanStep) => stepText(step, "glucose", SELF).body.join(" ");
+  const [zukka, xdrip4ios, loop] = (["zukka", "xdrip4ios", "loop"] as const).map((product) =>
+    body({ id: "", kind: "enter-site-in-app", product })
+  );
+  for (const words of ["Sharing and Services", "Upload to Nightscout"]) {
+    expect(zukka).toContain(words);
+    expect(xdrip4ios).toContain(words);
+    expect(loop).not.toContain(words);
+  }
+  // An app that only follows must not send the readings back.
+  const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
+  expect(body(follows)).not.toContain("Upload to Nightscout");
+});
+
+it("says that nobody checked CareLink without a phone, and does not let the person wait", () => {
+  const step = (kind: "prepare" | "check-active"): PlanStep => ({
+    id: "",
+    kind,
+    product: "carelink",
+    need: kind === "prepare" ? "carelink-account" : undefined,
+  });
+  for (const reader of [{ phone: "none" }, { noApp: true }] as const) {
+    for (const kind of ["prepare", "check-active"] as const) {
+      const { body } = stepText(step(kind), "insulin", { ...SELF, ...reader });
+      expect(body.join(" "), kind).toContain("Nobody checked yet");
+    }
+    const { fixes } = stepText(step("check-active"), "insulin", { ...SELF, ...reader });
+    expect(JSON.stringify(fixes)).toContain("do not wait");
+  }
+  const { body } = stepText(step("check-active"), "insulin", SELF);
+  expect(body.join(" ")).not.toContain("Nobody checked yet");
+});
+
+it("opens the site on the phone of a person, also when no phone shows the glucose", () => {
+  expect(deviceText("viewer", { ...SELF, phone: "none" })).toBe("On your phone");
+  for (const phone of ["iphone", "android", undefined] as const) {
+    expect(deviceText("viewer", { ...SELF, phone })).toBe("On the phone that shows the glucose");
+  }
+  expect(deviceText("viewer", { ...SELF, phone: "none" }, "Prelude")).toContain("Prelude");
+});

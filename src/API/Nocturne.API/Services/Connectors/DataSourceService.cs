@@ -331,9 +331,14 @@ public class DataSourceService : IDataSourceService
             ApplyStatus(info, now, activeMinutes, staleMinutes);
         }
 
-        foreach (var device in entryDevices)
+        var described = entryDevices
+            .Select(device => (device, info: CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device)))
+            .ToList();
+        await NameByTokenAsync(
+            [.. described.Where(d => NamesNoApp(d.device)).Select(d => d.info)], windowStart, cancellationToken);
+
+        foreach (var (device, info) in described)
         {
-            var info = CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device);
             info.LastSeen = new DateTimeOffset(device.Latest, TimeSpan.Zero);
             info.FirstSeen = new DateTimeOffset(device.Oldest, TimeSpan.Zero);
             info.TotalEntries = device.Count;
@@ -492,7 +497,6 @@ public class DataSourceService : IDataSourceService
     [
         Uploader(DataSources.XDrip, UploaderPlatform.Android, UploaderCategory.Cgm, "xdrip",
             "https://github.com/NightscoutFoundation/xDrip"),
-        Uploader(DataSources.Spike, UploaderPlatform.iOS, UploaderCategory.Cgm, "spike", "https://spike-app.com"),
         Uploader(DataSources.Loop, UploaderPlatform.iOS, UploaderCategory.AidSystem, "loop",
             "https://loopkit.github.io/loopdocs/"),
         Uploader(DataSources.AndroidAps, UploaderPlatform.Android, UploaderCategory.AidSystem, "aaps",
@@ -504,9 +508,12 @@ public class DataSourceService : IDataSourceService
         Uploader(DataSources.NightscoutUploader, UploaderPlatform.Android, UploaderCategory.Uploader, "nightscout",
             "https://github.com/nightscout/android-uploader"),
         Uploader(DataSources.XDrip4iOS, UploaderPlatform.iOS, UploaderCategory.Cgm, "xdrip4ios",
-            "https://github.com/JohanDegraworksve/xdripswift"),
+            "https://github.com/JohanDegraeve/xdripswift"),
+        Uploader(DataSources.Zukka, UploaderPlatform.iOS, UploaderCategory.Cgm, "zukka",
+            "https://apps.apple.com/app/zukka/id6743448282"),
         Uploader(DataSources.Juggluco, UploaderPlatform.Android, UploaderCategory.Cgm, "juggluco",
             "https://juggluco.nl"),
+        Uploader(DataSources.Spike, UploaderPlatform.iOS, UploaderCategory.Cgm, "spike", "https://spike-app.com"),
         Uploader(DataSources.GlucoTracker, UploaderPlatform.Android, UploaderCategory.Cgm, "glucotracker",
             "https://glucotracker.app"),
         Uploader(DataSources.Prelude, UploaderPlatform.Android, UploaderCategory.Uploader, "prelude"),
@@ -576,8 +583,11 @@ public class DataSourceService : IDataSourceService
     internal static readonly IReadOnlyList<RecognizedSource> RecognizedSources =
     [
         new(DataSources.XDrip4iOS, "xdrip4ios", "cgm", "xdrip4ios",
-            (device, _) => device.Contains("xdrip4ios") || device.Contains("xdripswift"),
+            (device, _) => DataSourceNames.AppSignatures[DataSources.XDrip4iOS].Any(device.Contains),
             id => ExtractDeviceDescription(id, "xDrip4iOS on")),
+        new(DataSources.Zukka, "zukka", "cgm", "zukka",
+            (device, _) => device.Contains("zukka"),
+            id => ExtractDeviceDescription(id, "Zukka on")),
         new(DataSources.XDrip, "xdrip", "cgm", "xdrip",
             (device, _) => device.Contains("xdrip"),
             id => ExtractDeviceDescription(id, "xDrip+ on")),
@@ -679,6 +689,41 @@ public class DataSourceService : IDataSourceService
         }
 
         return info;
+    }
+
+    /// <summary>
+    /// Whether neither the device string nor the data source of the readings says what sent them. The name
+    /// of a transmitter can have the name of its maker in it, as "DEXCOM1A" has.
+    /// </summary>
+    private static bool NamesNoApp(GlucoseDeviceStats device)
+    {
+        if (ConnectorMetadataService.GetByDataSourceId(device.DataSource) is not null) return false;
+        var name = device.Device.ToLowerInvariant();
+        return RecognizedSources.FirstOrDefault(s => s.Matches(name, device.DataSource)) is not { } source
+            || !DataSourceNames.Brands.ContainsKey(source.SourceId);
+    }
+
+    /// <summary>
+    /// Names each source whose device string says only which transmitter or sensor it is, as xDrip4iOS, Zukka,
+    /// Spike and Juggluco send it, by the app its token is for. A token made in the setup of an app has the
+    /// brand of the app as its label; any other label names nothing here.
+    /// </summary>
+    private async Task NameByTokenAsync(
+        IReadOnlyCollection<DataSourceInfo> unnamed, DateTime windowStart, CancellationToken ct)
+    {
+        if (unnamed.Count == 0) return;
+
+        var labels = await _sourceData.GlucoseTokenLabelsAsync([.. unnamed.Select(i => i.DeviceId)], windowStart, ct);
+        foreach (var info in unnamed)
+        {
+            if (labels.FirstOrDefault(l => l.Device == info.DeviceId)?.Label.Trim() is not { } label) continue;
+            if (RecognizedSources.FirstOrDefault(s => string.Equals(
+                    DataSourceNames.Brands.GetValueOrDefault(s.SourceId), label, StringComparison.OrdinalIgnoreCase))
+                is not { } app) continue;
+
+            Describe(info, app);
+            info.Description = info.DeviceId;
+        }
     }
 
     private static void Describe(DataSourceInfo info, RecognizedSource source)

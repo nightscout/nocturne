@@ -63,6 +63,9 @@ public sealed record WriterBucket(
     DateTime Latest,
     DateTime Oldest);
 
+/// <summary>The label a person gave the token that sends the readings of one <c>Device</c>.</summary>
+public sealed record DeviceTokenLabel(string Device, string Label);
+
 /// <summary>Sensor glucose inside a discovery window from one <c>Device</c>.</summary>
 /// <param name="DataSource">The greatest data source among its rows, or null when none carries one.</param>
 public sealed record GlucoseDeviceStats(

@@ -1,6 +1,7 @@
 import { planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
 import { earlierIds } from "./earlier-steps.js";
 import { planFor } from "./plan.js";
+import { APP_NOT_SURE, NO_PHONE } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
 
 /** What a link brings to another device. It has no place for a name, an address or a sign-in. */
@@ -45,6 +46,7 @@ function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answe
   const chosen = reading.questions.map((id) => {
     const ids = selectedOptions(reading, answers, id).map((option) => option.id);
     // The order of the person says which chat app is the first one.
+    if (id === "app" && reading.asker.phone === NO_PHONE) ids.push(APP_NOT_SURE);
     return [id, [...new Set(answers[id])].filter((answer) => ids.includes(answer))] as const;
   });
   return {
