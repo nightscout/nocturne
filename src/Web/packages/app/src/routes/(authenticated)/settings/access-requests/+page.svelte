@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { canListRoles } from "#lib/authorization/roles.js";
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
@@ -38,6 +39,7 @@
   const rolesQuery = $derived(
     canListRoles(page.data.effectivePermissions ?? []) ? getRoles() : null
   );
+  retainQuery(() => rolesQuery);
   const grantableRoles = $derived((rolesQuery?.current ?? []).filter((r) => r.canGrant));
 
   // Per-request role/permission selection
@@ -148,7 +150,7 @@
           <RolesUnread query={rolesQuery} />
         {:else}
           <p class="text-sm text-muted-foreground">
-            Your access to this site does not let you give a role. You can give direct permissions.
+            Your access to this site does not let you see its roles, so you cannot select one here.
           </p>
         {/if}
       {/if}

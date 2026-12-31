@@ -133,7 +133,7 @@ describe("access requests approval", () => {
     pageState.data = { effectivePermissions: ["glucose.read", "reports.read"] };
     await render(AccessRequestsPage);
 
-    await expect.element(page.getByText(/does not let you give a role/)).toBeVisible();
+    await expect.element(page.getByText(/does not let you see its roles/)).toBeVisible();
     expect(roles.asked).not.toHaveBeenCalled();
     expect(page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
     expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
