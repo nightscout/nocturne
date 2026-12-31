@@ -195,7 +195,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// (identified by its device-name prefix); every other source keeps the model-as-key behavior.
     /// </summary>
     private static string? PumpDeviceKey(DeviceStatus ds) =>
-        ds.Device?.StartsWith("CareLink", StringComparison.OrdinalIgnoreCase) == true
+        V4Models.CareLinkLevels.IsFrom(ds.Device)
             ? ds.Pump?.Serial ?? ds.Pump?.Model
             : ds.Pump?.Model;
 

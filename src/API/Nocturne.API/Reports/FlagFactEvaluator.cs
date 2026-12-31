@@ -5,6 +5,7 @@ using System.Text.Json;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -102,11 +103,11 @@ internal sealed record FlagJudgement(
 /// </summary>
 /// <param name="Latest">The newest glucose reading with a value; null where there is none.</param>
 /// <param name="ActiveTrackers">The running trackers; null where the caller may not read them.</param>
-/// <param name="Pump">The newest pump snapshot; null where there is none or the caller may not read it.</param>
+/// <param name="Pump">The newest pump snapshot with its levels; null where there is none or the caller may not read it.</param>
 /// <param name="OnBoard">Insulin and carbs on board now; null where the caller may not read treatments.</param>
 /// <param name="GlucoseRate">The rate of change of <paramref name="Latest"/> in mg/dL per minute (<see cref="Nocturne.API.Services.Alerts.ReadingTrend"/>); null when it has none.</param>
 internal sealed record FlagLiveReads(
-    SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? ActiveTrackers, PumpSnapshot? Pump, OnBoardFigures? OnBoard,
+    SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? ActiveTrackers, LastPumpLevels? Pump, OnBoardFigures? OnBoard,
     decimal? GlucoseRate);
 
 /// <summary>What one overview read's judging found for a person.</summary>
