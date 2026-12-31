@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
@@ -96,6 +97,8 @@
      * move.
      */
     headerBelowPlot?: boolean;
+    /** Directly below the plot, above the header that is there: see `headerBelowPlot`. */
+    belowPlot?: Snippet;
     /** See {@link trackNewestReading}. */
     onNewestReading?: (position: NewestReadingPosition | null) => void;
     /** The times of the readings to report first, for {@link trackNewestReading}. */
@@ -120,6 +123,7 @@
     legend = createLegendState(),
     title,
     headerBelowPlot = false,
+    belowPlot: ownBelowPlot,
     onNewestReading,
     currentReadings,
   }: Props = $props();
@@ -538,6 +542,7 @@
     >
       {#snippet belowPlot()}
         {#if headerBelow}
+          {@render ownBelowPlot?.()}
           {@render header()}
           {@render zoomIndicator()}
         {/if}

@@ -59,9 +59,11 @@
      * minor pills on the right, at every width.
      */
     layout?: "default" | "nightscout";
+    /** Leaves out the reading, and the Log event button that floats on a phone. */
+    withoutReading?: boolean;
   }
 
-  let { showPills = true, layout = "default" }: ComponentProps = $props();
+  let { showPills = true, layout = "default", withoutReading = false }: ComponentProps = $props();
 
   const realtimeStore = getRealtimeStore();
   const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
@@ -201,7 +203,6 @@
 {/snippet}
 
 {#if layout === "nightscout"}
-  <h1 class="sr-only">Nocturne</h1>
   <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
@@ -297,9 +298,8 @@
 {:else}
   <!-- Desktop only: on mobile, MobileHeader carries the reading. -->
   <div class="@container">
-    <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
-      {#if !readingInWidget}
+      {#if !readingInWidget && !withoutReading}
         <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
             <GlucoseUnavailable
@@ -346,7 +346,9 @@
       </StatusRail>
 
       <div class="ml-auto flex shrink-0 items-center gap-4">
-        <LogEventButton />
+        {#if !withoutReading}
+          <LogEventButton />
+        {/if}
         <div class="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
           <Clock class="size-4" aria-hidden="true" />
           {formattedLocalTime}

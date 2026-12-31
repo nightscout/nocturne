@@ -398,7 +398,10 @@ export class RealtimeStore {
    * there are rows. The server's answer decides it, never the reader's scopes.
    */
   readRefused(list: RowList | "trackers"): boolean {
-    return list === "trackers" ? this.trackerAccess === "withheld" : this.lists[list].refused;
+    if (list === "trackers") return this.trackerAccess === "withheld";
+    // The store does not run for a reader without access to glucose, so no read of it is refused.
+    if (list === "glucose" && !this.readsLiveData()) return true;
+    return this.lists[list].refused;
   }
 
   /**

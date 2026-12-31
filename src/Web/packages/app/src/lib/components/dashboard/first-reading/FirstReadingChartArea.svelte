@@ -23,6 +23,8 @@
     bypass: boolean;
     /** Whether the first-reading check found a reading. Bound out only. */
     chartConfirmed?: boolean;
+    /** Whether the empty state stands in for the chart. Bound out only. */
+    chartHidden?: boolean;
     /** Passed through to the empty-state loader; see its docs. */
     recentHistoryReady: boolean;
     /** Passed through to the empty-state loader; see its docs. */
@@ -33,6 +35,7 @@
     chart,
     bypass,
     chartConfirmed = $bindable(false),
+    chartHidden = $bindable(false),
     recentHistoryReady,
     hasRecentHistory,
   }: Props = $props();
@@ -44,7 +47,10 @@
 
   // The chart is rendered once, here, so it is never destroyed and remounted as
   // the empty state comes and goes; it is only hidden behind the empty state.
-  const chartHidden = $derived(!bypass && emptyStateShown);
+  const hidden = $derived(!bypass && emptyStateShown);
+  $effect.pre(() => {
+    chartHidden = hidden;
+  });
   const chartStays = $derived(bypass || chartConfirmed);
 
   // Data turning up while the empty state is on screen is the tenant's first
@@ -65,7 +71,7 @@
   });
 </script>
 
-<div class="relative" hidden={chartHidden} aria-hidden={chartHidden}>
+<div class="relative" {hidden} aria-hidden={hidden}>
   {@render chart(chartStays)}
 
   {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !artworkMotionReduced()}
