@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Mappers;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -136,7 +137,10 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> GetTreatmentByIdAsync(
         string id, CancellationToken cancellationToken = default)
     {
-        return await _store.GetByIdAsync(id, cancellationToken);
+        var treatment = await _store.GetByIdAsync(id, cancellationToken);
+        if (_services?.GetService<ICategoryReadContext>() is { IsShare: true })
+            TempBasalToTreatmentMapper.WithholdScheduledRate(treatment);
+        return treatment;
     }
 
     /// <inheritdoc />

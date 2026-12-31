@@ -63,7 +63,7 @@ public class TempBasalController(
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A share is served no scheduled rate, which only therapy settings hold and no share is given.
+    /// A share is served no scheduled rate (<see cref="Infrastructure.Data.Mappers.TempBasalToTreatmentMapper.WithholdScheduledRate"/>).
     /// </remarks>
     protected override Task OnBeforeReturnAsync(IReadOnlyCollection<TempBasal> records, CancellationToken ct)
     {

@@ -13,6 +13,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -1679,13 +1680,6 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return TimeBounds.Earlier(stamp, historyCursor);
         }
 
-        // Only therapy settings hold a scheduled rate, and no share is given those
-        if (db.IsShareContext)
-        {
-            foreach (var temp in rows.Select(r => r.Record).OfType<TempBasal>())
-                temp.ScheduledRate = null;
-        }
-
         var foods = await LoadCarbFoodsAsync(rows, ct);
         var sites = await LoadSitesAsync(rows, ct);
         var treatments = pairedWithin is null
@@ -1708,6 +1702,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             if (treatment.RecordId is { } recordId && servedAs.TryGetValue(recordId, out var identity))
                 treatment.Id = identity;
         }
+
+        if (db.IsShareContext)
+            treatments.ForEach(TempBasalToTreatmentMapper.WithholdScheduledRate);
 
         return treatments;
     }

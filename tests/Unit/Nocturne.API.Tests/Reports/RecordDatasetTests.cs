@@ -540,10 +540,16 @@ public class RecordDatasetTests
             new() { Timestamp = from + 4_000_000, Rate = 1080, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm, IsMomentary = true },
         ];
 
-        var layer = await BasalLayer(new Harness(), series);
+        var harness = new Harness();
+        var layer = await BasalLayer(harness, series);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+        var table = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "dataset": { "name": "basal_delivery" }, "kind": "table" } ] }
+            """), context, CancellationToken.None)).Panels.Single();
 
-        layer.Rows.Select(r => (r["delivered"], r["extended_bolus"])).Should().Equal((0.8, null), (0.8, 1.7), (1.1, null), (1080d, null));
-        layer.Facts.Select(f => (f.Label, f.Value)).Should().Equal(
+        table.Rows.Select(r => (r["delivered"], r["extended_bolus"])).Should().Equal((0.8, null), (0.8, 1.7), (1.1, null), (1080d, null));
+        table.Rows.Should().OnlyContain(r => r.GetValueOrDefault("scheduled") == null, "this token may not read therapy settings");
+        BasalDeliveryDataset.FactsOf(series, therapy: true).Select(f => (f.Label, f.Value)).Should().Equal(
             ("Lowest delivered", "0.8"), ("Highest delivered", "1.1"), ("Scheduled", "0.8"), ("Above schedule", "2"), ("Below schedule", "0"));
         layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.1 U/h.").And.Contain("above the schedule: 2. Below it: 0.");
         layer.Fields.Single(f => f.Name == "delivered").AxisMax.Should().Be(1.1);
