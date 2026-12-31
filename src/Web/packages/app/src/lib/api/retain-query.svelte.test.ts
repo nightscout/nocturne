@@ -89,6 +89,19 @@ describe("a query in a derived that the page hides", () => {
   });
 });
 
+describe("a query the page does not show yet", () => {
+  it.each([true, false])("retained %s: is asked when it is shown, not before", async (retain) => {
+    const screen = await render(Harness, { getThing, id: "a", shown: false, retain });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked()).toBe(0);
+
+    await screen.rerender({ shown: true });
+
+    await expect.element(shownThing).toHaveTextContent("first");
+    expect(asked()).toBe(1);
+  });
+});
+
 describe("a query whose condition ends while the page hides it", () => {
   it.each([
     [true, "second", 2],

@@ -10,6 +10,8 @@
  *
  * A query that is only hidden does not need this. Its `$derived` holds it, and the refresh a
  * command brings reaches it.
+ *
+ * This does not send the request early. Kit sends it when something reads the answer.
  */
 export function retainQuery(query: () => unknown): void {
   $effect(() => {
