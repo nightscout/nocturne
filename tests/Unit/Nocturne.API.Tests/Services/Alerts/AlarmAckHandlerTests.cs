@@ -116,9 +116,7 @@ public class AlarmAckHandlerTests
             seed.TenantId = AlarmTestTenant.Tenant;
             seed.AlertInstances.Add(new AlertInstanceEntity
             {
-                Id = Guid.NewGuid(),
-                TenantId = AlarmTestTenant.Tenant,
-                AlertExcursionId = urgent.ExcursionId,
+                Id = Guid.NewGuid(), TenantId = AlarmTestTenant.Tenant, AlertExcursionId = urgent.ExcursionId,
                 TriggeredAt = AlarmTestTenant.Now.AddMinutes(-20),
             });
             await seed.SaveChangesAsync();
@@ -147,11 +145,8 @@ public class AlarmAckHandlerTests
             seed.TenantId = AlarmTestTenant.Tenant;
             seed.AlertInstances.Add(new AlertInstanceEntity
             {
-                Id = Guid.NewGuid(),
-                TenantId = AlarmTestTenant.Tenant,
-                AlertExcursionId = urgent.ExcursionId,
-                TriggeredAt = AlarmTestTenant.Now.AddMinutes(-40),
-                ResolvedAt = AlarmTestTenant.Now.AddMinutes(-35),
+                Id = Guid.NewGuid(), TenantId = AlarmTestTenant.Tenant, AlertExcursionId = urgent.ExcursionId,
+                TriggeredAt = AlarmTestTenant.Now.AddMinutes(-40), ResolvedAt = AlarmTestTenant.Now.AddMinutes(-35),
             });
             await seed.SaveChangesAsync();
         }
@@ -198,7 +193,6 @@ public class AlarmAckHandlerTests
         result.StillSounds.Should().BeFalse();
     }
 
-    /// <summary>A script can raise a v2 alarm with any text as its group.</summary>
     [Theory]
     [InlineData("7F9C24E8-3B12-4FEF-91D0-5C6A2B7E8D90")]
     [InlineData("7f9c24e83b124fef91d05c6a2b7e8d90")]
@@ -232,6 +226,35 @@ public class AlarmAckHandlerTests
 
         (result.Success, result.StillSounds).Should().Be((false, false));
         result.Message.Should().Contain("was not snoozed");
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_of_a_test_fire_snoozes_it_and_reaches_no_v2_alarm()
+    {
+        var test = await _tenant.SeedAsync(isTest: true);
+
+        var result = await CreateHandler().AckAsync(2, test.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        (await _tenant.InstanceAsync(test.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(1));
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_of_a_notice_fails_and_reaches_no_v2_alarm()
+    {
+        var notice = await _tenant.SeedAsync();
+        await using (var db = await _tenant.Contexts.CreateDbContextAsync())
+        {
+            (await db.AlertExcursions.SingleAsync(e => e.Id == notice.ExcursionId)).UnevaluableConditionVersion = "1";
+            await db.SaveChangesAsync();
+        }
+
+        var result = await CreateHandler().AckAsync(2, notice.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        (await _tenant.InstanceAsync(notice.InstanceId)).SnoozedUntil.Should().BeNull();
         _legacy.VerifyNoOtherCalls();
     }
 
