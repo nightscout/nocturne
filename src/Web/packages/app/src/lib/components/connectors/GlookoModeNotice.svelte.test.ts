@@ -287,9 +287,25 @@ describe("the sync mode of Glooko", () => {
     await open();
 
     const notice = page.getByTestId("glooko-mode-twice");
-    await expect.element(notice).toMatchTextContent(/stay stored twice, because .*: Manual BG\./);
+    await expect.element(notice).toMatchTextContent(/All these records stay .*: Manual BG\./);
     await expect.element(notice).not.toMatchTextContent(/Delete data/);
     await expect.element(page.getByTestId("glooko-mode-review")).not.toBeInTheDocument();
+  });
+
+  it("says which doubled types a waiting change leaves", async () => {
+    server.stored = {
+      ...toGranular,
+      storedTwice: true,
+      notImportedTwice: [SyncDataType.ManualBG],
+      twiceBeforeImport: true,
+    };
+    await open();
+
+    const notice = page.getByTestId("glooko-mode-twice");
+    await expect.element(notice).toMatchTextContent(/After the change above, .*: Manual BG\./);
+    await expect.element(notice).toMatchTextContent(/too old to import again/);
+    await expect.element(notice).not.toMatchTextContent(/The change above repairs them/);
+    await expect.element(page.getByTestId("glooko-mode-review")).toBeVisible();
   });
 
   it("says nothing about an account that is read in one mode", async () => {

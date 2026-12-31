@@ -788,6 +788,37 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DescribeAsync()).StoredTwice.Should().BeFalse();
     }
 
+    /// <summary>A change that waits for another reason goes ahead, and repairs the types that are on.</summary>
+    [Theory]
+    [InlineData(GlookoReadMode.V2, false)]
+    [InlineData(GlookoReadMode.Ssv2, true)]
+    public async Task Doubled_records_of_a_type_that_is_off_hold_up_no_other_change(GlookoReadMode asked, bool stopped)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        _days.Remove(Old);
+        await SyncAsync();
+        await StateAsync(new GlookoReadState(GlookoReadMode.Ssv2, DeleteStopped: stopped));
+        await ConfigureAsync(asked, settings => settings["syncManualBG"] = false);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            NeedsConfirmation = true,
+            OnlyTurnedOn = false,
+            RepairsStoredTwice = false,
+            NotImportedTwice = new[] { SyncDataType.ManualBG },
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await LiveAsync("check recent")).Should().Be(2);
+        (await LiveAsync("meal recent")).Should().Be(1);
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { InUse = asked, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = false });
+    }
+
     /// <summary>The repair deletes the doses too, which is more than a doubled marker asks for.</summary>
     [Fact]
     public async Task An_alarm_that_two_modes_stored_alone_asks_for_no_repair()

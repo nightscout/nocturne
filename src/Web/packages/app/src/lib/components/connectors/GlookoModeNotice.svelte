@@ -230,8 +230,13 @@
       </p>
       {#if (status.notImportedTwice?.length ?? 0) > 0}
         <p>
-          Records of these types stay stored twice, because the settings of this connector do not
-          import them: {typeNames(status.notImportedTwice)}.
+          {#if status.needsConfirmation && !status.onlyTurnedOn}
+            After the change above, records of these types stay stored twice, because the settings
+            of this connector do not import them: {typeNames(status.notImportedTwice)}.
+          {:else}
+            All these records stay as they are, because Nocturne cannot repair them while this
+            connector does not import these types: {typeNames(status.notImportedTwice)}.
+          {/if}
         </p>
       {/if}
       {#if status.twiceBeforeImport}
