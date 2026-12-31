@@ -40,7 +40,7 @@ describe("CareLinkConnectPanel", () => {
 
     await expect
       .element(page.getByTestId("carelink-empty-level"))
-      .toHaveTextContent(/battery or the reservoir is empty, Nocturne does not show 0/);
+      .toMatchTextContent(/battery or the reservoir is empty, Nocturne does not show 0/);
   });
 
   it("starts sign-in for the region the user picked", async () => {
