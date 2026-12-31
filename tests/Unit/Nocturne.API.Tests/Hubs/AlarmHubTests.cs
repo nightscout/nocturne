@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -40,6 +41,7 @@ public class AlarmHubTests
     }
 
     private readonly Mock<IEngineAlarmRelay> _relay = new();
+    private readonly OverlayAlarmState _overlayAlarms = new();
     private readonly Mock<IAlarmAckHandler> _ackHandler = new();
     private readonly Mock<IHubTokenAuthorizer> _tokenAuthorizer = new();
     private readonly List<string> _calls = [];
@@ -94,7 +96,7 @@ public class AlarmHubTests
         clients.SetupGet(c => c.Caller).Returns(caller.Object);
         clients.Setup(c => c.Group(It.IsAny<string>())).Returns(Mock.Of<IClientProxy>());
 
-        return new AlarmHub(NullLogger<AlarmHub>.Instance, _tokenAuthorizer.Object, _ackHandler.Object, _relay.Object)
+        return new AlarmHub(NullLogger<AlarmHub>.Instance, _tokenAuthorizer.Object, _ackHandler.Object, _relay.Object, _overlayAlarms)
         {
             Context = context.Object,
             Groups = groups.Object,
@@ -263,6 +265,27 @@ public class AlarmHubTests
 
         await attempt.Should().ThrowAsync<HubException>();
         _relay.Verify(r => r.HighestAlarmingAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void The_bridge_is_told_whether_the_web_overlay_of_its_tenant_was_cleared()
+    {
+        var bridge = Hub(Authorization(HubCredentialKind.Infrastructure));
+
+        _overlayAlarms.Cleared(Guid.NewGuid());
+        bridge.OverlayAlarmCleared().Should().BeFalse();
+        _overlayAlarms.Cleared(Tenant);
+        bridge.OverlayAlarmCleared().Should().BeTrue();
+        _overlayAlarms.Raised(Tenant);
+        bridge.OverlayAlarmCleared().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Only_the_bridge_may_ask_whether_the_web_overlay_was_cleared()
+    {
+        var attempt = () => Hub(Authorization(HubCredentialKind.Subject)).OverlayAlarmCleared();
+
+        attempt.Should().Throw<HubException>();
     }
 
     [Theory]

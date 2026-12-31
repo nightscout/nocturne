@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hoverUntil } from "#lib/test-stubs/hover-until.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const served = vi.hoisted(() => ({ data: null as unknown }));
@@ -48,12 +49,11 @@ async function hoverBasal(fraction: number) {
   const plot = page.getByTestId("glucose-plot");
   await vi.waitFor(() => expect(plot.element().querySelector("svg path")).not.toBeNull());
   const box = plot.element().getBoundingClientRect();
-  return vi.waitFor(async () => {
-    await userEvent.hover(plot, { position: { x: box.width * fraction, y: 24 } });
+  return hoverUntil(plot, { x: box.width * fraction, y: 24 }, () => {
     const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
     expect(tooltip).not.toBeNull();
     return { tooltip: tooltip!, plot: plot.element() };
-  }, 5000);
+  });
 }
 
 describe("the hover on Day in review", () => {

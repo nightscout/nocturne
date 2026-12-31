@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import type { TenantRoleDto, TenantTeamAccess } from "@nocturne/api-client";
 import { EditTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 import TeamAccessEditForm from "./TeamAccessEditForm.svelte";
@@ -78,6 +79,38 @@ describe("TeamAccessEditForm roles", () => {
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).not.toBeChecked();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
     expect(page.getByRole("checkbox", { name: "Night nurse" }).elements()).toHaveLength(0);
+  });
+
+  it("describes the Follower box with what the role gives a team, where two teams are open", async () => {
+    const roles = [viewer, { ...followerRole, canGiveToTeam: true }];
+    await show({ roles });
+    await show({ roles, team: { ...team, teamId: "77777777-7777-7777-7777-777777777777" } });
+
+    const boxes = page.getByRole("checkbox", { name: "Follower" });
+    await expect.element(boxes.nth(1)).toHaveAccessibleDescription(followerWords);
+    await expect.element(boxes.first()).toHaveAccessibleDescription(followerWords);
+    const ids = boxes.elements().map((box) => box.getAttribute("aria-describedby"));
+    expect(new Set(ids).size).toBe(2);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Viewer" }).first())
+      .not.toHaveAccessibleDescription();
+  });
+
+  it("says that a team can change things only above a role with no words of its own", async () => {
+    await show({ roles: [caretaker, { ...followerRole, canGiveToTeam: true }] });
+
+    const line = page.getByText("What the team can see and change with this role");
+    await expect.element(line).toBeVisible();
+    expect(line.elements()).toHaveLength(1);
+    const box = page.getByRole("checkbox", { name: "Caretaker" }).element();
+    expect(box.parentElement!.parentElement!.contains(line.element())).toBe(true);
+  });
+
+  it("also lists a permission that an edit gave the Follower role", async () => {
+    const permissions = [...(followerRole.permissions ?? []), "sleep.read"];
+    await show({ roles: [{ ...followerRole, permissions, canGiveToTeam: true }] });
+
+    await expect.element(page.getByText("View sleep data")).toBeVisible();
   });
 
   it("says which of the team's roles the caller cannot give, and that a save takes them away", async () => {
@@ -210,6 +243,7 @@ describe("TeamAccessEditForm sending", () => {
       roleIds: [viewer.id, caretaker.id],
       limitTo24Hours: false,
       accessEndsAt: null,
+      seen: { roleIds: [viewer.id], limitTo24Hours: false, accessEndsAt: undefined },
     });
   });
 
@@ -222,7 +256,11 @@ describe("TeamAccessEditForm sending", () => {
     const body = JSON.parse(
       JSON.stringify(EditTeamAccessRequestSchema.parse(onSave.mock.calls[0][0]))
     );
-    expect(body).toEqual({ roleIds: [viewer.id, caretaker.id], limitTo24Hours: false });
+    expect(body).toEqual({
+      roleIds: [viewer.id, caretaker.id],
+      limitTo24Hours: false,
+      seen: { roleIds: [viewer.id], limitTo24Hours: false },
+    });
   });
 
   it("sends a body with an end that the schema of the remote function keeps the end of", async () => {
@@ -238,6 +276,7 @@ describe("TeamAccessEditForm sending", () => {
       roleIds: [viewer.id],
       limitTo24Hours: false,
       accessEndsAt: accessEndInstant("2099-07-14"),
+      seen: { roleIds: [viewer.id], limitTo24Hours: false },
     });
   });
 
@@ -251,6 +290,46 @@ describe("TeamAccessEditForm sending", () => {
       roleIds: [viewer.id],
       limitTo24Hours: false,
       accessEndsAt: accessEndInstant("2099-07-14"),
+      seen: { roleIds: [viewer.id], limitTo24Hours: false },
+    });
+  });
+
+  it("says what it opened with, also what it does not offer, and sends an end left alone as it was", async () => {
+    const accessEndsAt = "2099-07-14T09:30:00.123456+00:00";
+    const roles = [...(team.roles ?? []), { id: beyondCaller.id, name: "Night nurse" }];
+    const { onSave } = await show({ team: { ...team, roles, limitTo24Hours: true, accessEndsAt } });
+
+    await page.getByRole("checkbox", { name: "Caretaker" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    expect(onSave).toHaveBeenCalledWith({
+      roleIds: [viewer.id, caretaker.id],
+      limitTo24Hours: true,
+      accessEndsAt,
+      seen: { roleIds: [viewer.id, beyondCaller.id], limitTo24Hours: true, accessEndsAt },
+    });
+  });
+
+  it("does not move to a later read of the team while it is open", async () => {
+    const onSave = vi.fn();
+    const props = {
+      team,
+      roles: [viewer, caretaker],
+      limitForced: false,
+      saving: false,
+      onSave,
+      onCancel: () => {},
+    };
+    const { rerender } = await render(TeamAccessEditForm, props);
+    await page.getByRole("checkbox", { name: "Caretaker" }).click();
+    await rerender({ ...props, team: { ...team, roles: [], limitTo24Hours: true } });
+    await page.getByRole("button", { name: "Save" }).click();
+
+    expect(onSave).toHaveBeenCalledWith({
+      roleIds: [viewer.id, caretaker.id],
+      limitTo24Hours: false,
+      accessEndsAt: null,
+      seen: { roleIds: [viewer.id], limitTo24Hours: false, accessEndsAt: undefined },
     });
   });
 

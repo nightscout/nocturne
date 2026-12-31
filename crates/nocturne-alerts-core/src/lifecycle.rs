@@ -51,6 +51,42 @@ pub struct Lifecycle {
 }
 
 impl Lifecycle {
+    /// Whether somebody acknowledged or snoozed the excursion, and neither has
+    /// been taken away.
+    #[must_use]
+    pub fn is_answered(&self) -> bool {
+        self.acknowledged_at.is_some() || self.snoozed_until.is_some()
+    }
+
+    /// Ends the answer to glucose that has since got worse (engine-semantics.md
+    /// §6.6); the alert starts over.
+    pub(crate) fn end_answer(
+        &mut self,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> GapOutcome {
+        let sends = self.silenced_since.is_none();
+        let clock = renotify.is_some() || self.renotify_from.is_some();
+        *self = Lifecycle {
+            silenced_since: self.silenced_since,
+            renotify_from: if sends && clock {
+                Some(now)
+            } else {
+                self.renotify_from
+            },
+            ..Lifecycle::default()
+        };
+        GapOutcome {
+            acknowledgement_ended: true,
+            renotify: sends.then_some(Renotification {
+                cause: RenotifyCause::Worse,
+                count: 0,
+                level: 0,
+            }),
+            ahead: None,
+        }
+    }
+
     /// Writes the fields that are set: an empty lifecycle writes nothing.
     pub fn write(&self, into: &mut Map<String, Value>) {
         if let Some(at) = self.acknowledged_at {
@@ -198,7 +234,8 @@ impl Lifecycle {
     }
 }
 
-/// What a gap check found ([`Lifecycle::judge`]).
+/// What a gap check ([`Lifecycle::judge`]) or worse glucose
+/// ([`Lifecycle::end_answer`]) ended.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[must_use]
 pub struct GapOutcome {
@@ -744,6 +781,8 @@ pub enum RenotifyCause {
     Released,
     /// An acknowledgement that a long gap ended (engine-semantics.md §6.5.8).
     Gap,
+    /// Glucose that got worse since the answer (engine-semantics.md §6.6).
+    Worse,
 }
 
 /// An alert sent again, and how loud.
@@ -758,7 +797,7 @@ pub struct Renotification {
 }
 
 impl Renotification {
-    /// `{type: "renotify", lapse? | released? | interval? | after_gap?, count?, level?}`,
+    /// `{type: "renotify", lapse? | released? | interval? | after_gap? | worse?, count?, level?}`,
     /// `count` and `level` only above 0.
     #[must_use]
     pub fn to_json(self) -> Value {
@@ -776,6 +815,9 @@ impl Renotification {
             }
             RenotifyCause::Gap => {
                 o.insert("after_gap".into(), true.into());
+            }
+            RenotifyCause::Worse => {
+                o.insert("worse".into(), true.into());
             }
         }
         if self.count > 0 {

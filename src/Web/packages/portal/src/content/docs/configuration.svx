@@ -332,6 +332,10 @@ environment, and can change at any time without a restart:
 - **Data connectors**: Dexcom, LibreLinkUp, Glooko, Nightscout, and others are
   added and authenticated in the Nocturne UI, per site, after deployment. No
   Compose changes required.
+- **Glooko sync mode**: if you change the sync mode in the server configuration,
+  Nocturne continues with the earlier mode. New data still arrives. The change
+  starts only when a person who can manage the settings of the site confirms it
+  on the Glooko connector page. It deletes records and imports them again.
 - **Display units (mg/dL or mmol/L) and time format**: per-user preferences
   under **My settings > Appearance**, not server-wide variables.
 - **Sharing and public links**: see [Sharing your data](/docs/sharing).

@@ -79,6 +79,7 @@ public class GlookoDeviceMapper
                 DeviceCategory = category,
                 Manufacturer = device.Brand ?? string.Empty,
                 Model = ResolveModel(device, category),
+                CatalogId = category == DeviceCategory.CGM ? CatalogIdOf(device) : null,
                 SerialNumber = Coalesce(device.SerialNumber),
                 IsCurrent = device.ActivelyUploaded,
                 StartDate = null,
@@ -112,6 +113,12 @@ public class GlookoDeviceMapper
 
         return Coalesce(preferred, device.Model) ?? string.Empty;
     }
+
+    /// <summary>
+    ///     The catalog entry of a CGM, by its precise model alone: the record-level one can name the app.
+    /// </summary>
+    private static string? CatalogIdOf(GlookoSsv2Device device) =>
+        DeviceCatalog.FindCgm(device.Properties?.CgmModel)?.Id;
 
     /// <summary>
     ///     Deterministic UUIDv5 (SHA-1, name-based) from category + stable key, so a given Glooko device

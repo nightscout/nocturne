@@ -20,6 +20,10 @@ public class GlookoCredentialVerifier(
 {
     public override string ConnectorId => "glooko";
 
+    /// <summary>Signs in with <paramref name="config"/> as a sync would, without storing the session.</summary>
+    public Task<ConnectorCredentialVerificationResult> VerifyAsync(GlookoConnectorConfiguration config, CancellationToken ct) =>
+        VerifyConfiguredAsync(config, ct);
+
     protected override Task<ConnectorCredentialVerificationResult> VerifyConfiguredAsync(
         GlookoConnectorConfiguration config, CancellationToken ct) =>
         tokenProvider.Provider.VerifyCredentialsAsync(config, ct);

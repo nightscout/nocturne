@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
@@ -25,7 +24,7 @@ namespace Nocturne.API.Services.SetupHub;
 /// <see cref="DeviceCatalog"/> entries; the trackers it offers carry the catalogue's wear times.
 /// It takes back only the insulins and trackers it added itself (<see cref="SetupHubAdditionEntity"/>).
 /// </summary>
-public partial class DeviceSetupService(
+public class DeviceSetupService(
     INocturneDbContextFactory contexts,
     IConnectorConfigurationRepository connectorConfigurations,
     IPatientDeviceRepository devices,
@@ -46,7 +45,7 @@ public partial class DeviceSetupService(
 
     /// <summary>
     /// Model names as they appear in connector names, pump status and reading labels, after
-    /// <see cref="Normalise"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
+    /// <see cref="DeviceCatalog.NormaliseName"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
     /// </summary>
     private static readonly (string Token, string CatalogId)[] ModelTokens =
     [
@@ -142,13 +141,11 @@ public partial class DeviceSetupService(
         DateOnly? today = replaced.Count > 0
             ? (await deviceDates.ResolveAsync(ct)).LocalDate(time.GetUtcNow().UtcDateTime)
             : null;
-        List<(PatientDevice? Previous, PatientDevice Current)> written = [];
         foreach (var device in replaced)
         {
-            var previous = await devices.GetByIdAsync(device.Id, ct);
             device.IsCurrent = false;
             device.EndDate = TimeBounds.Later(today, device.StartDate);
-            written.Add((previous, await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct)));
+            await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct);
         }
 
         var created = await devices.CreateAsync(new PatientDevice
@@ -164,10 +161,8 @@ public partial class DeviceSetupService(
             StartDate = today,
             IsCurrent = true,
         }, WriteOrigin.Live, ct);
-        written.Add((null, created));
 
-        foreach (var (previous, device) in written)
-            await deviceHistory.ExplainAsync(previous, device, ct);
+        await deviceHistory.ExplainWrittenAsync([.. replaced.Select(d => d.Id), created.Id], ct);
     }
 
     /// <summary>
@@ -358,7 +353,10 @@ public partial class DeviceSetupService(
         await using var db = await contexts.CreateAsync(ct);
         db.SetupHubAdditions.Add(new SetupHubAdditionEntity
         {
-            Id = Guid.CreateVersion7(), ItemKey = SetupHubItemKey.Devices, RecordKind = kind, RecordId = recordId,
+            Id = Guid.CreateVersion7(),
+            ItemKey = SetupHubItemKey.Devices,
+            RecordKind = kind,
+            RecordId = recordId,
         });
         await db.SaveChangesAsync(ct);
     }
@@ -418,7 +416,8 @@ public partial class DeviceSetupService(
             else
             {
                 offers.Add((TrackerOfferKind.InfusionSet, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Site)
-                    with { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
+                    with
+                { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
                 offers.Add((TrackerOfferKind.Reservoir, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Reservoir)));
             }
         }
@@ -530,7 +529,7 @@ public partial class DeviceSetupService(
 
     private static DeviceCatalogEntry? ModelIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ModelTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => DeviceCatalog.GetById(t.CatalogId))
@@ -539,16 +538,10 @@ public partial class DeviceSetupService(
 
     private static string? ManufacturerIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ManufacturerTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => t.Manufacturer)
             .FirstOrDefault(m => DeviceCatalog.GetByCategory(category).Any(e => e.Manufacturer == m));
     }
-
-    private static string Normalise(string text) =>
-        NonAlphanumeric().Replace(text.ToLowerInvariant().Replace("+", "plus"), "");
-
-    [GeneratedRegex("[^a-z0-9]")]
-    private static partial Regex NonAlphanumeric();
 }

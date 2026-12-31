@@ -23,7 +23,9 @@ public class ResponseCachePolicyTests
 {
     private static ResponseCacheAttribute CacheOn(Type controller, string action)
     {
-        var attribute = controller.GetMethod(action)!.GetCustomAttribute<ResponseCacheAttribute>();
+        var attribute = controller.GetMethods()
+            .Single(m => m.Name == action && !m.IsDefined(typeof(NonActionAttribute)))
+            .GetCustomAttribute<ResponseCacheAttribute>();
         attribute.Should().NotBeNull($"{controller.Name}.{action} declares a cache posture");
         return attribute!;
     }

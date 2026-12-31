@@ -59,7 +59,7 @@ public class ApiClientGenerationInputsTests
     }
 
     [Theory]
-    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_CredentialListFile)")]
+    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_DocumentValueFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
     [InlineData(ConstantsStep, ConstantsStamp, ClientStamp, "@(_ApiConstantsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
@@ -102,14 +102,36 @@ public class ApiClientGenerationInputsTests
     [Fact]
     public void TheClientStepReadsTheFilesWhoseValuesTheDocumentLists()
     {
-        var files = Files(Project.Descendants("_CredentialListFile").Single(), "Include");
+        var files = Files(Project.Descendants("_DocumentValueFile").Single(), "Include");
 
         files.Should().Equal(
             "Configuration/CredentialPages.cs",
             "Configuration/CredentialPathRedactor.cs",
+            "Authorization/AnalyticsReadScopeGuards.cs",
+            "../../Core/Nocturne.Core.Models/Authorization/Scope.cs",
+            "../../Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs",
+            "OpenApi/DataSourcesDocumentProcessor.cs",
+            "Services/Connectors/DataSourceService.cs",
+            "../../Core/Nocturne.Core.Constants/DataSourceNames.cs",
+            "../../Core/Nocturne.Core.Constants/DataSources.cs",
+            "../../Connectors/*/Configurations/*ConnectorConfiguration.cs",
             "$(IntermediateOutputPath)page-route-ids.txt");
-        files.Take(2).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
-        Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[2]);
+        files.SkipLast(1).Where(file => !file.Contains('*')).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
+        Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[^1]);
+    }
+
+    [Fact]
+    public void TheClientStepReadsEveryConnectorRegistration()
+    {
+        var registrations = RepoTree
+            .EnumerateFiles(Path.Combine(RepoTree.Root, "src", "Connectors"), "*.cs")
+            .Where(file => File.ReadLines(file).Any(line => line.StartsWith("[ConnectorRegistration(", StringComparison.Ordinal)))
+            .ToList();
+        registrations.Should().HaveCountGreaterThan(10).And.AllSatisfy(file =>
+        {
+            file.Should().EndWith("ConnectorConfiguration.cs");
+            Path.GetFileName(Path.GetDirectoryName(file)).Should().Be("Configurations");
+        });
     }
 
     [Fact]
@@ -167,7 +189,7 @@ public class ApiClientGenerationInputsTests
     [Theory]
     [InlineData(ClientStamp, "_OpenApiSpecFile", "_ApiClientPackageFile")]
     [InlineData(ZodStamp, "_ZodSchemasFile")]
-    [InlineData(ConstantsStamp, "_KnownOAuthClientsFile", "_CredentialRoutesFile")]
+    [InlineData(ConstantsStamp, "_KnownOAuthClientsFile", "_CredentialRoutesFile", "_ScopeRulesFile", "_DataSourcesFile")]
     public void AForcedRunOrAMissingOutputInvalidatesTheStampOfTheStepThatWritesIt(string stamp, params string[] outputs)
     {
         InvalidationOf(stamp).Should().Be(
@@ -217,6 +239,8 @@ public class ApiClientGenerationInputsTests
         ShouldBeWrittenBy("generateZodSchemas", "_ZodSchemasFile");
         ShouldBeWrittenBy("generateApiConstants", "_KnownOAuthClientsFile");
         ShouldBeWrittenBy("generateApiConstants", "_CredentialRoutesFile");
+        ShouldBeWrittenBy("generateApiConstants", "_ScopeRulesFile");
+        ShouldBeWrittenBy("generateApiConstants", "_DataSourcesFile");
 
         static void ShouldBeWrittenBy(string generator, string property)
         {

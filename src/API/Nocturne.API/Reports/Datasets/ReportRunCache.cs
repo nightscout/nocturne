@@ -237,6 +237,8 @@ internal sealed class ReportRunCache
         var records = await services.GetRequiredService<InsulinDeliveryReader>().ReadDeliveryRecordsAsync(from, to, cancellationToken);
         if (records.Count > 0)
             request.ReadLog.Record(ReportReadCategory.Treatments, records.Count);
+        if (records.Insulin.Basal.ScheduleRead)
+            request.ReadLog.Record(ReportReadCategory.Profiles, 0);
         _insulin.RemoveAll(r => from <= r.From && r.To <= to);
         _insulin.Add(new InsulinRead(from, to, records));
         return records;
@@ -246,8 +248,8 @@ internal sealed class ReportRunCache
     /// The insulin delivery figures over the request's range, as <c>GET /api/v4/statistics/insulin-delivery-stats</c>
     /// computes them from the records of <see cref="InsulinAsync"/>, or null when no insulin or carb record is in it.
     /// With <see cref="Scope.TherapyRead"/> the profile's basal schedule counts for the time a pump reported nothing
-    /// (<see cref="InsulinDeliveryReader.DeliverTotalAsync"/>); without it the schedule is not read and
-    /// the basal is the recorded delivery, which <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> says. Computed
+    /// (<see cref="InsulinDeliveryReader.DeliverTotalAsync"/>); without it
+    /// the basal is that of the pump's records, which <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> says. Computed
     /// once per range.
     /// </summary>
     public async Task<InsulinDeliveryStatistics?> InsulinFiguresAsync(ReportDatasetRequest request, CancellationToken cancellationToken)

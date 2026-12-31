@@ -3,7 +3,7 @@ name: Build and Publish with Aspire
 # Every merge to main publishes :develop and :main-<sha7>; a v* tag publishes the
 # version and, unless it is a pre-release, moves :latest to it (.github/scripts/image-tags.sh).
 # The dotnet images are pushed to an unpolled build tag and promoted once verified; a release
-# leaves :release-<sha7> behind on nocturne-api, nocturne-demo and nocturne-gateway.
+# leaves :release-<sha7> behind on nocturne-api, nocturne-demo, nocturne-gateway and nocturne-push.
 # Pull requests publish nothing: the images, home-assistant-image and image-digests jobs in
 # tests.yml build the images on their runners.
 # A manual dispatch from main or a v* tag re-publishes that ref. A weekly schedule rebuilds main
@@ -12,14 +12,14 @@ name: Build and Publish with Aspire
 #
 # The digest rule: an image changes only when its contents change. An image that reports its build in
 # the app (the API, the Home Assistant app) carries the commit and the build date; the others
-# (gateway, demo, web) carry neither. A merge that leaves the gateway, the demo or the web image
+# (gateway, demo, push, web) carry neither. A merge that leaves one of those images
 # alone therefore republishes the same digest, and Watchtower does not restart the service:
-# SOURCE_DATE_EPOCH fixes the timestamps of all three, and src/SourceDateEpoch.props keeps the
-# commit out of every assembly the gateway and the demo publish. The web image is pushed with
+# SOURCE_DATE_EPOCH fixes the timestamps of all four, and src/SourceDateEpoch.props keeps the
+# commit out of every assembly the gateway, the demo and the push service publish. The web image is pushed with
 # --provenance=false, because buildx otherwise adds a provenance attestation to its index on every
 # push. Its layers hold file times, so its digest also needs the shared layer cache: a layer built
-# again gets a new digest. The image-digests job in tests.yml builds the gateway and the demo at
-# two commits and compares. A new base image or package changes any digest.
+# again gets a new digest. The image-digests job in tests.yml builds the gateway, the demo and the
+# push service at two commits and compares. A new base image or package changes any digest.
 on:
   push:
     branches: [main]
@@ -161,6 +161,15 @@ jobs:
           -p:ContainerRepository=${{ env.IMAGE_REPOSITORY }}/nocturne-gateway
           "-p:ContainerImageTags=${{ steps.tags.outputs.build_tag }}"
 
+      # No self-hosted bundle has this image: it runs only at the publisher of the app.
+      - name: Build and push Nocturne.Services.Push container
+        run: >-
+          bash .github/scripts/publish-unstamped-image.sh src/Services/Nocturne.Services.Push
+          '-p:ContainerRuntimeIdentifiers="linux-x64;linux-arm64"'
+          -p:ContainerRegistry=${{ env.REGISTRY }}
+          -p:ContainerRepository=${{ env.IMAGE_REPOSITORY }}/nocturne-push
+          "-p:ContainerImageTags=${{ steps.tags.outputs.build_tag }}"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -190,7 +199,7 @@ jobs:
       # platform; see build_tag in .github/scripts/image-tags.sh.
       - name: Promote the dotnet containers
         run: |
-          for image in nocturne-api nocturne-demo nocturne-gateway; do
+          for image in nocturne-api nocturne-demo nocturne-gateway nocturne-push; do
             for tag in ${{ steps.tags.outputs.promote_tags }}; do
               docker buildx imagetools create \
                 --tag ${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/${image}:${tag} \
@@ -254,7 +263,7 @@ jobs:
           CLIENT_DIR="src/Web/packages/api-client/src"
           MISSING=()
 
-          for f in nocturne-api-client.ts schemas.ts credential-routes.ts openapi.json; do
+          for f in nocturne-api-client.ts schemas.ts credential-routes.ts scope-rules.ts openapi.json; do
             if [ ! -f "$CLIENT_DIR/$f" ]; then
               MISSING+=("$f")
             fi
@@ -475,6 +484,7 @@ jobs:
             "nocturne-api"
             "nocturne-demo"
             "nocturne-gateway"
+            "nocturne-push"
             "nocturne-web"
           )
 
@@ -499,11 +509,21 @@ jobs:
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-api:${{ steps.tags.outputs.version }}\`"
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-demo:${{ steps.tags.outputs.version }}\`"
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-gateway:${{ steps.tags.outputs.version }}\`"
+            echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-push:${{ steps.tags.outputs.version }}\`"
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-web:${{ steps.tags.outputs.version }}\`"
             for tag in ${{ steps.tags.outputs.extra_tags }}; do
               echo "- also tagged \`${tag}\`"
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The chart starts the images of its own version, so it comes after them.
+  helm-chart:
+    needs: [dotnet-images, web-image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/helm-publish.yml
 
   create-release:
     needs: [dotnet-images, web-image]

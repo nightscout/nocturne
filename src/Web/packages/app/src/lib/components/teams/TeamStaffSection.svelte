@@ -24,7 +24,12 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { teamProblemMessages } from "#lib/teams/problem-messages.svelte.js";
-  import type { TeamGroup, TeamStaffMember, TeamSuggestableRole } from "@nocturne/api-client";
+  import type {
+    SeenTeamStaff,
+    TeamGroup,
+    TeamStaffMember,
+    TeamSuggestableRole,
+  } from "@nocturne/api-client";
 
   interface Props {
     teamId: string;
@@ -71,21 +76,26 @@
   let ceiling = $state(NO_CEILING);
   let limitTo24Hours = $state(false);
   let endDay = $state("");
-  let storedEnd = $state<string | undefined>(undefined);
+  /** What the person changes from. A later read of the staff does not change what they see here. */
+  let opened = $state.raw<SeenTeamStaff>({ limitTo24Hours: false });
   let saving = $state(false);
   let editError = $state<string | null>(null);
 
-  const keepsStoredEnd = $derived(!!storedEnd && endDay === accessEndDay(storedEnd));
+  const keepsStoredEnd = $derived(!!opened.endsAt && endDay === accessEndDay(opened.endsAt));
   const endIsOffered = $derived(
     keepsStoredEnd || isAccessEndChoiceValid(endDay, { now: now.current })
   );
 
   function startEdit(member: TeamStaffMember) {
     editingId = member.subjectId ?? null;
-    ceiling = member.narrowing?.roleCeilingSlug ?? NO_CEILING;
-    limitTo24Hours = member.narrowing?.limitTo24Hours ?? false;
-    storedEnd = member.narrowing?.endsAt ?? undefined;
-    endDay = storedEnd ? accessEndDay(storedEnd) : "";
+    opened = {
+      roleCeilingSlug: member.narrowing?.roleCeilingSlug,
+      limitTo24Hours: member.narrowing?.limitTo24Hours ?? false,
+      endsAt: member.narrowing?.endsAt,
+    };
+    ceiling = opened.roleCeilingSlug ?? NO_CEILING;
+    limitTo24Hours = opened.limitTo24Hours ?? false;
+    endDay = opened.endsAt ? accessEndDay(opened.endsAt) : "";
     editError = null;
   }
 
@@ -112,7 +122,12 @@
         request: {
           roleCeilingSlug: ceilingSlug(ceiling),
           limitTo24Hours,
-          endsAt: keepsStoredEnd ? storedEnd : endDay === "" ? undefined : accessEndInstant(endDay),
+          endsAt: keepsStoredEnd
+            ? opened.endsAt
+            : endDay === ""
+              ? undefined
+              : accessEndInstant(endDay),
+          seen: opened,
         },
       });
       saved = true;

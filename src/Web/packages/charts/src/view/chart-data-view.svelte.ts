@@ -53,6 +53,7 @@ export interface BolusMarkerData {
   bolusType?: string;
   isOverride?: boolean;
   treatmentId?: string;
+  recordId?: string;
   dataSource?: string;
   /** The basal area shows when the extended part of this bolus was given. */
   extendedPartInBasal?: boolean;
@@ -66,6 +67,7 @@ export interface CarbMarkerData {
   label?: string;
   mealPeriod?: MealPeriod;
   treatmentId?: string;
+  recordId?: string;
   isOffset?: boolean;
   dataSource?: string;
   [key: string]: unknown;
@@ -78,6 +80,7 @@ export interface DeviceEventMarkerData {
   renewal?: LegacyConsumableKind;
   color: string;
   treatmentId?: string;
+  recordId?: string;
   isInferred?: boolean;
   [key: string]: unknown;
 }
@@ -111,6 +114,7 @@ export interface BgCheckMarkerData {
   glucose: number;
   glucoseType?: string | null;
   treatmentId?: string | null;
+  recordId?: string | null;
 }
 
 /** A note from the chart data. One that does not stand alone has no mark of its own. */

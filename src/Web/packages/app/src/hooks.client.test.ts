@@ -47,6 +47,34 @@ describe("client init", () => {
   });
 });
 
+describe("the plan of a setup guide link", () => {
+  it("is out of the address before the app starts, so no return address holds it", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    const location = {
+      pathname: "/setup",
+      search: "?step=path",
+      hash: "#plan=dexcom",
+    };
+    const history = {
+      state: null,
+      replaceState: vi.fn((_state: unknown, _title: string, address: string) => {
+        location.hash = new URL(address, "https://x.test").hash;
+      }),
+    };
+    vi.stubGlobal("window", { location, history, fetch: vi.fn(), addEventListener: vi.fn() });
+
+    await init();
+
+    expect(history.replaceState).toHaveBeenCalledWith(null, "", "/setup?step=path");
+    expect(location.hash).toBe("");
+    expect([...stored.values()].join()).toContain("dexcom");
+  });
+});
+
 describe("reloading after a chunk fails to load", () => {
   const MISSING =
     "Failed to fetch dynamically imported module: https://x.test/_app/immutable/a.1.js";

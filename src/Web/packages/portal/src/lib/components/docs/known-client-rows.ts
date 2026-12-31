@@ -32,6 +32,24 @@ export function rowId(category: ScopeCategory): string | undefined {
   return category.read ?? category.full;
 }
 
+/** The rows of the API key dialog that a set of scopes fills, in dialog order, with their level. */
+export function permissionRows(
+  scopes: readonly string[],
+  categories: readonly ScopeCategory[] = scopeCategories()
+): { id: string; permission: string; level: string }[] {
+  const held = new Set(scopes);
+  return categories.flatMap((category) => {
+    const id = rowId(category);
+    const scopeOf: Record<string, string | undefined> = {
+      read: category.read,
+      readwrite: category.readwrite,
+      full: category.full,
+    };
+    const level = levelsOf(category).findLast((l) => held.has(scopeOf[l.value] ?? ""));
+    return id && level ? [{ id, permission: category.label, level: level.label }] : [];
+  });
+}
+
 /**
  * The rows of the API key dialog that a known client's typical scopes fill, in dialog order, each
  * with the sentence that says what the client does with it. Sentences are keyed by {@link rowId},
@@ -47,17 +65,7 @@ export function knownClientTable(
   const client = clients.find((c) => c.softwareId === softwareId);
   if (!client) throw new Error(`No known OAuth client has the software id ${softwareId}`);
 
-  const held = new Set(client.typicalScopes);
-  const rows = categories.flatMap((category) => {
-    const id = rowId(category);
-    const scopeOf: Record<string, string | undefined> = {
-      read: category.read,
-      readwrite: category.readwrite,
-      full: category.full,
-    };
-    const level = levelsOf(category).findLast((l) => held.has(scopeOf[l.value] ?? ""));
-    return id && level ? [{ id, permission: category.label, level: level.label }] : [];
-  });
+  const rows = permissionRows(client.typicalScopes, categories);
 
   const covered = new Set<string | undefined>(
     categories.flatMap((c) => [c.read, c.readwrite, c.full])

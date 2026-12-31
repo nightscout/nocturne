@@ -972,9 +972,9 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<TempBasal>>(),
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
-                It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
+                It.IsAny<IEnumerable<BasalInjection>?>(), It.IsAny<bool>()))
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, bool>(
+                (tempBasals, _, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));
@@ -1142,9 +1142,9 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<TempBasal>>(),
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
-                It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
+                It.IsAny<IEnumerable<BasalInjection>?>(), It.IsAny<bool>()))
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, bool>(
+                (tempBasals, _, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));

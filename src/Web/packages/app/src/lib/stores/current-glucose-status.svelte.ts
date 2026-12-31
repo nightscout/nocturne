@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import { readSummary } from "#lib/api/summary-read.remote.js";
-import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
+import { GlucoseStatus, type SensorRangeSide, type V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -366,6 +366,23 @@ export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined
   return isReadingStale(store.lastUpdated, serverTime(store.now), served);
 }
 
+/**
+ * Whether the reading {@link displayedGlucose} shows is old. While it holds the reading before the
+ * newest one, that is an older reading than {@link isCurrentReadingStale} judges.
+ */
+export function isShownReadingStale(
+  store: ReadingAgeSource | null | undefined,
+  shown: Pick<DisplayedGlucose, "mills" | "status">
+): boolean {
+  if (shown.status === GlucoseStatus.Stale) return true;
+  if (!store) return true;
+  return isCurrentReadingStale({
+    currentEntry: store.currentEntry,
+    now: store.now,
+    lastUpdated: shown.mills ?? store.lastUpdated,
+  });
+}
+
 export interface DisplayedGlucose {
   readonly mills: number | undefined;
   readonly currentBG: number;
@@ -516,7 +533,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
       return held()?.direction ?? store?.direction ?? "";
     },
     get status() {
-      // The server classifies a reading without a value as a value of 0.
+      // The store can hold a reading without a value, which has no status.
       if (this.value === null) return undefined;
       return held()?.status ?? currentGlucoseStatus(store?.currentEntry);
     },

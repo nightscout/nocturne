@@ -5,6 +5,7 @@ import { isFreshInstallError } from "#lib/server/onboarding-check.js";
 import { setupStageFor } from "#lib/server/setup-hub.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { SETUP_REFUSAL_PARAM } from "./setup-refusal.svelte";
+import { setupResumeFor } from "./setup-resume.server";
 
 /**
  * What a signed-out visitor gets once setup is closed: the sign-in page, or, on the way back from a
@@ -22,7 +23,9 @@ export const load: PageServerLoad = async ({ locals, cookies, parent, url }) => 
   if (locals.isAuthenticated) {
     const stage = await setupStageFor(locals);
     if (stage === "not-owner") redirect(302, "/");
-    return { setupRequired: false, tenantExists: true, setupTenantSlug, hub: stage === "hub" };
+    const hub = stage === "hub";
+    const resume = hub ? null : await setupResumeFor(locals.apiClient);
+    return { setupRequired: false, tenantExists: true, setupTenantSlug, hub, resume };
   }
 
   // Determine if setup is needed:

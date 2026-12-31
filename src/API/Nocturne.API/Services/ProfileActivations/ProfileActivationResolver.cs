@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Nocturne.API.Services.Caching;
@@ -31,23 +32,28 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     /// <summary>
     /// The largest whole activation (<see cref="SizeOf"/>) the shared cache keeps: several times one with an entry
     /// each half hour in every schedule and the text it was uploaded with. A larger one, or the set a range
-    /// applies, which is another set for each range, is kept for its request only.
+    /// applies, which is another set for each range, is kept for its request at most.
     /// </summary>
     internal const int MaxCachedSize = 250_000;
+
+    private const int WholePerPart = 500;
 
     private readonly IProfileActivationRepository _activations;
     private readonly ProfileStoreTimelineSource _stores;
     private readonly ITenantCache _cache;
+    private readonly ScheduleConvention _convention;
     private readonly ConcurrentDictionary<string, IReadOnlyDictionary<Guid, ProfileActivation>> _read = new(StringComparer.Ordinal);
 
     public ProfileActivationResolver(
         IProfileActivationRepository activations,
         ProfileStoreTimelineSource stores,
-        ITenantCache cache)
+        ITenantCache cache,
+        ScheduleConvention convention)
     {
         _activations = activations;
         _stores = stores;
         _cache = cache;
+        _convention = convention;
     }
 
     public async Task<ResolvedProfileActivation?> GetAtAsync(long timeMills, CancellationToken ct = default)
@@ -102,48 +108,106 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
         }
     }
 
-    public async Task<IReadOnlyList<ResolvedProfileSegment>> GetRangeAsync(
-        long fromMills, long toMills, CancellationToken ct = default)
+    /// <inheritdoc />
+    /// <remarks>
+    /// As for many times, a read that may have dropped the oldest is split in two. The parts are not cached: a long
+    /// history would be held whole there. The activations of a part are read whole for at most
+    /// <see cref="WholePerPart"/> stretches at a time. A part that as many activations cover from end to end as one
+    /// read holds is answered from the newest of them, since no smaller part has fewer.
+    /// </remarks>
+    public async IAsyncEnumerable<ResolvedProfileSegment> GetRangeAsync(
+        long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (toMills <= fromMills)
-            return [];
+            yield break;
 
-        var eligible = await EligibleAsync(fromMills, toMills, ct);
         var stores = await _stores.GetAsync(ct);
-        var segments = new List<ResolvedProfileSegment>();
-        var stretches = ProfileActivationSelection.Segments(eligible, fromMills, toMills);
-        var whole = await ReadWholeAsync(stretches.Select(s => s.Active), ct);
-        foreach (var (start, end, selected) in stretches)
+        ResolvedProfileSegment? last = null;
+        await foreach (var (stretches, isPart) in PartsAsync(fromMills, toMills, ct))
         {
-            var activation = Whole(whole, selected);
-            var from = start;
-            var active = await ResolveAsync(activation, start, ct);
-            foreach (var change in stores.ChangesWithin(start, end))
+            foreach (var page in stretches.Chunk(isPart ? WholePerPart : Math.Max(1, stretches.Count)))
             {
-                var next = await ResolveAsync(activation, change, ct);
-                if (next.Source == active.Source)
-                    continue;
-                segments.Add(new ResolvedProfileSegment(from, change, active));
-                (from, active) = (change, next);
-            }
+                var whole = await ReadWholeAsync(page.Select(s => s.Active), ct, hold: !isPart);
+                foreach (var (start, end, selected) in page)
+                {
+                    var activation = Whole(whole, selected);
+                    long[] cuts = [start, .. stores.ChangesWithin(start, end), end];
+                    foreach (var (from, to) in cuts.Zip(cuts.Skip(1)))
+                    {
+                        var active = await ResolveAsync(activation, from, ct);
+                        if (last?.EndMills == from && last.Active.Activation.Id == activation.Id && last.Active.Source == active.Source)
+                        {
+                            last = last with { EndMills = to };
+                            continue;
+                        }
 
-            segments.Add(new ResolvedProfileSegment(from, end, active));
+                        if (last is not null)
+                            yield return last;
+                        last = new ResolvedProfileSegment(from, to, active);
+                    }
+                }
+            }
         }
 
-        return segments;
+        if (last is not null)
+            yield return last;
+    }
+
+    /// <summary>
+    /// <see cref="ProfileActivationSelection.Segments"/> of the range, or of each part of it, one after another. An
+    /// activation that applies over a join of two parts is given once for each.
+    /// </summary>
+    private async IAsyncEnumerable<(List<(long Start, long End, ProfileActivation Active)> Stretches, bool IsPart)> PartsAsync(
+        long fromMills, long toMills, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var (eligible, complete) = await ReadEligibleAsync(fromMills, toMills, ct);
+        if (complete)
+        {
+            yield return (ProfileActivationSelection.Segments(eligible, fromMills, toMills), IsPart: false);
+            yield break;
+        }
+
+        var sources = await FirstEffectivesAsync(ct);
+        var parts = new Stack<(long From, long To)>([(fromMills, toMills)]);
+        while (parts.TryPop(out var part))
+        {
+            // Up to the last instant a stored time can have before the end.
+            var (from, end) = (part.From.ToUtcDateTime(), part.To.ToUtcDateTime());
+            var rows = await _activations.GetOverlappingWithoutSnapshotsAsync(
+                from, end.AddMicroseconds(-1), MaxActivationsPerRead, ct);
+            if (rows.Count >= MaxActivationsPerRead && part.To - part.From > 1
+                && rows.Any(row => row.StartTimestamp > from || row.EndTimestamp < end))
+            {
+                // Half of what was read, so a long time with nothing in it costs no read of its own.
+                var middle = rows[rows.Count / 2].Mills;
+                if (middle <= part.From || middle >= part.To)
+                    middle = part.From + (part.To - part.From) / 2;
+                parts.Push((middle, part.To));
+                parts.Push((part.From, middle));
+                continue;
+            }
+
+            yield return (ProfileActivationSelection.Segments(
+                ProfileActivationSelection.Eligible(rows, sources), part.From, part.To), IsPart: true);
+        }
     }
 
     /// <summary>
     /// The activations of <paramref name="selected"/> with their snapshots, by id. They are read apart from the
     /// selection, whose reads hold every activation of a stretch, applied or not.
     /// </summary>
+    /// <param name="selected">The activations as the selection read them.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <param name="hold">Whether the request keeps them for another read of the same ones.</param>
     private async Task<IReadOnlyDictionary<Guid, ProfileActivation>> ReadWholeAsync(
-        IEnumerable<ProfileActivation> selected, CancellationToken ct)
+        IEnumerable<ProfileActivation> selected, CancellationToken ct, bool hold = true)
     {
         var wanted = selected.DistinctBy(a => a.Id).OrderBy(a => a.Id).ToArray();
         var ids = wanted.Select(a => a.Id).ToArray();
         if (ids.Length == 0)
             return new Dictionary<Guid, ProfileActivation>();
+        if (!hold)
+            return (await ReadAsync()).ToDictionary(a => a.Id);
 
         // The stamps are in it, so a request that writes an activation reads that one again.
         var key = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(
@@ -198,6 +262,16 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             ? await ReadRowsAsync()
             : await _cache.GetOrSetAsync(
                 $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}", ReadRowsAsync, Ttl, ct);
+        return (ProfileActivationSelection.Eligible(rows, await FirstEffectivesAsync(ct)), rows.Length < MaxActivationsPerRead);
+
+        async Task<ProfileActivation[]> ReadRowsAsync() =>
+            [.. await _activations.GetOverlappingWithoutSnapshotsAsync(
+                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
+    }
+
+    /// <summary>When each source that has reported what its pump runs first did.</summary>
+    private async Task<IReadOnlyDictionary<string, long>> FirstEffectivesAsync(CancellationToken ct)
+    {
         const string sourcesKey = $"{TenantCacheFamily.ProfileActivations}:effective-sources";
         var effectiveSources = await HistoryReadWindow.HeldAsync(
             this, sourcesKey, () => _cache.GetOrSetAsync(
@@ -207,14 +281,7 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
                     .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
                     .ToArray(),
                 Ttl, ct));
-
-        return (ProfileActivationSelection.Eligible(
-            rows, effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal)),
-            rows.Length < MaxActivationsPerRead);
-
-        async Task<ProfileActivation[]> ReadRowsAsync() =>
-            [.. await _activations.GetOverlappingWithoutSnapshotsAsync(
-                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
+        return effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal);
     }
 
     /// <summary>When the activations of <paramref name="Source"/> first reported what its pump runs.</summary>
@@ -225,7 +292,7 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     {
         var name = activation.BaseProfileName;
         var snapshot = activation.Snapshot is { HasSchedules: true } schedules ? schedules : null;
-        var scaling = CircadianAdjustment.Of(activation);
+        var scaling = _convention.AdjustmentOf(activation);
 
         if (snapshot is { HasEverySchedule: true } && activation.SnapshotIsCustomized)
             return new ResolvedProfileActivation(activation, name, ProfileScheduleSource.CustomizedSnapshot, snapshot, null);

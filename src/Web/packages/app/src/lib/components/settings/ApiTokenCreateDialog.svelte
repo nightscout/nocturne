@@ -28,7 +28,7 @@
   }: {
     open?: boolean;
     prefillLabel?: string;
-    prefillScopes?: string[];
+    prefillScopes?: readonly string[];
     /** Shown beside the new token, since an app configured by hand takes both. */
     baseUrl?: string;
     onCreated?: (grantId: string | undefined) => void;

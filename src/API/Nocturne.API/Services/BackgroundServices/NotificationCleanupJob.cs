@@ -1,10 +1,13 @@
+using Nocturne.API.Services.AppPush;
+using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
-/// Purges a tenant's in-app notifications archived more than <see cref="RetentionPeriod"/> ago.
+/// Purges a tenant's in-app notifications archived more than <see cref="RetentionPeriod"/> ago, and the push tokens no
+/// app registered again for <see cref="AppPushTokens.UnusedAfter"/>.
 /// </summary>
 /// <remarks>
 /// Only archived notifications (those already dismissed or actioned by the user) are eligible
@@ -37,6 +40,12 @@ public class NotificationCleanupJob(ILogger<NotificationCleanupJob> logger) : IS
                 "Cleaned up {Count} archived notifications of tenant {TenantId} older than {Cutoff}",
                 deleted, run.RequiredTenant.TenantId, cutoff);
         }
+
+        var unused = await run.Services.GetRequiredService<IAppPushTokenRepository>()
+            .RemoveUnusedAsync(run.StartedAt.UtcDateTime - AppPushTokens.UnusedAfter, ct);
+        if (unused > 0)
+            logger.LogInformation(
+                "Removed {Count} push tokens of tenant {TenantId} that no app registered again", unused, run.RequiredTenant.TenantId);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

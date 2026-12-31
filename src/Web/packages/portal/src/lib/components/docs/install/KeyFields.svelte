@@ -1,6 +1,7 @@
 <script lang="ts">
   import CopyButton from "../CopyButton.svelte";
   import { getInstallGuide } from "./guide.svelte.js";
+  import StepLink from "./StepLink.svelte";
 
   interface Field {
     /** The field's label in the form the reader fills in. */
@@ -38,9 +39,15 @@
         </li>
       {/each}
     </ul>
-    {#if !guide.keysReady}
+    {#if !guide.keysReady && guide.inSetupGuide}
       <p class="m-0 mt-2 text-sm text-muted-foreground">
-        <a href="#{keysStep}" class="text-primary hover:underline">Download and save the file</a>
+        This page does not have your saved keys now, because it was loaded again or the file is not
+        saved yet. If you downloaded the file before, copy each value from that file. If not, go
+        back to “Save the keys”.
+      </p>
+    {:else if !guide.keysReady}
+      <p class="m-0 mt-2 text-sm text-muted-foreground">
+        <StepLink to={keysStep}>Download and save the file</StepLink>
         first. Then this list shows each value with a copy button.
       </p>
     {/if}

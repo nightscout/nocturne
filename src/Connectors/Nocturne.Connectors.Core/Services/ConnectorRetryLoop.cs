@@ -1,4 +1,5 @@
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -40,7 +41,8 @@ public readonly record struct RetryStep<T>(RetryStepDecision Decision, T? Result
 public static class ConnectorRetryLoop
 {
     /// <summary>
-    ///     Runs <paramref name="step"/> until it completes or the attempt budget is spent.
+    ///     Runs <paramref name="step"/> until it completes or the attempt budget is spent, which a limit the
+    ///     sync ends on spends at once (<see cref="ConnectorCall.IsLimited"/>).
     /// </summary>
     /// <param name="step">
     ///     Receives the 0-based attempt index and the clamped budget, and decides whether the run is
@@ -78,6 +80,9 @@ public static class ConnectorRetryLoop
 
             if (outcome.Decision == RetryStepDecision.RetryImmediately && attempt == maxAttempts - 1)
                 allowed = maxAttempts + 1;
+
+            if (outcome.Decision == RetryStepDecision.RetryAfterDelay && ConnectorCall.Current is { IsLimited: true })
+                return onAttemptsExhausted(attempt + 1);
 
             if (outcome.Decision == RetryStepDecision.RetryAfterDelay && attempt < allowed - 1)
             {

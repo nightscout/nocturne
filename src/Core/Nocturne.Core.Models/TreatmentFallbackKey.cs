@@ -57,6 +57,21 @@ public static class TreatmentFallbackKey
         && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
         && (AppOf(stored) is not { } app || app == AppOf(write));
 
+    /// <summary>
+    /// Whether <paramref name="write"/>, matched to a stored treatment by its time, type and amounts, is a bolus that says
+    /// nothing of the carbs stored with it. Those at its time would have failed the match, so its meal holds them at
+    /// another. A bolus that names a client id names its meal, and a document of that without carbs takes them out.
+    /// </summary>
+    public static bool LeavesCarbs(Treatment write) =>
+        HoldsOnlyInsulin(write) && ClientIds(write).All(id => id is null);
+
+    /// <summary>
+    /// <see cref="LeavesCarbs"/> for a match by <see cref="IsSameV3Document"/>, which does not compare the amounts of one
+    /// uploader's documents.
+    /// </summary>
+    public static bool LeavesCarbsOf(Treatment write, Treatment stored) =>
+        LeavesCarbs(write) && stored.Insulin == write.Insulin;
+
     private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
         (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));
 

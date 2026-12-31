@@ -48,8 +48,8 @@ public sealed class PunchCardReader(
     /// ratio figure of the card is null.
     /// </param>
     /// <param name="schedule">
-    /// False for a caller that may not read therapy settings: the basal schedule is not read, and the card's basal is
-    /// then not exact (<see cref="PunchCardResponse.IsBasalEstimated"/>).
+    /// False for a caller that may not read therapy settings: the basal schedule does not count for the time a pump
+    /// reported nothing, and the card's basal is then not exact (<see cref="PunchCardResponse.IsBasalEstimated"/>).
     /// </param>
     /// <param name="excludedDays">
     /// Whether to look for the days whose readings are all left out (<see cref="PunchCardDay.HasOnlyExcludedReadings"/>);

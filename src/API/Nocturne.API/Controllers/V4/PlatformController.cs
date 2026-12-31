@@ -66,7 +66,6 @@ public class PlatformController : ControllerBase
     /// </summary>
     [HttpPost("tenants")]
     [DenyDemoSubject]
-    [RemoteCommand]
     [ProducesResponseType(typeof(TenantCreatedDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

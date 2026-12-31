@@ -52,6 +52,6 @@ public class LibreLinkUpConnectorConfiguration : BaseConnectorConfiguration
     /// <summary>
     ///     The LibreLinkUp patient id or full name of the person to read (for caregiver accounts)
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.PatientId)]
+    [ConnectorProperty(ConnectorPropertyKey.PatientId, ListsPeople = true)]
     public string PatientId { get; set; } = string.Empty;
 }

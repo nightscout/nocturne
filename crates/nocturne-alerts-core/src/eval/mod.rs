@@ -32,6 +32,18 @@ use elapsed::Elapsed;
 
 pub use glucose::{DEFAULT_GLUCOSE_FRESHNESS, MAX_GLUCOSE_FRESHNESS_MINUTES};
 
+/// How a `temp_basal` leaf reads (engine-semantics.md §6.6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TempBasalReading {
+    #[default]
+    AsKnown,
+    /// Unknown reads false.
+    DoubtAside,
+    /// Every leaf reads false, and a `sustained` over one reads as its child:
+    /// the rest of the rule.
+    Absent,
+}
+
 /// Per-evaluation environment: the clock instant, the rule whose timers are
 /// keyed with its glucose freshness bound and when it was enabled, the sensor
 /// context, the mutable timer store, and the anchors read ahead of the clock.
@@ -54,6 +66,7 @@ pub struct Env<'a> {
     /// under an odd number of `not`s, reads false (see
     /// [`held_back_by`](crate::engine::Evaluation::held_back_by)).
     pub(crate) released: &'a [Uuid],
+    pub(crate) temp_basal: TempBasalReading,
     pub(crate) ctx: &'a SensorContext,
     pub(crate) timers: &'a mut TimerStore,
     /// The truth of every node evaluated, in pre-order; `None` records none.
@@ -79,6 +92,7 @@ impl<'a> Env<'a> {
             excursion_open: false,
             negated: false,
             released: &[],
+            temp_basal: TempBasalReading::default(),
             ctx,
             timers,
             nodes: None,
@@ -354,7 +368,11 @@ fn dispatch(payload: &Payload, path: &str, env: &mut Env) -> Held {
         Payload::Cob(p) => insulin::cob(p, env),
         Payload::Reservoir(p) => insulin::reservoir(p, env),
         Payload::PumpBattery(p) => device::pump_battery(p, env),
-        Payload::TempBasal(p) => insulin::temp_basal(p, env),
+        Payload::TempBasal(p) => match (env.temp_basal, insulin::temp_basal(p, env)) {
+            (TempBasalReading::Absent, _) => Truth::False.into(),
+            (TempBasalReading::DoubtAside, held) if held.truth.is_unknown() => Truth::False.into(),
+            (_, held) => held,
+        },
         Payload::UploaderBattery(p) => device::uploader_battery(p, env),
         Payload::TransmitterBattery(p) => device::transmitter_battery(p, env),
         Payload::SensitivityRatio(p) => device::sensitivity_ratio(p, env),

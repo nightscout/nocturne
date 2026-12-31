@@ -65,10 +65,11 @@ public interface ITreatmentService
     /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
     /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's
     /// own type. The answer has the id the create was answered with, that of its own state span or else of the dose. A
-    /// span's was modified when either last was.
+    /// span's was modified when either last was. A treatment of <paramref name="eventType"/> itself, or with no dose, is
+    /// no part of another.
     /// </summary>
     Task<Treatment?> GetUploadBesideDoseAsync(
-        Treatment dose, string eventType, CancellationToken cancellationToken = default);
+        Treatment dose, string? eventType, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
@@ -149,22 +150,53 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
-    /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
-    /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
-    /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
-    /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
-    /// id is stored again (#5305).
+    /// <see cref="FindSameEventIdAsync"/> for each of <paramref name="treatments"/>, read together. A
+    /// treatment that matches none has no entry.
     /// </summary>
-    /// <param name="treatment">The meal sent without an id.</param>
+    Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
+        IReadOnlyCollection<Treatment> treatments, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the stored treatment <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
+    /// to, when the caller's history clamp hides it, so a clamped writer re-sending a treatment without an id
+    /// stores it once, as an unclamped one does. Answers what the replace served, or <see langword="null"/> when
+    /// the caller is not clamped or no hidden treatment that it can replace matches.
+    /// </summary>
+    /// <param name="treatment">The treatment sent without an id.</param>
     /// <param name="upload">
-    /// Whether the replace is an upload (a POST), which claims a stored meal that names no source or an import
+    /// Whether the replace is an upload (a POST), which claims a stored treatment that names no source or an import
     /// label, as <see cref="ReplaceV1TreatmentAsync"/> does, or an edit (a PUT), which claims none, as
     /// <see cref="UpdateV1TreatmentAsync"/> does.
     /// </param>
     /// <param name="cancellationToken">Cancels the replace.</param>
     Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <see cref="ReplaceHiddenSameEventAsync"/> looks for a stored treatment at all: the caller's history clamp
+    /// can hide one at the time of <paramref name="treatment"/>. It reads nothing.
+    /// </summary>
+    bool MayRepeatHidden(Treatment treatment);
+
+    /// <summary>
+    /// The stored treatment that a v3 create without an <c>identifier</c> repeats
+    /// (<see cref="TreatmentFallbackKey.IsSameV3Document"/>), or <see langword="null"/>.
+    /// </summary>
+    Task<Treatment?> FindRepeatedDocumentAsync(Treatment treatment, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the treatment <see cref="FindRepeatedDocumentAsync"/> would find for <paramref name="treatment"/> when the
+    /// caller's history clamp hides it. Answers what the replace served, or <see langword="null"/> when the caller is not
+    /// clamped, no hidden treatment that it can replace matches or <paramref name="mayReplace"/> says no.
+    /// </summary>
+    /// <param name="treatment">The treatment sent without an <c>identifier</c>.</param>
+    /// <param name="mayReplace">
+    /// Whether the hidden treatment it is given may be replaced. No value of that treatment may reach the caller.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the replace.</param>
+    /// <exception cref="TreatmentRefusedException">The store can never keep the treatment.</exception>
+    Task<Treatment?> ReplaceHiddenDocumentAsync(
+        Treatment treatment, Func<Treatment, bool> mayReplace, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The treatment <see cref="PatchTreatmentAsync"/> would write for <paramref name="patchData"/> over
@@ -318,6 +350,12 @@ public interface ITreatmentService
     Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete);
 
     /// <summary>
+    /// As <see cref="DeletingByConnectorAsync"/>, for <paramref name="deleted"/> that are deleted already. One that is not a
+    /// treatment is left out.
+    /// </summary>
+    Task SendDeletedByConnectorAsync(IReadOnlyCollection<IV4Record> deleted);
+
+    /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
     /// (<see cref="TreatmentClientId"/>) onto the treatment's own id, when nothing is stored under that
     /// id yet. Of treatments sharing a client id, the one at the records' time takes them (the first when
@@ -467,6 +505,12 @@ public interface ITreatmentService
     Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Delete a single Trio override at its exact start. Returns the number deleted (zero or one)
+    /// and null when the matching exercise is ambiguous or belongs to another uploader.
+    /// </summary>
+    Task<long?> DeleteTrioOverrideAsync(long startMills, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
     /// ahead of now included, that the suspension fold of their treatments' decomposition read,
     /// deduplication's copies included, as
@@ -570,6 +614,15 @@ public interface ITreatmentService
     Task<T> AnnouncingRowsAsync<T>(
         Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="AnnouncingRowsAsync{T}"/> for a <paramref name="write"/> that changes the food of the stored carbs
+    /// <paramref name="carbIntakeIds"/> and not the carbs. A treatment whose food changed is sent again to an upstream that
+    /// accepted it before, and no other is. A write that also deletes some of the carbs has upstream told of that itself
+    /// (<see cref="DeletingByConnectorAsync"/>).
+    /// </summary>
+    Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are

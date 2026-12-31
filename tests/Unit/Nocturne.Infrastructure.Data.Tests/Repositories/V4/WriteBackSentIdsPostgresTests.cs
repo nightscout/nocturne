@@ -82,7 +82,8 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         CorrelationId = group,
     };
 
-    private static DeviceStatusExtrasEntity Extras(Guid group) => new() { Id = Guid.CreateVersion7(), Timestamp = At, CorrelationId = group };
+    private static DeviceStatusExtrasEntity Extras(Guid group, string? source = null) =>
+        new() { Id = Guid.CreateVersion7(), Timestamp = At, CorrelationId = group, DataSource = source };
 
     private TherapySettingsEntity Settings(
         string? document, string name = "Default", string? source = null, DateTime? deletedAt = null, string? sentId = null) => new()
@@ -198,6 +199,21 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("aaps", true)]
+    [InlineData(Pulled, false)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    public async Task AStatusThatNeverHadASnapshot_IsProvenUnlessItsRowNamesASite(string? source, bool proven)
+    {
+        var alone = Extras(Guid.CreateVersion7(), source);
+        await SaveAsync(alone);
+
+        await SendAsync(Statuses, alone.Id.ToString());
+
+        (await Statuses.GetSentIdsAsync([alone.Id.ToString()])).Should().HaveCount(proven ? 1 : 0);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task APulledStatus_IsNotProven_UnlessOneOfItsRowsWasBefore(bool proven)
@@ -275,6 +291,84 @@ public class WriteBackSentIdsPostgresTests(WriteBackSentIdsPostgresTests.Databas
         await SendAsync(Profiles, document);
 
         (await Profiles.GetSentIdsAsync([document])).Should().HaveCount(uuid ? 1 : 0);
+    }
+
+    private static readonly DateTime SinceStored = new(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The delete was committed while the first send of the document was on its way.</summary>
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData(null, false, false)]
+    [InlineData(Pulled, true, false)]
+    public async Task ADeletedFoodAndProfile_AreProvenByTheSendOfTheirCreateAlone(string? source, bool nocturnes, bool proven)
+    {
+        var food = Food(source);
+        food.DeletedAt = SinceStored;
+        var weekday = Settings(_id, source: source, deletedAt: SinceStored);
+        var weekend = Settings(_id, "Weekend", deletedAt: SinceStored);
+        await SaveAsync(food, weekday, weekend);
+
+        await SendAsync(Foods, _id, nocturnes);
+        await SendAsync(Profiles, _id, nocturnes);
+
+        (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?>
+        {
+            [food.Id] = proven ? _id : null,
+            [weekday.Id] = proven ? _id : null,
+            [weekend.Id] = proven ? _id : null,
+        });
+        (await Foods.GetSentIdsAsync([_id])).Should().HaveCount(proven ? 1 : 0);
+        (await Profiles.GetSentIdsAsync([_id])).Should().HaveCount(proven ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Pulled, false)]
+    [InlineData(DataSources.NightscoutApiImport, false)]
+    public async Task ADeletedStatus_IsProvenByItsSend_UnlessItCameFromASite(string? source, bool proven)
+    {
+        var group = Guid.CreateVersion7();
+        var extras = Extras(group);
+        extras.DeletedAt = At;
+        await SaveAsync(Aps(_id, group, source, deletedAt: At), extras);
+
+        await SendAsync(Statuses, _id);
+
+        (await Statuses.GetSentIdsAsync([_id])).Should().Equal(proven ? [_id] : Array.Empty<string>());
+    }
+
+    /// <summary>One profile of the document was deleted by its name while the create of the document was sent.</summary>
+    [Fact]
+    public async Task AProfileDocumentThatLostAProfileDuringItsCreate_IsProvenOnTheRowsLeft()
+    {
+        var deleted = Settings(_id, deletedAt: SinceStored);
+        var left = Settings(_id, "Weekend");
+        await SaveAsync(deleted, left);
+
+        await SendAsync(Profiles, _id);
+
+        (await KeptAsync()).Should().BeEquivalentTo(new Dictionary<Guid, string?> { [deleted.Id] = null, [left.Id] = _id });
+    }
+
+    [Fact]
+    public async Task AProfileDocumentThatLostAPulledProfile_IsNotProven()
+    {
+        await SaveAsync(Settings(_id, source: Pulled, deletedAt: SinceStored), Settings(_id, "Weekend"));
+
+        await SendAsync(Profiles, _id);
+
+        (await Profiles.GetSentIdsAsync([_id])).Should().BeEmpty();
+    }
+
+    /// <summary>The first of the two may have been the original of another writer, which the create replaced upstream.</summary>
+    [Fact]
+    public async Task AProfileCreatedAgainAndDeletedDuringItsSend_IsNotProven()
+    {
+        await SaveAsync(Settings(_id, deletedAt: At), Settings(_id, deletedAt: SinceStored));
+
+        await SendAsync(Profiles, _id);
+
+        (await Profiles.GetSentIdsAsync([_id])).Should().BeEmpty();
     }
 
     [Fact]

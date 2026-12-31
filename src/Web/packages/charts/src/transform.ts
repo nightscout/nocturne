@@ -104,6 +104,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       glucose: m.glucose ?? 0,
       glucoseType: m.glucoseType,
       treatmentId: m.treatmentId,
+      recordId: m.recordId,
     })),
 
     notes: (data.notes ?? []).map((n) => ({

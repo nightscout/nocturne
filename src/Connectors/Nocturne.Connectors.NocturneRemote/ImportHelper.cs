@@ -81,6 +81,10 @@ public static class ImportHelper
                         : links.Insulins.CopyOf(insulin.PatientInsulinId) ?? Guid.Empty,
                 };
 
+            // The copies are rows of the remote. This instance links the ones it holds itself.
+            if (record is IStandsForCopies standing)
+                (standing.HiddenCopies, standing.ShownAsId) = (null, null);
+
             switch (record)
             {
                 case Bolus bolus:

@@ -26,12 +26,12 @@ async function renderAt(n: number, offDomain = 0) {
     counter,
     n,
     offDomain,
-    onMarkerClick: (treatmentId: string) => clicked.push(treatmentId),
+    onMarkerClick: (recordId: string) => clicked.push(recordId),
   });
 
-  // Bolus, carb and device-event markers are the clickable ones.
+  // Fingerstick, bolus, carb and device-event markers are the clickable ones.
   await vi.waitFor(() => {
-    expect(container.querySelectorAll("g.cursor-pointer").length).toBe(3 * n);
+    expect(container.querySelectorAll("g.cursor-pointer").length).toBe(4 * n);
   });
 
   return { counter, container, clicked };
@@ -51,7 +51,7 @@ describe("glucose-chart mark registration", () => {
     expect(large.counter.marks).toBe(0);
   });
 
-  it("keeps click handlers on bolus, carb and device-event markers", async () => {
+  it("keeps click handlers on fingerstick, bolus, carb and device-event markers", async () => {
     const { container, clicked } = await renderAt(1);
 
     const clickable = Array.from(container.querySelectorAll<SVGGElement>("g.cursor-pointer"));
@@ -59,7 +59,7 @@ describe("glucose-chart mark registration", () => {
       g.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     }
 
-    expect(clicked).toEqual(["bolus-0", "carb-0", "event-0"]);
+    expect(clicked).toEqual(["check-0", "bolus-0", "carb-0", "event-0"]);
   });
 
   it("renders every label's text", async () => {

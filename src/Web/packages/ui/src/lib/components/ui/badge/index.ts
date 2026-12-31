@@ -6,14 +6,14 @@ const PRINT_PLAIN =
   "print:border-transparent print:bg-transparent print:bg-none print:px-0 print:text-foreground";
 
 export const badgeVariants = tv({
-  base: `focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3 ${PRINT_PLAIN}`,
+  base: `focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3 ${PRINT_PLAIN}`,
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90 border-transparent",
       secondary:
         "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90 border-transparent",
       destructive:
-        "bg-destructive [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/70 border-transparent text-white",
+        "bg-destructive [a&]:hover:bg-destructive/90 dark:bg-destructive/70 border-transparent text-white",
       outline: "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
       success: "bg-success/15 text-success [a&]:hover:bg-success/25 border-transparent",
       warning: "bg-warning/15 text-warning [a&]:hover:bg-warning/25 border-transparent",
@@ -66,7 +66,7 @@ export const badgeVariants = tv({
     // Set by Badge from onremove; its remove button's focus ring shows on the badge,
     // since the badge clips overflow.
     removable: {
-      true: "has-[[data-slot=badge-remove]:focus-visible]:border-ring has-[[data-slot=badge-remove]:focus-visible]:ring-[3px] has-[[data-slot=badge-remove]:focus-visible]:ring-ring/50",
+      true: "has-[[data-slot=badge-remove]:focus-visible]:border-ring has-[[data-slot=badge-remove]:focus-visible]:ring-[3px] has-[[data-slot=badge-remove]:focus-visible]:ring-ring",
       false: "",
     },
   },

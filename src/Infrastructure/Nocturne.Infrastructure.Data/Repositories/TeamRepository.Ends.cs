@@ -16,7 +16,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <remarks>
 /// <see cref="MembershipLock"/> gives the order of their locks and why it cannot cycle. A team reason
 /// never gives the owner role, so none of these ends an owner; only a stop takes a site's owners lock, to
-/// hold still the ownership of whoever stops it.
+/// hold still the ownership of whoever stops it. Each takes the rows of the staff first: a paused member who loses
+/// their last reason gets a stop that names them (<c>MembershipReasons.StopPausedStaffAsync</c>). A null result of
+/// one that reads the staff means one joined between that read and the locks, with nothing written, so the caller runs
+/// it again.
 /// </remarks>
 public partial class TeamRepository
 {
@@ -27,13 +30,12 @@ public partial class TeamRepository
     /// guards giving it, when <paramref name="stoppedBy"/> is no owner of the site: all with no ending. A null
     /// <paramref name="stoppedBy"/> is the platform, which needs no owner role.
     /// </summary>
-    public static async Task<(OwnerDecision Decision, TeamReasonChanges? Changes)> LockAccessStopAsync(
+    public static async Task<(OwnerDecision Decision, TeamReasonChanges? Changes)?> LockAccessStopAsync(
         DbUnitOfWork unit, Guid tenantId, Guid teamId, Guid? stoppedBy, DateTime now, CancellationToken ct)
     {
         var db = unit.Context;
-        await db.LockTenantOwnersAsync(tenantId, ct);
-        await db.LockTeamManagersAsync(teamId, ct);
-        await db.LockTeamAccessAsync(tenantId, ct);
+        if (await LockTeamAtSiteAsync(db, tenantId, teamId, [], ct) is null)
+            return null;
 
         if (stoppedBy is { } subjectId
             && (await DirectOwnerAsync(db, tenantId, subjectId, now, ct)).Outcome is var owner and not OwnerDecision.Decided)
@@ -61,11 +63,12 @@ public partial class TeamRepository
     /// to a tenant. <see cref="TeamDeletion.NotFound"/> when the caller is not a member of it and
     /// <see cref="TeamDeletion.Refused"/> when it may not be deleted now, both with no ending.
     /// </summary>
-    public static async Task<(TeamDeletion Outcome, TeamReasonChanges? Ending)> LockTeamDeletionAsync(
+    public static async Task<(TeamDeletion Outcome, TeamReasonChanges? Ending)?> LockTeamDeletionAsync(
         DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, CancellationToken ct)
     {
         var db = unit.Context;
-        await db.LockTeamManagersAsync(teamId, ct);
+        if (!await LockStaffAndManagersAsync(db, teamId, ct))
+            return null;
 
         var team = await db.Teams.FirstOrDefaultAsync(
             t => t.Id == teamId && t.Members.Any(m => m.SubjectId == callerSubjectId), ct);
@@ -79,8 +82,19 @@ public partial class TeamRepository
     }
 
     /// <summary>
+    /// Takes the rows of the team's staff, then its manager lock, which every join holds. False when a staff member
+    /// joined between the two.
+    /// </summary>
+    private static async Task<bool> LockStaffAndManagersAsync(NocturneDbContext db, Guid teamId, CancellationToken ct)
+    {
+        var rows = await StaffRows.LockAsync(db, () => StaffSubjectsAsync(db, teamId, ct), [], ct);
+        await db.LockTeamManagersAsync(teamId, ct);
+        return await rows.ReadAgainAsync() is not null;
+    }
+
+    /// <summary>
     /// Reads the team reasons that stand on <paramref name="team"/>'s access and stages its removal after them
-    /// (<see cref="RemoveAsync"/>), for a caller that holds the team's manager lock. Returns the sites it had access to
+    /// (<see cref="RemoveAsync"/>), for a caller that holds what <see cref="LockStaffAndManagersAsync"/> takes. Returns the sites it had access to
     /// with them.
     /// </summary>
     private static async Task<(TeamReasonChanges Changes, IReadOnlyList<Guid> Sites)> LockedRemovalAsync(
@@ -103,6 +117,7 @@ public partial class TeamRepository
         DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid staffSubjectId, CancellationToken ct)
     {
         var db = unit.Context;
+        await db.LockSubjectRowSharedAsync(staffSubjectId, ct);
         await db.LockTeamManagersAsync(teamId, ct);
 
         if (callerSubjectId != staffSubjectId && !await IsManagerAsync(db, teamId, callerSubjectId, ct))
