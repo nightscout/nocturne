@@ -1,6 +1,7 @@
 import type { ChartJoin } from "./chart-join.svelte.js";
 import {
   atTop,
+  BAR_PARTS,
   grownShare,
   movingParts,
   switchedParts,
@@ -12,7 +13,7 @@ import {
   valueInBar,
 } from "./glucose-bar-motion.js";
 
-/** Shows the value for the short fade of a part that changes over, so it can be read all the time. */
+/** Never invisible, so that a part can be read while it fades in. */
 const CHANGEOVER = [{ opacity: 0.4 }, { opacity: 1 }];
 const CHANGEOVER_MS = 220;
 /** Free space, in pixels, between the bar and what the browser scrolls to. */
@@ -46,17 +47,25 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
   let travels = false;
   let switched: Switched | null = null;
   let frame = 0;
+  let textSize = "";
+  let measured: { width: number; height: number } | null = null;
 
   const field = () => stick.querySelector<HTMLElement>('[data-slot="glucose-field"]')!;
   const face = () => stick.querySelector<HTMLElement>("[role=img]")!;
-  const parts = () => [...stick.querySelectorAll<HTMLElement>("[data-part]")];
+  const parts = () =>
+    BAR_PARTS.flatMap((name) =>
+      [...stick.querySelectorAll<HTMLElement>(`[data-part="${name}"]`)].map((part) => ({
+        name,
+        part,
+      }))
+    );
 
   function boxes(origin: { left: number; top: number }): PartBoxes {
     const found: PartBoxes = {};
-    for (const part of parts()) {
+    for (const { name, part } of parts()) {
       const { left, top, width, height } = part.getBoundingClientRect();
       if (width > 0 && height > 0)
-        found[part.dataset.part as BarPart] = {
+        found[name] = {
           x: left - origin.left,
           y: top - origin.top,
           width,
@@ -67,7 +76,8 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
   }
 
   function rest() {
-    for (const { style } of parts()) {
+    for (const { part } of parts()) {
+      const { style } = part;
       style.transform = "";
       style.opacity = "";
     }
@@ -97,6 +107,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
 
     const grow = Math.max(0, box.left - barFace.left);
     shape = {
+      width: box.width,
       height: box.height,
       grow,
       barHeight: Math.min(barFace.height, box.height),
@@ -115,6 +126,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
       !full.age ||
       full.word.width + full.age.width + 10 <= box.width - 2 * full.word.x;
     travels =
+      face().ariaBusy !== "true" &&
       !wraps &&
       besideAge &&
       oneLine(bar.value, bar.age) &&
@@ -122,11 +134,14 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
       oneLine(full.detail, full.age);
     stick.style.top = `calc(var(--app-chrome-top, 0px) + ${pixels(shape.barHeight - shape.height)})`;
     root.style.setProperty("--glucose-bar-height", pixels(shape.barHeight));
+    textSize = getComputedStyle(root).fontSize;
+    measured = { width: stick.offsetWidth, height: stick.offsetHeight };
   }
 
   function draw(moves: PartMoves) {
-    for (const { dataset, style } of parts()) {
-      const move = moves[dataset.part as BarPart];
+    for (const { name, part } of parts()) {
+      const { style } = part;
+      const move = moves[name];
       style.transform = move
         ? `translate(${pixels(move.x)}, ${pixels(move.y)}) scale(${move.scale})`
         : "";
@@ -135,8 +150,8 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
   }
 
   function fade(names: readonly BarPart[]) {
-    for (const part of parts())
-      if (names.includes(part.dataset.part as BarPart)) part.animate(CHANGEOVER, CHANGEOVER_MS);
+    for (const { name, part } of parts())
+      if (names.includes(name)) part.animate(CHANGEOVER, CHANGEOVER_MS);
   }
 
   function update() {
@@ -154,7 +169,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     const done = past >= range - 0.5;
     const still = !travels || reducedMotion();
     const now = switchedParts(shape!, hidden);
-    const bar = done || short() || (still && now.word);
+    const bar = done || short() || range < 1 || (still && now.word);
 
     element.toggleAttribute("data-bar", bar);
     element.toggleAttribute("data-moving", !bar && hidden > 0);
@@ -174,7 +189,8 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     }
     switched = now;
 
-    const wide = done ? 1 : still ? Number(now.word) : grownShare(shape!, hidden);
+    const wide =
+      done || short() || range < 1 ? 1 : still ? Number(now.word) : grownShare(shape!, hidden);
     element.style.setProperty("--grow", pixels(grow * wide));
 
     const joined = join();
@@ -194,13 +210,21 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     update();
   };
 
-  const sizes = new ResizeObserver(again);
-  sizes.observe(main);
+  const sizes = new ResizeObserver(() => {
+    const { offsetWidth, offsetHeight } = stick;
+    if (!shape || measured?.width !== offsetWidth || measured.height !== offsetHeight) again();
+  });
   sizes.observe(stick);
+  // What comes or goes above the field moves it with no scroll, and the end of the page moves too.
+  const places = new ResizeObserver(() => {
+    if (textSize === getComputedStyle(root).fontSize) update();
+    else again();
+  });
+  places.observe(main);
+  if (main.parentElement) places.observe(main.parentElement);
   const words = new MutationObserver(again);
   words.observe(stick, { subtree: true, childList: true, characterData: true });
   window.addEventListener("scroll", next, { passive: true });
-  window.addEventListener("resize", again);
   void document.fonts.ready.then(() => stick.isConnected && again());
 
   return {
@@ -208,9 +232,9 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     stop() {
       cancelAnimationFrame(frame);
       sizes.disconnect();
+      places.disconnect();
       words.disconnect();
       window.removeEventListener("scroll", next);
-      window.removeEventListener("resize", again);
       root.style.removeProperty("--glucose-bar-height");
       root.style.removeProperty("scroll-padding-top");
     },

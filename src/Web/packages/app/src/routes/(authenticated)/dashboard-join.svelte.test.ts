@@ -729,6 +729,21 @@ describe("the bar that the field becomes on scroll", () => {
     }
   );
 
+  it.each([
+    [844, 390, LAST],
+    [1024, 400, [WidgetId.BgDelta]],
+  ] as [number, number, TopWidgetId[]][])(
+    "leads down from the bar that a low screen starts with, %i x %i px",
+    async (width, height, widgets) => {
+      await page.viewport(width, height);
+      await joined({ widgets });
+      expect(isBar()).toBe(true);
+      expect(field().offsetHeight).toBe(44);
+      expect(strokeAt("start").x).toBeCloseTo(strokeAt("end").x, 0);
+      expect(strokeAt("start").y - lowerEdge()).toBeLessThan(36);
+    }
+  );
+
   it("starts the line beside the bar where that is wider than its column", async () => {
     await page.viewport(1024, 700);
     predictionMinutes.current = 240;
@@ -746,7 +761,17 @@ describe("the bar that the field becomes on scroll", () => {
     expect(isBar()).toBe(true);
     expect(document.querySelectorAll("[data-testid=field-value]")).toHaveLength(1);
     expect(tile()).toBeNull();
-    expect(fieldCell()!.querySelectorAll("[aria-live]")).toHaveLength(1);
+    const reading = store.entries[0]!.sgv;
+    store.entries = [{ _id: "new", type: "sgv", mills: store.now, sgv: 118 }] as never;
+    summary.current = { mills: store.now, sgv: 118, status: GlucoseStatus.InRange, delta: 2 };
+    expect(reading).not.toBe(118);
+    await vi.waitFor(() => {
+      const spoken = [...document.querySelectorAll("[aria-live], [role=status]")].filter((el) =>
+        el.textContent!.includes("118")
+      );
+      expect(spoken).toHaveLength(1);
+      expect(fieldCell()!.contains(spoken[0]!)).toBe(true);
+    });
   });
 
   it.each([

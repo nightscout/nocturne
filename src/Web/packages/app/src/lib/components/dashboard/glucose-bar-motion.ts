@@ -1,14 +1,16 @@
-/** A part of the field, by its `data-part`. */
-export type BarPart =
-  | "title"
-  | "status"
-  | "value"
-  | "unit"
-  | "arrow"
-  | "word"
-  | "detail"
-  | "age"
-  | "leading";
+/** The parts of the field, by their `data-part`. */
+export const BAR_PARTS = [
+  "leading",
+  "title",
+  "status",
+  "value",
+  "unit",
+  "arrow",
+  "word",
+  "detail",
+  "age",
+] as const;
+export type BarPart = (typeof BAR_PARTS)[number];
 
 /** Where a part stands, in pixels from the top left of the field, or of the bar. */
 export interface PartBox {
@@ -21,6 +23,7 @@ export interface PartBox {
 export type PartBoxes = Partial<Record<BarPart, PartBox>>;
 
 export interface FieldShape {
+  width: number;
   /** The field at its full height and the bar that it becomes. */
   height: number;
   barHeight: number;
@@ -71,7 +74,7 @@ const GAP = 10;
  * read, and none covers another, at every step.
  */
 export function movingParts(shape: FieldShape, hidden: number): PartMoves {
-  const { height, barHeight, grow, full, bar } = shape;
+  const { width, height, barHeight, grow, full, bar } = shape;
   const visible = height - hidden;
   const share = clamp(hidden / (height - barHeight));
   const moves: PartMoves = {};
@@ -87,18 +90,19 @@ export function movingParts(shape: FieldShape, hidden: number): PartMoves {
   for (const part of ["title", "status", "detail"] as const)
     if (full[part]) moves[part] = { x: 0, y: 0, scale: 1, opacity: clamp(1 - share * 5) };
 
-  let ageLeft = Infinity;
+  /** Where the word has to end: before the age, else at the margin. */
+  let wordEnd = width - (full.word?.x ?? 0) + GAP;
   if (full.age && bar.age) {
     const scale = between(1, bar.age.width / full.age.width, shrink);
-    const width = full.age.width * scale;
+    const ageWidth = full.age.width * scale;
     const right = between(
       full.age.x + full.age.width,
       bar.age.x + bar.age.width,
       ease(share / 0.3)
     );
     const fromEdge = height - full.age.y;
-    ageLeft = right - width;
-    place("age", ageLeft, between(visible - fromEdge, bar.age.y, ease((share - 0.6) / 0.4)), scale);
+    wordEnd = right - ageWidth;
+    place("age", wordEnd, between(visible - fromEdge, bar.age.y, ease((share - 0.6) / 0.4)), scale);
   }
 
   const { word, value } = full;
@@ -157,7 +161,7 @@ export function movingParts(shape: FieldShape, hidden: number): PartMoves {
     const across = Math.max(ease((share - 0.6) / 0.27), ease((11 - (wordTop - valueBottom)) / 10));
     const x = Math.min(
       between(word.x, goal, across),
-      Math.max(Math.min(word.x, bar.word.x + notGrown), ageLeft - GAP - width)
+      Math.max(Math.min(word.x, bar.word.x + notGrown), wordEnd - GAP - width)
     );
     place("word", x, between(wordTop, bar.word.y, ease((share - 0.8) / 0.2)), wordScale);
   }

@@ -98,7 +98,7 @@
 
     <div class="reading">
       {#if text.loading}
-        <span class="placeholder value-placeholder"></span>
+        <span class="placeholder value-placeholder" data-part="value"></span>
       {:else}
         <span
           class="value"
@@ -438,16 +438,19 @@
     }
   }
 
-  /* The bar. The attributes are set by followScroll. */
-  .field:global(:is([data-moving], [data-bar])) .whole {
+  /* The bar. The attributes of the field are set by followScroll. The one of the page, for a screen
+     too low for the field, is there before the first paint (app.html). */
+  .field:global(:is([data-moving], [data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *))
+    .whole {
     display: none;
   }
 
-  .field:global(:is([data-moving], [data-bar])) .in-bar {
+  .field:global(:is([data-moving], [data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *))
+    .in-bar {
     display: inline;
   }
 
-  .field:global([data-bar]) {
+  .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *)) {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -490,6 +493,10 @@
       font-size: min(1.9375rem, 39px);
     }
 
+    .value-placeholder {
+      height: 0.71em;
+    }
+
     .beside {
       flex-direction: row;
       align-items: center;
@@ -522,7 +529,7 @@
   }
 
   @media (min-width: 768px) {
-    .field:global([data-bar]) {
+    .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *)) {
       .face {
         min-height: 44px;
       }
@@ -533,14 +540,16 @@
     }
 
     /* A third of a narrow dashboard does not hold the bar on one line. */
-    .field:global([data-bar][data-grows]) .face {
+    .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *)[data-grows])
+      .face {
       width: max(100%, min(19.75rem, 420px));
     }
   }
 
   /* A phone on its side has the room for the change. */
   @media (min-width: 560px) and (max-width: 767.98px) and (max-height: 479.98px) {
-    .field:global([data-bar]) .detail:not(.short) {
+    .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *))
+      .detail:not(.short) {
       display: block;
     }
   }

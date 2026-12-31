@@ -7,7 +7,7 @@
   import { fade } from "svelte/transition";
   import { MediaQuery } from "svelte/reactivity";
   import { untrack, type Snippet } from "svelte";
-  import type { HTMLAttributes } from "svelte/elements";
+  import type { ClassValue, HTMLAttributes } from "svelte/elements";
   import type { ChartJoin } from "./chart-join.svelte.js";
   import { followScroll } from "./glucose-bar.js";
 
@@ -17,10 +17,10 @@
     /** Told what the bar covers, for the line that leaves it. */
     join?: ChartJoin;
     /** Of the place in the page. The other attributes go to the box that sticks. */
-    class?: string;
+    class?: ClassValue;
   }
 
-  const { children, join, class: className = "", ...rest }: Props = $props();
+  const { children, join, class: className, ...rest }: Props = $props();
 
   const short = new MediaQuery("max-height: 479.98px");
   let lane = $state<HTMLElement>();
@@ -36,7 +36,7 @@
       reducedMotion: () => prefersReducedMotion.current,
     });
     $effect(() => {
-      void short.current;
+      document.documentElement.toggleAttribute("data-low-screen", short.current);
       void prefersReducedMotion.current;
       untrack(bar.again);
     });
@@ -44,8 +44,8 @@
   });
 </script>
 
-<div bind:this={lane} class="lane {className}" in:fade={{ duration: 200 }}>
-  <div bind:this={stick} class="stick" {...rest}>
+<div bind:this={lane} class={["lane", className]} in:fade={{ duration: 200 }}>
+  <div bind:this={stick} data-slot="glucose-bar" class="stick" {...rest}>
     <div class="band"></div>
     {@render children()}
   </div>
@@ -74,7 +74,7 @@
     z-index: 30;
   }
 
-  .stick > :global([data-slot="glucose-field"]) {
+  .stick > :global(:not(.band)) {
     pointer-events: auto;
   }
 
@@ -96,5 +96,6 @@
 
   .stick:global([data-stuck]) .band {
     opacity: 1;
+    pointer-events: auto;
   }
 </style>

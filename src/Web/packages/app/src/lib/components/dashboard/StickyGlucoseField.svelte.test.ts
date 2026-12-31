@@ -44,6 +44,7 @@ const STATES = {
   old: textOf({ mills: now - 26 * MINUTE }, { stale: true }),
   "days old": textOf({ mills: now - 3 * 24 * 60 * MINUTE }, { stale: true }),
   "no connection": textOf({}, { disconnected: true }),
+  loading: textOf({ value: null, mills: undefined, status: undefined }, { loading: true }),
   "no reading": textOf({ value: null, mills: undefined, status: undefined }),
   "not loaded": textOf({ value: null, mills: undefined, status: undefined, readFailed: true }),
   "range not known": textOf({ value: 14.2 * 18, status: undefined }, { units: "mmol" }),
@@ -298,7 +299,7 @@ describe("the bar", () => {
   });
 
   it("covers no control that gets the focus and no heading that the page jumps to", async () => {
-    await page.viewport(1440, 400 + 200);
+    await page.viewport(1440, 600);
     await mount({ chrome: 40 });
     const top = (id: string) => document.getElementById(id)!.getBoundingClientRect().top;
     const control = page.getByTestId("control").element() as HTMLElement;
@@ -315,6 +316,36 @@ describe("the bar", () => {
     await painted();
     expect(isBar()).toBe(true);
     expect(top("heading")).toBeGreaterThanOrEqual(stuckBottom());
+  });
+
+  it("moves with what comes and goes above it, with no scroll", async () => {
+    await page.viewport(1440, 900);
+    const { rerender } = await mount({ sidebar: 256 });
+    await scrollTo(190);
+    await rerender({ chrome: 40 });
+    // Where the browser keeps the place in the page, that is a scroll.
+    window.scrollTo(0, 190);
+    await painted();
+    readable(STATES["in range"], 40);
+    await rerender({ chrome: 0 });
+    await painted();
+    readable(STATES["in range"], 0);
+  });
+
+  it("keeps what the page puts on it, and the strip beside it, from what is behind", async () => {
+    await page.viewport(1440, 900);
+    await mount({ sidebar: 256 });
+    const dot = document.createElement("button");
+    dot.className = "absolute top-1 right-1 z-50 size-3";
+    page.getByTestId("sticky").element().append(dot);
+    const at = (x: number, y: number) => document.elementFromPoint(x, y);
+    const { left, top } = dot.getBoundingClientRect();
+    expect(at(left + 6, top + 6)).toBe(dot);
+
+    expect(at(300, 20)!.closest(".band")).toBeNull();
+    await scrollTo(500);
+    expect(at(300, 20)!.classList).toContain("band");
+    expect(at(300, 60)!.closest("[data-testid=below]")).not.toBeNull();
   });
 
   it("leaves what is below it in reach", async () => {
@@ -345,11 +376,15 @@ describe("the bar", () => {
     const { rerender } = await mount();
     await scrollTo(900);
     const words = new Set<string>();
+    const colors = new Set<string>();
     for (const state of ["in range", "low", "HIGH", "old"] as const) {
       await rerender({ text: STATES[state] });
       await painted();
       words.add(parts("word")[0]!.textContent!.trim());
+      colors.add(getComputedStyle(field()).backgroundColor);
     }
+    expect(field().dataset.tone).toBe("old");
+    expect(colors.size).toBe(4);
     expect(words).toEqual(new Set(["In range", "Low", "Very high", "Old reading"]));
   });
 
