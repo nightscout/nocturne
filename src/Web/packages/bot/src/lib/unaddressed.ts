@@ -13,6 +13,13 @@ const SHORTEST_ID = 5;
 const HIDDEN = "(destination)";
 
 /**
+ * What is an address in any chat: an email address, a phone number or a chat id, and the id of a
+ * WhatsApp message, which holds the phone number in base64. A platform can quote one that the bot
+ * was not given, such as the new number of a WhatsApp user.
+ */
+const ADDRESS_SHAPES = [/[^\s@/"'<>():,;]+@[^\s@/"'<>():,;]+/g, /wamid\.[^\s"',]+/g, /\+?\d{9,}/g];
+
+/**
  * `text` with each `part` replaced, in whatever case it is written: an email address can come back
  * in another.
  */
@@ -27,14 +34,17 @@ function hide(text: string, part: string): string {
   return shown + text.slice(from);
 }
 
-/** `text` without the destination, the thread id and the ids in it. */
+/** `text` without the destination, the thread id and the ids in it, and any other address. */
 export function unaddressed(text: string, { destination, threadId }: Address): string {
   // The first part of a thread id is the name of the platform.
   const ids = (threadId?.split(":").slice(1) ?? []).filter((id) => id.length >= SHORTEST_ID);
   const hidden = [threadId, destination, destination?.replace(/^\+/, ""), ...ids]
     .filter((part): part is string => !!part)
     .sort((a, b) => b.length - a.length);
-  return hidden.reduce(hide, text);
+  return ADDRESS_SHAPES.reduce(
+    (shown, shape) => shown.replace(shape, HIDDEN),
+    hidden.reduce(hide, text)
+  );
 }
 
 /**

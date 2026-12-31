@@ -1106,6 +1106,17 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     });
   });
 
+  it("logs and reports a refused template without where it went", async () => {
+    bits.post.mockRejectedValueOnce(WINDOW_REFUSAL());
+    sendTemplate.mockRejectedValueOnce(new Error(`No WhatsApp user ${WA_ID}`));
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    const written = [...loggedText(), JSON.stringify(apiBits.markFailed.mock.calls)].join("\n");
+    expect(written).toContain("The alert template failed for delivery-1: Error: No WhatsApp user");
+    expect(written).not.toContain(WA_ID);
+  });
+
   it("records Meta's reason when the template is refused as well", async () => {
     bits.post.mockRejectedValueOnce(WINDOW_REFUSAL());
     sendTemplate.mockRejectedValueOnce(

@@ -199,7 +199,7 @@ internal sealed class ChatBotProvider(
         catch (HttpRequestException ex) when (ex.StatusCode is null)
         {
             throw new HttpRequestException(
-                ex.HttpRequestError, $"The chat bot could not be reached: {AlertDeliveryClient.FaultOf(ex)}");
+                ex.HttpRequestError, $"The call to the chat bot failed: {AlertDeliveryClient.FaultOf(ex)}");
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {

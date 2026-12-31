@@ -49,6 +49,7 @@ public class WebhookRequestSender(
     /// <c>X-Nocturne-Timestamp</c>, <c>X-Nocturne-Signature</c>, and
     /// <c>X-Nocturne-Signature-Version</c> headers computed by <see cref="WebhookSignature"/>.
     /// </param>
+    /// <param name="what">What is sent, such as the alert instance, for the log.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// The URLs that failed to receive the payload (non-2xx answer, transport failure or timeout),
@@ -58,6 +59,7 @@ public class WebhookRequestSender(
         IEnumerable<string> urls,
         string payload,
         string? secret,
+        string what,
         CancellationToken cancellationToken = default
     )
     {
@@ -66,7 +68,7 @@ public class WebhookRequestSender(
 
         var delivered = await Task.WhenAll(
             urlList.Select((url, i) =>
-                SendOneAsync(httpClient, url, i + 1, urlList.Count, payload, secret, cancellationToken)));
+                SendOneAsync(httpClient, url, i + 1, urlList.Count, payload, secret, what, cancellationToken)));
 
         return [.. urlList.Where((_, i) => !delivered[i])];
     }
@@ -76,7 +78,7 @@ public class WebhookRequestSender(
     /// address can be the only credential of the service behind it.
     /// </summary>
     private async Task<bool> SendOneAsync(
-        HttpClient httpClient, string url, int position, int count, string payload, string? secret, CancellationToken cancellationToken)
+        HttpClient httpClient, string url, int position, int count, string payload, string? secret, string what, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(AlertDeliveryClient.Timeout, timeProvider);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -86,7 +88,8 @@ public class WebhookRequestSender(
             if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
                 logger.LogWarning(
-                    "Refusing to send webhook address {Position} of {Count}: destination is not allowed under the {Policy} policy",
+                    "Refusing to send {What} to webhook address {Position} of {Count}: destination is not allowed under the {Policy} policy",
+                    what,
                     position,
                     count,
                     _addressPolicy
@@ -115,7 +118,8 @@ public class WebhookRequestSender(
                 request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
             if (response.IsSuccessStatusCode) return true;
             logger.LogWarning(
-                "Webhook delivery failed for address {Position} of {Count}, status {StatusCode}",
+                "Webhook delivery of {What} failed for address {Position} of {Count}, status {StatusCode}",
+                what,
                 position,
                 count,
                 response.StatusCode
@@ -125,7 +129,8 @@ public class WebhookRequestSender(
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
-                "Webhook address {Position} of {Count} timed out after {Timeout} seconds",
+                "Sending {What} to webhook address {Position} of {Count} timed out after {Timeout} seconds",
+                what,
                 position,
                 count,
                 AlertDeliveryClient.Timeout.TotalSeconds);
@@ -135,7 +140,8 @@ public class WebhookRequestSender(
                                       or NotSupportedException or UriFormatException)
         {
             logger.LogWarning(
-                "Failed to send webhook address {Position} of {Count}: {Fault}",
+                "Failed to send {What} to webhook address {Position} of {Count}: {Fault}",
+                what,
                 position,
                 count,
                 AlertDeliveryClient.FaultOf(ex));

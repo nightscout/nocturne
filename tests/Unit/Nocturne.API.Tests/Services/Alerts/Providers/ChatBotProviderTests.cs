@@ -448,7 +448,7 @@ public class ChatBotProviderTests
             Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
 
         var failure = (await act.Should().ThrowAsync<HttpRequestException>()).Which;
-        failure.Message.Should().Be("The chat bot could not be reached: ConnectionError (ConnectionRefused)");
+        failure.Message.Should().Be("The call to the chat bot failed: ConnectionError (ConnectionRefused)");
         failure.ToString().Should().NotContain("s3cret-host");
         ChatBotProvider.FailureOf(failure).Should().Be(ChatSendFailure.NotSent);
     }

@@ -48,7 +48,23 @@ public class WebhookRequestSenderLoggingTests
             "Connection refused (s3cret-host.example:443)",
             new SocketException((int)SocketError.ConnectionRefused, "s3cret-host.example:443"))));
 
-        LogsOnly("Failed to send webhook address 2 of 3: ConnectionError (ConnectionRefused)");
+        LogsOnly("Failed to send instance 7 to webhook address 2 of 3: ConnectionError (ConnectionRefused)");
+    }
+
+    [Fact]
+    public void A_connection_fault_is_named_without_the_host_or_an_address()
+    {
+        static HttpRequestException Failed(Exception inner) =>
+            new(HttpRequestError.ConnectionError, "s3cret-host.example:443", inner);
+        static SocketException Socket(SocketError error) => new((int)error, "s3cret-host.example:443");
+
+        AlertDeliveryClient.FaultOf(Failed(new AggregateException(
+                Socket(SocketError.NetworkUnreachable), Socket(SocketError.TimedOut), Socket(SocketError.TimedOut))))
+            .Should().Be("ConnectionError (NetworkUnreachable, TimedOut)");
+        AlertDeliveryClient.FaultOf(Failed(new HttpRequestException("Refusing to reach 's3cret-host.example'")))
+            .Should().Contain("not allowed").And.NotContain("s3cret");
+        AlertDeliveryClient.FaultOf(Failed(new IOException("s3cret-host.example")))
+            .Should().Be("ConnectionError (IOException)");
     }
 
     [Fact]
@@ -96,14 +112,14 @@ public class WebhookRequestSenderLoggingTests
 
     private void LogsOnly(string reason)
     {
-        _logger.Warnings.Should().ContainSingle().Which.Should().Contain(" address 2 of 3").And.Contain(reason);
+        _logger.Warnings.Should().ContainSingle().Which.Should().Contain(" address 2 of 3").And.Contain("instance 7").And.Contain(reason);
         _logger.Text.Should().NotContain(text => text.Contains("s3cret"));
     }
 
     private async Task SendAsync(string url, HttpMessageHandler handler, TimeProvider? time = null)
     {
         var failed = await WebhookTestHarness.Sender(handler, timeProvider: time, resolver: Resolve, logger: _logger)
-            .SendAsync(["", Delivered, url, Delivered], "{}", secret: null);
+            .SendAsync(["", Delivered, url, Delivered], "{}", secret: null, "instance 7");
 
         failed.Should().Equal(url);
     }

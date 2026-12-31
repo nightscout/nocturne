@@ -22,6 +22,10 @@ internal static class AlertDeliveryClient
     public static string FaultOf(Exception failure) => failure switch
     {
         HttpRequestException { InnerException: SocketException socket } http => $"{http.HttpRequestError} ({socket.SocketErrorCode})",
+        HttpRequestException { InnerException: AggregateException several } http when several.InnerExceptions.OfType<SocketException>().Any() =>
+            $"{http.HttpRequestError} ({string.Join(", ", several.InnerExceptions.OfType<SocketException>().Select(s => s.SocketErrorCode).Distinct())})",
+        // PinnedConnector refuses with one.
+        HttpRequestException { InnerException: HttpRequestException } => "the host did not resolve, or it resolves to an address that is not allowed",
         HttpRequestException { InnerException: { } inner } http => $"{http.HttpRequestError} ({inner.GetType().Name})",
         HttpRequestException http => http.HttpRequestError.ToString(),
         _ => failure.GetType().Name,

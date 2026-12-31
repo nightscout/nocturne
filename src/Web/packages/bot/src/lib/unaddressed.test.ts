@@ -21,6 +21,9 @@ describe("unaddressed", () => {
       { destination: "s3cret@mail.example" },
     ],
     ["each time it is there", "1555000 and 1555000", { destination: "1555000" }],
+    ["an address that nobody gave", "Send only to s3cret@mail.example.", {}],
+    ["a number that nobody gave", "No WhatsApp user +15550001111", {}],
+    ["the id of a WhatsApp message", "No message wamid.HBgLs3cret==", {}],
     ["a destination of pattern characters", "No topic a.b(c)+ here", { destination: "a.b(c)+" }],
   ])("takes out %s", (_, text, address) => {
     const shown = unaddressed(text, address);
@@ -36,7 +39,7 @@ describe("unaddressed", () => {
     expect(unaddressed("discord is down (@me)", { threadId: "discord:@me:998877665544" })).toBe(
       "discord is down (@me)"
     );
-    expect(unaddressed("rate limited", {})).toBe("rate limited");
+    expect(unaddressed("rate limited (error 131026)", {})).toBe("rate limited (error 131026)");
   });
 });
 
