@@ -83,12 +83,18 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     {
         public bool CanSend { get; set; }
 
+        public DateTimeOffset? HeldUntil(string environment) => null;
+
         public ConcurrentQueue<AppPush> Sent { get; } = new();
 
-        public Task SendAsync(AppPush push, CancellationToken ct)
+        /// <summary>What each push waits for, or null for none.</summary>
+        public Task? Answering { get; set; }
+
+        public async Task<AppPushResult> SendAsync(AppPush push, CancellationToken ct)
         {
             Sent.Enqueue(push);
-            return Task.CompletedTask;
+            await (Answering ?? Task.CompletedTask).WaitAsync(ct);
+            return new AppPushResult(AppPushOutcome.Sent);
         }
     }
 
