@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import {
     CurrentBGDisplay,
     GlucoseChartCard,
@@ -6,7 +7,14 @@
     RecentTreatmentsCard,
     WidgetGrid,
   } from "#lib/components/dashboard/index.js";
-  import { showsCurrentGlucoseWidget } from "#lib/components/dashboard/top-widget-ids.js";
+  import {
+    endsWithCurrentGlucose,
+    showsCurrentGlucoseWidget,
+  } from "#lib/components/dashboard/top-widget-ids.js";
+  import { ChartJoin } from "#lib/components/dashboard/chart-join.svelte.js";
+  import ReadingLine from "#lib/components/dashboard/ReadingLine.svelte";
+  import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import {
     colorTheme,
@@ -91,6 +99,29 @@
   // no widget grid, and the header's Hours row sets the chart's window.
   const nightscoutLayout = $derived(colorTheme.current === "nightscout");
 
+  const isMobile = new IsMobile();
+  const print = new PrintMode();
+  // Hydration has to draw what the server drew, which knows the window from this device's last visit.
+  let hydrated = $state(false);
+  onMount(() => {
+    hydrated = true;
+  });
+  const wide = $derived(hydrated ? !isMobile.current : (data.wideWindow ?? false));
+  // A viewer who may not read glucose finds none, which says nothing about the instance.
+  const skipsFirstReadingCheck = $derived(hasDataNow || !readsGlucose);
+  let chartConfirmed = $state(false);
+  // In the last place Current glucose is next to the chart: it becomes a field, and a line leads
+  // from it to the newest reading. A phone and paper keep the two apart.
+  const joined = $derived(
+    wide &&
+      !print.active &&
+      !nightscoutLayout &&
+      showsChart &&
+      (skipsFirstReadingCheck || chartConfirmed) &&
+      endsWithCurrentGlucose(topWidgets)
+  );
+  const join = new ChartJoin();
+
   // Get focusHours setting for chart default time range
   const focusHours = $derived(
     nightscoutLayout ? glucoseChartLookback.current : (featureSettings?.display?.focusHours ?? 12)
@@ -131,7 +162,7 @@
     <!-- Above the chart: setup counts as complete before all of it is done. -->
     <SetupStrip />
 
-    <div class="flex flex-col-reverse @md:flex-col gap-3 @md:gap-6">
+    <div class="flex {joined ? 'flex-col gap-0' : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}">
       <!--
         Ungated: the grid's contents are a per-user preference
         (`dashboardTopWidgets`), and tenant settings carry no top-placement row
@@ -143,13 +174,14 @@
             ...coachFor("quick-tour.widgets"),
           })}
         >
-          <WidgetGrid widgets={topWidgets} />
+          <WidgetGrid widgets={topWidgets} join={joined ? join : undefined} />
         </div>
       {/if}
 
       {#if showsChart}
         {#snippet glucoseChart(chartStays: boolean)}
           <div
+            class="relative"
             {@attach 
               chartStays && readsGlucose
                 ? coachmark([
@@ -169,13 +201,20 @@
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
+              headerBelowPlot={joined}
+              currentReadings={joined ? join.times : undefined}
+              onNewestReading={joined ? (position) => (join.reading = position) : undefined}
             />
+            {#if joined}
+              <ReadingLine {join} />
+            {/if}
           </div>
         {/snippet}
 
         <FirstReadingChartArea
           chart={glucoseChart}
-          bypass={hasDataNow || !readsGlucose}
+          bypass={skipsFirstReadingCheck}
+          bind:chartConfirmed
           {recentHistoryReady}
           {hasRecentHistory}
         />

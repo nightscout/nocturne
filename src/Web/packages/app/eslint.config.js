@@ -1,6 +1,7 @@
 import { svelteConfig, RAW_COLOR_ALLOW } from "@nocturne/eslint-config";
 import { countPlural } from "./tools/count-plural-rule.js";
 import { effectCommand } from "./tools/effect-command-rule.js";
+import { heldQuery } from "./tools/held-query-rule.js";
 
 // Width stays layout the caller owns; height comes only from a control's size.
 const HEIGHT_CLASSES = ["h-*", "size-*", "min-h-*", "max-h-*"];
@@ -214,6 +215,12 @@ export default [
     files: ["src/**/*.{ts,svelte}"],
     plugins: { effect: effectCommand },
     rules: { "effect/no-tracked-command": "error" },
+  },
+  {
+    files: ["src/**/*.{ts,svelte}"],
+    ignores: ["src/**/*.test.ts"],
+    plugins: { query: heldQuery },
+    rules: { "query/no-unheld-query": "error" },
   },
   {
     // ApiClient constructs every generated sub-client, so one browser-reachable import ships all

@@ -282,7 +282,7 @@ public class StateSpanWriteScopeTests
     }
 
     [Fact]
-    public async Task BulkRestore_ReportsAConflictByTheIdTheCallerSent()
+    public async Task BulkRestore_ReportsAConflictAndAHiddenSpanByTheIdTheCallerSent()
     {
         var clashing = Guid.NewGuid();
         var restoredId = Guid.NewGuid();
@@ -298,6 +298,7 @@ public class StateSpanWriteScopeTests
             {
                 Restored = [new StateSpan { Id = "glooko-2", Category = StateSpanCategory.Exercise }],
                 Conflicts = [clashing],
+                Hidden = [restoredId],
             });
         var controller = Build(service, TreatmentsOnly);
 
@@ -305,6 +306,7 @@ public class StateSpanWriteScopeTests
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<StateSpanBulkRestoreResult>().Subject;
         body.Conflicts.Should().Equal("glooko-1");
+        body.Hidden.Should().Equal("glooko-2");
         body.Restored.Should().ContainSingle();
     }
 

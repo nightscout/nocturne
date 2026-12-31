@@ -388,7 +388,9 @@ public class BatteryService : IBatteryService
         }
 
         // Current status
-        var latest = readings.OrderByDescending(r => r.Mills).FirstOrDefault();
+        var latest = readings.MaxBy(r => r.Mills);
+        if (latest is { Battery: null } && CareLinkLevels.IsFrom(device))
+            latest = readings.Where(r => r.Battery.HasValue).MaxBy(r => r.Mills) ?? latest;
         if (latest != null)
         {
             stats.CurrentLevel = latest.Battery;

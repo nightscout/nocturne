@@ -15,7 +15,7 @@
   const showIob = $derived(!!therapy?.iobKnown && therapy.iob != null);
   const showCob = $derived(!!therapy?.cobKnown && therapy.cob != null);
   const reservoirUnits = $derived(person.devices?.reservoirUnits);
-  const snapshotAt = $derived(toDate(person.devices?.snapshotAt));
+  const reservoirAt = $derived(toDate(person.devices?.reservoirAt));
   const notCurrent = $derived(readingIsNotCurrent(person));
   const hasStatusItems = $derived(showIob || showCob || reservoirUnits != null);
 </script>
@@ -47,7 +47,7 @@
       {@render statusItem(
         "Reservoir",
         `${Math.round(reservoirUnits)} U`,
-        snapshotAt ? relativeAge(snapshotAt, { now: serverNow(read) }) : undefined
+        reservoirAt ? relativeAge(reservoirAt, { now: serverNow(read) }) : undefined
       )}
     {/if}
   </div>

@@ -6,31 +6,57 @@
     loadTopWidget,
     topWidgetPlaceholder,
   } from "./widget-registry";
+  import type { ChartJoin } from "./chart-join.svelte.js";
+  import CurrentGlucoseField from "./CurrentGlucoseField.svelte";
   import CurrentGlucoseWidget from "./widgets/CurrentGlucoseWidget.svelte";
   import TddWidget from "./widgets/TddWidget.svelte";
   import TirChartWidget from "./widgets/TirChartWidget.svelte";
   import WidgetCard from "./widgets/WidgetCard.svelte";
   import WidgetPlaceholder from "./widgets/WidgetPlaceholder.svelte";
   import { Card } from "#lib/components/ui/card/index.js";
+  import { coachmark } from "@nocturne/coach";
+  import { coachFor } from "#lib/coach-marks/copy.svelte.js";
+  import { fade } from "svelte/transition";
 
   interface Props {
     /** Ordered list of widget IDs to display */
     widgets: WidgetId[];
     /** Maximum number of widgets to show (default 3) */
     maxWidgets?: number;
+    /**
+     * Shows Current glucose as the field that the chart below continues, with no edge between the
+     * two. Give it only while that widget is the last one.
+     */
+    join?: ChartJoin;
   }
 
-  let { widgets, maxWidgets = MAX_TOP_WIDGETS }: Props = $props();
+  let { widgets, maxWidgets = MAX_TOP_WIDGETS, join }: Props = $props();
+
+  /** The field takes the columns that a shorter row leaves empty. */
+  const FREE_COLUMNS: Record<number, string> = {
+    1: "@2xl:col-span-3",
+    2: "@2xl:col-span-2",
+  };
 
   const displayWidgets = $derived(knownTopWidgets(widgets).slice(0, maxWidgets));
 </script>
 
-<Card size="flush" class="@container">
+<Card size="flush" joins={join && "next"} class="@container">
   <div
     class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0"
   >
     {#each displayWidgets as widgetId (widgetId)}
-      {#if widgetId === WidgetId.BgDelta}
+      {#if widgetId === WidgetId.BgDelta && join}
+        <div
+          class={FREE_COLUMNS[displayWidgets.length]}
+          data-testid="current-glucose-field"
+          in:fade={{ duration: 200 }}
+          {@attach join.attachField}
+          {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
+        >
+          <CurrentGlucoseField {join} />
+        </div>
+      {:else if widgetId === WidgetId.BgDelta}
         <!-- The default widgets are imported with the grid, so the server renders their values. -->
         <CurrentGlucoseWidget />
       {:else if widgetId === WidgetId.TirChart}

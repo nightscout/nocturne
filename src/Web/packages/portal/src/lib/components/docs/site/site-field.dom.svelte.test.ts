@@ -37,11 +37,15 @@ it("calls a part of an address wrong only after the person leaves the field", ()
 it.each([
   [
     "192.168.1.5",
-    "Nocturne needs a domain name, because a passkey does not work at an IP address.",
+    "Nocturne needs a domain name, because a passkey does not work at an IP address. Enter the domain name of your site.",
   ],
   [
     "http://sam.example.com:8080",
     "Enter the address that starts with https, because a passkey works only there.",
+  ],
+  [
+    "sam.example.com:84433",
+    "This port is not correct. Enter a number from 1 to 65535 after the colon, or enter only the domain.",
   ],
   ["sam", "Enter only the domain, for example nocturne.example.com."],
 ])("says why it refuses %s", (value, reason) => {

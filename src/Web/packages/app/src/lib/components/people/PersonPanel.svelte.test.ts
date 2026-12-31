@@ -403,7 +403,7 @@ describe("what the panel shows", () => {
   it("states how long ago the pump gave the reservoir amount", async () => {
     const pumping = makePerson({
       slug: "amy",
-      devices: { reservoirUnits: 120, snapshotAt: minutesAgo(200) },
+      devices: { reservoirUnits: 120, reservoirAt: minutesAgo(200) },
     });
     response.data = makeDetail(pumping);
     await openAt("?person=amy", [pumping, bob, ...others]);

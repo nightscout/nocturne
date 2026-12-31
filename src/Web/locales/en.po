@@ -1194,6 +1194,7 @@ msgstr "Previous"
 #: src/lib/components/alerts/AlertHistoryCard.svelte
 #: src/lib/components/alerts/HoldBackHistoryCard.svelte
 #: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/test-stubs/HeldQueryHost.test-stub.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
@@ -3160,17 +3161,12 @@ msgstr "<0/> Back to data sources"
 #~ msgid "Receiving Data"
 #~ msgstr "Receiving Data"
 
-#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
-#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
-#: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
-msgid "{0} is sending data. {1} entries in the last 24 hours."
-msgstr "{0} is sending data. {1} entries in the last 24 hours."
+#~ msgid "{0} is sending data. {1} entries in the last 24 hours."
+#~ msgstr "{0} is sending data. {1} entries in the last 24 hours."
 
 #~ msgid "Continue to Dashboard"
 #~ msgstr "Continue to Dashboard"
 
-#: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Waiting for data"
 msgstr "Waiting for data"
@@ -15465,6 +15461,7 @@ msgstr "Capabilities"
 #: src/lib/components/dashboard/widgets/WidgetPlaceholder.svelte
 #: src/lib/components/reports/loop-analysis/PageBodyLoading.svelte
 #: src/lib/components/shared/ReadPending.svelte
+#: src/lib/test-stubs/HeldQueryHost.test-stub.svelte
 #: src/lib/utils/glucose-field-text.svelte.ts
 msgid "Loading"
 msgstr "Loading"
@@ -33014,14 +33011,11 @@ msgid "Device authorized"
 msgstr "Device authorized"
 
 #: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Receiving data"
 msgstr "Receiving data"
 
-#: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
-msgid "Continue to dashboard"
-msgstr "Continue to dashboard"
+#~ msgid "Continue to dashboard"
+#~ msgstr "Continue to dashboard"
 
 #: src/routes/(authenticated)/oauth/device/+page.svelte
 msgid "Authorization denied"
@@ -77208,9 +77202,8 @@ msgstr "Check the Nightscout address and API secret"
 msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. <0/>"
 msgstr "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. <0/>"
 
-#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
-msgid "Nocturne needs a domain name, because a passkey does not work at an IP address."
-msgstr "Nocturne needs a domain name, because a passkey does not work at an IP address."
+#~ msgid "Nocturne needs a domain name, because a passkey does not work at an IP address."
+#~ msgstr "Nocturne needs a domain name, because a passkey does not work at an IP address."
 
 #: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
 msgid "Enter the address that starts with https, because a passkey works only there."
@@ -78437,3 +78430,47 @@ msgstr "Current glucose: {0}"
 #: src/lib/components/dashboard/GlucoseFieldHarness.test.svelte
 msgid "Menu"
 msgstr "Menu"
+
+#: src/lib/components/connectors/UploaderSetupView.svelte
+msgid "# record in the last 24 hours."
+msgid_plural "# records in the last 24 hours."
+msgstr[0] "# record in the last 24 hours."
+msgstr[1] "# records in the last 24 hours."
+
+#. 0: app ? app.name \\: ""; 1: plural(appSource.entriesLast24h ?? 0, [ "# record in the last 24 hours.", "# records in the last 24 hours.", ])
+#: src/lib/components/connectors/UploaderSetupView.svelte
+msgid "{0} is sending data. {1}"
+msgstr "{0} is sending data. {1}"
+
+#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+msgid "Continue to the last step"
+msgstr "Continue to the last step"
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Nocturne needs a domain name, because a passkey does not work at an IP address. Enter the domain name of your site."
+msgstr "Nocturne needs a domain name, because a passkey does not work at an IP address. Enter the domain name of your site."
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "This port is not correct. Enter a number from 1 to 65535 after the colon, or enter only the domain."
+msgstr "This port is not correct. Enter a number from 1 to 65535 after the colon, or enter only the domain."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "When it says “Receiving data”, select “Continue to the last step”. Then select “Continue setting up”."
+msgstr "When it says “Receiving data”, select “Continue to the last step”. Then select “Continue setting up”."
+
+#: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
+msgid "Back to setup"
+msgstr "Back to setup"
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne restored {0}, but already shows another copy of the same data."
+msgstr "Nocturne restored {0}, but already shows another copy of the same data."
+
+#: src/lib/components/settings/DashboardWidgetConfigurator.svelte
+msgid "In the last place, Current glucose joins the chart."
+msgstr "In the last place, Current glucose joins the chart."
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."
+msgstr "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."

@@ -52,6 +52,14 @@ export function showsCurrentGlucoseWidget(ids: readonly string[] | undefined): b
 }
 
 /**
+ * Whether Current glucose is the last widget the grid shows. There it is next to the chart, on a
+ * wide page and in one column, and the dashboard joins the two.
+ */
+export function endsWithCurrentGlucose(ids: readonly string[] | undefined): boolean {
+  return knownTopWidgets(ids).slice(0, MAX_TOP_WIDGETS).at(-1) === WidgetId.BgDelta;
+}
+
+/**
  * Selections persist per user, outlive any one release, and arrive from a cookie any tenant
  * subdomain can write, so a stored list can name an id this build has no component for, or no id at
  * all.

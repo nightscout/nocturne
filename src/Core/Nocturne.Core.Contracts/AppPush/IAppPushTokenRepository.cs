@@ -104,10 +104,22 @@ public interface IAppPushTokenRepository
     /// <summary>
     /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
     /// of any number of callers at once one gets it. False when the last push was less than <paramref name="minimumGap"/>
-    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token or is gone.
+    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token, environment or app, or is gone.
     /// </summary>
     Task<bool> ClaimPushAsync(
         AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default);
+
+    /// <summary>
+    /// Undoes the claim that <see cref="ClaimPushAsync"/> made at <paramref name="claimedAt"/>, for a push that certainly
+    /// did not go out. Nothing changes when the row holds another claim or another token by now.
+    /// </summary>
+    Task GiveBackPushAsync(AppPushTarget target, DateTime readingAt, DateTime claimedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the token of <paramref name="target"/>, which Apple calls dead since <paramref name="deadSince"/>. One that
+    /// its app registered again after that stays, and so does one that was replaced.
+    /// </summary>
+    Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, CancellationToken ct = default);
 
     /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
     Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);

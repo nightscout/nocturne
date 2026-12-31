@@ -98,7 +98,6 @@ public class CareLinkLevelRiseTests
     [Theory]
     [InlineData(50, 90)]
     [InlineData(10, 95)]
-    [InlineData(0, 100)]
     public void Map_WhenTheBatteryRisesByTheMinimumToTheMinimumLevel_RecordsAChange(double before, double after)
     {
         Battery.Map(At(before, 0), At(after, 4), "BLE").Should().NotBeNull();
@@ -244,9 +243,22 @@ public class CareLinkLevelRiseTests
     [InlineData(99, 5, Pump, true)]
     [InlineData(100, 30, Pump, true)]
     [InlineData(100, 5, "PUMP-B", true)]
-    public void ShouldRemember_ReplacesTheReadingWhenTheLevelMovedThePumpChangedOrTheReadingIsOld(
+    public void Next_ReplacesTheReadingWhenTheLevelMovedThePumpChangedOrTheReadingIsOld(
         double level, long minutesLater, string pump, bool expected)
     {
-        Reservoir.ShouldRemember(At(100, 0), At(level, minutesLater, pump)).Should().Be(expected);
+        var current = At(level, minutesLater, pump);
+
+        Reservoir.Next(At(100, 0), current).Should().Be(expected ? current : null);
+    }
+
+    [Fact]
+    public void Next_CarriesTheLevelBeforeARunOfZeros()
+    {
+        var first = Battery.Next(At(25, 0), At(0, 5))!;
+        var later = Battery.Next(first, At(0, 35))!;
+
+        first.LastLevelAboveZero.Should().Be(25);
+        later.Should().Be(At(0, 35) with { LevelBeforeZero = 25 });
+        Battery.Next(later, At(50, 40)).Should().Be(At(50, 40), "a level above zero needs none before it");
     }
 }

@@ -253,7 +253,7 @@ public class PunchCardReaderTests
             Day, Day.AddDays(3), Zone, treatments: false, schedule: false, excludedDays: true, CancellationToken.None);
 
         read.Card.Months.Single().Days.Select(d => d.HasOnlyExcludedReadings).Should().Equal(false, true, false, false);
-        _glucose.Verify(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _glucose.Verify(r => r.GetUsableTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -284,7 +284,7 @@ public class PunchCardReaderTests
             _spans, new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = from, EndTimestamp = to });
 
     private void HoldReadings(params DateTime[] times) =>
-        _glucose.Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _glucose.Setup(r => r.GetUsableTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) => times.Where(t => t >= from && t <= to).ToList());
 
     private void ServeADoseEachEvening() =>

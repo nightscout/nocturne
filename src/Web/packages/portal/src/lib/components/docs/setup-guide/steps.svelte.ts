@@ -869,7 +869,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ]
       : [
           `Go back to the page that you kept open. It waits for the first data from ${name}.`,
-          "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
+          RELEASE_KNOWS_GUIDE
+            ? "When it says “Receiving data”, select “Continue to the last step”. Then select “Continue setting up”."
+            : "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
         ],
     device: "here",
     action: OPEN_SETUP(),

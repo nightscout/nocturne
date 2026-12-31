@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
@@ -534,13 +535,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsPumpStatus)
         {
-            var read = await ReadFoundAsync("pump status", () => _deps.PumpSnapshots.GetLatestAsync(asOf, ct), ct);
+            var read = await ReadFoundAsync("pump status", () => ReadPumpAsync(asOf, ct), ct);
             enriched = With(enriched, read, static (ctx, _) => ctx);
             if (read?.Value is { } pump)
             {
                 enriched = enriched with
                 {
-                    PumpBatteryPercent = pump.BatteryPercent.HasValue ? (decimal?)pump.BatteryPercent.Value : null,
+                    PumpBatteryPercent = pump.BatteryPercent,
                     HasEverPumpSnapshot = true,
                 };
 
@@ -549,7 +550,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 // uploader goes offline.
                 // Strictly less-than: a snapshot exactly at the threshold is treated as stale,
                 // biasing toward "unknown" rather than "still suspended" at the edge of upload timing.
-                var pumpFresh = (now - pump.Timestamp) < _deps.Options.Value.PumpFreshnessThreshold;
+                var pumpFresh = (now - pump.At) < _deps.Options.Value.PumpFreshnessThreshold;
                 if (pumpFresh)
                 {
                     var spans = await pumpModeSpans.Value;
@@ -890,6 +891,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             .Select((mgdl, i) => new PredictedGlucosePoint(startsIn + i * interval, mgdl.ToDecimal()))
             .Where(point => point.OffsetMinutes >= 0),
     ];
+
+    /// <summary>When the newest pump status is of, and its battery level (<see cref="LastPumpLevels"/>).</summary>
+    private sealed record PumpStatusFact(DateTime At, int? BatteryPercent);
+
+    private async Task<PumpStatusFact?> ReadPumpAsync(DateTime? asOf, CancellationToken ct) =>
+        await _deps.PumpSnapshots.GetLatestAsync(asOf, ct) is { } newest
+            ? new PumpStatusFact(
+                newest.Timestamp,
+                CareLinkLevels.BatteryOf(await LastPumpLevels.FromAsync(_deps.PumpSnapshots, newest, PumpLevel.Battery, ct)))
+            : null;
 
     /// <summary>
     /// The pump-mode spans the facts read at <paramref name="now"/>: those open at it, less the suspensions

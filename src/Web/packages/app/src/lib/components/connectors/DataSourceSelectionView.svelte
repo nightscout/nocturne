@@ -202,7 +202,7 @@
 {:else if loadError}
   <Card.Root variant="destructive">
     <Card.Content class="flex items-center gap-3 pt-6">
-      <AlertCircle class="h-5 w-5 text-destructive" />
+      <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
       <div>
         <p class="font-medium">Failed to load data sources</p>
         <p class="text-sm text-muted-foreground">{loadError}</p>
