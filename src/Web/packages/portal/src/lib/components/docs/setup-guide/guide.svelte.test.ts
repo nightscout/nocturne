@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { SetupGuide } from "./guide.svelte.js";
+import { copyFragment, readCopy } from "./plan-copy.js";
 import type { QuestionId } from "./types.js";
 
 const KEY = "nocturne-docs:setup-guide";
@@ -35,6 +36,7 @@ function answered() {
     ["start", ["new"]],
     ["glucose", ["dexcom-g7"]],
     ["phone", ["iphone"]],
+    ["app", ["maker-app"]],
     ["insulin", ["pump"]],
     ["pump", ["omnipod-5"]],
     ["runner", ["SmartAdjust"]],
@@ -100,6 +102,231 @@ describe("the way through the questions", () => {
     expect(guide.answered("runner")).toBe(false);
     expect(guide.after("pump")).toBe("runner");
   });
+});
+
+describe("a guide from before the question about the app", () => {
+  /** What the guide of then saved: no answer about the app. */
+  function saveOld(guide: SetupGuide) {
+    const { app: _, ...answers } = guide.answers;
+    const { open, name, done, aside, mapped } = guide;
+    stored.set(
+      KEY,
+      JSON.stringify({ answers, open, name, done, aside, mapped, savedAt: Date.now() })
+    );
+  }
+
+  it("keeps its plan and its finished steps, and asks nothing more", () => {
+    const guide = answered();
+    guide.reachMap();
+    finish(guide, "get-ready");
+    finish(guide, "site");
+    saveOld(guide);
+
+    const again = started();
+
+    expect(again.plan).toEqual(guide.plan);
+    expect(again.done).toEqual(guide.done);
+    expect(again.selected("app").map(({ id }) => id)).toEqual(["maker-app"]);
+    for (const id of again.questions) expect(again.after(id)).toBeNull();
+  });
+
+  it("gets the question when it has no plan yet, or when the sensor is new", () => {
+    const guide = answered();
+    saveOld(guide);
+    expect(started().firstUnanswered()).toBe("app");
+
+    guide.answer("glucose", ["meter"]);
+    guide.reachMap();
+    saveOld(guide);
+    const again = started();
+    expect(again.answers.app).toBeUndefined();
+    again.answer("glucose", ["dexcom-g7"]);
+    expect(again.after("glucose")).toBe("app");
+  });
+
+  it("does not ask a person who skipped the sensor, until they answer it", () => {
+    const guide = answered();
+    guide.leaveOpen("glucose");
+    guide.reachMap();
+    saveOld(guide);
+    const again = started();
+    expect(again.after("who")).toBeNull();
+    again.answer("glucose", ["dexcom-g7"]);
+    expect(again.after("glucose")).toBe("app");
+  });
+
+  it("keeps the plan of its link", () => {
+    const { answers, open, done, aside, plan } = answered();
+    const { app: _, ...old } = answers;
+    const guide = started();
+    guide.adopt({ answers: old, open, done, aside, mapped: true });
+    expect(guide.plan).toEqual(plan);
+    expect(guide.answers.app).toEqual(["maker-app"]);
+  });
+});
+
+describe("a person without a phone", () => {
+  function without(sensor: string) {
+    const guide = answered();
+    guide.answer("insulin", ["none"]);
+    guide.answer("glucose", [sensor]);
+    guide.answer("phone", ["none"]);
+    return guide;
+  }
+
+  it("gets the answer without an app when they skip the question", () => {
+    const guide = without("dexcom-g7");
+    expect(guide.answered("app")).toBe(false);
+    guide.leaveOpen("app");
+    expect(guide.answered("app")).toBe(false);
+    expect(guide.open).toEqual(["app"]);
+    const { plan } = guide;
+    guide.answer("app", ["no-app"]);
+    expect(guide.open).toEqual([]);
+    expect(plan).toEqual(guide.plan);
+  });
+
+  it.each(["dexcom-g7", "guardian-4", "dexcom-one-plus"])(
+    "is not told that they said No app when they skipped it for %s, also later and elsewhere",
+    (sensor) => {
+      const guide = without(sensor);
+      guide.leaveOpen("app");
+      guide.reachMap();
+      finish(guide, "site");
+      const linked = started();
+      linked.adopt(readCopy(copyFragment(guide))!);
+      const skipped = [guide, started(), linked];
+      for (const now of skipped) {
+        expect(now.asksForApp).toBe(true);
+        expect(now.unreadable).toBeUndefined();
+        expect(now.picture.sends.some(({ detail }) => detail?.includes("not send"))).toBe(false);
+        expect(now.after("who")).toBeNull();
+        expect(now.plan).toEqual(guide.plan);
+        expect(now.done).toEqual(guide.done);
+      }
+
+      guide.answer("app", ["no-app"]);
+      linked.adopt(readCopy(copyFragment(guide))!);
+      guide.answer("app", ["no-app"]);
+      for (const now of [guide, started(), linked]) {
+        expect(now.asksForApp).toBe(false);
+        expect(now.unreadable).toContain("Do not expect glucose");
+      }
+    }
+  );
+
+  it("is asked when a phone comes after they skipped it", () => {
+    const guide = without("dexcom-g7");
+    guide.leaveOpen("app");
+    guide.reachMap();
+    guide.answer("phone", ["iphone"]);
+    expect(guide.after("phone")).toBe("app");
+    expect(guide.asksForApp).toBe(false);
+  });
+
+  it.each([
+    ["dexcom-g6", "only from an app on a phone"],
+    ["libre3-plus", "only from an app on a phone"],
+    ["eversense-365", "only from an app on a phone"],
+    ["guardian-4", "Nobody checked yet that Medtronic CareLink"],
+    ["simplera-sync", "Nobody checked yet that Medtronic CareLink"],
+    ["dexcom-one-plus", "Nobody checked yet that Nocturne"],
+  ])("reads what it means for %s, and that values by hand are possible", (sensor, why) => {
+    const guide = without(sensor);
+    guide.answer("app", ["no-app"]);
+    guide.reachMap();
+    expect(guide.unreadable).toContain(why);
+    expect(guide.unreadable).toContain("Do not expect glucose");
+    expect(guide.unreadable).toContain("BG check");
+    expect(guide.products).toEqual([]);
+    // Each part that has steps can come to its end.
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+    expect(guide.complete).toBe(true);
+    expect(guide.glucoseShows).toBe(false);
+  });
+
+  it("reads the reason for its sensor also beside Nightscout, which keeps the glucose", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("start", ["nightscout"]);
+    guide.answer("app", ["no-app"]);
+    guide.reachMap();
+    expect(guide.unreadable).toContain("only from an app on a phone");
+    expect(guide.unreadable).toContain("only from Nightscout");
+    expect(guide.unreadable).not.toContain("Do not expect glucose");
+    guide.answer("app", ["maker-app"]);
+    expect(guide.unreadable).toBeUndefined();
+  });
+
+  it("reads nothing about a missing way when Loop has one, and only the new owner is missing", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("who", ["helper"]);
+    guide.answer("start", ["nightscout"]);
+    guide.reachMap();
+    expect(guide.asksForApp).toBe(true);
+    guide.answer("app", ["no-app"]);
+    expect(guide.unreadable).toBeDefined();
+    expect(guide.picture.sends.find(({ id }) => id === "sensor")?.detail).toBeTruthy();
+    guide.answer("insulin", ["pump"]);
+    guide.answer("pump", ["omnipod-dash"]);
+    guide.answer("runner", ["loop"]);
+    expect(chapter(guide, "glucose").waitsFor).toEqual(["new-owner"]);
+    expect(guide.unreadable).toBeUndefined();
+    const { through, sends } = guide.picture;
+    expect([...through, ...sends].filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
+  });
+
+  it("is not asked about the app when each answer gives the same plan", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("insulin", ["pump"]);
+    guide.answer("pump", ["omnipod-dash"]);
+    guide.answer("runner", ["loop"]);
+    guide.reachMap();
+    expect(guide.answered("app")).toBe(false);
+    expect(guide.asksForApp).toBe(false);
+  });
+
+  it("keeps an older plan as it is, and asks", () => {
+    const old = without("dexcom-g7");
+    old.answer("app", ["maker-app"]);
+    old.reachMap();
+    const { app: _, ...answers } = old.answers;
+    const { open, name, done, aside, mapped } = old;
+    stored.set(
+      KEY,
+      JSON.stringify({ answers, open, name, done, aside, mapped, savedAt: Date.now() })
+    );
+    const guide = started();
+    const linked = started();
+    linked.adopt({ answers, open, done, aside, mapped: true });
+    for (const now of [guide, linked]) {
+      expect(now.plan).toEqual(old.plan);
+      expect(now.asksForApp).toBe(true);
+      now.answer("app", ["no-app"]);
+      expect(now.asksForApp).toBe(false);
+    }
+    expect(old.asksForApp).toBe(false);
+  });
+});
+
+it("asks again which app reads another sensor, also after a new visit", () => {
+  const guide = answered();
+  guide.answer("app", ["zukka"]);
+  guide.reachMap();
+  const part = guide.plan.chapters.find(({ id }) => id === "get-ready")!;
+  finish(guide, "get-ready");
+  expect(guide.undoneBy("glucose", ["dexcom-g7"])).toEqual([]);
+  expect(guide.undoneBy("glucose", ["libre2"]).map(({ id }) => id)).toEqual([part.id]);
+  guide.answer("glucose", ["libre2"]);
+  for (const now of [guide, started()]) {
+    expect(now.answered("app")).toBe(false);
+    expect(now.after("glucose")).toBe("app");
+  }
+});
+
+it("names each app that has alarms", () => {
+  const guide = answered();
+  guide.answer("app", ["xdrip4ios"]);
+  expect(guide.stepReader.alarms).toEqual(["sensor", "pump", { app: "xDrip4iOS" }]);
 });
 
 describe("a new place in a finished plan", () => {

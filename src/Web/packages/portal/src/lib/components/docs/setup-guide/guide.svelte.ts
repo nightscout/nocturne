@@ -4,7 +4,7 @@ import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
-import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
+import { planOf, readAnswers, selectedOptions, withAnswer, type Reading } from "./answers.js";
 import { withEarlierSteps } from "./earlier-steps.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
@@ -12,20 +12,21 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
-import { product } from "./products.js";
+import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
+import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
 import {
   connections,
   isDone,
   isExtra,
   isFinished,
   isLeft,
+  lacksGlucose,
   waiting,
   type Connection,
 } from "./progress.js";
-import { question } from "./questions.svelte.js";
+import { APP_NOT_SURE, MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
-import { noWayText } from "./text.svelte.js";
+import { noAppText, noWayText } from "./text.svelte.js";
 import {
   QUESTION_IDS,
   type Answers,
@@ -166,19 +167,53 @@ export class SetupGuide {
     const { sensor, pump, system } = this.reading.selections;
     if (!sensor || (pump !== "none" && !system)) return undefined;
     const from = pump && pump !== "none" && system ? productOfSystem(pump, system) : null;
+    const apps = [from, ...this.reading.readers.filter((id) => id !== from)];
     return [
       ...(sensor === "none" ? [] : (["sensor"] as const)),
       ...(pump === "none" ? [] : (["pump"] as const)),
-      ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
+      ...apps.flatMap((id) =>
+        id !== null && product(id).role === "app" ? [{ app: product(id).name }] : []
+      ),
     ];
   });
+  /** The person has no phone, and does not know if an app reads the sensor. */
+  private readonly skippedApp = $derived(
+    this.reading.asker.phone === NO_PHONE && this.answers.app?.includes(APP_NOT_SURE) === true
+  );
   /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
   readonly unreadable = $derived.by(() => {
     const { chapters } = this.plan;
     const [sensor] = this.selected("glucose");
-    const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
-    if (!waits || !sensor) return undefined;
-    return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
+    const { sensor: id, noApp } = this.reading.selections;
+    if (!sensor || this.skippedApp || !lacksGlucose(this.plan)) return undefined;
+    // Nightscout brings the readings of a sensor that Nocturne cannot read.
+    if (this.moves && !noApp) return undefined;
+    const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
+    if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
+    const account = SENSOR_ACCOUNT[id];
+    const from = account && {
+      name: product(account).name,
+      onPhone: PHONE_ACCOUNTS.includes(account),
+    };
+    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.moves });
+  });
+  /**
+   * The person has no phone, and did not say yet if an app reads the sensor, which changes the
+   * plan.
+   */
+  readonly asksForApp = $derived.by(() => {
+    const { asker, questions } = this.reading;
+    if (!this.mapped || asker.phone !== NO_PHONE) return false;
+    if (!questions.includes("app") || this.answered("app")) return false;
+    if (this.skippedApp && lacksGlucose(this.plan)) return true;
+    const [withApp, without] = [MAKER_APP, NO_APP].map((app) =>
+      planOf(this.read({ ...this.answers, app: [app] }), this.done)
+    );
+    const stepsOf = ({ chapters }: Plan) =>
+      chapters.map(({ id, status, waitsFor, steps }) =>
+        [id, status, ...waitsFor, ...steps.map((step) => step.id)].join()
+      );
+    return stepsOf(without).join(" ") !== stepsOf(withApp).join(" ");
   });
   /**
    * The browser prints the screen now. A page of paper can get to other people, so a step then has
@@ -192,6 +227,7 @@ export class SetupGuide {
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
     phone: this.pick("phone", ["iphone", "android", "none"]),
+    noApp: this.reading.selections.noApp,
     server: this.pick("server", INSTALL_PLACE_IDS),
     hosting: this.reading.selections.hosting,
     pump: this.selected("pump")[0]?.title,
@@ -236,8 +272,9 @@ export class SetupGuide {
     if (id === "chat" && options.some((app) => !this.answers.chat?.includes(app))) {
       this.aside = this.aside.filter((part) => !CHAT_PARTS.includes(part));
     }
-    this.answers[id] = options;
+    this.answers = withAnswer(this.answers, id, options);
     this.open = this.open.filter((other) => other !== id);
+    this.openApp();
     // The other docs pages then show the same path.
     if (id === "hosting" && options.length > 0) {
       hosting.choose(options[0] === "self-hosted" ? "self-host" : "managed");
@@ -246,6 +283,11 @@ export class SetupGuide {
   }
 
   leaveOpen(id: QuestionId): void {
+    if (id === "app") {
+      const noPhone = this.reading.asker.phone === NO_PHONE;
+      this.answer(id, [noPhone ? APP_NOT_SURE : MAKER_APP]);
+      return;
+    }
     delete this.answers[id];
     if (!this.open.includes(id)) this.open.push(id);
     this.save();
@@ -283,7 +325,7 @@ export class SetupGuide {
 
   /** The finished parts that a new answer takes out of the plan, or opens again and changes. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
-    const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
+    const next = planOf(this.read(withAnswer(this.answers, id, options)), this.done);
     // A part that only gets more steps keeps what the person did in it.
     const kept = (chapter: Chapter) =>
       next.chapters.some(
@@ -452,12 +494,32 @@ export class SetupGuide {
     );
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
+    this.keepMakerApp(saved.mapped);
+    this.openApp();
     this.name = saved.name;
     this.done = saved.done
       .flatMap(withEarlierSteps)
       .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
+  }
+
+  /** "Not sure" is an open question. An empty answer waits, so the guide asks it. */
+  private openApp(): void {
+    const { app } = this.answers;
+    if (app?.length === 0) this.open = this.open.filter((id) => id !== "app");
+    if (this.skippedApp && !this.open.includes("app")) this.open.push("app");
+  }
+
+  /**
+   * An older guide made a plan for the app of the sensor, and did not ask which app it is. Without
+   * a phone, that plan can wait for readings that never come, so there the question is open.
+   */
+  private keepMakerApp(mapped: boolean): void {
+    if (!mapped || this.answers.app) return;
+    if (!readAnswers(this.answers).questions.includes("app")) return;
+    this.answers.app = this.reading.asker.phone === NO_PHONE ? [] : [MAKER_APP];
+    this.open = this.open.filter((id) => id !== "app");
   }
 
   /** An older guide installed on Linux without an answer about the server. Another one starts again. */

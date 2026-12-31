@@ -862,11 +862,7 @@ describe("the matrix with its later fields", () => {
         ? { ...pump, cloudAccounts: [{ account: "glooko", via: "Omnipod 5 Controller" }] }
         : pump
     ),
-    sensors: catalog.sensors.map((sensor) =>
-      sensor.id === "dexcom-one-plus"
-        ? { ...sensor, apps: ["dexcom-one-plus-app", "xdrip4ios", "xdrip"].map((app) => ({ app })) }
-        : sensor
-    ),
+    sensors: catalog.sensors,
     algorithms: catalog.algorithms,
     cloudAccounts: [{ id: "glooko", name: "Glooko" }],
     apps: ["nightguard", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
@@ -886,17 +882,6 @@ describe("the matrix with its later fields", () => {
     const kept = idsWith("nightguard").filter((id) => idsWith("xdrip").includes(id));
     expect(kept).toContain("nightscout/stop-nightscout");
     expect(kept.filter((id) => /check-(every-app|nobody)/.test(id))).toEqual([]);
-  });
-
-  it("offers the apps that read a sensor whose maker's account Nocturne cannot read", () => {
-    const plan = planFor({ ...SITE, sensor: "dexcom-one-plus" }, later);
-    expect(chapter(plan, "glucose")).toMatchObject({
-      status: "needs-answer",
-      asks: ["sensor-app"],
-      alternatives: ["xdrip", "xdrip4ios"],
-    });
-    const answered = planFor({ ...SITE, sensor: "dexcom-one-plus", products: ["xdrip"] }, later);
-    expect(productsOf(answered, "glucose")).toEqual(["xdrip"]);
   });
 
   it("names the account that the pump sends to", () => {

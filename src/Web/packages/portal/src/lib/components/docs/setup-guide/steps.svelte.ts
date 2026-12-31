@@ -27,6 +27,7 @@ import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
   CHAT_APPS,
+  PHONE_ACCOUNTS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
@@ -34,7 +35,7 @@ import {
   type Product,
   type StepKind,
 } from "./products.js";
-import { voice, type Asker } from "./questions.svelte.js";
+import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
@@ -46,7 +47,9 @@ import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js
 export interface StepReader {
   readonly asker: Pick<Asker, "self" | "name">;
   readonly who?: "self" | "caregiver" | "helper";
-  readonly phone?: "iphone" | "android" | "none";
+  readonly phone?: Asker["phone"];
+  /** Only a receiver or a reader shows the readings. */
+  readonly noApp?: boolean;
   readonly server?: InstallPlaceId;
   readonly hosting?: "hosted" | "self-hosted";
   readonly pump?: string;
@@ -93,8 +96,30 @@ const isUploader = (id: string): id is UploaderId =>
   PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
   id === "prelude";
 
+/** The product to select in Nocturne. A release without Zukka has the app that Zukka is a build of. */
+function inNocturne({ id, name }: Pick<Product, "id" | "name">): Pick<Product, "id" | "name"> {
+  return id === "zukka" && !RELEASE_KNOWS_GUIDE ? productOf("xdrip4ios") : { id, name };
+}
+
+/** Why the step says another name than the app of the person. */
+function notListed(product: Pick<Product, "id" | "name">): string[] {
+  const { id, name } = inNocturne(product);
+  if (id === product.id) return [];
+  return [
+    `Nocturne does not have ${product.name} in its list yet, and ${name} has the same settings.`,
+  ];
+}
+
+/**
+ * These apps send the name of the transmitter or the sensor with a reading. An older release waits
+ * for the name of the app, and never says that the data arrives.
+ */
+const waitsForever = (id: string) =>
+  !RELEASE_KNOWS_GUIDE && ["xdrip4ios", "zukka", "juggluco", "spike"].includes(id);
+
 /** The page of a connector, or the setup of an app, on the person's own Nocturne. */
-function setupAction({ id, name }: Pick<Product, "id" | "name">) {
+function setupAction(product: Pick<Product, "id" | "name">) {
+  const { id, name } = inNocturne(product);
   if (!isUploader(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
   // @wc-ignore
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors?connect=${id}` as const };
@@ -271,7 +296,8 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
     case "alarms":
       return voice(asker, "On your devices", `On ${asker.name}'s devices`, "On their devices");
     case "viewer":
-      return app ? `On the device that has ${app}` : "On the phone that shows the glucose";
+      if (app) return `On the device that has ${app}`;
+      return phone === NO_PHONE ? "On your phone" : "On the phone that shows the glucose";
     case "wearer": {
       const { name } = asker;
       if (phone === "iphone") {
@@ -301,8 +327,15 @@ interface About {
   readonly reader: StepReader;
 }
 
+/** What nobody knows about an account when no app on a phone can send to it. */
+function uncheckedWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
+  return id === "carelink" && (phone === NO_PHONE || noApp)
+    ? ["Nobody checked yet that CareLink gets new data without an app on a phone."]
+    : [];
+}
+
 /** What to have ready before the site, outside Nocturne. */
-function prepare(need: NeedId | undefined, { product, reader }: About): StepText {
+function prepare(need: NeedId | undefined, { step, product, reader }: About): StepText {
   const { name } = product;
   const nothing = {
     problem: "I do not have it now",
@@ -320,9 +353,8 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
       nothing,
     ],
   });
-  // The connectors of these three read what the app on a phone sends.
   const onPhone =
-    reader.phone === "none"
+    reader.phone === NO_PHONE && step.product && PHONE_ACCOUNTS.includes(step.product)
       ? ["A receiver or a reader is not sufficient. The app must run on a phone."]
       : [];
   switch (need) {
@@ -425,6 +457,7 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         ...account("The CareLink user name, the password and the region of the account."),
         body: [
           "You sign in on the page of CareLink later. Nocturne does not get the password. Do not enter it in this guide.",
+          ...uncheckedWithoutPhone("carelink", reader),
         ],
       };
     case "tandem-account":
@@ -591,6 +624,37 @@ const testFixes = (): Fix[] => [
   },
 ];
 
+/** Where an app has the address and the key of a site, in the words of the app. */
+function whereInApp(
+  { id, name }: Pick<Product, "id" | "name">,
+  sends: boolean,
+  site: string,
+  key: string
+): string[] {
+  switch (id) {
+    case "aaps":
+      return [
+        `Enter ${site} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`,
+      ];
+    case "loopfollow":
+      return [
+        `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${site} as URL, and the token as Access Token.`,
+      ];
+    case "xdrip4ios":
+    case "zukka":
+      return [
+        `Enter ${site} and ${key} in ${name}. Open Settings, then Sharing and Services, and then Nightscout, and turn on Enable. The address is the URL, and ${key} is the Token.`,
+        ...(sends
+          ? ["Then open Data Source in the settings, and turn on Upload to Nightscout."]
+          : []),
+      ];
+    default:
+      return [
+        `Enter ${site} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
+      ];
+  }
+}
+
 const RESTART = () => "After you save the values in Nocturne, restart the Nocturne web service.";
 const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
 
@@ -703,7 +767,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
   "connect-in-setup": ({ product, reader }) => {
-    const { id, name } = product;
+    const { id, name } = inNocturne(product);
     const isApp = isUploader(id);
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
@@ -718,7 +782,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           answer: reader.carries
             ? `${name}, below “From your plan”`
             : isApp
-              ? `${name}, below “Phone apps”`
+              ? [`${name}, below “Phone apps”`, ...notListed(product)].join(". ")
               : `${name}, below “Cloud services”`,
         },
         ...(isApp
@@ -744,7 +808,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, reader, false),
+      stops: setupStops(inNocturne(product), reader, false),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -795,20 +859,30 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [],
     stops: setupStops(undefined, reader, false),
   }),
-  "finish-first-run": ({ product: { name } }) => ({
+  "finish-first-run": ({ product: { id, name } }) => ({
     title: "Finish the setup in Nocturne",
-    body: [
-      `Go back to the page that you kept open. It waits for the first data from ${name}.`,
-      "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
-    ],
+    body: waitsForever(id)
+      ? [
+          `Go back to the page that you kept open. It continues to say “Waiting for data” when the data from ${name} arrives.`,
+          "Select “Back to data sources”, and then “Skip for now”. Then select “Continue setting up”.",
+          "Nocturne can say that no data source is connected. That is not correct, because the connection stays.",
+        ]
+      : [
+          `Go back to the page that you kept open. It waits for the first data from ${name}.`,
+          "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
+        ],
     device: "here",
     action: OPEN_SETUP(),
     sees: "The words “You are in.”, and then a list of more things to set up.",
     fixes: [
-      {
-        problem: "It still says “Waiting for data”",
-        fix: `Open ${name} on the phone. The first data can need some minutes.`,
-      },
+      ...(waitsForever(id)
+        ? []
+        : [
+            {
+              problem: "It still says “Waiting for data”",
+              fix: `Open ${name} on the phone. The first data can need some minutes.`,
+            },
+          ]),
       {
         problem: "The button opens the first question again",
         fix: "Close that tab, and look for the tab that you kept open.",
@@ -1180,6 +1254,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "create-app-token": ({ product: known }) => ({
     title: `Create a token for ${known.name}`,
     body: [
+      ...notListed(known),
       "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
       "Use one token for each app and phone. Then you can stop one and keep the others.",
     ],
@@ -1200,11 +1275,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        id === "aaps"
-          ? `Enter ${siteWords(reader)} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`
-          : untested
-            ? `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${siteWords(reader)} as URL, and the token as Access Token.`
-            : `Enter ${siteWords(reader)} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
+        ...whereInApp({ id, name }, sends, siteWords(reader), key),
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
@@ -1262,19 +1333,30 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "check-active": ({ product: { name } }) => ({
-    title: `Make sure that ${name} reaches Nocturne`,
-    body: [`Find ${name} in the list of connections. The first data can need some minutes.`],
-    device: "here",
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: `The word Active beside ${name}.`,
-    fixes: [
-      {
-        problem: `${name} is not Active`,
-        fix: `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
-      },
-    ],
-  }),
+  "check-active": ({ product, reader }) => {
+    const { name } = product;
+    const unchecked = uncheckedWithoutPhone(product.id, reader);
+    const listed = inNocturne(product).name;
+    return {
+      title: `Make sure that ${name} reaches Nocturne`,
+      body: [
+        `Find ${listed} in the list of connections. The first data can need some minutes.`,
+        ...unchecked,
+      ],
+      device: "here",
+      action: { label: "Open Connectors & apps", ...CONNECTORS },
+      sees: `The word Active beside ${listed}.`,
+      fixes: [
+        {
+          problem: `${name} is not Active`,
+          fix:
+            unchecked.length > 0
+              ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
+              : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+        },
+      ],
+    };
+  },
 
   "keep-device-alarms": ({ reader }) => ({
     title: "Keep the device alarms on",

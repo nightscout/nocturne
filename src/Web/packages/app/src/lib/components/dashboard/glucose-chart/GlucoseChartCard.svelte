@@ -43,6 +43,7 @@
     type NewestReadingPosition,
   } from "./engine/newest-reading-position.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
@@ -287,7 +288,7 @@
     effectiveShowPredictions &&
       externalPredictionData === undefined &&
       engine.predictionAvailability === "available"
-      ? (getPredictionStatus({}).current?.missingSetting ?? null)
+      ? (held(getPredictionStatus({})).current?.missingSetting ?? null)
       : null
   );
 

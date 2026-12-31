@@ -31,6 +31,7 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as tenantRemote from "#lib/api/generated/tenants.generated.remote.js";
   import { validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { ListedTenantDto, TenantDetailDto, TenantMemberDto } from "#lib/api/index.js";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
@@ -205,7 +206,7 @@
       return;
     }
 
-    const result = validateSlug({ slug: value });
+    const result = held(validateSlug({ slug: value }));
 
     // loading=true: fetch in progress; !current: result not yet populated
     if (result.loading || !result.current) {

@@ -114,11 +114,39 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
   return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
 }
 
-/** For a sensor that no connector and no app of the guide is known to read. */
+/**
+ * For a person who sees the readings only on a receiver or a reader. `account` is the one that has
+ * the readings of the sensor, and `onPhone` says that it gets them only from an app on a phone.
+ */
+export function noAppText(
+  sensor: string,
+  account: { readonly name: string; readonly onPhone: boolean } | null,
+  { hasSite, fromNightscout }: { readonly hasSite: boolean; readonly fromNightscout: boolean }
+): string {
+  const why =
+    account === null
+      ? `Nobody checked yet that Nocturne can read the ${sensor}.`
+      : account.onPhone
+        ? `Nocturne gets the readings of the ${sensor} only from an app on a phone. A receiver or a reader is not sufficient.`
+        : `Nobody checked yet that ${account.name} gets the readings of the ${sensor} without an app on a phone.`;
+  if (fromNightscout)
+    return `${why} Until there is another way, Nocturne can get glucose only from Nightscout.`;
+  return [
+    why,
+    ...(hasSite ? [] : ["You can set up a site now."]),
+    "Do not expect glucose from this sensor. You can enter single values by hand in the Treatment log, as a BG check.",
+  ].join(" ");
+}
+
+/** What to say about a plan that can need a phone, while the person has none. */
+export const phoneText = () =>
+  "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor.";
+
+/** For a sensor that no connector is known to read, when no other app sends its glucose. */
 export function noWayText(sensor: string, hasSite: boolean): string {
   return hasSite
-    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. Do not expect glucose from this sensor.`
-    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
+    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`
+    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`;
 }
 
 /** The names of the products that have no brand. */
