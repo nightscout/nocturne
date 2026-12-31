@@ -19,6 +19,7 @@
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import { hourLabel } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     /** Glucose entries for the day */
@@ -132,7 +133,9 @@
 
 {#if entries.length > 0 && xDomain && glucoseYMax !== null && layout}
   <div class="h-full w-full">
-    <ChartSummary text={`Glucose trace of ${entries.length} readings.`} />
+    <ChartSummary
+      text={`Glucose trace of ${plural(entries.length, ["# reading", "# readings"])}.`}
+    />
     <Chart
       data={glucoseData}
       x={(d) => d.time}

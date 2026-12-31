@@ -333,6 +333,39 @@ describe("ImportProgress", () => {
   });
 
   it.each([
+    [0, 1, undefined, "1 record", "1 record imported"],
+    [1, 1, undefined, "1 / 1 record", "1 record imported"],
+    [0, 1, "00:03:00", "1 record", /remaining · 1 record$/],
+    [2, 2, "00:03:00", "2 / 2 records", /remaining · 2 records$/],
+  ])(
+    "counts the records of an import: total %i, copied %i, time remaining %s",
+    async (totalDocuments, documentsMigrated, estimatedTimeRemaining, inLane, inHeader) => {
+      status = {
+        state: MigrationJobState.Running,
+        progressPercentage: 40,
+        phase: MigrationPhase.Importing,
+        currentCollection: "entries",
+        estimatedTimeRemaining,
+        collectionProgress: {
+          entries: {
+            collectionName: "entries",
+            isComplete: false,
+            totalDocuments,
+            documentsMigrated,
+            progressPercentage: 0,
+          },
+        },
+      };
+
+      await render(ImportProgress, { voice, jobId: "job-10", onComplete: () => {} });
+
+      const lane = page.getByTestId("collection-lane-entries");
+      await expect.element(lane.getByText(inLane, { exact: true })).toBeVisible();
+      await expect.element(page.getByText(inHeader)).toBeVisible();
+    }
+  );
+
+  it.each([
     ["00:03:00", "About 3m remaining"],
     ["1.02:03:04", "About 26h 3m remaining"],
     ["00:00:20.5000000", "Less than 1 minute remaining"],

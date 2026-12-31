@@ -12,7 +12,6 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { page } from "$app/state";
   import { deleteLink, getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { ReadFailed } from "#lib/components/shared/index.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -36,7 +35,6 @@
       satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
   const linksQuery = $derived(canManage && !signInRequired ? getLinks() : null);
-  retainQuery(() => linksQuery);
   const links = $derived(linksQuery?.current?.links ?? []);
   const failed = $derived(linksQuery?.current == null && !!linksQuery?.error);
 

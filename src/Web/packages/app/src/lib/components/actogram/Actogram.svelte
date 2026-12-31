@@ -24,6 +24,7 @@
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     data: T[];
@@ -133,7 +134,7 @@
   aria-label={visibleCount !== undefined ? "Actogram with keyboard navigation" : undefined}
 >
   <ChartSummary
-    text={`Actogram with one row for each of ${days.length} days. Each row covers 48 hours, so a day shows twice.`}
+    text={`Actogram with one row for each of ${plural(days.length, ["# day", "# days"])}. Each row covers 48 hours, so a day shows twice.`}
   />
   <TimeZoneLine />
   <!-- X-axis labels (top) -->

@@ -71,6 +71,17 @@ describe("steps report", () => {
     await expect.element(page.getByText("4,115")).toBeVisible();
   });
 
+  it("words one step on one day in the singular", async () => {
+    respond();
+    hoisted.current.stepDayTotals = { "2025-01-10": 1 };
+    hoisted.current.stepSummary = { totalSteps: 1, dayCount: 1, dailyAverage: 1 };
+    await render(StepsPage);
+
+    await expect.element(page.getByText("day", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("step", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByTestId("day-total")).toMatchTextContent(/1\s*step\s*$/);
+  });
+
   it("shows the day total on each row when the time zone resolved", async () => {
     respond();
     await render(StepsPage);

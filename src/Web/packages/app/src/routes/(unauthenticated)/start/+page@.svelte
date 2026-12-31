@@ -51,7 +51,6 @@
   } from "#lib/components/auth/passkey-errors.js";
   import { describeSubmitError } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { formatNumericDate } from "#lib/utils/formatting.js";
   import { createSlugAvailability } from "#lib/components/tenants/slug-availability.svelte.js";
 
@@ -59,7 +58,6 @@
   const token = $derived(page.url.searchParams.get("token") ?? "");
 
   const infoQuery = $derived(token ? getInfo(token) : undefined);
-  retainQuery(() => infoQuery);
   const info = $derived(infoQuery?.current);
   const baseDomain = $derived(info?.invite?.baseDomain ?? "");
 

@@ -9,6 +9,7 @@
   } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
   import type { BasalPillData, PillInfoItem } from "#lib/types/status-pills.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface BasalPillProps {
     data: BasalPillData | null;
@@ -95,14 +96,14 @@
       if (data.tempBasal.duration != null) {
         items.push({
           label: "Active temp basal duration",
-          value: `${data.tempBasal.duration} mins`,
+          value: plural(data.tempBasal.duration, ["# min", "# mins"]),
         });
       }
 
       if (data.tempBasal.remaining != null) {
         items.push({
           label: "Active temp basal remaining",
-          value: `${data.tempBasal.remaining} mins`,
+          value: plural(data.tempBasal.remaining, ["# min", "# mins"]),
         });
       }
 

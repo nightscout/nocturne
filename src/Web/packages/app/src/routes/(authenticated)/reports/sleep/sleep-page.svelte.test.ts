@@ -154,6 +154,19 @@ describe("sleep report page", () => {
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
   });
 
+  it("words one night and one low in the singular", async () => {
+    hoisted.trends = {
+      days: ["2026-01-10"],
+      nights: [],
+      weeks: [],
+      summary: { nightCount: 1, daysInRange: 1, meanTirPct: 90, totalHypoCount: 1 },
+    };
+    await render(SleepPage);
+
+    await expect.element(page.getByText("night", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("low", { exact: true })).toBeVisible();
+  });
+
   it("marks each actogram span with its display lane, not the stage's own text", async () => {
     const day = Date.parse("2026-01-10T00:00:00Z");
     hoisted.sleepSpans = [

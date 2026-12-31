@@ -34,7 +34,6 @@
     dismissGuestLink,
   } from "#lib/api/generated/guestLinks.generated.remote.js";
   import { type GuestLinkInfo, GuestLinkStatus } from "@nocturne/api-client";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
@@ -62,7 +61,6 @@
   const guestLinksQuery = $derived(
     canCreateGuestLinks ? getGuestLinks({ includeDismissed: true }) : null
   );
-  retainQuery(() => guestLinksQuery);
   const allLinks = $derived(guestLinksQuery?.current ?? []);
   const guestLinks = $derived(showDismissed ? allLinks : allLinks.filter((l) => !l.dismissedAt));
   const dismissedCount = $derived(allLinks.filter((l) => l.dismissedAt).length);

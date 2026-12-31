@@ -8,6 +8,7 @@
   import { scaleLinear } from "d3-scale";
   import { bgLabel, bgText } from "#lib/utils/formatting.js";
   import type { CgmPairedReading } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     pairs: CgmPairedReading[];
@@ -51,7 +52,7 @@
 
 <!-- Print fixes the box so the plot area (box less padding) is square and the identity line runs at 45°. -->
 <ChartSummary
-  text={`Scatter plot of ${pairs.length} paired readings: ${nameA} on the vertical axis against ${nameB} on the horizontal axis, with a line where they agree.`}
+  text={`Scatter plot of ${plural(pairs.length, ["# paired reading", "# paired readings"])}: ${nameA} on the vertical axis against ${nameB} on the horizontal axis, with a line where they agree.`}
 />
 <div class="h-80 w-full print:mx-auto print:h-[380px] print:w-[400px]">
   <Chart
