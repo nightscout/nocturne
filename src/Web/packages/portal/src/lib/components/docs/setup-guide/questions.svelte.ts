@@ -19,7 +19,7 @@ import User from "@lucide/svelte/icons/user";
 import Users from "@lucide/svelte/icons/users";
 import { installPlaces } from "../install/install-places.svelte.js";
 import { deviceLook, lookOf } from "./looks.js";
-import { matrix, type PumpId } from "./matrix.js";
+import { matrix, type PumpId, type SensorApp, type SensorId } from "./matrix.js";
 import {
   productOfSystem,
   systemOptions,
@@ -30,11 +30,19 @@ import {
   CHAT_APPS,
   PUMP_ACCOUNT,
   SENSOR_ACCOUNT,
+  SENSOR_APPS,
   product,
   type ProductId,
   onlyPhone,
 } from "./products.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
+
+/** An app that can read the sensor and send to Nocturne, beside the app of its maker. */
+export interface AppChoice extends Omit<SensorApp, "id"> {
+  readonly id: ProductId;
+  /** The person selected it, and the matrix does not say that it reads this sensor. */
+  readonly unlisted?: boolean;
+}
 
 /** What the wording and the options of a question depend on. */
 export interface Asker {
@@ -42,10 +50,17 @@ export interface Asker {
   readonly self: boolean;
   /** The name to print, or empty. */
   readonly name: string;
+  readonly sensor: SensorId | undefined;
+  readonly sensorMaker: string | undefined;
+  /** The name of the app that the maker of the sensor has for it, when the matrix has it. */
+  readonly makerApp: string | undefined;
   readonly pump: PumpId | undefined;
   readonly places: readonly PlaceId[];
-  /** The apps that can bring the glucose of the sensor, when the plan asks for one. */
-  readonly sensorApps: readonly ProductId[];
+  /** Which phone shows the readings. Missing without an answer. */
+  readonly phone?: "iphone" | "android" | typeof NO_PHONE;
+  readonly sensorApps: readonly AppChoice[];
+  /** The matrix says which apps read the sensor. Else the list has each app, whatever it reads. */
+  readonly knowsApps: boolean;
   /** The chat apps for alerts, the first one first. */
   readonly chats: readonly ProductId[];
   /** The site is there already. */
@@ -67,7 +82,6 @@ export function voice(
 export const QUESTION_OF: Readonly<Record<Asked, QuestionId>> = {
   hosting: "hosting",
   sensor: "glucose",
-  "sensor-app": "app",
   pump: "pump",
   system: "runner",
 };
@@ -104,10 +118,7 @@ function sensors(): Option[] {
     ...matrix.sensors.map(({ id, name, maker }) => ({
       id,
       title: name,
-      description:
-        SENSOR_ACCOUNT[id] === null
-          ? "Nobody checked yet that Nocturne can read it directly."
-          : undefined,
+      description: SENSOR_ACCOUNT[id] === null ? unchecked() : undefined,
       search: words("cgm", maker, wordsOf(SENSOR_ACCOUNT[id])),
       ...deviceLook("sensor", id),
     })),
@@ -167,10 +178,58 @@ function runner(pump: PumpId, option: SystemOption): Option {
   }
 }
 
-const app = (id: ProductId): Option => ({
+/** The answer for the app that comes with the sensor. The plan of a person without an answer has it. */
+export const MAKER_APP = "maker-app";
+/** The answer of a person who sees the readings only on a receiver or a reader. */
+export const NO_APP = "no-app";
+/**
+ * Kept for a person without a phone who did not answer. The plan is the one of "No app", and the
+ * guide does not say that the person said so.
+ */
+export const APP_NOT_SURE = "not-sure";
+/** The answer about the phone of a person who has none. */
+export const NO_PHONE = "none";
+
+const noApp = (): Option => ({
+  id: NO_APP,
+  title: "No app",
+  description: "Only a receiver or a reader shows the readings.",
+  icon: RadioReceiver,
+  search: "receiver reader",
+});
+
+/** Without a phone, "No app" is the usual answer. With one, the app on it shows the readings. */
+function sensorAppOptions(asker: Asker): Option[] {
+  const apps = [makerApp(asker), ...asker.sensorApps.map(sensorApp)];
+  if (asker.phone === NO_PHONE) return [noApp(), ...apps];
+  return asker.phone ? apps : [...apps, noApp()];
+}
+
+const unchecked = () => "Nobody checked yet that Nocturne can read it directly.";
+
+function makerApp({ sensor, sensorMaker, makerApp: name }: Asker): Option {
+  const known = name ? `The ${name} app` : sensorMaker && `The app from ${sensorMaker}`;
+  return {
+    id: MAKER_APP,
+    title: known ?? "The app that came with the sensor",
+    description:
+      sensor && SENSOR_ACCOUNT[sensor] === null
+        ? unchecked()
+        : known && "The app that comes with the sensor",
+    search: "official original",
+    ...(sensor ? deviceLook("sensor", sensor) : { icon: Droplet }),
+  };
+}
+
+const sensorApp = ({ id, note, only, unlisted }: AppChoice): Option => ({
   id,
   title: product(id).name,
   description: platformText(id),
+  facts: [
+    ...(only ?? []).map((version) => `Only for this version of the sensor: ${version}`),
+    ...(note ? [note] : []),
+    ...(unlisted ? ["Nobody checked yet that this app can read this sensor."] : []),
+  ],
   search: wordsOf(id),
   ...lookOf(id, "app"),
 });
@@ -224,10 +283,11 @@ export function answerElsewhere(
   query: string,
   asker: Asker
 ): { title: string; question: string } | undefined {
-  const askers = matrix.pumps.map((pump) => ({ ...asker, pump: pump.id, places: PLACE_IDS }));
-  const questions = QUESTION_IDS.filter((other) => other !== id && other !== "app").flatMap(
-    (other) =>
-      (other === "runner" ? askers : askers.slice(0, 1)).map((each) => question(other, each))
+  const sensorApps = SENSOR_APPS.map((app) => ({ id: app }));
+  const every = { ...asker, sensorApps, places: PLACE_IDS };
+  const askers = matrix.pumps.map((pump) => ({ ...every, pump: pump.id }));
+  const questions = QUESTION_IDS.filter((other) => other !== id).flatMap((other) =>
+    (other === "runner" ? askers : askers.slice(0, 1)).map((each) => question(other, each))
   );
   const term = query.trim().toLowerCase();
   const all = questions.flatMap(({ title, options }) =>
@@ -338,7 +398,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             search: "samsung pixel google",
           },
           {
-            id: "none",
+            id: NO_PHONE,
             title: "No phone",
             description: "A receiver or a reader shows them.",
             icon: RadioReceiver,
@@ -354,11 +414,29 @@ export function question(id: QuestionId, asker: Asker): Question {
       return {
         id,
         topic: "glucose",
-        title: "Which app shows the readings?",
-        options: asker.sensorApps.map(app),
+        title: voice(
+          asker,
+          "Which app reads your sensor?",
+          `Which app reads ${asker.name}'s sensor?`,
+          "Which app reads their sensor?"
+        ),
+        lead:
+          asker.knowsApps || asker.sensorApps.length === 0
+            ? undefined
+            : "Not every app in this list can read every sensor. Select the one that shows the readings now.",
+        options: sensorAppOptions(asker),
         help: [
-          "Look at the phone that shows the glucose. The name of the app is below its icon.",
-          "Without an answer, the plan cannot connect the sensor. You can answer later.",
+          ...(asker.phone === NO_PHONE
+            ? [
+                "If you see the glucose only on a receiver or a reader, select “No app”. Without an answer, the plan uses that.",
+                "If a phone does show the glucose, go back and select that phone.",
+                "If you use Loop, Trio or AAPS, you select it in a later question.",
+              ]
+            : [
+                "Look at the phone that shows the glucose. The name of the app is below its icon.",
+                "Most people use the app that comes with the sensor. Without an answer, the plan uses that app.",
+                "If you use Loop, Trio or AAPS, select the app of the sensor here. You select Loop, Trio or AAPS in a later question.",
+              ]),
         ],
       };
     case "insulin":

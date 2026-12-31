@@ -1,7 +1,6 @@
-import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
-import { matrix, readMatrix } from "./matrix.js";
+import { matrix } from "./matrix.js";
 import { systemOptions } from "./plan.js";
 import { PRODUCTS, onlyPhone } from "./products.js";
 import { DISPLAYS, PEOPLE, PLACE_IDS, answerElsewhere, question } from "./questions.svelte.js";
@@ -19,6 +18,7 @@ describe("the questions that apply", () => {
       "start",
       "glucose",
       "phone",
+      "app",
       "insulin",
       "places",
       "people",
@@ -29,6 +29,7 @@ describe("the questions that apply", () => {
 
   it.each<[QuestionId, Answers, Answers]>([
     ["phone", {}, { glucose: ["meter"] }],
+    ["app", {}, { glucose: ["meter"] }],
     ["pump", { insulin: ["pump"] }, { insulin: ["pen"] }],
     ["runner", { insulin: ["pump"], pump: ["omnipod-5"] }, { insulin: ["pump"] }],
     [
@@ -151,29 +152,6 @@ describe("the plan of the answers", () => {
     // Nightscout brings its readings.
     expect(alerts("nightscout").limits).toEqual([]);
   });
-
-  it("asks for the app of a sensor that no account has, on the phone of the person", () => {
-    const later = readMatrix({
-      ...catalog,
-      sensors: catalog.sensors.map((sensor) =>
-        sensor.id === "dexcom-one-plus"
-          ? { ...sensor, apps: [{ app: "xdrip" }, { app: "xdrip4ios" }] }
-          : sensor
-      ),
-    });
-    const read = (more: Answers) =>
-      readAnswers({ ...ME, glucose: ["dexcom-one-plus"], ...more }, "", later);
-    expect(reading({ glucose: ["dexcom-one-plus"] }).questions).not.toContain("app");
-    expect(read({}).questions).toContain("app");
-    expect(read({}).asker.sensorApps).toEqual(["xdrip", "xdrip4ios"]);
-    expect(read({ phone: ["android"] }).asker.sensorApps).toEqual(["xdrip"]);
-    expect(read({ app: ["xdrip"] }).selections.products).toEqual(["xdrip"]);
-    // Without an app for this phone, the question still has its answers.
-    expect(read({ phone: ["none"] }).asker.sensorApps).toEqual(["xdrip", "xdrip4ios"]);
-    // The question stays, so that a person can change its answer.
-    expect(read({ app: ["xdrip"] }).questions).toContain("app");
-    expect(reading({ app: ["xdrip"] }).selections.products).toEqual([]);
-  });
 });
 
 describe("the options", () => {
@@ -201,7 +179,7 @@ describe("the options", () => {
 
   it("have a title and an own id in every question", () => {
     const answers = { insulin: ["pump"], pump: ["omnipod-5"], places: [...PLACE_IDS] };
-    for (const id of QUESTION_IDS.filter((other) => other !== "app")) {
+    for (const id of QUESTION_IDS) {
       const { options, title, help } = question(id, reading(answers).asker);
       expect(title).not.toBe("");
       expect(help.length).toBeGreaterThan(0);
@@ -245,6 +223,7 @@ describe("a search at another question", () => {
     ["SugarPixel", "SugarPixel", "displays"],
     ["alexa", "Alexa", "displays"],
     ["Abbott", "Libre 2", "glucose"],
+    ["Zukka", "Zukka", "app"],
   ] as const)("finds %s, also when an earlier answer has to come first", (query, title, id) => {
     const answers = { insulin: ["pump"], pump: ["omnipod-5"], places: [...PLACE_IDS] };
     expect(at(query)).toEqual({ title, question: question(id, readAnswers(answers).asker).title });

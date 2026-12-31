@@ -383,6 +383,7 @@ msgstr "N"
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: ../portal/src/lib/components/SiteHeader.svelte
+#: ../portal/src/lib/components/docs/setup-guide/StepScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/routes/features/+page.svelte
@@ -1944,6 +1945,7 @@ msgstr "<0/> Completar"
 #: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
 #: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 #: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
 #: src/lib/components/auth/RecoveryCodes.svelte
 #: src/routes/(unauthenticated)/join/recovery-email/+page.svelte
@@ -3343,6 +3345,7 @@ msgstr "Dispositivos"
 msgid "Insulins"
 msgstr "Insulinas"
 
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
@@ -4423,6 +4426,7 @@ msgstr "Notificación"
 
 #: src/lib/components/connectors/AddConnectionDialog.svelte
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
+#: src/lib/components/shared/ReadFailed.svelte
 #: src/lib/components/treatments/DeletedRecords.svelte
 msgid "Loading..."
 msgstr "Cargando..."
@@ -5178,7 +5182,7 @@ msgstr "Eliminar miembro"
 
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/reports/erroneous-readings/OpenExclusions.svelte
@@ -5953,10 +5957,10 @@ msgstr "Total:"
 #~ msgid "Fat average:"
 #~ msgstr ""
 
-#: src/lib/components/auth/RetryLinkButton.svelte
 #: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
+#: src/lib/components/shared/RetryButton.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
@@ -5981,7 +5985,6 @@ msgstr "<0/> Intentar de nuevo"
 #: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
 #: src/lib/components/teams/PersonStaffPanel.svelte
-#: src/lib/components/treatments/DeletedRecords.svelte
 #: src/routes/(authenticated)/calendar/+page.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -7143,16 +7146,20 @@ msgstr "Capturas de pantalla ({0})"
 #~ msgstr "Información de diagnóstico"
 
 #: ../portal/src/lib/components/docs/install/CopyKeysFile.svelte
+#: ../portal/src/lib/components/docs/setup-guide/CopyLine.svelte
 #: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/StuckHelp.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "<0/> Copied"
 msgstr "<0/> Copiado"
 
+#: ../portal/src/lib/components/docs/setup-guide/CopyLine.svelte
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 msgid "<0/> Copy"
 msgstr "<0/> Copiar"
 
@@ -13969,48 +13976,39 @@ msgstr "<0/> Volver a conectores"
 #~ msgid "Setup Guide"
 #~ msgstr "Guía de configuración"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Connect Home Assistant to Nocturne using the HACS custom integration"
-msgstr "Conecta Home Assistant con Nocturne mediante la integración personalizada de HACS"
+#~ msgid "Connect Home Assistant to Nocturne using the HACS custom integration"
+#~ msgstr "Conecta Home Assistant con Nocturne mediante la integración personalizada de HACS"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Install HACS"
-msgstr "Instalar HACS"
+#~ msgid "Install HACS"
+#~ msgstr "Instalar HACS"
 
 #~ msgid "If you haven't already, install the Home Assistant Community Store (HACS) by following the instructions at hacs.xyz."
 #~ msgstr "Si aún no lo has hecho, instala Home Assistant Community Store (HACS) siguiendo las instrucciones de hacs.xyz."
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 msgid "Add the Nocturne repository"
 msgstr "Añadir el repositorio de Nocturne"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "In HACS, open the menu and select \"Custom repositories\". Add the Nocturne Home Assistant repository URL and select \"Integration\" as the category."
-msgstr "En HACS, abre el menú y selecciona \"Repositorios personalizados\". Añade la URL del repositorio de Nocturne para Home Assistant y selecciona \"Integración\" como categoría."
+#~ msgid "In HACS, open the menu and select \"Custom repositories\". Add the Nocturne Home Assistant repository URL and select \"Integration\" as the category."
+#~ msgstr "En HACS, abre el menú y selecciona \"Repositorios personalizados\". Añade la URL del repositorio de Nocturne para Home Assistant y selecciona \"Integración\" como categoría."
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Install the integration"
-msgstr "Instalar la integración"
+#~ msgid "Install the integration"
+#~ msgstr "Instalar la integración"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Search for \"Nocturne\" in HACS and install it. Once installed, restart Home Assistant to load the integration."
-msgstr "Busca \"Nocturne\" en HACS e instálalo. Una vez instalado, reinicia Home Assistant para cargar la integración."
+#~ msgid "Search for \"Nocturne\" in HACS and install it. Once installed, restart Home Assistant to load the integration."
+#~ msgstr "Busca \"Nocturne\" en HACS e instálalo. Una vez instalado, reinicia Home Assistant para cargar la integración."
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Add the Nocturne integration"
-msgstr "Añadir la integración de Nocturne"
+#~ msgid "Add the Nocturne integration"
+#~ msgstr "Añadir la integración de Nocturne"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Go to Settings, then Devices & Services, then Add Integration. Search for \"Nocturne\" and select it."
-msgstr "Ve a Ajustes, después a Dispositivos y servicios y luego a Añadir integración. Busca \"Nocturne\" y selecciónalo."
+#~ msgid "Go to Settings, then Devices & Services, then Add Integration. Search for \"Nocturne\" and select it."
+#~ msgstr "Ve a Ajustes, después a Dispositivos y servicios y luego a Añadir integración. Busca \"Nocturne\" y selecciónalo."
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Connect to your Nocturne instance"
-msgstr "Conectar con tu instancia de Nocturne"
+#~ msgid "Connect to your Nocturne instance"
+#~ msgstr "Conectar con tu instancia de Nocturne"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Enter your Nocturne instance URL and complete the OAuth authorization flow. Sensors will be created automatically based on your available data."
-msgstr "Introduce la URL de tu instancia de Nocturne y completa el flujo de autorización OAuth. Los sensores se crearán automáticamente según los datos disponibles."
+#~ msgid "Enter your Nocturne instance URL and complete the OAuth authorization flow. Sensors will be created automatically based on your available data."
+#~ msgstr "Introduce la URL de tu instancia de Nocturne y completa el flujo de autorización OAuth. Los sensores se crearán automáticamente según los datos disponibles."
 
 #: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Failed to set default link."
@@ -14920,6 +14918,7 @@ msgstr "Ajustes - Nocturne"
 msgid "{0}u insulin"
 msgstr "{0} U de insulina"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/channelText.svelte.ts
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -15969,6 +15968,7 @@ msgstr "Generar código de enlace"
 
 #: ../portal/src/lib/components/docs/CopyButton.svelte
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 msgid "Copied"
 msgstr "Copiado"
 
@@ -16254,11 +16254,9 @@ msgstr "Solicitudes de membresía"
 #~ msgid "Let anyone who reaches your profile ask to become a member — this works whether public access is on or off. Requests never grant access automatically; each one waits in your queue for approval."
 #~ msgstr "Permite que cualquiera que llegue a tu perfil solicite convertirse en miembro; funciona tanto si el acceso público está activado como si no. Las solicitudes nunca conceden acceso automáticamente; cada una queda en tu cola pendiente de aprobación."
 
-#. 0.0: pendingCount
-#: src/lib/components/members/MembershipRequestsCard.svelte
 #, python-brace-format
-msgid "Approved requests join with the role you choose at review. <0>{0} pending right now.</0>"
-msgstr "Las solicitudes aprobadas se incorporan con el rol que elijas al revisarlas. <0>{0} pendientes ahora mismo.</0>"
+#~ msgid "Approved requests join with the role you choose at review. <0>{0} pending right now.</0>"
+#~ msgstr "Las solicitudes aprobadas se incorporan con el rol que elijas al revisarlas. <0>{0} pendientes ahora mismo.</0>"
 
 #. 0: member.name
 #: src/lib/components/members/MemberCard.svelte
@@ -18080,6 +18078,7 @@ msgstr "Omnipod"
 
 #: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Home Assistant"
 msgstr "Home Assistant"
@@ -20164,18 +20163,18 @@ msgstr "Credencial"
 #~ msgid "Saved — type to replace"
 #~ msgstr "Guardado; escribe para sustituir"
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 msgid "Shared with your receiver"
 msgstr "Compartido con tu receptor"
 
 #~ msgid "Changing the URL above does not carry the saved secret over — enter it again."
 #~ msgstr "Cambiar la URL anterior no transfiere el secreto guardado; introdúcelo de nuevo."
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 msgid "Signing secret (optional)"
 msgstr "Secreto de firma (opcional)"
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 msgid "Set this to have Nocturne sign each request with an <0/> header your receiver can verify. Leave blank if your receiver does not check signatures.<1/>"
 msgstr "Configúralo para que Nocturne firme cada solicitud con una cabecera <0/> que tu receptor pueda verificar. Déjalo vacío si tu receptor no comprueba firmas.<1/>"
 
@@ -22007,25 +22006,25 @@ msgstr "Si algo sale mal, vuelve a ejecutarlo"
 #~ msgid "The script ends by printing your <0>instance key</0>. It is the master credential for this installation, used for administrative API access and account recovery. Save it in a password manager. Running the script again shows it again."
 #~ msgstr "El script termina mostrando tu <0>clave de instancia</0>. Es la credencial maestra de esta instalación, usada para acceso administrativo a la API y recuperación de cuentas. Guárdala en un gestor de contraseñas. Al volver a ejecutar el script, se muestra de nuevo."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "Download the SSH key the script created. It lives only in your Cloud Shell home, which Oracle deletes after six months without a Cloud Shell session. Use the Cloud Shell menu, <0>Download</0>, and enter <1/>. Nocturne keeps running without it, but it is your only way onto the server."
 msgstr "Descarga la clave SSH que creó el script. Solo existe en tu directorio de Cloud Shell, que Oracle elimina después de seis meses sin una sesión de Cloud Shell. Usa el menú de Cloud Shell, <0>Descargar</0>, e introduce <1/>. Nocturne sigue funcionando sin ella, pero es tu única forma de acceder al servidor."
 
 #~ msgid "Updates are automatic. Watchtower checks for new Nocturne images daily."
 #~ msgstr "Las actualizaciones son automáticas. Watchtower comprueba diariamente si hay nuevas imágenes de Nocturne."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "Nocturne starts again by itself when the server reboots."
 msgstr "Nocturne vuelve a iniciarse solo cuando el servidor se reinicia."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "To get a shell on the server, run the SSH command the script printed. Everything lives in <0/>."
 msgstr "Para abrir una shell en el servidor, ejecuta el comando SSH que mostró el script. Todo está en <0/>."
 
 #~ msgid "Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups, so take them by hand and delete old ones rather than attaching a scheduled policy."
 #~ msgstr "Nada hace copias de seguridad de tus datos automáticamente. En la consola de Oracle, en Almacenamiento en bloque, puedes hacer una copia de seguridad del volumen de arranque del servidor en cualquier momento. El nivel gratuito incluye cinco copias de volúmenes, así que hazlas manualmente y elimina las antiguas en lugar de adjuntar una política programada."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "To remove everything, terminate the instance in the Oracle console, then delete the reserved public IP and the <0>nocturne</0> virtual cloud network."
 msgstr "Para eliminarlo todo, termina la instancia en la consola de Oracle y después elimina la IP pública reservada y la red virtual en la nube <0>nocturne</0>."
 
@@ -22033,6 +22032,7 @@ msgstr "Para eliminarlo todo, termina la instancia en la consola de Oracle y des
 msgid "Run Nocturne on Oracle Cloud's Always Free tier. One command in the browser sets up the server, the network, HTTPS and Nocturne itself. No SSH or Docker knowledge needed."
 msgstr "Ejecuta Nocturne en el nivel Always Free de Oracle Cloud. Un comando en el navegador configura el servidor, la red, HTTPS y el propio Nocturne. Sin necesidad de conocimientos de SSH ni Docker."
 
+#: ../portal/src/lib/components/docs/install/YouNeed.svelte
 #: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/PartNeeds.svelte
 msgid "What you need"
@@ -22087,6 +22087,8 @@ msgstr "Antes de empezar: mantenerlo gratis"
 #~ msgid "Once the script reports that Nocturne is answering, open <0/> in a browser. You are taken to the setup page to name your first site and register a passkey, which is your phone's or computer's built-in unlock. Register a second device as soon as you can, because there is no password to fall back on."
 #~ msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegador. Se te llevará a la página de configuración para poner nombre a tu primer sitio y registrar una clave de acceso, que usa el desbloqueo integrado de tu teléfono u ordenador. Registra un segundo dispositivo en cuanto puedas, porque no hay contraseña alternativa."
 
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "Afterwards"
 msgstr "Después"
@@ -25023,6 +25025,7 @@ msgstr "Las mediciones de {0} en laboratorio se muestran como triángulos en el 
 #~ msgid "Enter a lab {0} result here — shown as a triangle marker on the chart above, so you can see how closely the {1} estimate tracks an actual lab draw. Lab results are not included in the {2} calculation itself. The date below is the date the blood was drawn, not the date you enter it here."
 #~ msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Glucose units"
 msgstr "Unidades de glucemia"
@@ -25135,11 +25138,11 @@ msgstr "El trabajo se aporta de forma anónima de manera predeterminada. Para at
 #~ msgid "Points your DuckDNS name at that address when you give it the token; for any other domain, it prints the two records to create by hand"
 #~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "The script ends by printing your <0>instance key</0>. It is the master credential for this installation, used for administrative API access and account recovery. Save it in a password manager. Running the script a second time prints it once more."
 msgstr "El script termina mostrando tu <0>clave de instancia</0>. Es la credencial principal de esta instalación y sirve para acceder a la API administrativa y recuperar la cuenta. Guárdala en un gestor de contraseñas. Si vuelves a ejecutar el script, se mostrará una vez más."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "To update Caddy and Postgres, run <0/> on the server."
 msgstr "Para actualizar Caddy y Postgres, ejecuta <0/> en el servidor."
 
@@ -29679,11 +29682,11 @@ msgstr "{0} no está vinculado. No se enviará nada hasta que se conecte."
 msgid "Shown in this person's Nocturne notification center."
 msgstr "Se muestra en el centro de notificaciones de Nocturne de esta persona."
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 msgid "Saved. Type to replace"
 msgstr "Guardado. Escribe para sustituirlo"
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/WebhookSecretField.svelte
 msgid "Changing the URL above does not carry the saved secret over. Enter it again."
 msgstr "Si cambias la URL anterior, el secreto guardado no se transferirá. Vuelve a introducirlo."
 
@@ -30180,9 +30183,8 @@ msgstr "¿Seguro que quieres eliminar esta definición de seguimiento? Esta acci
 msgid "This sign-in link did not work"
 msgstr "Este enlace de inicio de sesión no ha funcionado"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The authentication process was interrupted. Try signing in again."
-msgstr "El proceso de autenticación se ha interrumpido. Intenta iniciar sesión de nuevo."
+#~ msgid "The authentication process was interrupted. Try signing in again."
+#~ msgstr "El proceso de autenticación se ha interrumpido. Intenta iniciar sesión de nuevo."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Try signing in again. If the problem continues, contact your administrator."
@@ -30384,9 +30386,8 @@ msgstr "Qué opción elegir"
 msgid "Sign in to the <0>Oracle Cloud console</0> and select the terminal icon in the top-right toolbar, labeled <1>Developer tools</1>, then <2>Cloud Shell</2>. A terminal opens at the bottom of the page. It is already signed in as you, so there is nothing to install or configure."
 msgstr "Inicia sesión en la <0>consola de Oracle Cloud</0> y selecciona el icono de terminal en la esquina superior derecha, denominado <1>Herramientas para desarrolladores</1>, y después <2>Cloud Shell</2>. Se abrirá un terminal en la parte inferior de la página. Ya habrás iniciado sesión, así que no necesitas instalar ni configurar nada."
 
-#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
-msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains."
-msgstr "El segundo es un registro comodín. Permite resolver todos los subdominios de los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios."
+#~ msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains."
+#~ msgstr "El segundo es un registro comodín. Permite resolver todos los subdominios de los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios."
 
 #~ msgid "This replaces the default <0/> command in Step 3 below. Do not run both commands. Start the stack with both files. Keep both <1/> arguments on every later Compose command, including updates and shutdown: <2/>"
 #~ msgstr "Esto sustituye al comando <0/> predeterminado del paso 3 siguiente. No ejecutes ambos comandos. Inicia la pila con los dos archivos. Conserva ambos argumentos <1/> en todos los comandos posteriores de Compose, incluidas las actualizaciones y el apagado: <2/>"
@@ -30423,9 +30424,8 @@ msgstr "Uno o varios conectores han fallado. Revisa sus detalles y vuelve a inte
 msgid "This re-pulls history for all {0} connector(s) configured on this tenant <0/>. This starts a background job. You can watch per-connector progress here or leave the page while it runs."
 msgstr "Esto vuelve a descargar el historial de los {0} conectores configurados para este espacio <0/>. Se iniciará una tarea en segundo plano. Puedes consultar aquí el progreso de cada conector o salir de la página mientras se ejecuta."
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "If you do not have the Home Assistant Community Store (HACS), install it with the instructions at hacs.xyz."
-msgstr "Si no tienes instalado Home Assistant Community Store (HACS), sigue las instrucciones de hacs.xyz para instalarlo."
+#~ msgid "If you do not have the Home Assistant Community Store (HACS), install it with the instructions at hacs.xyz."
+#~ msgstr "Si no tienes instalado Home Assistant Community Store (HACS), sigue las instrucciones de hacs.xyz para instalarlo."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This server's Google client has changed since you connected. Connect Google Health again. Nocturne keeps your imported data."
@@ -35598,7 +35598,6 @@ msgid "<0/> Identity providers <1/>"
 msgstr "<0/> Proveedores de identidad <1/>"
 
 #: src/routes/(authenticated)/oauth/consent/+page.svelte
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Invalid request"
 msgstr "Solicitud no válida"
 
@@ -36054,7 +36053,6 @@ msgid "External providers"
 msgstr "Proveedores externos"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Session expired"
 msgstr "Sesión caducada"
 
@@ -36062,61 +36060,51 @@ msgstr "Sesión caducada"
 msgid "Account already linked"
 msgstr "Cuenta ya vinculada"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Authorization error"
-msgstr "Error de autorización"
+#~ msgid "Authorization error"
+#~ msgstr "Error de autorización"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Configuration error"
-msgstr "Error de configuración"
+#~ msgid "Configuration error"
+#~ msgstr "Error de configuración"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Permission error"
-msgstr "Error de permisos"
+#~ msgid "Permission error"
+#~ msgstr "Error de permisos"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Server error"
-msgstr "Error del servidor"
+#~ msgid "Server error"
+#~ msgstr "Error del servidor"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Service unavailable"
-msgstr "Servicio no disponible"
+#~ msgid "Service unavailable"
+#~ msgstr "Servicio no disponible"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Provider error"
 msgstr "Error del proveedor"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Authentication disabled"
-msgstr "Autenticación desactivada"
+#~ msgid "Authentication disabled"
+#~ msgstr "Autenticación desactivada"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Authentication error"
 msgstr "Error de autenticación"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in state did not match. Your session possibly expired. Try linking again."
-msgstr "El estado del inicio de sesión no coincidía. Es posible que tu sesión haya caducado. Intenta vincular la cuenta de nuevo."
+#~ msgid "The sign-in state did not match. Your session possibly expired. Try linking again."
+#~ msgstr "El estado del inicio de sesión no coincidía. Es posible que tu sesión haya caducado. Intenta vincular la cuenta de nuevo."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Your session expired before the link was completed. Try linking again."
-msgstr "Tu sesión caducó antes de que se completara la vinculación. Intenta vincular la cuenta de nuevo."
+#~ msgid "Your session expired before the link was completed. Try linking again."
+#~ msgstr "Tu sesión caducó antes de que se completara la vinculación. Intenta vincular la cuenta de nuevo."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "If you do not have permission to access this resource, contact your administrator."
 msgstr "Si no tienes permiso para acceder a este recurso, ponte en contacto con el administrador."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "There was a problem with the authentication request. Try again."
-msgstr "Se produjo un problema con la solicitud de autenticación. Inténtalo de nuevo."
+#~ msgid "There was a problem with the authentication request. Try again."
+#~ msgstr "Se produjo un problema con la solicitud de autenticación. Inténtalo de nuevo."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "There was an issue with the authentication provider. Try again later."
 msgstr "Se produjo un problema con el proveedor de autenticación. Inténtalo más tarde."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Authentication is not currently enabled. Contact your administrator."
-msgstr "La autenticación no está habilitada en este momento. Ponte en contacto con el administrador."
+#~ msgid "Authentication is not currently enabled. Contact your administrator."
+#~ msgstr "La autenticación no está habilitada en este momento. Ponte en contacto con el administrador."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Authentication error - Nocturne"
@@ -36505,7 +36493,7 @@ msgstr "Los servidores Ampere A1 son populares y las regiones suelen quedarse si
 msgid "Running the installer a second time is the fix for almost any failure. It looks every resource up before creating it. It also checks the server itself on every run. A run that was interrupted or stopped part-way carries on from where it got to, rather than starting over. It remembers your domain, so the command on its own is enough."
 msgstr "Volver a ejecutar el instalador soluciona casi cualquier fallo. Busca cada recurso antes de crearlo y también comprueba el propio servidor en cada ejecución. Si una ejecución se interrumpe o se detiene a medias, continúa desde donde se quedó en lugar de empezar de nuevo. Recuerda tu dominio, por lo que basta con ejecutar el comando."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups. Take them by hand and delete old ones. Do not attach a scheduled policy, because it would keep more than five and be charged."
 msgstr "No se realizan copias de seguridad de tus datos automáticamente. En la consola de Oracle, dentro de Almacenamiento de bloques, puedes hacer una copia de seguridad del volumen de arranque del servidor en cualquier momento. El nivel gratuito incluye cinco copias de seguridad de volúmenes. Hazlas manualmente y elimina las antiguas. No asocies una política programada, porque conservaría más de cinco y generaría cargos."
 
@@ -36652,9 +36640,8 @@ msgstr "Mi instancia de Nocturne"
 msgid "Reset connector cursors - Administration - Nocturne"
 msgstr "Restablecer los cursores de los conectores - Administración - Nocturne"
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
-msgid "Setup guide"
-msgstr "Guía de configuración"
+#~ msgid "Setup guide"
+#~ msgstr "Guía de configuración"
 
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Google Health is disconnected. Nocturne kept your imported data."
@@ -39990,13 +39977,12 @@ msgstr "Queda menos de 1 minuto"
 msgid "Could not look for the import."
 msgstr "No se ha podido buscar la importación."
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "The import was canceled."
 msgstr "Se ha cancelado la importación."
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import stopped because the server restarted. Start it again from Settings."
-msgstr "La importación se ha detenido porque se ha reiniciado el servidor. Vuelve a iniciarla desde Ajustes."
+#~ msgid "The import stopped because the server restarted. Start it again from Settings."
+#~ msgstr "La importación se ha detenido porque se ha reiniciado el servidor. Vuelve a iniciarla desde Ajustes."
 
 #~ msgid "The import stopped because of an error."
 #~ msgstr "La importación se ha detenido debido a un error."
@@ -40559,9 +40545,8 @@ msgstr "Puertos <0/> y <1/> abiertos desde Internet hacia el servidor. En una re
 msgid "<0/> Create two <1>A</1> records at your domain provider. Your server provider shows the public IP address of the server."
 msgstr "<0/> Crea dos registros <1>A</1> en tu proveedor de dominios. Tu proveedor de servidores muestra la dirección IP pública del servidor."
 
-#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
-msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. You can also do this step later: the installer shows the two records with the address that it found, and waits for them."
-msgstr "El segundo es un comodín. Permite resolver los subdominios de todos los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios. También puedes realizar este paso más adelante: el instalador muestra los dos registros con la dirección que ha encontrado y espera a que estén disponibles."
+#~ msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. You can also do this step later: the installer shows the two records with the address that it found, and waits for them."
+#~ msgstr "El segundo es un comodín. Permite resolver los subdominios de todos los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios. También puedes realizar este paso más adelante: el instalador muestra los dos registros con la dirección que ha encontrado y espera a que estén disponibles."
 
 #: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Connect to your server and run these two commands. They contain your domain. Nocturne will answer on <0/>. Every site you create gets a subdomain under it."
@@ -48555,6 +48540,7 @@ msgid "No role of this site fits this link and your own access, so the team cann
 msgstr "Ningún rol de este sitio cumple las condiciones del enlace y de tu propio acceso. El equipo no puede obtener acceso aquí."
 
 #: src/lib/components/members/TeamAccessTermsFields.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "What the team can see and change with this role"
 msgstr "Qué puede ver y cambiar el equipo con este rol"
 
@@ -55219,9 +55205,8 @@ msgstr "<0/> El enlace deja de funcionar cuando la persona gestora que lo creó 
 msgid "Choose a role"
 msgstr "Elige un rol"
 
-#: src/lib/components/teams/InviteDialog.svelte
-msgid "What the team can see and change with this role <0/>"
-msgstr "Qué puede ver y cambiar el equipo con este rol <0/>"
+#~ msgid "What the team can see and change with this role <0/>"
+#~ msgstr "Qué puede ver y cambiar el equipo con este rol <0/>"
 
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "We show this link one time only. Copy it now, then send it to the person."
@@ -56471,33 +56456,25 @@ msgstr "Más tiempo en el rango que buscas."
 msgid "Less time out of range."
 msgstr "Menos tiempo fuera de rango."
 
-#. 0: growth.better === WrappedDirection.Up ? "More time where you want to be." \\: "Less time out of range."
-#: src/lib/components/wrapped/slides/Growth.svelte
-msgid "Each dot is 1% of your time. {0} You did that."
-msgstr "Cada punto representa el 1 % de tu tiempo. {0} Lo conseguiste."
+#~ msgid "Each dot is 1% of your time. {0} You did that."
+#~ msgstr "Cada punto representa el 1 % de tu tiempo. {0} Lo conseguiste."
 
-#: src/lib/components/wrapped/slides/Growth.svelte
-msgid "Each dot is 0.1%."
-msgstr "Cada punto representa el 0,1 %."
+#~ msgid "Each dot is 0.1%."
+#~ msgstr "Cada punto representa el 0,1 %."
 
-#: src/lib/components/wrapped/slides/Growth.svelte
-msgid "Each dot is 1%."
-msgstr "Cada punto representa el 1 %."
+#~ msgid "Each dot is 1%."
+#~ msgstr "Cada punto representa el 1 %."
 
-#. 0: per === 10 ? "Each dot is 0.1%." \\: "Each dot is 1%."
-#: src/lib/components/wrapped/slides/Growth.svelte
-msgid "{0} Lower is better, and you got it lower. You did that."
-msgstr "{0} Cuanto más bajo, mejor. Y lo has bajado."
+#~ msgid "{0} Lower is better, and you got it lower. You did that."
+#~ msgstr "{0} Cuanto más bajo, mejor. Y lo has bajado."
 
 #. 0: growthFigureName(growth.figure, view.unit)
 #: src/lib/components/wrapped/slides/Growth.svelte
 msgid "{0} went from <0/> to <1/>."
 msgstr "{0} pasó de <0/> a <1/>."
 
-#. 0: glucoseText(70, view.unit); 1: view.unitLabel
-#: src/lib/components/wrapped/slides/Growth.svelte
-msgid "minutes, typically, from the start of a low to back above {0} {1}. Each dot is one low, placed by the minutes it took."
-msgstr "minutos habituales desde el comienzo de una bajada hasta volver a superar {0} {1}. Cada punto representa una bajada y se sitúa según los minutos que duró."
+#~ msgid "minutes, typically, from the start of a low to back above {0} {1}. Each dot is one low, placed by the minutes it took."
+#~ msgstr "minutos habituales desde el comienzo de una bajada hasta volver a superar {0} {1}. Cada punto representa una bajada y se sitúa según los minutos que duró."
 
 #: src/lib/components/wrapped/slides/Growth.svelte
 msgid "Lows happen. You came back from <0/> of them."
@@ -58494,6 +58471,7 @@ msgstr "Conseguir Nocturne"
 msgid "Wrapped"
 msgstr "Wrapped"
 
+#: ../portal/src/lib/components/docs/GuideRow.svelte
 #: src/lib/components/layout/AppSidebar.svelte
 msgid "New"
 msgstr "Nuevo"
@@ -58504,6 +58482,7 @@ msgstr "Nuevo"
 msgid "Your year in review is ready"
 msgstr "Tu resumen del año ya está listo"
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/lib/components/wrapped/entry/WrappedAnnouncement.svelte
 msgid "Not now"
 msgstr "Ahora no"
@@ -61932,6 +61911,7 @@ msgid "The connector is not configured. Enter the required settings."
 msgstr "El conector no está configurado. Introduce los ajustes necesarios."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
+#: src/lib/connectors/people-list-failure.svelte.ts
 msgid "Nocturne cannot read the saved settings. Enter them again."
 msgstr "Nocturne no puede leer los ajustes guardados. Vuelve a introducirlos."
 
@@ -62123,7 +62103,7 @@ msgstr "Introduce tu dominio en el menú de la documentación. Así esta página
 msgid "<0/> Testing"
 msgstr "<0/> Probando"
 
-#. 0: docsSite.host
+#. 0: docsSite.address
 #: ../portal/src/lib/components/docs/site/ApiCheck.svelte
 msgid "<0/> Test {0}"
 msgstr "<0/> Probar {0}"
@@ -62177,7 +62157,7 @@ msgstr "<0>El certificado TLS.</0> El proxy obtiene el certificado cuando el DNS
 msgid "<0>Ports.</0> Ports 80 and 443 must be open from the internet to the server. On a home network, forward them on your router."
 msgstr "<0>Puertos.</0> Los puertos 80 y 443 deben estar abiertos desde internet hacia el servidor. En una red doméstica, redirígelos en tu router."
 
-#. 0: docsSite.host
+#. 0: docsSite.address
 #: ../portal/src/lib/components/docs/site/ApiCheck.svelte
 msgid "Your browser cannot connect to {0}."
 msgstr "Tu navegador no puede conectarse a {0}."
@@ -62811,8 +62791,7 @@ msgstr "Ningún rol tiene <0/> ni <1/>. Nocturne se niega a arrancar si el rol d
 msgid "At startup Nocturne sets <0/> on each of its per-site tables. The rows of a new site then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start."
 msgstr "Al arrancar, Nocturne establece <0/> en cada una de sus tablas por sitio. Así las filas de un sitio nuevo llegan a las estadísticas del planificador de consultas en cuanto superan aproximadamente el 1 % de la tabla. El valor predeterminado es una décima parte de la tabla. El valor es un máximo. Nocturne conserva un valor más bajo que hayas establecido a mano en esas tablas, y sustituye un valor más alto o ausente en el siguiente arranque."
 
-#: ../portal/src/lib/components/docs/install/install-script/Needs.svelte
-#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
+#: ../portal/src/lib/components/docs/install/YouNeed.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "You need:"
 msgstr "Necesitas:"
@@ -62829,7 +62808,7 @@ msgstr "HTTPS es automático. El proxy inverso Caddy incluido obtiene y renueva 
 msgid "When a new release is available, each site owner gets a notification with the release notes. To show the time that Watchtower installs the release, set <0/> in your <1/> file to a value from the generator. Then run <2/>. This setting is optional. If you installed before this setting was added, download the new bundle first."
 msgstr "Cuando hay una versión nueva disponible, cada propietario de sitio recibe una notificación con las notas de la versión. Para mostrar la hora a la que Watchtower instala la versión, establece <0/> en tu archivo <1/> con un valor del generador. Después ejecuta <2/>. Este ajuste es opcional. Si instalaste antes de que existiera este ajuste, descarga primero el paquete nuevo."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "Read these notes after the installation:"
 msgstr "Lee estas notas después de la instalación:"
 
@@ -64560,7 +64539,6 @@ msgid "{0} The figures in this report do not use these readings. Nocturne keeps 
 msgstr "{0} Las cifras de este informe no utilizan estas lecturas. Nocturne las conserva. <0/>"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in request is not valid or has expired."
 msgstr "La solicitud de inicio de sesión no es válida o ha caducado."
 
@@ -64572,29 +64550,23 @@ msgstr "Esta cuenta del proveedor ya está vinculada a otro usuario de Nocturne.
 msgid "The sign-in was not allowed."
 msgstr "No se ha permitido el inicio de sesión."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in request is not valid."
-msgstr "La solicitud de inicio de sesión no es válida."
+#~ msgid "The sign-in request is not valid."
+#~ msgstr "La solicitud de inicio de sesión no es válida."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in request is not allowed."
-msgstr "No se permite la solicitud de inicio de sesión."
+#~ msgid "The sign-in request is not allowed."
+#~ msgstr "No se permite la solicitud de inicio de sesión."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in provider is not configured correctly."
-msgstr "El proveedor de inicio de sesión no está configurado correctamente."
+#~ msgid "The sign-in provider is not configured correctly."
+#~ msgstr "El proveedor de inicio de sesión no está configurado correctamente."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in requested a permission that is not valid."
-msgstr "El inicio de sesión ha solicitado un permiso que no es válido."
+#~ msgid "The sign-in requested a permission that is not valid."
+#~ msgstr "El inicio de sesión ha solicitado un permiso que no es válido."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The server could not finish the sign-in."
-msgstr "El servidor no ha podido completar el inicio de sesión."
+#~ msgid "The server could not finish the sign-in."
+#~ msgstr "El servidor no ha podido completar el inicio de sesión."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "The sign-in service is not available now."
-msgstr "El servicio de inicio de sesión no está disponible en este momento."
+#~ msgid "The sign-in service is not available now."
+#~ msgstr "El servicio de inicio de sesión no está disponible en este momento."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
@@ -64605,9 +64577,8 @@ msgstr "El inicio de sesión no se ha completado."
 msgid "The sign-in provider returned an error."
 msgstr "El proveedor de inicio de sesión ha devuelto un error."
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "Sign-in with a provider is turned off."
-msgstr "El inicio de sesión con un proveedor está desactivado."
+#~ msgid "Sign-in with a provider is turned off."
+#~ msgstr "El inicio de sesión con un proveedor está desactivado."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in through Nocturne Relay was stopped on the consent page."
@@ -64682,9 +64653,8 @@ msgstr "Nightscout ha respondido con un error. Comprueba que la URL corresponda 
 msgid "Nightscout refused access to this data. Check the API secret and start the import again."
 msgstr "Nightscout ha denegado el acceso a estos datos. Comprueba el secreto de API e inicia de nuevo la importación."
 
-#: src/lib/migration/migration-failure-copy.svelte.ts
-msgid "Nocturne could not reach Nightscout. Start the import again later."
-msgstr "Nocturne no ha podido acceder a Nightscout. Vuelve a iniciar la importación más tarde."
+#~ msgid "Nocturne could not reach Nightscout. Start the import again later."
+#~ msgstr "Nocturne no ha podido acceder a Nightscout. Vuelve a iniciar la importación más tarde."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout answered with an error for this data. Start the import again later."
@@ -64731,6 +64701,7 @@ msgid "The import failed. Check the source details, then start it again."
 msgstr "La importación ha fallado. Comprueba los detalles del origen y vuelve a iniciarla."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "The import stopped because the server restarted. Start it again."
 msgstr "La importación se ha detenido porque el servidor se ha reiniciado. Iníciala de nuevo."
 
@@ -64766,9 +64737,8 @@ msgstr "Se han omitido algunas colecciones."
 #~ msgid "The comparison failed."
 #~ msgstr "La comparación ha fallado."
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import failed. Check the source details, then start it again from Settings."
-msgstr "La importación ha fallado. Comprueba los detalles del origen y vuelve a iniciarla desde Configuración."
+#~ msgid "The import failed. Check the source details, then start it again from Settings."
+#~ msgstr "La importación ha fallado. Comprueba los detalles del origen y vuelve a iniciarla desde Configuración."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
@@ -64888,7 +64858,7 @@ msgstr "<0/>. Contiene <1/>, <2/> y las contraseñas de las bases de datos. La b
 #~ msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
 #~ msgstr "El script escribe <0/> en <1/>. Nocturne lo utiliza para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Guarda una copia de ese archivo en una ubicación distinta de las copias de seguridad de la base de datos. Si pierdes el valor, Nocturne no se iniciará hasta que vuelvas a establecer el valor original. Solo como último recurso, puedes eliminar las claves cifradas. Esto hará que se pierdan todas las configuraciones de las aplicaciones de autenticación, los secretos de cliente almacenados de los proveedores de inicio de sesión, la identidad de este servidor ante otros servidores y las sesiones de enlaces de invitado. El inicio de sesión mediante un proveedor con un secreto de cliente almacenado fallará hasta que vuelvas a introducir el secreto. Los pasos se encuentran en <2>«Si pierdes DATA_PROTECTION_KEY»</2>, en la guía de Docker Compose. Ejecútalos en el servidor, dentro de <3/>, y añade <4/> delante de cada comando <5/>. Una copia de seguridad del volumen de arranque contiene conjuntamente la base de datos y el archivo, por lo que debes proteger cada copia de seguridad del volumen de arranque tanto como el propio servidor."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
 msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
 msgstr "Si instalaste Nocturne antes de que se añadiera <0/>, ejecuta <1/> una sola vez en el servidor. Esto añade la clave y, a continuación, Nocturne cifra las claves almacenadas. Los datos protegidos por estas claves siguen siendo legibles."
 
@@ -66633,9 +66603,8 @@ msgstr "Introduce la dirección de correo electrónico de una cuenta de Eversens
 msgid "Patient username (optional)"
 msgstr "Nombre de usuario del paciente (opcional)"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the email address of the person whose data you want."
-msgstr "Deja este campo vacío si la cuenta sigue a una sola persona. Si sigue a más de una, introduce la dirección de correo electrónico de la persona cuyos datos quieres consultar."
+#~ msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the email address of the person whose data you want."
+#~ msgstr "Deja este campo vacío si la cuenta sigue a una sola persona. Si sigue a más de una, introduce la dirección de correo electrónico de la persona cuyos datos quieres consultar."
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "The country of the Eversense account: the United States, or any other country"
@@ -66653,9 +66622,8 @@ msgstr "Fuera de Estados Unidos (OUS)"
 msgid "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again."
 msgstr "Esta cuenta no sigue a nadie en Eversense NOW. Nocturne necesita una cuenta que siga a la persona que lleva el sensor. Esa persona puede enviar una invitación desde su aplicación Eversense. Acéptala en Eversense NOW y vuelve a sincronizar."
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want."
-msgstr "Esta cuenta sigue a más de una persona en Eversense NOW y Nocturne no sabe cuál debe utilizar. En los ajustes del conector, establece Nombre de usuario del paciente con la dirección de correo electrónico de la persona cuyos datos quieres consultar."
+#~ msgid "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want."
+#~ msgstr "Esta cuenta sigue a más de una persona en Eversense NOW y Nocturne no sabe cuál debe utilizar. En los ajustes del conector, establece Nombre de usuario del paciente con la dirección de correo electrónico de la persona cuyos datos quieres consultar."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again."
@@ -68934,9 +68902,8 @@ msgstr "Los secretos de cliente de los proveedores de inicio de sesión (OIDC) q
 msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers. The list shows which providers need their secret. Edit each of them."
 msgstr "<0>Proveedores de inicio de sesión.</0> Un administrador de la plataforma debe volver a introducir el secreto de cliente de cada proveedor de inicio de sesión (OIDC). En Nocturne, ve a Ajustes, Administración, Proveedores de identidad. La lista muestra qué proveedores necesitan su secreto. Edita cada uno de ellos."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Nobody can sign in with a provider that has a stored client secret until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
-msgstr "El script escribe <0/> en <1/>. Nocturne lo utiliza para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Guarda una copia de ese archivo en una ubicación distinta de las copias de seguridad de la base de datos. Si pierdes el valor, Nocturne no se iniciará hasta que vuelvas a configurar el valor original. Solo como último recurso, puedes eliminar las claves cifradas. Esto hará que se pierdan todas las configuraciones de aplicaciones de autenticación, los secretos de cliente almacenados de los proveedores de inicio de sesión, la identidad de este servidor ante otros servidores y las sesiones de los enlaces de invitado. Nadie podrá iniciar sesión con un proveedor que tenga un secreto de cliente almacenado hasta que se vuelva a introducir ese secreto. Los pasos se describen en <2>«Si pierdes DATA_PROTECTION_KEY»</2> en la guía de Docker Compose. Ejecútalos en el servidor en <3/> y añade <4/> delante de cada comando <5/>. Una copia de seguridad del volumen de arranque contiene conjuntamente la base de datos y el archivo, por lo que debes proteger cada copia de seguridad del volumen de arranque tanto como el propio servidor."
+#~ msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Nobody can sign in with a provider that has a stored client secret until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+#~ msgstr "El script escribe <0/> en <1/>. Nocturne lo utiliza para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Guarda una copia de ese archivo en una ubicación distinta de las copias de seguridad de la base de datos. Si pierdes el valor, Nocturne no se iniciará hasta que vuelvas a configurar el valor original. Solo como último recurso, puedes eliminar las claves cifradas. Esto hará que se pierdan todas las configuraciones de aplicaciones de autenticación, los secretos de cliente almacenados de los proveedores de inicio de sesión, la identidad de este servidor ante otros servidores y las sesiones de los enlaces de invitado. Nadie podrá iniciar sesión con un proveedor que tenga un secreto de cliente almacenado hasta que se vuelva a introducir ese secreto. Los pasos se describen en <2>«Si pierdes DATA_PROTECTION_KEY»</2> en la guía de Docker Compose. Ejecútalos en el servidor en <3/> y añade <4/> delante de cada comando <5/>. Una copia de seguridad del volumen de arranque contiene conjuntamente la base de datos y el archivo, por lo que debes proteger cada copia de seguridad del volumen de arranque tanto como el propio servidor."
 
 #: ../ui/src/lib/components/ui/breadcrumb/breadcrumb-ellipsis.svelte
 msgid "More"
@@ -70382,13 +70349,11 @@ msgstr "Introduce un número entero en {0}."
 msgid "Delete this bolus? After you close this window, you can restore it with Undo."
 msgstr "¿Eliminar este bolus? Después de cerrar esta ventana, podrás restaurarlo con Deshacer."
 
-#: src/lib/components/members/GuestLinksSection.svelte
-msgid "Could not load the guest links. Reload the page to try again."
-msgstr "No se han podido cargar los enlaces de invitados. Vuelve a cargar la página para intentarlo de nuevo."
+#~ msgid "Could not load the guest links. Reload the page to try again."
+#~ msgstr "No se han podido cargar los enlaces de invitados. Vuelve a cargar la página para intentarlo de nuevo."
 
-#: src/lib/components/members/RolesSection.svelte
-msgid "Could not load the roles. Reload the page to try again."
-msgstr "No se han podido cargar los roles. Vuelve a cargar la página para intentarlo de nuevo."
+#~ msgid "Could not load the roles. Reload the page to try again."
+#~ msgstr "No se han podido cargar los roles. Vuelve a cargar la página para intentarlo de nuevo."
 
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 msgid "We could not load the carbs absorbed per hour."
@@ -71889,9 +71854,8 @@ msgstr "Gestiona los proveedores de identidad, las integraciones, las tareas en 
 msgid "<0/> Usage report"
 msgstr "<0/> Informe de uso"
 
-#: src/routes/(authenticated)/settings/members/+page.svelte
-msgid "Could not load the members. Reload the page to try again."
-msgstr "No se han podido cargar los miembros. Vuelve a cargar la página para intentarlo de nuevo."
+#~ msgid "Could not load the members. Reload the page to try again."
+#~ msgstr "No se han podido cargar los miembros. Vuelve a cargar la página para intentarlo de nuevo."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Fallback channel does not work"
@@ -72325,9 +72289,8 @@ msgstr "El sensor mostró LOW o HIGH cerca del inicio o del final"
 msgid "CareLink gave this username. It replaces the name that you entered."
 msgstr "CareLink ha proporcionado este nombre de usuario. Sustituye al nombre que habías introducido."
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it."
-msgstr "Déjalo vacío si la cuenta solo puede ver los datos de una persona. Si puede ver los datos de varias personas, introduce el nombre completo de la persona cuyos datos quieres, tal como aparece en LibreLinkUp."
+#~ msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it."
+#~ msgstr "Déjalo vacío si la cuenta solo puede ver los datos de una persona. Si puede ver los datos de varias personas, introduce el nombre completo de la persona cuyos datos quieres, tal como aparece en LibreLinkUp."
 
 #~ msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
 #~ msgstr ""
@@ -73033,9 +72996,8 @@ msgstr "La cuenta de MyFitnessPal"
 msgid "A data export from Oura"
 msgstr "Una exportación de datos de Oura"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Home Assistant with HACS"
-msgstr "Home Assistant con HACS"
+#~ msgid "Home Assistant with HACS"
+#~ msgstr "Home Assistant con HACS"
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "An Amazon developer account, which is free"
@@ -73045,13 +73007,11 @@ msgstr "Una cuenta de desarrollador de Amazon, que es gratuita"
 msgid "A tool with a public address that accepts webhooks"
 msgstr "Una herramienta con una dirección pública que acepte webhooks"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "An account with the chat service"
-msgstr "Una cuenta en el servicio de chat"
+#~ msgid "An account with the chat service"
+#~ msgstr "Una cuenta en el servicio de chat"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider"
-msgstr "El servidor debe tener esto activado. En tu propio servidor, configúralo primero. Con un servicio gestionado, consulta a tu proveedor"
+#~ msgid "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider"
+#~ msgstr "El servidor debe tener esto activado. En tu propio servidor, configúralo primero. Con un servicio gestionado, consulta a tu proveedor"
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "This data arrives late, sometimes by hours. Alerts on it are late too."
@@ -73596,9 +73556,8 @@ msgstr "Conservar mi plan"
 msgid "Managed service providers"
 msgstr "Proveedores de servicios gestionados"
 
-#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
-msgid "Connect Loop, Trio or AAPS"
-msgstr "Conectar Loop, Trio o AAPS"
+#~ msgid "Connect Loop, Trio or AAPS"
+#~ msgstr "Conectar Loop, Trio o AAPS"
 
 #: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
 msgid "Share your data"
@@ -73608,9 +73567,8 @@ msgstr "Compartir tus datos"
 msgid "You can stop at any time. This browser keeps your place."
 msgstr "Puedes parar en cualquier momento. Este navegador guarda tu progreso."
 
-#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
-msgid "Your answers stay in this browser. The guide does not send them."
-msgstr "Tus respuestas permanecen en este navegador. La guía no las envía."
+#~ msgid "Your answers stay in this browser. The guide does not send them."
+#~ msgstr "Tus respuestas permanecen en este navegador. La guía no las envía."
 
 #: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
 msgid "Your sensor, pump and their alarms stay on. Nothing changes until you do a step."
@@ -73693,6 +73651,7 @@ msgid "Their Nocturne"
 msgstr "Su Nocturne"
 
 #: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "A provider runs it"
 msgstr "Lo gestiona un proveedor"
@@ -73842,9 +73801,8 @@ msgstr "No hay ninguna aplicación que instalar."
 msgid "Nocturne on a spare phone or tablet"
 msgstr "Nocturne en un teléfono o tableta de repuesto"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "A glucose display that you buy. Nobody checked yet that it works with Nocturne."
-msgstr "Una pantalla de glucemia que compras. Todavía nadie ha comprobado que funcione con Nocturne."
+#~ msgid "A glucose display that you buy. Nobody checked yet that it works with Nocturne."
+#~ msgstr "Una pantalla de glucemia que compras. Todavía nadie ha comprobado que funcione con Nocturne."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "An app for followers"
@@ -73988,17 +73946,15 @@ msgstr "Si el teléfono tiene una manzana en la parte trasera, es un iPhone. Los
 msgid "Without an answer, the steps say only “the phone”."
 msgstr "Sin respuesta, los pasos solo dicen «el teléfono»."
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Which app shows the readings?"
-msgstr "¿Qué aplicación muestra las lecturas?"
+#~ msgid "Which app shows the readings?"
+#~ msgstr "¿Qué aplicación muestra las lecturas?"
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "Look at the phone that shows the glucose. The name of the app is below its icon."
 msgstr "Mira el teléfono que muestra la glucemia. El nombre de la aplicación aparece debajo de su icono."
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Without an answer, the plan cannot connect the sensor. You can answer later."
-msgstr "Sin respuesta, el plan no puede conectar el sensor. Puedes responder más adelante."
+#~ msgid "Without an answer, the plan cannot connect the sensor. You can answer later."
+#~ msgstr "Sin respuesta, el plan no puede conectar el sensor. Puedes responder más adelante."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "How do you take insulin?"
@@ -74203,9 +74159,8 @@ msgstr "Si has alquilado un servidor o utilizas una Raspberry Pi, selecciona Un 
 msgid "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
 msgstr "Nocturne no puede alertarte de una glucemia baja o alta aquí. Sus alertas de glucemia necesitan las lecturas de un sensor."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that this works with Nocturne."
-msgstr "Todavía nadie ha comprobado que esto funcione con Nocturne."
+#~ msgid "Nobody checked yet that this works with Nocturne."
+#~ msgstr "Todavía nadie ha comprobado que esto funcione con Nocturne."
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Nocturne in the browser"
@@ -74297,6 +74252,7 @@ msgstr "{0} Puedes parar aquí o hacer el resto otro día."
 msgid "Keep the alarms of {0} on. Do not write passwords on this page."
 msgstr "Mantén activadas las alarmas de {0}. No escribas contraseñas en esta página."
 
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
 #: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 msgid "You left this part for later."
 msgstr "Dejaste esta parte para más adelante."
@@ -74454,9 +74410,8 @@ msgstr "¿Qué ves?"
 msgid "You need this device for the next {0} steps."
 msgstr "Necesitas este dispositivo para los próximos {0} pasos."
 
-#: ../portal/src/lib/components/docs/setup-guide/StepScreen.svelte
-msgid "What Nocturne asks, and what to answer"
-msgstr "Qué pregunta Nocturne y qué debes responder"
+#~ msgid "What Nocturne asks, and what to answer"
+#~ msgstr "Qué pregunta Nocturne y qué debes responder"
 
 #: ../portal/src/lib/components/docs/setup-guide/StepScreen.svelte
 msgid "Your answer"
@@ -74537,9 +74492,8 @@ msgstr "<0/> No contiene ningún nombre, dirección ni contraseña. Las personas
 msgid "Nothing changed yet. The number in Nightscout is as up to date as before."
 msgstr "Todavía no ha cambiado nada. El número en Nightscout está tan actualizado como antes."
 
-#: ../portal/src/lib/components/docs/setup-guide/ViewersScreen.svelte
-msgid "Invite each person to Nocturne, and make sure that they see glucose there. In a clock or an app, enter the address of your Nocturne site."
-msgstr "Invita a cada persona a Nocturne y asegúrate de que vea la glucemia allí. En un reloj o una aplicación, introduce la dirección de tu sitio Nocturne."
+#~ msgid "Invite each person to Nocturne, and make sure that they see glucose there. In a clock or an app, enter the address of your Nocturne site."
+#~ msgstr "Invita a cada persona a Nocturne y asegúrate de que vea la glucemia allí. En un reloj o una aplicación, introduce la dirección de tu sitio Nocturne."
 
 #: ../portal/src/lib/components/docs/setup-guide/ViewersScreen.svelte
 msgid "Invite them to Nocturne"
@@ -74688,16 +74642,14 @@ msgstr "{0} en el teléfono, mostrando la glucemia"
 msgid "The Google account that has the Google Health data"
 msgstr "La cuenta de Google que contiene los datos de Google Health"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "A server where you can install software. For a server at home, also access to your router"
-msgstr "Un servidor donde puedas instalar software. Para un servidor en casa, también acceso a tu router"
+#~ msgid "A server where you can install software. For a server at home, also access to your router"
+#~ msgstr "Un servidor donde puedas instalar software. Para un servidor en casa, también acceso a tu router"
 
 #~ msgid "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity"
 #~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "A domain name, or a free one from DuckDNS"
-msgstr "Un nombre de dominio o uno gratuito de DuckDNS"
+#~ msgid "A domain name, or a free one from DuckDNS"
+#~ msgstr "Un nombre de dominio o uno gratuito de DuckDNS"
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay"
@@ -74764,15 +74716,11 @@ msgstr "Está esperando al nuevo propietario, que primero configura las alertas.
 msgid "Nocturne has no way to get this data yet."
 msgstr "Nocturne todavía no dispone de un método para obtener estos datos."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. Do not expect glucose from this sensor."
-msgstr "Todavía nadie ha comprobado que Nocturne pueda leer {0} directamente. No esperes recibir glucemia de este sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. Do not expect glucose from this sensor."
+#~ msgstr "Todavía nadie ha comprobado que Nocturne pueda leer {0} directamente. No esperes recibir glucemia de este sensor."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now, but do not expect glucose from this sensor."
-msgstr "Todavía nadie ha comprobado que Nocturne pueda leer {0} directamente. Puedes configurar un sitio ahora, pero no esperes recibir glucemia de este sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now, but do not expect glucose from this sensor."
+#~ msgstr "Todavía nadie ha comprobado que Nocturne pueda leer {0} directamente. Puedes configurar un sitio ahora, pero no esperes recibir glucemia de este sensor."
 
 #. 0: title; 1: own
 #: ../portal/src/lib/components/docs/setup-guide/titles.svelte.ts
@@ -74784,7 +74732,6 @@ msgstr "Ayuda: {0} · {1}"
 msgid "One page to print · {0}"
 msgstr "Una página para imprimir · {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -74925,6 +74872,7 @@ msgstr "En el teléfono Android de {0}"
 msgid "On their Android phone"
 msgstr "En su teléfono Android"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "On your phone"
 msgstr "En tu teléfono"
@@ -75280,6 +75228,7 @@ msgstr "Las palabras «La alerta de prueba ha llegado. Las alertas están config
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The test alert did not arrive"
 msgstr "La alerta de prueba no ha llegado"
 
@@ -75311,9 +75260,8 @@ msgstr "Lee el precio y las condiciones del proveedor antes de registrarte."
 msgid "See the providers"
 msgstr "Ver los proveedores"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The address of your own Nocturne site."
-msgstr "La dirección de tu propio sitio Nocturne."
+#~ msgid "The address of your own Nocturne site."
+#~ msgstr "La dirección de tu propio sitio Nocturne."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "I do not want to use a provider"
@@ -75333,9 +75281,8 @@ msgstr "Consigue un nombre de dominio"
 #~ msgid "The installation guide says how to point the name to your server."
 #~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Open the installation guide"
-msgstr "Abre la guía de instalación"
+#~ msgid "Open the installation guide"
+#~ msgstr "Abre la guía de instalación"
 
 #~ msgid "A domain name that you can use for your server."
 #~ msgstr ""
@@ -75402,9 +75349,8 @@ msgstr "Una clave de acceso es el método de desbloqueo de tu teléfono u ordena
 msgid "The site does not open"
 msgstr "El sitio no se abre"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Make sure that the address is correct. A new site can need some minutes."
-msgstr "Asegúrate de que la dirección sea correcta. Un sitio nuevo puede tardar unos minutos."
+#~ msgid "Make sure that the address is correct. A new site can need some minutes."
+#~ msgstr "Asegúrate de que la dirección sea correcta. Un sitio nuevo puede tardar unos minutos."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -75548,6 +75494,7 @@ msgstr "Puede tardar unos minutos. Puedes cerrar esta página y volver a mirar m
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open my Nocturne"
 msgstr "Abrir mi Nocturne"
 
@@ -75661,30 +75608,25 @@ msgstr "Falta algo en Nocturne"
 msgid "Look at the result of the import on the History tab. You can import again with a date range."
 msgstr "Consulta el resultado de la importación en la pestaña Historial. Puedes importar de nuevo seleccionando un intervalo de fechas."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Connect Home Assistant"
-msgstr "Conecta Home Assistant"
+#~ msgid "Connect Home Assistant"
+#~ msgstr "Conecta Home Assistant"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The page of Home Assistant in Nocturne has the steps."
-msgstr "La página de Home Assistant en Nocturne contiene los pasos."
+#~ msgid "The page of Home Assistant in Nocturne has the steps."
+#~ msgstr "La página de Home Assistant en Nocturne contiene los pasos."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Open Home Assistant in Nocturne"
-msgstr "Abrir Home Assistant en Nocturne"
+#~ msgid "Open Home Assistant in Nocturne"
+#~ msgstr "Abrir Home Assistant en Nocturne"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The glucose in Home Assistant."
-msgstr "La glucemia en Home Assistant."
+#~ msgid "The glucose in Home Assistant."
+#~ msgstr "La glucemia en Home Assistant."
 
 #. 0: known.name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Find {0} in Nocturne"
 msgstr "Busca {0} en Nocturne"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The page lists what Nocturne can connect. Select Add a connection."
-msgstr "La página enumera lo que Nocturne puede conectar. Selecciona Añadir una conexión."
+#~ msgid "The page lists what Nocturne can connect. Select Add a connection."
+#~ msgstr "La página enumera lo que Nocturne puede conectar. Selecciona Añadir una conexión."
 
 #. 0: known.name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -75812,33 +75754,25 @@ msgid "Google Health is not there"
 msgstr "Google Health no aparece"
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The server must have it turned on. Ask your provider, or set it up on your own server."
 msgstr "El servidor debe tenerlo activado. Consulta a tu proveedor o configúralo en tu propio servidor."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Create a token for LoopFollow"
-msgstr "Crea un token para LoopFollow"
+#~ msgid "Create a token for LoopFollow"
+#~ msgstr "Crea un token para LoopFollow"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”."
-msgstr "Selecciona Añadir una conexión y después «Una aplicación en tu teléfono u ordenador». Debajo de «Configurar manualmente», selecciona «Crear token de API»."
+#~ msgid "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”."
+#~ msgstr "Selecciona Añadir una conexión y después «Una aplicación en tu teléfono u ordenador». Debajo de «Configurar manualmente», selecciona «Crear token de API»."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Enter LoopFollow as the label, and set All permissions to Full access."
-msgstr "Introduce LoopFollow como etiqueta y establece Todos los permisos en Acceso completo."
+#~ msgid "Enter LoopFollow as the label, and set All permissions to Full access."
+#~ msgstr "Introduce LoopFollow como etiqueta y establece Todos los permisos en Acceso completo."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret."
-msgstr "LoopFollow utiliza este token una sola vez para crear uno propio. Un token con Todos los permisos puede hacerlo todo, así que utilízalo solo para LoopFollow y mantenlo en secreto."
+#~ msgid "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret."
+#~ msgstr "LoopFollow utiliza este token una sola vez para crear uno propio. Un token con Todos los permisos puede hacerlo todo, así que utilízalo solo para LoopFollow y mantenlo en secreto."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Nocturne shows a token one time, so keep the page open."
 msgstr "Nocturne muestra un token una sola vez, así que mantén abierta la página."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "A token with a button to copy it."
 msgstr "Un token con un botón para copiarlo."
@@ -75856,33 +75790,27 @@ msgstr "Selecciona «Crear token de API». Un token es una contraseña para una 
 msgid "Use one token for each app and phone. Then you can stop one and keep the others."
 msgstr "Utiliza un token para cada aplicación y teléfono. Así podrás revocar uno y conservar los demás."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The address of your site and the token, each with a button to copy it."
-msgstr "La dirección de tu sitio y el token, cada uno con un botón para copiarlo."
+#~ msgid "The address of your site and the token, each with a button to copy it."
+#~ msgstr "La dirección de tu sitio y el token, cada uno con un botón para copiarlo."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Create a token for {0} that can only read"
 msgstr "Crea un token de solo lectura para {0}"
 
-#. 0: name; 1: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Enter {0} as the label. Set All health data to No access, and then set only what {1} needs to Read."
-msgstr "Introduce {0} como etiqueta. Establece Todos los datos de salud en Sin acceso y después configura solo lo que necesita {1} en Lectura."
+#~ msgid "Enter {0} as the label. Set All health data to No access, and then set only what {1} needs to Read."
+#~ msgstr "Introduce {0} como etiqueta. Establece Todos los datos de salud en Sin acceso y después configura solo lo que necesita {1} en Lectura."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Enter your Nocturne site in {0}"
 msgstr "Introduce tu sitio Nocturne en {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
-msgstr "En AAPS, abre Config Builder, después Sincronización y selecciona NSClient V3. En sus ajustes, introduce la dirección como URL de Nightscout y la clave como token de acceso de NS."
+#~ msgid "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
+#~ msgstr "En AAPS, abre Config Builder, después Sincronización y selecciona NSClient V3. En sus ajustes, introduce la dirección como URL de Nightscout y la clave como token de acceso de NS."
 
-#. 0: name; 1: key
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "In {0}, open the Nightscout settings. Enter the address of your Nocturne site, and {1} as the API secret or the token."
-msgstr "En {0}, abre los ajustes de Nightscout. Introduce la dirección de tu sitio Nocturne y {1} como secreto de API o token."
+#~ msgid "In {0}, open the Nightscout settings. Enter the address of your Nocturne site, and {1} as the API secret or the token."
+#~ msgstr "En {0}, abre los ajustes de Nightscout. Introduce la dirección de tu sitio Nocturne y {1} como secreto de API o token."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -75964,12 +75892,12 @@ msgstr "Asegúrate de que {0} esté en ese teléfono y tenga la última versión
 msgid "Make sure that {0} reaches Nocturne"
 msgstr "Asegúrate de que {0} se comunique con Nocturne"
 
-#. 0: name
+#. 0: listed
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Find {0} in the list of connections. The first data can need some minutes."
 msgstr "Busca {0} en la lista de conexiones. Los primeros datos pueden tardar unos minutos."
 
-#. 0: name
+#. 0: listed
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The word Active beside {0}."
 msgstr "La palabra Activo junto a {0}."
@@ -76042,47 +75970,37 @@ msgstr "Abrir Alertas"
 msgid "Add {0} to the alerts"
 msgstr "Añade {0} a las alertas"
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "In the rule of the alert, add {0} as a channel."
-msgstr "En la regla de la alerta, añade {0} como canal."
+#~ msgid "In the rule of the alert, add {0} as a channel."
+#~ msgstr "En la regla de la alerta, añade {0} como canal."
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "{0} in the list of channels."
-msgstr "{0} en la lista de canales."
+#~ msgid "{0} in the list of channels."
+#~ msgstr "{0} en la lista de canales."
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "I cannot select {0}"
-msgstr "No puedo seleccionar {0}"
+#~ msgid "I cannot select {0}"
+#~ msgstr "No puedo seleccionar {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Send a test alert again"
-msgstr "Envía una alerta de prueba de nuevo"
+#~ msgid "Send a test alert again"
+#~ msgstr "Envía una alerta de prueba de nuevo"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Select “Send a test alert”, and look for it in each place that you use. Then tell Nocturne where it arrived."
-msgstr "Selecciona «Enviar una alerta de prueba» y búscala en cada lugar que utilices. Después, indica a Nocturne dónde ha llegado."
+#~ msgid "Select “Send a test alert”, and look for it in each place that you use. Then tell Nocturne where it arrived."
+#~ msgstr "Selecciona «Enviar una alerta de prueba» y búscala en cada lugar que utilices. Después, indica a Nocturne dónde ha llegado."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Link your {0} account"
 msgstr "Vincula tu cuenta de {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The page tells you what to write to the bot in the chat."
-msgstr "La página indica qué debes escribir al bot en el chat."
+#~ msgid "The page tells you what to write to the bot in the chat."
+#~ msgstr "La página indica qué debes escribir al bot en el chat."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open the chat accounts"
 msgstr "Abrir las cuentas de chat"
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Your {0} account in the list."
-msgstr "Tu cuenta de {0} en la lista."
+#~ msgid "Your {0} account in the list."
+#~ msgstr "Tu cuenta de {0} en la lista."
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The bot does not answer"
 msgstr "El bot no responde"
@@ -76489,17 +76407,15 @@ msgstr "Solo utilizas Nocturne."
 msgid "Nocturne Discord"
 msgstr "Discord de Nocturne"
 
-#: src/lib/setup-plan/PlanInList.svelte
-msgid "Still in your plan: <0/>"
-msgstr "Todavía en tu plan: <0/>"
+#~ msgid "Still in your plan: <0/>"
+#~ msgstr "Todavía en tu plan: <0/>"
 
 #: src/lib/setup-plan/PlanInList.svelte
 msgid "We could not check which sources of your plan are connected. <0>See the sources</0>"
 msgstr "No pudimos comprobar qué fuentes de tu plan están conectadas. <0>Ver las fuentes</0>"
 
-#: src/lib/setup-plan/PlanInList.svelte
-msgid "Your plan has marks in: <0/>"
-msgstr "Tu plan tiene marcas en: <0/>"
+#~ msgid "Your plan has marks in: <0/>"
+#~ msgstr "Tu plan tiene marcas en: <0/>"
 
 #: src/lib/setup-plan/PlanInList.svelte
 msgid "Do these from the guide: <0/>"
@@ -76510,20 +76426,14 @@ msgstr "Realiza estos pasos de la guía: <0/>"
 msgid "This setup has nothing more to do from your plan."
 msgstr "Esta configuración no tiene nada más que hacer de tu plan."
 
-#. 0: names
-#: src/lib/setup-plan/PlanInSteps.svelte
-msgid "In your plan: {0}, in the setup list after these steps."
-msgstr "En tu plan: {0}, en la lista de configuración después de estos pasos."
+#~ msgid "In your plan: {0}, in the setup list after these steps."
+#~ msgstr "En tu plan: {0}, en la lista de configuración después de estos pasos."
 
-#. 0: names
-#: src/lib/setup-plan/PlanInSteps.svelte
-msgid "In your plan: {0}, in this step."
-msgstr "En tu plan: {0}, en este paso."
+#~ msgid "In your plan: {0}, in this step."
+#~ msgstr "En tu plan: {0}, en este paso."
 
-#. 0: names; 1: next.step + 1
-#: src/lib/setup-plan/PlanInSteps.svelte
-msgid "In your plan: {0}, in step {1}."
-msgstr "En tu plan: {0}, en el paso {1}."
+#~ msgid "In your plan: {0}, in step {1}."
+#~ msgstr "En tu plan: {0}, en el paso {1}."
 
 #. 0: formatList(parts.guide.map(planProductName))
 #: src/lib/setup-plan/PlanInSteps.svelte
@@ -76656,11 +76566,8 @@ msgstr "Mensaje de texto"
 msgid "Stub: choose glooko"
 msgstr "Provisional: elegir Glooko"
 
-#: src/lib/components/connectors/DataSourceSelectionView.svelte
-#: src/lib/components/connectors/DataSourceSelectionView.svelte
-#: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
-msgid "In your plan"
-msgstr "En tu plan"
+#~ msgid "In your plan"
+#~ msgstr "En tu plan"
 
 #: src/routes/(unauthenticated)/start/+page@.svelte
 msgid "<0/>If you made a plan with the setup guide, open its link again from the guide when you are on your new site. A plan does not move to a new site."
@@ -76899,9 +76806,8 @@ msgstr "Este paso necesita tu dominio y la guía todavía no lo tiene."
 msgid "Loading the step…"
 msgstr "Cargando el paso…"
 
-#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
-msgid "The step did not load. Open the installation guide, or load this page again."
-msgstr "El paso no se ha cargado. Abre la guía de instalación o carga de nuevo esta página."
+#~ msgid "The step did not load. Open the installation guide, or load this page again."
+#~ msgstr "El paso no se ha cargado. Abre la guía de instalación o carga de nuevo esta página."
 
 #: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
 msgid "On a phone or a computer"
@@ -76988,13 +76894,11 @@ msgstr "Al final, muestra la clave de instancia. Guárdala en un gestor de contr
 msgid "Your site needs a name on the internet. A free name from DuckDNS is sufficient. If you own a domain, use that."
 msgstr "Tu sitio necesita un nombre en Internet. Un nombre gratuito de DuckDNS es suficiente. Si tienes un dominio propio, utilízalo."
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Your own domain name. A DuckDNS name also has the address of your server."
-msgstr "Tu propio nombre de dominio. Un nombre de DuckDNS también contiene la dirección de tu servidor."
+#~ msgid "Your own domain name. A DuckDNS name also has the address of your server."
+#~ msgstr "Tu propio nombre de dominio. Un nombre de DuckDNS también contiene la dirección de tu servidor."
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "First, make sure that you have Home Assistant OS or Home Assistant Supervised. Home Assistant Container and Home Assistant Core cannot install apps, so this way does not work there."
-msgstr "Primero, asegúrate de tener Home Assistant OS o Home Assistant Supervised. Home Assistant Container y Home Assistant Core no pueden instalar aplicaciones, así que este método no funciona en ellos."
+#~ msgid "First, make sure that you have Home Assistant OS or Home Assistant Supervised. Home Assistant Container and Home Assistant Core cannot install apps, so this way does not work there."
+#~ msgstr "Primero, asegúrate de tener Home Assistant OS o Home Assistant Supervised. Home Assistant Container y Home Assistant Core no pueden instalar aplicaciones, así que este método no funciona en ellos."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Your own domain name. With DuckDNS, you also have the token."
@@ -77014,7 +76918,6 @@ msgstr "Comprueba tu servidor Proxmox"
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Make sure that your server has all of this before you start."
 msgstr "Asegúrate de que tu servidor tenga todo esto antes de empezar."
 
@@ -77026,9 +76929,8 @@ msgstr "La página web de Proxmox, con una versión y memoria y espacio suficien
 msgid "Check your Portainer server"
 msgstr "Comprueba tu servidor Portainer"
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "The web page of Portainer. Your domain points to the server, and the two ports are open."
-msgstr "La página web de Portainer. Tu dominio apunta al servidor y los dos puertos están abiertos."
+#~ msgid "The web page of Portainer. Your domain points to the server, and the two ports are open."
+#~ msgstr "La página web de Portainer. Tu dominio apunta al servidor y los dos puertos están abiertos."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Check your Home Assistant"
@@ -77076,9 +76978,8 @@ msgstr "La palabra «Done» del instalador."
 msgid "The installer waits for these records, and then it continues."
 msgstr "El instalador espera estos registros y después continúa."
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "On a later day, read “Afterwards” in the installation guide. It says how to keep the key for your server."
-msgstr "Otro día, lee «Después» en la guía de instalación. Indica cómo conservar la clave de tu servidor."
+#~ msgid "On a later day, read “Afterwards” in the installation guide. It says how to keep the key for your server."
+#~ msgstr "Otro día, lee «Después» en la guía de instalación. Indica cómo conservar la clave de tu servidor."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Run the installer again"
@@ -77236,9 +77137,8 @@ msgstr "Guarda las claves"
 msgid "Download the file, save a copy in a safe location, and then select the box below it."
 msgstr "Descarga el archivo, guarda una copia en un lugar seguro y después marca la casilla de debajo."
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "The installation guide makes other keys. Use only the keys of this page."
-msgstr "La guía de instalación genera otras claves. Utiliza solo las claves de esta página."
+#~ msgid "The installation guide makes other keys. Use only the keys of this page."
+#~ msgstr "La guía de instalación genera otras claves. Utiliza solo las claves de esta página."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "The file on your computer, and a check mark in the box “I saved a copy of this file”."
@@ -77369,14 +77269,11 @@ msgstr "El instalador muestra la dirección del servidor al principio y después
 msgid "Two DNS records from the installer, with the address of your new server."
 msgstr "Dos registros DNS del instalador, con la dirección de tu nuevo servidor."
 
-#. 0: same; 1: range.from; 2: range.until
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Optional: {0} Start at “{1}”, and stop before “{2}”."
-msgstr "Opcional: {0} Empieza en «{1}» y detente antes de «{2}»."
+#~ msgid "Optional: {0} Start at “{1}”, and stop before “{2}”."
+#~ msgstr "Opcional: {0} Empieza en «{1}» y detente antes de «{2}»."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity"
-msgstr "Una tarjeta de pago para el servidor gratuito de Oracle Cloud. Oracle utiliza la tarjeta para verificar tu identidad"
+#~ msgid "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity"
+#~ msgstr "Una tarjeta de pago para el servidor gratuito de Oracle Cloud. Oracle utiliza la tarjeta para verificar tu identidad"
 
 #. 0: own
 #: ../portal/src/lib/components/docs/setup-guide/titles.svelte.ts
@@ -77468,9 +77365,8 @@ msgstr "Guárdalos en un gestor de contraseñas. Solo los verás una vez."
 msgid "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
 msgstr "Tu nuevo sitio, con la pregunta «¿Utilizar el plan de tu enlace?» o «¿Para quién es Nocturne?»"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
-msgstr "Asegúrate de que la dirección sea correcta, de que el dominio apunte a tu servidor y de que los puertos 80 y 443 estén abiertos. Un sitio nuevo puede tardar unos minutos."
+#~ msgid "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
+#~ msgstr "Asegúrate de que la dirección sea correcta, de que el dominio apunte a tu servidor y de que los puertos 80 y 443 estén abiertos. Un sitio nuevo puede tardar unos minutos."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Someone else created the owner account"
@@ -77484,40 +77380,29 @@ msgstr "No introduzcas datos en ese sitio. Pide ayuda a una de las personas que 
 msgid "Add a second way to get urgent alerts"
 msgstr "Añade una segunda forma de recibir alertas urgentes"
 
-#. 0: name; 1: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Add a second channel to the rule for the urgent low, before {0}. It still works when {1} or Nocturne Relay stops."
-msgstr "Añade un segundo canal a la regla de glucemia baja urgente, antes de {0}. Sigue funcionando cuando {1} o Nocturne Relay se detienen."
+#~ msgid "Add a second channel to the rule for the urgent low, before {0}. It still works when {1} or Nocturne Relay stops."
+#~ msgstr "Añade un segundo canal a la regla de glucemia baja urgente, antes de {0}. Sigue funcionando cuando {1} o Nocturne Relay se detienen."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Select Email if it is set up on your server, or your own bot in a different chat app. In-app does not wake anyone: it shows only while Nocturne is open."
-msgstr "Selecciona Correo electrónico si está configurado en tu servidor, o tu propio bot en otra aplicación de chat. Las alertas dentro de la aplicación no despiertan a nadie: solo aparecen mientras Nocturne está abierto."
+#~ msgid "Select Email if it is set up on your server, or your own bot in a different chat app. In-app does not wake anyone: it shows only while Nocturne is open."
+#~ msgstr "Selecciona Correo electrónico si está configurado en tu servidor, o tu propio bot en otra aplicación de chat. Las alertas dentro de la aplicación no despiertan a nadie: solo aparecen mientras Nocturne está abierto."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "With Nocturne Relay, an urgent low alert must have such a channel."
-msgstr "Con Nocturne Relay, una alerta de glucemia baja urgente debe tener un canal de este tipo."
+#~ msgid "With Nocturne Relay, an urgent low alert must have such a channel."
+#~ msgstr "Con Nocturne Relay, una alerta de glucemia baja urgente debe tener un canal de este tipo."
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Email, or a chat app that is not {0}, in the rule for the urgent low."
-msgstr "Correo electrónico o una aplicación de chat distinta de {0}, en la regla de glucemia baja urgente."
+#~ msgid "Email, or a chat app that is not {0}, in the rule for the urgent low."
+#~ msgstr "Correo electrónico o una aplicación de chat distinta de {0}, en la regla de glucemia baja urgente."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "I cannot select Email"
-msgstr "No puedo seleccionar Correo electrónico"
+#~ msgid "I cannot select Email"
+#~ msgstr "No puedo seleccionar Correo electrónico"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The owner of the server must set up email first. The page “Email alerts” of the docs says how. Until then, keep the alarms on the devices on."
-msgstr "El propietario del servidor debe configurar primero el correo electrónico. La página «Alertas por correo electrónico» de la documentación indica cómo. Hasta entonces, mantén activadas las alarmas de los dispositivos."
+#~ msgid "The owner of the server must set up email first. The page “Email alerts” of the docs says how. Until then, keep the alarms on the devices on."
+#~ msgstr "El propietario del servidor debe configurar primero el correo electrónico. La página «Alertas por correo electrónico» de la documentación indica cómo. Hasta entonces, mantén activadas las alarmas de los dispositivos."
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Nocturne does not let me add {0}"
-msgstr "Nocturne no me permite añadir {0}"
+#~ msgid "Nocturne does not let me add {0}"
+#~ msgstr "Nocturne no me permite añadir {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first."
-msgstr "Una regla de glucemia baja urgente admite un canal en Nocturne Relay solo después de tener uno sin el relay. Añade primero el otro canal."
+#~ msgid "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first."
+#~ msgstr "Una regla de glucemia baja urgente admite un canal en Nocturne Relay solo después de tener uno sin el relay. Añade primero el otro canal."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "There are two ways. Select one."
@@ -77548,28 +77433,21 @@ msgstr "Cada alerta pasa por el relay. Si el relay se detiene, la alerta va a tu
 msgid "Open the integrations"
 msgstr "Abrir las integraciones"
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "{0} on the page “Alerts” of Nocturne, in the list of channels of a rule."
-msgstr "{0} en la página «Alertas» de Nocturne, en la lista de canales de una regla."
+#~ msgid "{0} on the page “Alerts” of Nocturne, in the list of channels of a rule."
+#~ msgstr "{0} en la página «Alertas» de Nocturne, en la lista de canales de una regla."
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "{0} is not in the list, or Nocturne says that it is not available"
-msgstr "{0} no está en la lista o Nocturne indica que no está disponible"
+#~ msgid "{0} is not in the list, or Nocturne says that it is not available"
+#~ msgstr "{0} no está en la lista o Nocturne indica que no está disponible"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "With your own bot, make sure that each value from its guide is in Nocturne. With Nocturne Relay, the integrations page must say “Connected”."
-msgstr "Con tu propio bot, asegúrate de que cada valor de su guía esté en Nocturne. Con Nocturne Relay, la página de integraciones debe indicar «Conectado»."
+#~ msgid "With your own bot, make sure that each value from its guide is in Nocturne. With Nocturne Relay, the integrations page must say “Connected”."
+#~ msgstr "Con tu propio bot, asegúrate de que cada valor de su guía esté en Nocturne. Con Nocturne Relay, la página de integraciones debe indicar «Conectado»."
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Select \"Send somewhere else\" to see where this server can send alerts."
 msgstr "Selecciona «Enviar a otro destino» para ver dónde puede enviar alertas este servidor."
 
-#. 0: formatList(plannedPlaces)
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "In your plan: {0}. The plan adds no place. <0/>"
-msgstr "En tu plan: {0}. El plan no añade ningún lugar. <0/>"
+#~ msgid "In your plan: {0}. The plan adds no place. <0/>"
+#~ msgstr "En tu plan: {0}. El plan no añade ningún lugar. <0/>"
 
 #: ../portal/src/lib/components/docs/install/home-assistant/OpenPorts.svelte
 msgid "On your router, forward ports <0/> and <1/> to Home Assistant."
@@ -77647,9 +77525,8 @@ msgstr "Qué hace el servidor con el token"
 msgid "If anything goes wrong"
 msgstr "Si algo sale mal"
 
-#: ../portal/src/lib/components/docs/install/oracle-cloud/CreateAccount.svelte
-msgid "You need: <0/>"
-msgstr "Necesitas: <0/>"
+#~ msgid "You need: <0/>"
+#~ msgstr "Necesitas: <0/>"
 
 #: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Select one. This page then shows only that option, and the command in <0/> matches it."
@@ -77747,3 +77624,1681 @@ msgstr "Da estas respuestas:"
 #: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
 msgid "All the settings, and what the installer does"
 msgstr "Todos los ajustes y lo que hace el instalador"
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account follows only one person. If the account follows more than one person, select Show people and choose one, or enter the email address of the person."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, select Show people and choose the person whose data you want. You can also enter the full name of the person, as LibreLinkUp shows it."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This Glooko account uses two-factor sign-in, and Nocturne cannot sign in to such an account. Nocturne will not sign in again until you act. To connect the account, turn off two-factor sign-in in Glooko. The account is then less protected. Then save the connector settings in Nocturne."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, select Show people and choose the person whose data you want."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "Nocturne cannot show the people of this connector."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "Enter the username and password of the account. Then select Show people again."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "The service did not accept the sign-in. Check the username and the password. More failed sign-ins can lock the account."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "The account is not on the selected server. Change Server or Region, then try again."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Wait, or unlock the account on the website of the service."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "The account needs your action. Sign in on the app or website of the service and do the steps that it shows."
+msgstr ""
+
+#: src/lib/connectors/people-list-failure.svelte.ts
+msgid "Nocturne could not get the list of people from the service. Try again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Check the address, or start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped because the server restarted. Select Try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not use the answer from Nightscout. Check the address and start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped before it finished. Select Try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped before it finished. Start it again."
+msgstr ""
+
+#: src/lib/setup-plan/PlanBadge.svelte
+msgid "<0/>From your plan"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "Still to do: <0/>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "Also in: <0/>"
+msgstr ""
+
+#. 0: names
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "<0/> {0}, in the setup list after these steps."
+msgstr ""
+
+#. 0: names
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "<0/> {0}, in this step."
+msgstr ""
+
+#. 0: names; 1: next.step + 1
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "<0/> {0}, in step {1}."
+msgstr ""
+
+#: ../portal/src/lib/components/CountChoice.svelte
+msgid "Count my visits to this site"
+msgstr ""
+
+#: ../portal/src/lib/components/CountChoice.svelte
+msgid "The Nocturne project counts visits to this site: which pages people open, how far and how long they read, which links, steps and videos they use, and when they copy a command. When you answer “Was this helpful?” below a page, it counts the answer and the section of the page. It also counts the site that a person came from, their country or region, and the kind of device and browser. This shows us what to repair."
+msgstr ""
+
+#: ../portal/src/lib/components/CountChoice.svelte
+msgid "In the setup guide, it counts which parts people start and finish, when a person first sees glucose in Nocturne, about how long that takes, and where a step does not work. Each of these counts has the way that you set up Nocturne: new or from Nightscout, and with a provider or on your own server. For a step that does not work, it also has the name of one product, for example Dexcom."
+msgstr ""
+
+#: ../portal/src/lib/components/CountChoice.svelte
+msgid "The count never has a name, an address that you enter, a password, the text that you copy, a link to your plan or the list of your answers. This site uses no cookies for it."
+msgstr ""
+
+#: ../portal/src/lib/components/CountChoice.svelte
+msgid "When you turn it off, counting stops at once."
+msgstr ""
+
+#: ../portal/src/lib/components/SiteFooter.svelte
+#: ../portal/src/lib/components/docs/setup-guide/CountNote.svelte
+#: ../portal/src/routes/privacy/+page.svelte
+msgid "What this site counts"
+msgstr ""
+
+#: ../portal/src/routes/privacy/+page.svelte
+msgid "Your browser has JavaScript turned off, so this site counts nothing."
+msgstr ""
+
+#: ../portal/src/routes/privacy/+page.svelte
+msgid "This copy of the website counts nothing."
+msgstr ""
+
+#: ../portal/src/routes/privacy/+page.svelte
+msgid "This page is about this website only, and not about a Nocturne site with your data."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "Nocturne could not get the list of people."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "To see the list for these sign-in details, select Show people again."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "This account does not follow anyone."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "People that this account follows"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "This account does not follow the person in the field above."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "More than one person has the name in the field above. Choose one person from the list."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "<0/> Show people"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorPeoplePicker.svelte
+msgid "Nocturne signs in to the account and shows the people that it follows. Nocturne does not store this list."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Granular Sync"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Nocturne could not change the sync mode. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The connector is off, so Nocturne deleted nothing. Enable the connector, then confirm the change."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The sign-in to Glooko failed, so Nocturne deleted nothing. Make sure that the email and password are correct, then confirm the change."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "A sync or a delete is in progress, so Nocturne deleted nothing. Wait until it is complete, then confirm the change."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The settings changed while this question was open, so Nocturne deleted nothing. Reload the page."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The delete stopped before it was complete. Confirm the change again."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Only members who can manage this site's settings can confirm this change."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The connector is off. To confirm this change, enable the connector first."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The sync mode did not change"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Review the change"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "WARNING: A change of the sync mode stopped before it was complete. Insulin on board and carbs on board can be too low. Do not use them for treatment decisions until the change is complete."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Some Glooko records are possibly missing"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "WARNING: Until the import is complete, insulin on board and carbs on board can be too low. Do not use them for treatment decisions during that time."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The import is complete after the first full sync. If a sync fails, the next scheduled sync tries again."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Nocturne imports the Glooko records again"
+msgstr ""
+
+#. 0: modeName(status.asked); 1: modeName(status.inUse)
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Selected sync mode: {0}. Sync mode in use: {1}. Nocturne starts to use the selected mode when a person confirms the change."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "A change of the sync mode waits for you"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Review the import"
+msgstr ""
+
+#. 0: typeNames(status)
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "These types were off when the sync mode changed: {0}. Nocturne adds only their newer records until a person confirms the import of the older ones."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Some older records are from another sync mode"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Some of those days are too old to import again. To repair them, select \"Delete data\" on this page, and then select \"Allow re-import\". After that, select the start of your history in \"Fill in missing history\"."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Review the repair"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "The change above repairs them."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Two sync modes stored Glooko records for the same days. Insulin and carbs of those days can count twice."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Some records are possibly stored twice"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Delete and import again"
+msgstr ""
+
+#. 0: modeName(question.asked)
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Change the sync mode to {0}?"
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Import the Glooko records again?"
+msgstr ""
+
+#. 0: formatMediumDate(question.deletesFrom)
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Nocturne deletes the Glooko records from {0} until now. Then it imports them from Glooko again. Older records stay."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Nocturne deletes the Glooko records of all dates. Then it imports them from Glooko again."
+msgstr ""
+
+#. 0: typeNames(question)
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "This change is only for these types: {0}."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "Records that this sync mode does not import stay."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "At least # changed record"
+msgid_plural "At least # changed records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "At least # deleted record"
+msgid_plural "At least # deleted records"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "WARNING: Until the import is complete, insulin on board and carbs on board are too low. Do not use them for treatment decisions during that time."
+msgstr ""
+
+#: src/lib/components/connectors/GlookoModeNotice.svelte
+msgid "If a person changed one of these records, it goes back to the values in Glooko. If a person deleted one, it comes back."
+msgstr ""
+
+#: src/lib/components/notifications/InstanceKeyChanged.svelte
+msgid "Fallback channel"
+msgstr ""
+
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "Could not load the guest links."
+msgstr ""
+
+#: src/lib/components/members/MembershipRequestsCard.svelte
+msgid "Could not load the setting for membership requests."
+msgstr ""
+
+#. 0: pendingCount
+#: src/lib/components/members/MembershipRequestsCard.svelte
+msgid "{0} pending right now."
+msgstr ""
+
+#: src/lib/components/members/MembershipRequestsCard.svelte
+msgid "Approved requests join with the role you choose at review. <0/>"
+msgstr ""
+
+#: src/lib/components/members/RoleSummary.svelte
+msgid "This role also gives these permissions:"
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "Could not load the roles."
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "With this role, a person can see all of these items, but cannot change them:"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "Glucose, insulin, carbs, notes, and activities"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "Devices, body sites, trackers, alerts, and alert rules"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "Therapy settings, such as basal rates, carb ratios, and targets"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "The full patient record: name, picture, pronouns, sex, date of birth, type of diabetes, date of diagnosis, and time zone"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "Body weight and body fat, and the time zone history, which can show travel"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "The settings that AAPS shares with paired phones, and the pairing keys of those phones"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "The last remote command of each type that was sent to AAPS, and its answer. This can show the size of a bolus."
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "The remote commands that the phone with the pump app accepts, and their limits"
+msgstr ""
+
+#: src/lib/components/members/role-summary.svelte.ts
+msgid "If they acknowledge an alert, it stops for them only."
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "The data that this connector stored belongs to the person chosen before. Nocturne does not delete it."
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "The data that this connector stored can belong to a different person. Nocturne does not delete it."
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Save this change before you delete that data."
+msgstr ""
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "To remove that data, go to <0>Delete synced data</0>."
+msgstr ""
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "What the team can see with this role"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+msgid "Nightscout is already connected. The import starts after this step."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+msgid "Nightscout is already connected."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SetupGuideLink.svelte
+msgid "Your setup guide <0>New</0>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SetupGuideRow.svelte
+msgid "Your setup guide"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/SetupGuideRow.svelte
+msgid "Answer some questions about your sensor, pump and apps, and get a plan with each step."
+msgstr ""
+
+#. 0: growth.better === WrappedDirection.Up ? "More time where you want to be." \\: "Less time out of range."
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "{0} You did that."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Lower is better, and you got it lower. You did that."
+msgstr ""
+
+#. 0: glucoseText(70, view.unit); 1: view.unitLabel
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "minutes, typically, from the start of a low to back above {0} {1}."
+msgstr ""
+
+#: src/lib/components/wrapped/slides/Growth.svelte
+msgid "Each dot is one low, placed by the minutes it took."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "Could not load the pending requests."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "Could not load the members."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "Could not load the pending invites."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "Could not load the teams that have access."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/members/+page.svelte
+msgid "Could not load the people who are stopped."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Provider not available"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Provider setup error"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This sign-in provider is not available here."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The setup of this sign-in provider is possibly not correct."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Start again. Finish at the provider without a long wait."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Try again. If the problem continues, contact your administrator."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Use a different sign-in method, or contact your administrator."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Try again. If the problem continues, tell your administrator the error code below."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/Finish.svelte
+msgid "Nothing was copied from Nightscout. You can see why and run the import again from Settings."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/Finish.svelte
+msgid "To see your plan here again, open the link from the guide."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "The import from Nightscout is still running. It continues on the server if you close this page."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "Check the Nightscout address and API secret"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/WildcardNote.svelte
+msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Nocturne needs a domain name, because a passkey does not work at an IP address."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Enter the address that starts with https, because a passkey works only there."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
+msgid "Add another chat app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyLine.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "The browser did not copy it. Select the address and copy it yourself."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyLine.svelte
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "The address is copied."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Apps and accounts that send data"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Places to see your data"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Places to get alerts"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Below, you can read what this site counts."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Your answers stay in this browser. <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
+msgid "The step did not load. Load this page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Show the address of the site"
+msgstr ""
+
+#. 0: formatList( text.access.rows.map(({ permission, level }) => `${permission} (${level})`) )
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Permissions of the token: {0}. No other permission."
+msgstr ""
+
+#. 0: of
+#: ../portal/src/lib/components/docs/setup-guide/PartNeeds.svelte
+msgid "For {0}:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Select a phone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Select another app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Your server also needs a domain name. A free one is sufficient. The first server step has the full list."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SiteAddress.svelte
+msgid "The address of your Nocturne site"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SiteAddress.svelte
+msgid "If your own server has more than one site, put the name of your site before the domain, for example https://myfamily.example.com."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SiteAddress.svelte
+msgid "Change the address"
+msgstr ""
+
+#. 0: text.askedBy ?? "Nocturne"
+#: ../portal/src/lib/components/docs/setup-guide/StepScreen.svelte
+msgid "What {0} asks, and what to answer"
+msgstr ""
+
+#. 0: guide.stepReader.site ?? "the address of your Nocturne site"
+#: ../portal/src/lib/components/docs/setup-guide/ViewersScreen.svelte
+msgid "Invite each person to Nocturne, and make sure that they see glucose there. In a clock or an app, enter {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Also keep a copy of /opt/nocturne/.env in a location that is not this server, and not with the database backups. Without it, Nocturne does not start again from a backup. The last-resort repair deletes data, such as the setup of each authenticator app."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The domain must point to your server before you install. If you own a domain, enter it, and this step shows its records."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The two records at your domain provider, with the address of your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Your own domain name, with the address of your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that your server has all of this before you start. The next step is about the domain."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The web page of Portainer, with the two ports of the server open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "On a later day, do what “Afterwards” in this step says. It says how to keep the key for your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Use only the keys of this page."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "Does not send to Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "No app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Only a receiver or a reader shows the readings."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The {0} app"
+msgstr ""
+
+#. 0: sensorMaker
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The app from {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The app that came with the sensor"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The app that comes with the sensor"
+msgstr ""
+
+#. 0: version
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Only for this version of the sensor: {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nobody checked yet that this app can read this sensor."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A glucose display that you buy"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which app reads your sensor?"
+msgstr ""
+
+#. 0: asker.name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which app reads {0}'s sensor?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which app reads their sensor?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Not every app in this list can read every sensor. Select the one that shows the readings now."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you see the glucose only on a receiver or a reader, select “No app”. Without an answer, the plan uses that."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If a phone does show the glucose, go back and select that phone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you use Loop, Trio or AAPS, you select it in a later question."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Most people use the app that comes with the sensor. Without an answer, the plan uses that app."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you use Loop, Trio or AAPS, select the app of the sensor here. You select Loop, Trio or AAPS in a later question."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which chat apps do you want for alerts?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Do you also want alerts in a chat app?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You can add another app, or clear one that you do not want."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select one app. You can add another one later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An alert can fail 24 hours after your last message."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select an app that you use each day and that can make a sound at night. If you use none of them, select “Not now”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A chat app needs a bot. A provider runs it for you. On your own server, you set it up first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "To change the answer later, open your plan and select “Change an answer”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Where does your Nocturne run?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The alerts in a chat app need a bot, and the answer says who sets it up."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It runs on my own server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you signed up on a website and installed nothing, a provider runs it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan cannot say how the bot gets on the server."
+msgstr ""
+
+#. 0: product.name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne does not have {0} in its list yet, and {1} has the same settings."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Create the token in Nocturne"
+msgstr ""
+
+#. 0: label
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The button opens “Create API token”. The label is {0}."
+msgstr ""
+
+#. 0: label
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The button opens “Create API token”. Enter {0} as the label."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”."
+msgstr ""
+
+#. 0: label
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter {0} as the label. Set All health data to No access. The other rows of health data open after that. Until then, they are locked."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The permissions are:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then set the permissions:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "No other permission is set. Make sure that this is correct, and then select “Create token”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave all other permissions at No access. Then select “Create token”."
+msgstr ""
+
+#. 0: name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Data is missing in {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Create a new token and set that data to Read too. Enter the new token in the app, and revoke the old one."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The box “Create API token” does not open"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your Nocturne can be older than this guide. Update it, and then open the page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne can ask you to sign in again first. Select “Sign in”, and then do this step again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne says that a permission is above my own access"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Ask the owner of the site to create this token."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nobody checked yet that CareLink gets new data without an app on a phone."
+msgstr ""
+
+#. 0: site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open {0} again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them."
+msgstr ""
+
+#. 0: site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter {0} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token."
+msgstr ""
+
+#. 0: site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
+msgstr ""
+
+#. 0: site; 1: key; 2: name; 3: key
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter {0} and {1} in {2}. Open Settings, then Sharing and Services, and then Nightscout, and turn on Enable. The address is the URL, and {3} is the Token."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then open Data Source in the settings, and turn on Upload to Nightscout."
+msgstr ""
+
+#. 0: site; 1: key; 2: name; 3: key
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter {0} and {1} in the Nightscout settings of {2}. Use {3} as the API secret or the token."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "After you save the values in Nocturne, restart the Nocturne web service."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Select a chat app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your own Nocturne site, with an address that you can open."
+msgstr ""
+
+#. 0: reader.site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your site is at {0}, the domain that you selected for your server."
+msgstr ""
+
+#. 0: reader.site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your site is at {0}."
+msgstr ""
+
+#. 0: reader.site ?? "the address"
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that {0} is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
+msgstr ""
+
+#. 0: reader.site ?? "the address"
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that {0} is correct. A new site can need some minutes."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0}, below “From your plan”"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Go back to the page that you kept open. It continues to say “Waiting for data” when the data from {0} arrives."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Select “Back to data sources”, and then “Skip for now”. Then select “Continue setting up”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne can say that no data source is connected. That is not correct, because the connection stays."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Add the Nocturne repository to Home Assistant"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "To see the version, open Settings, and then About, in Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The Nocturne repository"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplaceFrom
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Version {0} or later"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This needs a GitHub account. If it is not connected, the Marketplace tells you to connect it. You can make a free account at github.com."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In Home Assistant, open Settings, and then Marketplace. The first time, it shows a warning. Read it and accept it."
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplace.add; 1: HOME_ASSISTANT.marketplace.field
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In the upper-right corner, select “{0}”. Paste the address in “{1}”, and select “Add”."
+msgstr ""
+
+#. 0: HOME_ASSISTANT.hacsUntil
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Version {0} or older"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.hacs.add
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In HACS, select the three dots in the top right corner, and then “{0}”. Paste the address, select the type “Integration”, and select “ADD”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If you do not have HACS, install it first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open hacs.xyz"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne in the list of the Marketplace or of HACS."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Settings has no Marketplace"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplaceFrom
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Only an administrator of Home Assistant sees it, so sign in as one. A version before {0} does not have it. Then use HACS, or update Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I had HACS before, and it is gone"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplaceFrom
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "HACS moved into the Marketplace when Home Assistant got version {0}, with the repositories that you added. You cannot install HACS on this version, and you do not need it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The Marketplace wants a connection to GitHub"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "It needs a GitHub account to add Nocturne and to find its updates. A free account is sufficient. The connection cannot see private repositories, and it cannot change anything."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "It says that the repository is there already"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then this step is done. Continue with the next one."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "It wants to know the type"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Select “Integration” as the type, and then select “Add” again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Install Nocturne in Home Assistant"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do this in the same place where you added the repository."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In the Marketplace"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplace.install; 1: HOME_ASSISTANT.marketplace.install
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the page of Nocturne. Select “{0}”, and then “{1}” again in the box that opens."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The setup of Nocturne then opens by itself. Keep it open, and continue here."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In HACS"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Find Nocturne and download it. Then restart Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Automations do not run until Home Assistant is on again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The setup “Connect to Nocturne”. With HACS, Home Assistant works again after the restart."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I cannot find Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Go back one step, and add the repository again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The Marketplace does not install it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Accept the warning that the Marketplace shows the first time. Before that, it installs nothing."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The setup does not open"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there says so and can do it. Automations do not run during the restart. If there is no repair, continue with the next step."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant does not come back after a restart"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A restart can need some minutes. Then load the page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Connect Home Assistant to Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant asks two questions, and then opens a page of Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If the setup of Nocturne is open, use it. If not, go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Instance URL"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The address of your Nocturne site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The page of Nocturne that opens"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Sign in, and select “Approve”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne in the list of integrations in Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I closed the setup"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne is not in the search"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there can do it. With HACS, restart Home Assistant. Then search again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant cannot connect to Nocturne"
+msgstr ""
+
+#. 0: reader.site ?? "your Nocturne site"
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open {0} in the browser. If it opens, copy the address again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A message is about an external URL"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne must know the way back to Home Assistant. Set an external URL in Home Assistant, or turn on My Home Assistant. Then try again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The unit of Nocturne could not be read"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Continue with the setup. When Home Assistant can read the unit and it is different, a message appears in its repairs, and you decide."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look at the glucose in Home Assistant"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open Nocturne in the list of integrations. “Current Glucose” has the number and its unit."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant does not replace the alarms of the devices."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The same glucose number and unit as in Nocturne, or a number that is a few minutes apart."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "All values are unavailable"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that Nocturne shows a glucose number now. Then look at Nocturne in Home Assistant. It can ask you to sign in again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I want a different unit, or the unit is not the one of my site"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "An older Nocturne can report the wrong unit. Go to Settings, then Devices & services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant says that Nocturne shows a different unit"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne and Home Assistant use different units. Home Assistant keeps its unit until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or select the unit that you have now to keep it. Check the automations first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The graph has wrong numbers after a change of the unit"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The history graph shows older points with their old numbers for up to 10 days, or longer if Home Assistant keeps more history. Do not use those points."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Home Assistant refuses a glucose value that I log"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The first setup asks only for the address, and not for the token."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "LoopFollow shows no glucose"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "An alert in the browser shows only while Nocturne is open. That is not sufficient for a caregiver, so select “Send somewhere else” and add email or a chat app."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I have no channel that works while Nocturne is closed"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Set up one of the two below on your server. When you set up the alerts, add it before {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In-app is not such a way, because it wakes nobody. It shows only while Nocturne is open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne does not warn you when In-app is the only channel beside Nocturne Relay."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The server sends email through Resend. You make an account there, and enter its key and the address of the sender in the integrations of Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If email is set up already, you do not need the guide."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the email guide"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your own bot in another chat app"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This is a bot that your server runs itself, in an app that is not {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the guide for bots"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email, or a chat app that is not {0}, below “Send somewhere else” and “Add channel”, without the word “Unavailable”."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email, or a chat app that is not {0}, with the test alert in it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email says “Unavailable”"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email is not set up on the server, or Nocturne did not restart after that. Look at the card “Resend (email)” in the integrations. Then restart the Nocturne web service."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I cannot set up email or another bot now"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave this part for later. An alert that you tested continues to work. Keep the alarms on the devices on."
+msgstr ""
+
+#. 0: isChat(id) ? `${name} DM` \\: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In Alerts, open the alert for the urgent low. Select “Add channel”, then “{0}”, and save."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then select “Send a test alert” on the same page."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do the same for each other alert that you want in {0}."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The test alert in {0}."
+msgstr ""
+
+#. 0: name
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} says “Unavailable”"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is not set up on the server. Ask your provider, or set it up on your own server."
+msgstr ""
+
+#. 0: name
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} says “Not linked”"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne does not know your {0} account yet. Link it first, and then add the channel."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne tells me to add a channel without the relay first"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "An urgent low needs that channel. Add email or your own bot in another chat app, because In-app wakes nobody. Then add Discord."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that {0} can show notifications on the phone that you use for it. If Nocturne names a channel that did not get the test, repair that channel. Then send another test."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In {0}, send /connect to the Nocturne bot. Open the link that it sends."
+msgstr ""
+
+#. 0: botName(reader).words
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If the page shows “Which Nocturne instance?”, enter {0}. Then select “Connect”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The person or the provider that runs the server can tell you the name of the bot."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your provider can tell you the name of the bot."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The bot is the one that is set up on your server."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your {0} account in the list “Linked accounts”."
+msgstr ""
+
+#. 0: name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is possibly not set up on the server. Ask your provider, or look at the guide for {1} on your own server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The link does not work, or it opens another site"
+msgstr ""
+
+#. 0: botName(reader).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The link works for 10 minutes. Send this command: /connect {0}"
+msgstr ""
+
+#. 0: botName(reader).words
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The link works for 10 minutes. Send the command again with a name after it, for example /connect myfamily. Use {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The guide says where to get each value and where to enter it in Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Also set up the alert template of the guide. Without it, an alert can fail at night."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "On the page “Alerts”, open an alert and select “Add channel”. {0} is in the list, without the word “Unavailable”."
+msgstr ""
+
+#. 0: name; 1: relay ? " With Nocturne Relay in place of your own bot, the page must say “Connected”." \\: ""
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look at {0} in the integrations. Each value from its guide must be there, and the switch must be on. Then restart the Nocturne web service.{1}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The server is ready. You link your account in a later step."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Telegram must know the address of your server. The last part of the guide registers it. Use the same secret token there and in Nocturne."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} does not accept the address of the server"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} checks the address when you save it. Save the values in Nocturne and restart it first. The server must also have an address that the internet can open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A new link shows only the blood glucose of the last 24 hours. You can change that on the same page."
+msgstr ""
+
+#. 0: reader.site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open {0} in the browser of the phone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A test alert arrived in each chat app."
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplaceFrom
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Home Assistant {0} or later, an administrator account in it, and a GitHub account. Or an older version with HACS"
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A {0} account"
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} on the server of your provider. Ask if they have it"
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} on your server. You set it up first"
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} on the server. On your own server, you set it up first. With a provider, ask if they have it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get alerts in more chat apps"
+msgstr ""
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nobody checked yet that Nocturne can read the {0}."
+msgstr ""
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne gets the readings of the {0} only from an app on a phone. A receiver or a reader is not sufficient."
+msgstr ""
+
+#. 0: account.name; 1: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
+msgstr ""
+
+#. 0: why
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} Until there is another way, Nocturne can get glucose only from Nightscout."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "You can set up a site now."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Do not expect glucose from this sensor. You can enter single values by hand in the Treatment log, as a BG check."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor."
+msgstr ""
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+msgstr ""
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Set up Home Assistant"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "You do these steps in Home Assistant, with the Nocturne integration."
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplaceFrom; 1: HOME_ASSISTANT.marketplace.add; 2: HOME_ASSISTANT.marketplace.field
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Home Assistant {0} or later: this needs a GitHub account. A free one is sufficient. As an administrator, open Settings, and then Marketplace. The first time, read the warning and accept it. In the upper-right corner, select \"{1}\". Paste this address in \"{2}\", and select \"Add\"."
+msgstr ""
+
+#. 0: HOME_ASSISTANT.hacsUntil; 1: HOME_ASSISTANT.hacs.add
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Home Assistant {0} or older: in HACS, select the three dots in the top right corner, and then \"{1}\". Paste this address, select the type \"Integration\", and select \"ADD\". If you do not have HACS, install it first with the instructions at hacs.xyz."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Copy the address of the repository"
+msgstr ""
+
+#. 0: HOME_ASSISTANT.marketplace.install; 1: HOME_ASSISTANT.marketplace.install
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "In the Marketplace, open the page of Nocturne. Select \"{0}\", and then \"{1}\" again in the box that opens. The setup of Nocturne opens by itself. If a restart is necessary, a repair in Settings, System, Repairs says so."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "In HACS, find Nocturne and download it. Then restart Home Assistant."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Install Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Copy the address of this site"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Connect it to this site"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "If the setup of Nocturne is not open, go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it. Enter this address as \"Instance URL\". For \"Glucose units\", select \"Same as Nocturne\". Then sign in to Nocturne, and select \"Approve\"."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "Look at the glucose"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
+msgid "\"Current Glucose\" shows the same number and unit as Nocturne. \"Active Basal Rate\" and \"Pump Reservoir\" can be unavailable, also when the other values work."
+msgstr ""
+
+#. 0: formatMediumDate(readsFrom)
+#: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
+msgid "Nocturne downloads only from {0}. Your older records are from another sync mode, and a second copy of them would count twice. To download from an earlier date, select \"Delete data\" on this page, and then select \"Allow re-import\". After that, download your history here."
+msgstr ""
+
+#. 0: formatList(plannedPlaces)
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "<0/> {0}. The plan adds no place. <1/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
+msgid "You can also do this step later: the installer shows the two records with the address that it found, and waits for them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
+msgid "As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Nobody can sign in with a provider that has a stored client secret until the secret is entered again. The steps are in <0>\"If you lose DATA_PROTECTION_KEY\"</0> in the Docker Compose guide. Run them on the server in <1/>, and put <2/> in front of each <3/> command."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Afterwards.svelte
+msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. <2/> A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/portainer/DuckDns.svelte
+msgid "Create two <0>A</0> records at your domain provider. Your server provider shows the public IP address of the server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
+msgid "Settings for nginx"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
+msgid "Settings for Traefik"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
+msgid "Traefik cannot read these labels from another computer. Put the same rule and the same names into its own configuration, and send the requests to the address from above."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
+msgid "Settings for Caddy"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
+msgid "Your proxy must also pass WebSocket connections, and its certificate must have all three names. In the settings below, use the address from above in place of <0/>."
+msgstr ""

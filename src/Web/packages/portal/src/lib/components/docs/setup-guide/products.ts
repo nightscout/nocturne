@@ -303,6 +303,13 @@ const UPLOADERS = {
     support: "supported",
     lastChecked: CHECKED,
   },
+  zukka: {
+    searchTerms: ["xDrip for iOS", "xDrip4iOS", "xdripswift"],
+    steps: SEND,
+    links: [START],
+    support: "supported",
+    lastChecked: "2026-12-30",
+  },
   juggluco: {
     searchTerms: [],
     steps: SEND,
@@ -705,6 +712,11 @@ export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
 
+/** The apps that read a sensor and send its glucose. */
+export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
+  ({ category }) => category === "Cgm"
+).map(({ id }) => id);
+
 /** The phone that an app is for, when it is for one kind only. */
 export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
   const { platforms } = product(id);
@@ -762,6 +774,12 @@ export const SENSOR_ACCOUNT = {
   "eversense-e3": "eversense",
   "eversense-365": "eversense",
 } as const satisfies Record<SensorId, ConnectorId | null>;
+
+/**
+ * The accounts that get the readings only from an app on a phone. Nobody checked CareLink, so it is
+ * not in the list.
+ */
+export const PHONE_ACCOUNTS: readonly ProductId[] = ["dexcom", "librelinkup", "eversense"];
 
 export const AUTOMATION_ACCOUNT = {
   SmartAdjust: "glooko",

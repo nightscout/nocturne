@@ -6,14 +6,15 @@ import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
 import { productOfSystem, type Plan } from "./plan.js";
 import { CHAT_APPS, product } from "./products.js";
-import { sourcesOf, type Connection } from "./progress.js";
-import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
+import { lacksGlucose, sourcesOf, type Connection } from "./progress.js";
+import { DISPLAYS, NO_APP, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
 export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
   const sources = sourcesOf(plan);
+  const saysNoApp = selected("app").some(({ id }) => id === NO_APP);
   const node = (
     id: string,
     option: Option,
@@ -30,14 +31,20 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
 
   const [sensor] = selected("glucose");
   const [pump] = selected("pump");
-  const [app] = selected("app");
+  // The app of the sensor stands for the sensor itself.
+  const [app] = selected("app").filter(({ id }) => id === sources.glucose);
   const [runner] = selected("runner");
   const devices = [
     ...(sensor
       ? [
           sensor.id === "meter"
             ? node("sensor", sensor, ["meter"], "You enter the values")
-            : node("sensor", sensor, [sources.glucose]),
+            : node(
+                "sensor",
+                sensor,
+                [sources.glucose],
+                saysNoApp && lacksGlucose(plan) ? "Does not send to Nocturne" : undefined
+              ),
         ]
       : []),
     ...(pump ? [node("pump", pump, [sources.insulin])] : []),
@@ -47,7 +54,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const by = reading.asker.pump && system ? productOfSystem(reading.asker.pump, system) : null;
   const hub = by && product(by).role === "app" ? runner : undefined;
   const sends: PictureNode[] = [
-    ...(sensor ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
+    ...(sensor || app ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
     ...(hub
       ? [node("app", hub, [by ?? undefined])]
       : app

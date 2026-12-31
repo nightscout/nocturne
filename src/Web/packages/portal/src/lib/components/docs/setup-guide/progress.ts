@@ -18,6 +18,16 @@ export const isLeft = ({ asks, steps }: Chapter, done: readonly string[]) =>
 export const waiting = (plan: Plan): Chapter[] =>
   plan.chapters.filter(({ status, notYet }) => status === "not-yet" || notYet.length > 0);
 
+/**
+ * No known way brings the glucose of the sensor. A part that waits for something else, such as a
+ * new owner, has a way.
+ */
+export const lacksGlucose = (plan: Plan): boolean =>
+  plan.chapters.some(
+    ({ id, waitsFor }) =>
+      (id === "first-reading" || id === "glucose") && waitsFor.includes("glucose")
+  );
+
 /** What a line of the picture is about: a product, the site, or the meter that a person reads. */
 export type Connection = ProductId | "nocturne" | "meter";
 

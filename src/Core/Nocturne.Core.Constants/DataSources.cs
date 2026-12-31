@@ -107,6 +107,11 @@ public static class DataSources
     public const string XDrip4iOS = "xdrip4ios";
 
     /// <summary>
+    /// Data from Zukka, the App Store build of xDrip4iOS.
+    /// </summary>
+    public const string Zukka = "zukka";
+
+    /// <summary>
     /// Data from Juggluco Android app.
     /// </summary>
     public const string Juggluco = "juggluco";

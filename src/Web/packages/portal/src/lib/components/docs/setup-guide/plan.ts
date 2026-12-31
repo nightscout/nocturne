@@ -49,6 +49,8 @@ export interface Selections {
   caregiver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
   sensor?: SensorId | "none";
+  /** Only a receiver or a reader shows the readings, so nothing sends them to an account. */
+  noApp?: boolean;
   /** Missing means not answered, and "none" that there is no pump. */
   pump?: PumpId | "none";
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
@@ -58,7 +60,7 @@ export interface Selections {
   followerApps?: readonly string[];
 }
 
-export type Question = "hosting" | "sensor" | "sensor-app" | "pump" | "system";
+export type Question = "hosting" | "sensor" | "pump" | "system";
 
 export type { ChapterId };
 
@@ -252,8 +254,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const ofSystem = pump && system ? productOfSystem(pump, system) : null;
   const ofSensor = sensor ? SENSOR_ACCOUNT[sensor] : null;
 
+  const apps = withRole("app");
+  const noApp = selections.noApp === true;
+  // An app that sends the readings has the place of the account of the sensor, also for insulin.
+  const sensorAccount =
+    noApp || apps.some((id) => product(id).carries.includes("glucose")) ? null : ofSensor;
   const candidates = unique(
-    [ofSystem, ...withRole("app"), ofSensor, ...withRole("account")].filter((id) => id !== null)
+    [ofSystem, ...apps, sensorAccount, ...withRole("account")].filter((id) => id !== null)
   );
   // The maker's account of a pump has only the glucose of the sensors that the pump reads. A late one
   // that the person uses can collect from other makers too.
@@ -270,19 +277,14 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     candidates.filter(
       (id) =>
         !onlyMeter &&
+        // The account can still have the data of the pump.
+        !(noApp && id === ofSensor) &&
         (pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
     )
   );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);
   const lateGlucose = glucose.by !== null && product(glucose.by).late;
-
-  // The apps that show this sensor and can send to Nocturne, for a sensor with no account to read.
-  const sensorApps = sensor
-    ? PRODUCTS.filter(
-        ({ id, role }) => role === "app" && matrix.sensorApps(sensor).includes(id)
-      ).map(({ id }) => id)
-    : [];
 
   const devices = [
     ...(sensor ? [ofDevice("sensor", sensor)] : []),
@@ -301,11 +303,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     if (noLivePath && !sensor) {
       return { id, status: "needs-answer", asks: ["sensor"], alternatives: late };
     }
-    if (noLivePath && sensorApps.length > 0) {
-      const alternatives = [...sensorApps, ...late];
-      return { id, status: "needs-answer", asks: ["sensor-app"], alternatives };
-    }
-    if (glucose.by === null) return { id, status: "not-yet" };
+    if (glucose.by === null) return { id, status: "not-yet", waitsFor: ["glucose"] };
     return chapterOf(id, [glucose.by], { alternatives: glucose.alternatives });
   }
 

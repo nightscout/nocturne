@@ -44,7 +44,19 @@ describe("a question", () => {
     show("phone");
     await press("Skip");
     expect(guide.open).toEqual(["glucose", "phone"]);
-    expect(opened()).toEqual(["phone", "insulin"]);
+    expect(opened()).toEqual(["phone", "app"]);
+  });
+
+  it("takes the app of the sensor for a person who is not sure which one it is", async () => {
+    guide.answer("glucose", ["dexcom-g7"]);
+    show("app");
+    expect(text()).toContain("Which app reads your sensor?");
+    await press("I'm not sure");
+    expect(text()).toContain(guide.question("app").help[1]);
+    await press("Continue without an answer");
+    expect(guide.answers.app).toEqual(["maker-app"]);
+    expect(guide.open).toEqual([]);
+    expect(opened()).toEqual(["insulin"]);
   });
 
   it("finds an answer by another word, and says where an answer of another question is", async () => {
