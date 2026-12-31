@@ -3746,7 +3746,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// fingerstick or another event (<see cref="Treatment.HasDoseBeside"/>). The document of such an upload can hold one
     /// half of the dose alone, which must not be taken for one the event type has no place for, or for what a temp basal
     /// delivered. What is stored under the id says so, with what an earlier version in the batch leaves there, and so does
-    /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal.
+    /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal. So does an event
+    /// that a person made another record.
     /// </summary>
     private async Task<List<TreatmentClassification>> ClassifyAsync(
         IReadOnlyList<Treatment> treatments, StoredRows stored, IReadOnlySet<Treatment> echoes, CancellationToken ct)
@@ -3760,9 +3761,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var marked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in asked.ToLookup(t => t.Model, t => t.Treatment))
         {
-            var held = await HeldAsync(group.Key, [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)], ct);
+            string[] asks = [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)];
+            var held = await HeldAsync(group.Key, asks, ct);
             // The stored rows leave out a live span that the caller's history clamp hides.
-            var ids = stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser;
+            var ids = (stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser).ToHashSet(StringComparer.Ordinal);
+            // A person can have made the event another record, which the upload leaves as it is.
+            if (group.Key == typeof(StateSpan))
+                ids.UnionWith((await new StateSpanLegacyKeys(_contexts, NoTreatmentSpanCategories).GetHeldLegacyIdsAsync(asks, ct)).Held);
             foreach (var treatment in group.Where(t => ids.Contains(t.Id!)))
             {
                 Mark(treatment);
@@ -3815,6 +3820,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             UnreadDoseFields.MarkRateBesideDose(treatment);
         }
     }
+
+    private static readonly IReadOnlyList<string> NoTreatmentSpanCategories =
+        [.. Enum.GetNames<StateSpanCategory>().Except(DecomposedTreatmentKeys.TreatmentSpanCategories)];
 
     /// <summary>The ids among <paramref name="legacyIds"/> that <paramref name="model"/>'s table, or a treatment span, holds.</summary>
     private Task<HeldLegacyIds> HeldAsync(Type model, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
