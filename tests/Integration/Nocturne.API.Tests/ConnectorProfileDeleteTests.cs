@@ -153,6 +153,57 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
         });
     }
 
+    /// <summary>
+    /// The Glooko connector sends every settings snapshot again on each sync, so one stored in mmol/L with the label
+    /// mg/dL is right after the next sync, for now and for the days it was in force.
+    /// </summary>
+    [Fact]
+    public async Task SettingsSentAgainInTheirOwnUnit_ReplaceTheOnesStoredAsMgdl()
+    {
+        static Profile Document(string units) => new()
+        {
+            Id = "glooko_1775037600000",
+            DefaultProfile = "Day",
+            StartDate = "2026-04-01T10:00:00.000Z",
+            Mills = 1775037600000,
+            Units = units,
+            IsExternallyManaged = true,
+            Store = new()
+            {
+                ["Day"] = new()
+                {
+                    Units = units,
+                    Sens = [new() { Time = "00:00", Value = 3.5 }],
+                    TargetLow = [new() { Time = "00:00", Value = 6 }],
+                    TargetHigh = [new() { Time = "00:00", Value = 6 }],
+                },
+            },
+        };
+
+        (await SettingsAfterAsync(Document("mg/dL"))).Should().Be((3.5, 6, 6));
+        var wrong = await RowsAsync();
+        (await SettingsAfterAsync(Document("mmol/L"))).Should().Be((63, 108, 108));
+
+        var rows = await RowsAsync();
+        foreach (var table in new[] { "sensitivity_schedules", "target_range_schedules" })
+            rows[table].Should().ContainSingle().Which["id"]!.ToString().Should().Be(wrong[table][0]["id"]!.ToString());
+
+        Task<(double?, double?, double?)> SettingsAfterAsync(Profile document) => WithTenantScopeAsync(async sp =>
+        {
+            document.PublishedBy(DataSources.GlookoConnector);
+            (await sp.GetRequiredService<IConnectorPublisher>().Metadata
+                .PublishProfilesAsync([document], DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
+            return await SettingsAsync();
+        });
+
+        Task<(double?, double?, double?)> SettingsAsync() => WithTenantScopeAsync(async sp =>
+        {
+            var at = DateTimeOffset.Parse("2026-04-02T10:00:00Z").ToUnixTimeMilliseconds();
+            var target = await sp.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(at);
+            return (await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(at), target?.Low, target?.High);
+        });
+    }
+
     [Fact]
     public async Task AV1Put_OverAConnectorsProfile_KeepsItsSource()
     {
