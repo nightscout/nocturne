@@ -119,6 +119,17 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public double? ScheduledRate { get; set; }
 
     /// <summary>
+    /// Sets the <see cref="ScheduledRate"/> of a record that reports none, on a copy for a calculation. A bolus given
+    /// beside the basal then runs at that rate plus its own.
+    /// </summary>
+    public void MeasureAgainst(double? scheduledRate)
+    {
+        ScheduledRate = scheduledRate;
+        if (ExtendedBolusRate is { } extended)
+            Rate = (scheduledRate ?? 0) + extended;
+    }
+
+    /// <summary>
     /// For a temp basal set relative to the schedule, the change from the scheduled rate in percent
     /// (Nightscout's <c>percent</c>: -50 halves it, 50 adds half again); null for an absolute temp.
     /// <see cref="Rate"/> holds the rate the uploader sent with it, else what it resolves to against

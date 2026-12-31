@@ -31,9 +31,7 @@ public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown)
 /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
 /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
 /// A suspension fills only the time no record of a known rate covers, so the rate of a record is the one its owner is
-/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing. An
-/// extended bolus that another source reports as a bolus differs (<see cref="ExtendedBolusCopies"/>): without the
-/// schedule a share cannot tell that the two are one, so it is served a record that reports no scheduled rate as it is.
+/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing.
 /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
 /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
 /// can be the other source's, as for a history-clamped member.
