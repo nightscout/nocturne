@@ -167,6 +167,41 @@ public class MigrationSourceIdentityTests
     }
 
     [Fact]
+    public async Task The_history_tells_the_runs_of_the_saved_site_from_those_of_another_on_its_host()
+    {
+        var (service, provider) = CreateService();
+        await using var owned = provider;
+        var tenant = Tenant();
+        var first = await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid/s3cr3t");
+        var second = await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid/0th3r");
+
+        var history = await service.GetHistoryAsync(tenant.TenantId, "https://EXAMPLE-nightscout.invalid/0th3r/?token=new");
+        history.Select(run => (run.Id, run.IsFromSavedNightscout)).Should().Equal((second.Id, true), (first.Id, false));
+
+        (await service.GetHistoryAsync(tenant.TenantId, "https://never-imported.invalid"))
+            .Should().OnlyContain(run => run.IsFromSavedNightscout == false);
+        (await service.GetHistoryAsync(tenant.TenantId)).Should().OnlyContain(run => run.IsFromSavedNightscout == null);
+    }
+
+    [Fact]
+    public async Task The_history_does_not_say_of_a_MongoDB_run_that_it_is_of_another_site()
+    {
+        var (service, provider) = CreateService();
+        await using var owned = provider;
+        var tenant = Tenant();
+        await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid");
+        await using (var scope = provider.CreateAsyncScope())
+        await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            (await db.MigrationRuns.SingleAsync()).Mode = nameof(MigrationMode.MongoDb);
+            await db.SaveChangesAsync();
+        }
+
+        (await service.GetHistoryAsync(tenant.TenantId, "https://example-nightscout.invalid"))
+            .Should().ContainSingle().Which.IsFromSavedNightscout.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_connection_test_names_the_site_by_its_host()
     {
         await using var provider = MigrationJobHarness.BuildProvider(new StatusOnly());

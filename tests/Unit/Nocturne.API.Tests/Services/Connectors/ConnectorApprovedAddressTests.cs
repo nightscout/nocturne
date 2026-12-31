@@ -53,11 +53,11 @@ public sealed class ConnectorApprovedAddressTests : IDisposable
         }
 
         _configurations = new ConnectorConfigurationRepository(_context.AsFactory(), time: TimeProvider.System);
-        _service = Service(onlySite: false);
-        _onlySiteService = Service(onlySite: true);
+        _service = Service(tenantId, onlySite: false);
+        _onlySiteService = Service(tenantId, onlySite: true);
     }
 
-    private ConnectorConfigurationService Service(bool onlySite) =>
+    private ConnectorConfigurationService Service(Guid tenantId, bool onlySite) =>
         new(
             _configurations,
             new SubjectRepository(_context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
@@ -65,6 +65,7 @@ public sealed class ConnectorApprovedAddressTests : IDisposable
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
             _caller,
+            SettableTenantAccessor.Resolved(tenantId),
             new ConfigurationBuilder().Build(),
             onlySite ? FixedOnlySite.Yes : FixedOnlySite.No,
             new PrivateOrigins((_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([.. _answers.Select(IPAddress.Parse)])),

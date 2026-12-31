@@ -1272,7 +1272,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
-    // LoopFollow tests a token with /api/v1/status.json, which answers 200 whatever the token is.
+    // LoopFollow tests a site with /api/v1/status.json, which answers 200 to a request without a token.
     const untested = id === "loopfollow";
     return {
       title: `Enter your Nocturne site in ${name}`,
@@ -1286,7 +1286,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(untested
           ? [
               "The first setup asks only for the address, and not for the token.",
-              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number.",
+              "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number.",
             ]
           : []),
       ],

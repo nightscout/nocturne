@@ -312,15 +312,15 @@ public class GlookoV3AccountSyncTests
                 {"segments":{"profileName":"Weekday","current":true,"data":[{"segmentStart":0,"duration":24,"value":0.8}]}},
                 {"segments":{"profileName":"Sport","data":[{"segmentStart":0,"duration":24,"value":0.5}]}}],
               "profilesBolus":[
-                {"targetBgSegments":{"profileName":"Weekday","current":true,"data":[{"segmentStart":0,"duration":24,"value":100}]}},
-                {"targetBgSegments":{"profileName":"Sport","data":[{"segmentStart":0,"duration":24,"value":150}]}}]}}}}}
+                {"targetBgSegments":{"profileName":"Weekday","current":true,"data":[{"segmentStart":0,"duration":24,"value":5.5}]}},
+                {"targetBgSegments":{"profileName":"Sport","data":[{"segmentStart":0,"duration":24,"value":8.3}]}}]}}}}}
             """;
 
         await account.SyncAsync(SyncDataType.Profiles);
 
         account.Of<Profile>().Should().ContainSingle().Which.Store
             .Select(program => (program.Key, program.Value.TargetLow.Single().Value)).Should()
-            .BeEquivalentTo([("Weekday", 100.0), ("Sport", 150.0)]);
+            .BeEquivalentTo([("Weekday", 5.5), ("Sport", 8.3)]);
     }
 
     [Theory]

@@ -21,6 +21,10 @@ internal static class ApiErrorEnvelope
     /// <summary>The body every V3 error has.</summary>
     public static V3ErrorResponse V3(int status, string message) => new() { Status = status, Message = message };
 
+    /// <summary>The body every V1 401 has (Nightscout's <c>sendJSONStatus</c>), whatever was wrong or missing.</summary>
+    public static readonly object V1Unauthorized =
+        new { status = StatusCodes.Status401Unauthorized, message = "Unauthorized", description = "Invalid/Missing" };
+
     /// <param name="httpContext">The request being answered; its path picks the version.</param>
     /// <param name="problemDetailsFactory">Builds the V2/V4 body.</param>
     /// <param name="mvcOptions">The V4 serializer options.</param>

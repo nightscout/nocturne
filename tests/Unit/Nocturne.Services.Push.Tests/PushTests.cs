@@ -128,7 +128,7 @@ public class PushTests : PushServiceTest
     }
 
     [Theory]
-    [InlineData("liveActivity")]
+    [InlineData("liveactivity")]
     [InlineData("Widget")]
     [InlineData("")]
     public async Task An_unknown_kind_is_refused_by_name_also_with_fields_of_its_own(string kind)

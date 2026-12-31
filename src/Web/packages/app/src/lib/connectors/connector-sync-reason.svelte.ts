@@ -85,6 +85,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
   [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.GlookoSettingsUnitUnknown]:
+    "Nocturne does not know the glucose unit of the pump settings from Glooko. It did not store the insulin sensitivity and the glucose targets. Compare these settings in Nocturne with your pump.",
   [ConnectorSyncReason.GlookoOtherPatient]:
     "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
   [ConnectorSyncReason.GlookoTwoFactorRequired]:

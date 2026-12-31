@@ -46,7 +46,7 @@ export const cardVariants = tv({
     // One of two cards that read as one, with a single line between them, e.g. the dashboard's
     // widgets and its chart.
     joins: {
-      next: "rounded-b-none border-b-0 shadow-none",
+      next: "overflow-visible rounded-b-none border-b-0 shadow-none",
       previous: "rounded-t-none",
     },
   },
