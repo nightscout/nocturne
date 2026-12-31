@@ -42,6 +42,16 @@ function textOf(
 const STATES = {
   "in range": textOf(),
   low: textOf({ value: 64, status: GlucoseStatus.Low, direction: "DoubleDown", bgDelta: -14 }),
+  "very high, rising fast": textOf(
+    {
+      value: 14.2 * 18,
+      mills: now - 12 * MINUTE,
+      status: GlucoseStatus.UrgentHigh,
+      direction: "DoubleUp",
+      bgDelta: 20,
+    },
+    { units: "mmol" }
+  ),
   old: textOf({ mills: now - 26 * MINUTE }, { stale: true }),
   "days old": textOf({ mills: now - 3 * 24 * 60 * MINUTE }, { stale: true }),
   "no connection": textOf({}, { disconnected: true }),
@@ -246,6 +256,13 @@ describe("the bar", () => {
       expect(stuckBottom()).toBeCloseTo((options.chrome ?? 0) + barHeight(), 0);
     }
   );
+
+  it("is one line in a third of a narrow page, also for a fast change", async () => {
+    await page.viewport(1024, 768);
+    await mount({ sidebar: 256, state: "very high, rising fast" });
+    await scrollTo(900);
+    expect(barHeight()).toBe(44);
+  });
 
   it("stays to the end of the page", async () => {
     await page.viewport(1440, 900);
