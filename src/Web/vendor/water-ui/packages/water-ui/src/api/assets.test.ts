@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import manifest from '../../scripts/bake-manifest.json';
-import { ARTWORK_ASPECT, BAKED_DETAIL, type ArtworkId, type PaletteId } from '../types';
-import { bundledUrl } from './bundled-assets';
+import { ARTWORK_ASPECT, BAKED_DETAIL, type ArtworkId, type PaletteId, type Surface } from '../types';
+import { bundledUrl, hasBundled, isPaletteFallback } from './bundled-assets';
 import { assetUrl, bundledArtworkIds, defaultPaletteFor, hasBundledAsset, iconAssetKey, imageFormat, resetImageFormat, DEFAULT_PALETTE } from './assets';
 
 /** Manifest ids are `lucide:<name>`; the bundled dirs and DEFAULT_PALETTE keys are `lucide-<name>`. */
@@ -35,7 +35,7 @@ describe('curated bundle', () => {
 
   // An artwork's first entry is its default palette; a later entry for the
   // same id bakes an extra palette a host asks for by name (tab-underline in
-  // water, for navigation).
+  // water, for navigation; wash in water, for a selected card).
   it('keeps the manifest palettes in sync with DEFAULT_PALETTE', () => {
     const seen = new Set<string>();
     for (const artwork of manifest.artworks) {
@@ -50,6 +50,20 @@ describe('curated bundle', () => {
     expect(bundledUrl({ id: 'tab-underline', palette: 'water' }, 'strip.webp')).toContain('/tab-underline/water/');
     expect(bundledUrl({ id: 'tab-underline', palette: 'water', surface: 'dark' }, 'strip.webp')).toContain('/tab-underline/water_dark/');
     expect(bundledUrl({ id: 'tab-underline' }, 'strip.webp')).toContain('/tab-underline/ember/');
+    expect(bundledUrl({ id: 'wash', palette: 'water' }, 'final-512.webp')).toContain('/wash/water/');
+    expect(bundledUrl({ id: 'wash' }, 'final-512.webp')).toContain('/wash/slate/');
+  });
+
+  // Each file falls back on its own, so one that is missing from an extra set shows the default palette without an error.
+  it('has every file of each palette the manifest lists', () => {
+    const files = ['final-128.webp', 'final-512.avif', 'final-512.webp', 'strip.json', 'strip.webp'];
+    const missing = manifest.artworks.flatMap(({ id, palette, surfaces }) =>
+      surfaces.flatMap((surface) => {
+        const key = { id: assetId(id), palette: palette as PaletteId, surface: surface as Surface };
+        return files.filter((file) => !hasBundled(key, file) || isPaletteFallback(key, file)).map((file) => `${id}/${palette}/${surface}/${file}`);
+      }),
+    );
+    expect(missing).toEqual([]);
   });
 
   /**

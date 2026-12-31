@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.AppPush;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.BackgroundServices;
@@ -76,6 +78,20 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         public bool IsConfigured => Configured ?? Delivery?.IsConfigured ?? false;
     }
 
+    /// <summary>The push sender the API runs with. It keeps what it is given, and is off unless a test turns it on.</summary>
+    public sealed class ControllableAppPushSender : IAppPushSender
+    {
+        public bool CanSend { get; set; }
+
+        public ConcurrentQueue<AppPush> Sent { get; } = new();
+
+        public Task SendAsync(AppPush push, CancellationToken ct)
+        {
+            Sent.Enqueue(push);
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>The instance key the API runs with.</summary>
     public const string InstanceKey = "test-secret-for-integration-tests";
 
@@ -94,6 +110,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     public ControllableDemoModeService DemoModeService { get; } = new();
 
     public ControllableAccountLinkRoute LinkRoute { get; } = new();
+
+    public ControllableAppPushSender PushSender { get; } = new();
 
     /// <summary>
     /// The clock the API issues and validates JWTs on, and nothing else. A test shifts it to age a
@@ -528,6 +546,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IDemoModeService>(DemoModeService);
+                services.AddSingleton<IAppPushSender>(PushSender);
                 services.Replace(ServiceDescriptor.Singleton<IAccountLinkRoute>(sp =>
                 {
                     LinkRoute.Delivery = sp.GetRequiredService<IAccountLinkDelivery>();
