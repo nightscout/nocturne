@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-run-ahead-of-the-clock-is-reported",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "timer_ops": [
+          {
+            "op": "set",
+            "path": "sustained",
+            "at": "2026-01-05T12:30:00Z"
+          }
+        ],
+        "next_change_at": "2026-01-05T12:42:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "insulin",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "idle",
+          "held_since": "2026-01-05T12:10:00Z"
+        },
+        "next_change_at": "2026-01-05T12:22:00Z",
+        "clock_anomaly": [
+          {
+            "fact": "sustained",
+            "ahead_ms": 1200000
+          },
+          {
+            "fact": "updated_at",
+            "ahead_ms": 1200000
+          }
+        ]
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    }
+  ]
+}

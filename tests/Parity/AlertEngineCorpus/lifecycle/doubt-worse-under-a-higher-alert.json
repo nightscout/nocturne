@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "name": "doubt-worse-under-a-higher-alert",
+  "description": "worse glucose ends the answer of a silent alert, which its release then sends",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 66,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_temp_basal_unknown": true
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        },
+        "open": []
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000000"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 45,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "active_temp_basal_unknown": true
+      },
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000000"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000000"
+            ]
+          },
+          "open": []
+        }
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}
