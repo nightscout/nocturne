@@ -627,6 +627,7 @@ fn rule_from(n: u128, node: &Value) -> Rule {
         supersedes: Vec::new(),
         severity: None,
         renotify: None,
+        temp_basal_unknown: None,
     }
 }
 

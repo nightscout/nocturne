@@ -61,6 +61,7 @@ export const CONNECTORS: Connector[] = [
   { file: "trio.jpg", name: "Trio", kind: "Looping", aliases: ["iAPS"] },
   { file: "aaps.png", name: "AndroidAPS", kind: "Looping", aliases: ["AAPS", "Android"] },
   { file: "xdrip.jpg", name: "xDrip+", kind: "App", aliases: ["xDrip", "Android"] },
+  { file: "zukka.jpg", name: "Zukka", kind: "App", aliases: ["xDrip4iOS", "iOS"] },
   { file: "spike.png", name: "Spike", kind: "App", aliases: ["iOS"] },
   { file: "juggluco.png", name: "Juggluco", kind: "App" },
   { file: "glucotracker.png", name: "GlucoTracker", kind: "App" },

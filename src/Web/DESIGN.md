@@ -160,9 +160,15 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
 - **Therapy:** `--insulin` (bolus and IOB), `--basal` (scheduled and temp basal are told apart by lightness, not hue), and `--carbs`.
 - **Record-kind text grade:** `--entry-bolus`, `--entry-basal`, `--entry-carbs`, `--entry-bg-check`, and `--entry-device-event` are the same hues as the chart tokens, held at 4.5:1 on the page and on their own 10–20% tints. Use them for text, icons, and chip labels. The chart tokens are for fills and strokes only.
 - **Glucose text grade:** `--glucose-very-low-text`, `--glucose-low-text`, `--glucose-in-range-text`, `--glucose-high-text`, and `--glucose-very-high-text` are the same hues as the range fills, held at 4.5:1 on the page, a card, and a popover in every theme. Use them for a reading, a range name, or an icon in a range's colour. Text on a range's fill takes `--glucose-*-foreground`.
+- **Current glucose field:** the solid field behind the current reading. A field colour only ever means glucose: an alarm, a lost connection or a low battery on the field takes an icon and words, never a colour of its own. Text and icons on a field take the `-foreground` of the same name, held at 4.5:1 in every theme, light and dark.
+  - `--glucose-field-very-low`, `--glucose-field-low`, `--glucose-field-in-range`, `--glucose-field-high`, and `--glucose-field-very-high`: the range of the reading. In light mode each is the range colour itself. In dark mode it is worked out from the range colour, darker and less vivid, because a large area of the range colour is too bright there. A dark yellow turns toward orange, because a screen cannot show it, so the range is always named on the field and never left to the colour. The Clarity palette has its own dark fields, in `range-palette.css`, except where the Nightscout theme keeps its own range colours: lightness sets very low apart from low, and high apart from very high, for people with red-green colour blindness too. Points, bars, and small tiles keep `--glucose-*`.
+  - `--glucose-field-old`: the reading is old, so its range is no longer known.
+  - `--glucose-field-none`: there is no reading.
+  - `--glucose-field-unset`: there is a reading, but its range is not known.
+  - `--glucose-field-strong`: the words on the two grey fields, old and none, where the number is dimmed.
 - **Severity:** `--severity-urgent`, `--severity-hazard`, `--severity-warn`, and `--severity-info` cover notification and tracker urgency, as text and tints. Each scheme sets its own lightness. `--severity-info` is blue, never green.
 - **System events and status:** `--system-event-*` and `--status-*` (critical, warning, normal, info).
-- **Pump modes, predictions, GRI zones, eHbA1c bands, heatmap, sleep lanes, weekdays:** each family is its own set: `--pump-mode-*`, `--pred-*`, `--gri-zone-*`, `--ehba1c-*`, `--glucose-heatmap-*`, `[data-lane]`, and `--weekday-*`. The weekday series is derived from Okabe-Ito so it stays distinguishable for colour-blind viewers.
+- **Pump modes, predictions, GRI zones, eHbA1c zones, heatmap, sleep lanes, weekdays:** each family is its own set: `--pump-mode-*`, `--pred-*`, `--gri-zone-*`, `--ehba1c-zone-*`, `--glucose-heatmap-*`, `[data-lane]`, and `--weekday-*`. The weekday series is derived from Okabe-Ito so it stays distinguishable for colour-blind viewers.
 - **`--demo`**: synthetic demo data only, kept apart from every clinical and outcome hue.
 - **`--report-overview`, `--report-patterns`, `--report-lifestyle`, `--report-treatment`**: identity only, on the reports hub and in each report's header.
 
@@ -203,7 +209,8 @@ The portal renders dark only (`app.html` pins `.dark`), so the `brand` and `sunk
 ### Hierarchy
 - **Display** (700, `clamp(2.5rem, 7vw, 4.8rem)`, 1.06, −0.025em): portal hero only (`--text-display`).
 - **Headline** (700, `clamp(1.6rem, 3.5vw, 2.5rem)`, 1.2, −0.02em): portal section headings (`--text-section`). The portal also has `--text-headline` and `--text-subsection` steps.
-- **Reading** (700, 36px, `text-4xl`, in the `lg` tile): the current glucose value and the largest type in a standard app view. Clock faces scale it further.
+- **Field reading** (600, up to 148px on a phone and 98px from 768px, smaller only when the field is too narrow for the number): the current glucose value on its field, and the largest type in a standard app view. The range word under it (700) is 22px on a phone and 18px from 768px. The unit (600) is 17px and 14px at the same two widths, and the change (500) and the age (600) are both 16px and 14px at them.
+- **Reading** (700, 36px, `text-4xl`, in the `lg` tile): the current glucose value where it is a tile and not a field. Clock faces scale it further.
 - **Title** (600, 16px, leading-none): card titles such as "Time in range" and "Blood glucose". Titles use sentence case.
 - **Body** (400, 14px, 1.43): the UI default (`text-sm`). Inputs are 16px on mobile to prevent iOS zoom and 14px from `md` up.
 - **Label** (500, 12px): badges, captions, and units.
@@ -316,6 +323,17 @@ A page about one thing with several parts, such as a team, is one header and the
 ### Glucose Value Indicator (signature)
 The current reading is a solid tile filled with the range colour, holding the value in heavy numerals, with a trend arrow, the delta, and the age of the reading beside it. It comes in `lg` (dashboard and top bar), `sm` (sidebar), and `xs` (collapsed sidebar). It pulses once when the value changes. When the reading is stale, the fill drops to `--muted`. When the connection is lost, the border turns dashed, and stale plus disconnected flashes the border. The value is never shown without its age.
 
+### Glucose Field (signature)
+The current reading as a solid field (`CurrentGlucoseField`), for the dashboard. It holds the number with its unit and trend arrow, the range word, the change, the age, and the uploader battery. It has two sizes, on either side of the 768px viewport, and fills the cell it is in.
+
+- **The word is always there.** The range is never left to the colour. A field with no range says why in the same place: "Old reading", "No reading", "Glucose is not shared", "Glucose could not be loaded", or "Range not known".
+- **Old reading:** the grey field, with no arrow and no change. `shownTrend()` holds that rule for the field, the tile, the header, and the sidebar.
+- **No value:** a dash, never 0. LOW and HIGH from the sensor take the place of the number, with no unit.
+- **No connection:** the words on the field and an icon beside the age. The field keeps its colour until the reading is old.
+- **Low battery:** a `TriangleAlert` icon in the text colour of the field.
+- **Focus:** `--ring` is the text colour of the field for each control on it.
+- **Screen readers:** the field is one image, named with the reading, its range word, and its age. A new reading is spoken once, without the age, so the minutes are not spoken.
+
 ### Charts
 Charts are drawn with layerchart. The main glucose chart stacks lanes over a shared time axis: basal (scheduled pale, temp full, with a hatched pattern for gaps), pump mode, glucose points coloured by range against target bands, predictions (a cone or per-input lines), and IOB/COB. A vertical rule marks "now" and the last pump sync. Chart fills and strokes use the chart tokens, and labels use the `entry-*` text grades. Textures from `CHART_TEXTURES` give print and colour-blind readers a second channel.
 
@@ -325,7 +343,7 @@ Charts are drawn with layerchart. The main glucose chart stacks lanes over a sha
 - **Do** reference every colour through its token (`bg-glucose-low`, `text-entry-carbs`, `var(--insulin)`) so the Trio, AAPS, and Classic packs and print overrides apply.
 - **Do** pair every clinical colour with a second channel (value, label, icon, position, dash, or texture), per the Colour-Plus-One Rule.
 - **Do** use the `entry-*` text grades for any text or icon in a record kind's colour, the `glucose-*-text` grades for one in a glucose range's colour, and the chart tokens only for fills and strokes.
-- **Do** show every glucose value with its unit and age, and drop a stale reading to the muted treatment rather than leaving it in its range colour.
+- **Do** show every glucose value with its unit and age, and drop a stale reading to the muted treatment (on the field, `--glucose-field-old`) rather than leaving it in its range colour.
 - **Do** add a named `tv()` variant with a one-line use-case comment when a component needs a new look, instead of overriding classes at the call site.
 - **Do** keep printed reports faithful: clinical colours at `print-color-adjust: exact`, no shadows, cards unbroken across pages.
 - **Do** use the `overlay` variants over fullscreen clock and alarm surfaces whose background the theme does not own.

@@ -22,10 +22,11 @@ public interface IConnectorDataPurge
     ///     Deletes the current tenant's records as the source purge does: attributed to
     ///     <paramref name="auditContext"/>, so no sync re-imports them, unless
     ///     <paramref name="allowReimport"/> releases them and resets the connector's sync position.
-    ///     Returns the deleted counts by data type.
+    ///     Returns the deleted counts by data type. <paramref name="from"/> leaves the records from before it, for a
+    ///     purge of a part of the connector's records; a purge that cannot tell them throws.
     /// </summary>
     Task<IReadOnlyDictionary<string, long>> PurgeAsync(
-        bool allowReimport, IAuditContext auditContext, CancellationToken ct);
+        bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct);
 }
 
 /// <summary>One data type's records of a connector, as counted by <see cref="IConnectorDataPurge.DescribeAsync"/>.</summary>

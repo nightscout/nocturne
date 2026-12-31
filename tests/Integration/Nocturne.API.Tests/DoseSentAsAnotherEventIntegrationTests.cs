@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// A dose sent as an exercise, a fingerstick or another event is served as two treatments. Clients that follow the site
+/// A dose sent as an exercise, a fingerstick, a temp basal or another event is served as two treatments. Clients that follow the site
 /// are told of both, and write-back sends the one document that was uploaded.
 /// </summary>
 [Collection(ApiIntegrationShards.Seven)]
@@ -26,7 +26,11 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
     private BroadcastLog Log => Fixture.Services.GetRequiredService<BroadcastLog>();
 
     public static TheoryData<string> Events =>
-        ["Exercise", "Temporary Override", "Temporary Target", "Profile Switch", "BG Check", "Site Change"];
+        ["Exercise", "Temporary Override", "Temporary Target", "Profile Switch", "BG Check", "Site Change", "Temp Basal"];
+
+    /// <summary>An uploaded profile switch is its app's to delete.</summary>
+    public static TheoryData<string> EventsAPersonCanDelete =>
+        ["Exercise", "Temporary Override", "Temporary Target", "BG Check", "Site Change", "Temp Basal"];
 
     [Theory]
     [MemberData(nameof(Events))]
@@ -72,13 +76,55 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
         Told("create").Should().BeEquivalentTo(served.Where(t => t.Insulin is null));
     }
 
-    private async Task UploadAsync(string eventType, double? carbs)
+    /// <summary>
+    /// A person deleted the event and kept the dose. The app that sends the upload again without one half of the dose
+    /// takes back that half alone.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EventsAPersonCanDelete))]
+    public async Task An_upload_whose_event_was_deleted_keeps_the_half_of_its_dose_that_is_sent_again(string eventType)
+    {
+        await UploadAsync(eventType, carbs: 24);
+        await DeleteEventAsync(eventType);
+        (await DosesAsync()).Should().Be((2, 24));
+
+        await UploadAsync(eventType, carbs: null);
+
+        (await DosesAsync()).Should().Be((2, 0), "the insulin was sent again");
+        (await ServedAsync()).Should().NotContain(t => t.EventType == eventType);
+
+        await UploadAsync(eventType, carbs: 30, insulin: null);
+
+        (await DosesAsync()).Should().Be((0, 30));
+        (await ServedAsync()).Should().NotContain(t => t.EventType == eventType);
+    }
+
+    private async Task<(double Insulin, double Carbs)> DosesAsync()
+    {
+        var served = await ServedAsync();
+        return (served.Sum(t => t.Insulin ?? 0), served.Sum(t => t.Carbs ?? 0));
+    }
+
+    private async Task DeleteEventAsync(string eventType)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var route = eventType switch
+        {
+            "BG Check" => $"observations/bg-checks/{db.BGChecks.Single().Id}",
+            "Site Change" => $"observations/device-events/{db.DeviceEvents.Single().Id}",
+            "Temp Basal" => $"insulin/temp-basals/{db.TempBasals.Single().Id}",
+            _ => $"state-spans/{db.StateSpans.Single().Id}",
+        };
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}")).EnsureSuccessStatusCode();
+    }
+
+    private async Task UploadAsync(string eventType, double? carbs, double? insulin = 2)
     {
         var treatment = new JsonObject
         {
             ["_id"] = Id,
             ["eventType"] = eventType,
-            ["insulin"] = 2,
+            ["insulin"] = insulin,
             ["carbs"] = carbs,
             ["created_at"] = _at,
             ["notes"] = "synthetic text",
@@ -88,6 +134,7 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
         {
             case "BG Check": (treatment["glucose"], treatment["glucoseType"], treatment["units"]) = (120, "Finger", "mg/dl"); break;
             case "Temporary Target": (treatment["targetTop"], treatment["targetBottom"]) = (120, 100); break;
+            case "Temp Basal": (treatment["absolute"], treatment["rate"]) = (1.2, 1.2); break;
             case "Profile Switch": treatment["profile"] = "Day"; break;
         }
 

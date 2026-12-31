@@ -345,6 +345,7 @@ internal class ActivityService : IActivityService
             // it is announced as an update, which a sink answers by looking for the copy it holds.
             var created = new List<Activity>();
             var updated = new List<Activity>();
+            var refusedAMove = false;
             if (sensorDataActivities.Count + sleepActivities.Count > 0)
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
@@ -352,18 +353,20 @@ internal class ActivityService : IActivityService
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
                     batch, origin, cancellationToken);
                 NameAsStored(sensorDataActivities, decomposed);
+                refusedAMove = decomposed.RefusedAMove;
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
                     .Where(r => decomposed.GroupOf(r) is { } group && sleepGroups.Contains(group))
                     .Cast<Activity>()
                     .ToList();
-                results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsDeletedByUser(index)));
+                results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsLeftOut(index)));
                 results.AddRange(storedSleep);
                 var inserted = decomposed.CreatedRecords.Select(decomposed.GroupOf).OfType<Guid>().ToHashSet();
                 created.AddRange(sensorDataActivities.Where((_, index) => inserted.Contains(decomposed.Groups[index])));
                 updated.AddRange(sensorDataActivities.Where((_, index) => wrote[index] && !inserted.Contains(decomposed.Groups[index])));
-                updated.AddRange(storedSleep);
+                if (origin == WriteOrigin.Live)
+                    updated.AddRange(await AsStoredAsync(storedSleep, _ => true));
             }
 
             // Process regular activities through existing StateSpan path
@@ -375,17 +378,20 @@ internal class ActivityService : IActivityService
                     cancellationToken
                 );
                 results.AddRange(stored);
-                // An activity the history clamp refuses is left out of the answer, so what was stored beside it
-                // is still announced. A write that stored nothing answers the refusal.
-                if (stored.Rejected.Count > 0 && results.Count == 0)
-                    throw new HistoryClampRefusalException();
+                refusedAMove |= stored.Rejected.Count > 0;
                 created.AddRange(stored.Created);
-                updated.AddRange(stored.Updated);
+                if (origin == WriteOrigin.Live)
+                    updated.AddRange(await AsStoredAsync(stored.Updated, LeavesOutItsLength));
                 await UnstorableText.RecordAsync(
                     [.. stored.SpansKept.Select(kept => new BulkWriteRejection<Activity>(
                         kept.Position, kept.Record, StateSpanWriteScopeGuard.KeptReason(kept.Stored)))],
                     UnstorableText.Of, _rejected);
             }
+
+            // An activity the history clamp refuses is left out of the answer, so what was stored beside it
+            // is still announced. A write that stored nothing answers the refusal.
+            if (refusedAMove && results.Count == 0)
+                throw new HistoryClampRefusalException();
 
             await _activityDecomposer.RecordAppliedAsync(upstreamEdits, cancellationToken);
 
@@ -492,7 +498,7 @@ internal class ActivityService : IActivityService
 
                 var upsertedSession = await _sleepService.UpsertSessionAsync(sleepSession, cancellationToken);
                 var upsertedActivity = ActivityStateSpanMapper.SleepSessionToActivity(upsertedSession);
-                await BroadcastActivityUpdateAsync(upsertedActivity, id, cancellationToken);
+                await BroadcastActivityUpdateAsync((await AsStoredAsync([upsertedActivity], _ => true)).Single(), id, cancellationToken);
                 _logger.LogDebug("Successfully upserted sleep session for activity ID: {Id}", id);
                 return upsertedActivity;
             }
@@ -542,6 +548,13 @@ internal class ActivityService : IActivityService
 
         return _documentProcessingService.ProcessDocuments(activityList).ToList();
     }
+
+    /// <inheritdoc cref="ServedDocuments.AsStoredAsync"/>
+    private Task<IReadOnlyList<Activity>> AsStoredAsync(IReadOnlyList<Activity> answered, Func<Activity, bool> leftOut) =>
+        _served is null ? Task.FromResult(answered) : _served.AsStoredAsync(answered, leftOut);
+
+    private static bool LeavesOutItsLength(Activity activity) =>
+        activity.Duration is null && activity.Type != ActivityStateSpanMapper.MotionClassType;
 
     private Task AnnounceAsync(IReadOnlyList<Activity> written, IReadOnlyList<string> deletedIds, Func<Task> send) =>
         _served is null

@@ -96,7 +96,7 @@ fn arrived_in_time(at: DateTime<Utc>, received_at: DateTime<Utc>) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gap {
     pub(crate) from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    pub(crate) to: DateTime<Utc>,
 }
 
 impl Gap {

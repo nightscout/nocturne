@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Analytics;

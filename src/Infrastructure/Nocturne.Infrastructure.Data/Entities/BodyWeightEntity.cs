@@ -9,8 +9,14 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </summary>
 [Table("body_weights")]
 public class BodyWeightEntity
-    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IWriterStamped
+    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IWriterStamped, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>Owning tenant for RLS isolation.</summary>
     [Column("tenant_id")]
     public Guid TenantId { get; set; }

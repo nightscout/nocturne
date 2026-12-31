@@ -47,12 +47,20 @@ const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPl
 const OAUTH_SETUP = { connectUrl: "https://demo.example/connect/xdrip" };
 const MANUAL_SETUP = { baseUrl: "https://demo.example" };
 
+function viewProps(app: UploaderApp | null, setupResponse: object | null) {
+  return {
+    app,
+    setupResponse,
+    onBack: vi.fn(),
+    onConnected: vi.fn(),
+    continueLabel: "Go to the next page",
+  };
+}
+
 async function renderView(app: UploaderApp | null, setupResponse: object | null) {
-  const onConnected = vi.fn();
-  await render(UploaderSetupView, {
-    props: { app, setupResponse, onBack: vi.fn(), onConnected },
-  });
-  return onConnected;
+  const props = viewProps(app, setupResponse);
+  await render(UploaderSetupView, { props });
+  return props.onConnected;
 }
 
 async function enterCode(code: string) {
@@ -88,7 +96,7 @@ describe("UploaderSetupView", () => {
         .toBeVisible();
     });
 
-    it("offers the dashboard once the approved device sends data", async () => {
+    it("offers the next page once the approved device sends data", async () => {
       live.sources = [{ sourceType: "xdrip", entriesLast24h: 12 } satisfies DataSourceInfo];
       const onConnected = await renderView(XDRIP, OAUTH_SETUP);
 
@@ -98,8 +106,8 @@ describe("UploaderSetupView", () => {
       await expect.element(page.getByText("Device authorized successfully.")).toBeVisible();
       await expect.element(page.getByText("You can return to your device.")).toBeVisible();
       await expect.element(page.getByText("Enter authorization code")).not.toBeInTheDocument();
-      await expect.element(page.getByText(words("12 entries in the last 24 hours"))).toBeVisible();
-      await page.getByRole("button", { name: "Continue to dashboard" }).click();
+      await expect.element(page.getByText(words("12 records in the last 24 hours"))).toBeVisible();
+      await page.getByRole("button", { name: "Go to the next page" }).click();
       expect(onConnected).toHaveBeenCalledTimes(1);
       expect(mocks.deviceApprove).toHaveBeenCalledWith({
         user_code: "ABCD-EFGH",
@@ -138,13 +146,64 @@ describe("UploaderSetupView", () => {
       );
     });
 
-    it("offers the dashboard once the app sends data", async () => {
+    it("offers the next page once the app sends data", async () => {
       live.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
       const onConnected = await renderView(AAPS, MANUAL_SETUP);
 
       await expect.element(page.getByText("Receiving data")).toBeVisible();
-      await page.getByRole("button", { name: "Continue to dashboard" }).click();
+      await page.getByRole("button", { name: "Go to the next page" }).click();
       expect(onConnected).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Each way to connect an app: approve the code that it shows, or copy the key into it.
+  describe.each([
+    [
+      "an app that signs in",
+      XDRIP,
+      OAUTH_SETUP,
+      async () => {
+        await enterCode("ABCD-EFGH");
+        await page.getByRole("button", { name: "Approve" }).click();
+      },
+    ],
+    ["an app with a key", AAPS, MANUAL_SETUP, async () => {}],
+  ] as const)("the data of %s", (_, app, setupResponse, connect) => {
+    beforeEach(async () => {
+      mocks.createGrant.mockResolvedValue({ token: "noc_created" });
+      await page.viewport(360, 740);
+    });
+    afterEach(() => page.viewport(1280, 900));
+
+    /** The icon and the box of the card that has this title. */
+    async function iconBeside(title: string) {
+      await expect.element(page.getByText(title)).toBeVisible();
+      const card = page.getByText(title).element().closest("[data-slot=card-content]")!;
+      const { width, height } = card.querySelector("svg")!.getBoundingClientRect();
+      return { width, height };
+    }
+
+    it.each([
+      [0, "0 records in the last 24 hours."],
+      [1, "1 record in the last 24 hours."],
+      [2, "2 records in the last 24 hours."],
+    ])("counts %i", async (entriesLast24h, count) => {
+      live.sources = [{ sourceType: app.id, entriesLast24h } satisfies DataSourceInfo];
+      await renderView(app, setupResponse);
+      await connect();
+
+      await expect
+        .element(page.getByText(words(`${app.name} is sending data. ${count}`)))
+        .toBeVisible();
+    });
+
+    it("keeps the size of the icon on a phone", async () => {
+      await renderView(app, setupResponse);
+      await connect();
+      expect(await iconBeside("Waiting for data")).toEqual({ width: 20, height: 20 });
+
+      live.sources = [{ sourceType: app.id, entriesLast24h: 1 } satisfies DataSourceInfo];
+      expect(await iconBeside("Receiving data")).toEqual({ width: 20, height: 20 });
     });
   });
 
@@ -192,7 +251,7 @@ describe("UploaderSetupView manual setup key and polling", () => {
       })
     );
     const screen = await render(UploaderSetupView, {
-      props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+      props: viewProps(AAPS, MANUAL_SETUP),
     });
     await expect.element(page.getByText("Generating API key...")).toBeVisible();
 
@@ -237,7 +296,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
 
   async function renderWithKey() {
     const screen = await render(UploaderSetupView, {
-      props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+      props: viewProps(AAPS, MANUAL_SETUP),
     });
     await expect.element(page.getByText("noc_created")).toBeVisible();
     return screen;
@@ -268,7 +327,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
   it("reads none before there is a key or an approved code", async () => {
     mocks.createGrant.mockReturnValue(new Promise(() => {}));
     await render(UploaderSetupView, {
-      props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+      props: viewProps(AAPS, MANUAL_SETUP),
     });
     await expect.element(page.getByText("Generating API key...")).toBeVisible();
 
@@ -313,7 +372,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
 
   it("starts reading them when the code the app shows is approved", async () => {
     await render(UploaderSetupView, {
-      props: { app: XDRIP, setupResponse: OAUTH_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+      props: viewProps(XDRIP, OAUTH_SETUP),
     });
     mocks.lookup.mockResolvedValue({
       userCode: "ABCD-EFGH",

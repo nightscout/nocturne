@@ -29,6 +29,17 @@ afterEach(() => {
 });
 
 describe("ReaderSite", () => {
+  it("does not take an example of the docs for a domain, and does not keep it", () => {
+    const s = site({ examples: ["yourname.example.org"] });
+    for (const value of ["yourname.example.org", "https://app.yourname.example.org/"]) {
+      s.set(value);
+      expect(s.host, value).toBeNull();
+      expect(localStorage.getItem(KEY), value).toBeNull();
+    }
+    s.set("myyourname.example.org");
+    expect(s.host).toBe("myyourname.example.org");
+  });
+
   it("has no host until the reader gives a valid domain", () => {
     const s = site();
     expect(s.host).toBeNull();
@@ -56,12 +67,28 @@ describe("ReaderSite", () => {
 
   it("keeps a valid domain for a later visit, and never an invalid one", () => {
     site().set("example.com");
-    site().set("example.com:8443");
+    site().set("192.168.1.5");
+    site().set("http://example.com:8080");
     expect(localStorage.getItem(KEY)).toBe("example.com");
 
     const later = site();
     later.start();
     expect(later.host).toBe("example.com");
+  });
+
+  it("keeps the port for a link, and leaves it out of the name for a command", () => {
+    site({ examples: ["yourname.example.org"] }).set("https://example.com:8443/setup");
+    const s = site({ examples: ["yourname.example.org"] });
+    s.start();
+    expect(s.address).toBe("example.com:8443");
+    expect(s.shownAddress).toBe("example.com:8443");
+    expect(s.url("/alerts", "link", "alerts")).toMatch(/^https:\/\/example\.com:8443\/alerts\?/);
+    expect(s.host).toBe("example.com");
+    expect(s.shown).toBe("example.com");
+    expect(s.shownPattern).toBe("example[.]com");
+    s.set("yourname.example.org:8443");
+    expect(s.isExample).toBe(true);
+    expect(s.address).toBeNull();
   });
 
   it("forgets the domain when cleared", () => {

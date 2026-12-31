@@ -18,6 +18,12 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   },
 }));
 
+let readsFrom: string | undefined;
+
+vi.mock("#lib/api/generated/glookoModes.generated.remote.js", () => ({
+  getGlookoMode: () => remoteQuery(() => ({ readsFrom })),
+}));
+
 import RepullHistoryCard from "./RepullHistoryCard.svelte";
 
 const ok: SyncResult = {
@@ -27,8 +33,8 @@ const ok: SyncResult = {
   errors: [],
 };
 
-async function renderCard() {
-  return render(RepullHistoryCard, { props: { connectorId: "nightscout" } });
+async function renderCard(connectorId = "nightscout") {
+  return render(RepullHistoryCard, { props: { connectorId } });
 }
 
 describe("RepullHistoryCard", () => {
@@ -36,6 +42,7 @@ describe("RepullHistoryCard", () => {
     sentPayload = undefined;
     resetImpl = async () => ok;
     supportedDataTypes = ["Glucose", "Boluses"];
+    readsFrom = undefined;
     page.data = { effectivePermissions: ["admin"] };
   });
 
@@ -210,5 +217,16 @@ describe("RepullHistoryCard", () => {
     expect(alert.element().textContent?.replace(/\s+/g, " ")).toContain(
       "it may still be finishing on the server"
     );
+  });
+
+  it("says from which date Glooko is read when older records are of another mode", async () => {
+    readsFrom = "2026-06-28T00:00:00Z";
+    await renderCard("glooko");
+    const limit = browser.getByTestId("repull-mode-limit");
+
+    await browser.getByLabelText("Download from").fill("2026-06-28");
+    await expect.element(limit).not.toBeInTheDocument();
+    await browser.getByLabelText("Download from").fill("2026-06-27");
+    await expect.element(limit).toMatchTextContent(/only from .*2026/);
   });
 });

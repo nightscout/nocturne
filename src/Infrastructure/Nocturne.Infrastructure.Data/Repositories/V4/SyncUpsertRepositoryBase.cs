@@ -100,6 +100,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             if (existing != null)
             {
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
+                if (hidden && LeavesHiddenAsStored)
+                {
+                    if (!IsStoredAsSent(ctx, existing, model))
+                        RefuseMoveIntoWindow(ctx, entity);
+                    return new SyncUpsert<TModel>(AsSent(entity, existing), Created: false, LeftAsStored: true);
+                }
+
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
                 if (hidden)
@@ -183,12 +190,40 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         model.AdditionalProperties ??= before.AdditionalProperties;
         WriteSyncUpsert(stored, model, hidden: false);
         V4RecordTables.CutRecordTimes(ctx.Entry(stored));
-        var changed = HasMaterialChange(ctx, stored);
+        var changed = HasMaterialChange(ctx, stored) || model is ISiteSource { InlineSite: not null };
         if (stored is IPatientDeviceLinkedEntity { PatientDeviceId: var link } && model is IDeviceAttributed attributed)
             attributed.PatientDeviceId = link;
         if (changed)
             await UpdateAsync(model.Id, model, origin, CancellationToken.None);
         return await CompleteCreateAsync(model.Id, before, changed, origin, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Whether <see cref="UpsertAsync"/> leaves a row of <see cref="V4RepositoryBase{TModel,TEntity}.HiddenAsync"/> as stored
+    /// and answers with what was sent.
+    /// </summary>
+    protected virtual bool LeavesHiddenAsStored => false;
+
+    /// <summary>The properties of a row that the server can settle, so a record sent again can come with another value of them.</summary>
+    protected virtual IReadOnlyList<string> SettledProperties => [];
+
+    /// <summary>
+    /// Whether writing <paramref name="model"/> onto <paramref name="existing"/> would change none but its
+    /// <see cref="SettledProperties"/>, so that it stays before the window. It is mapped onto the tracked row to find
+    /// out, and must not be saved after.
+    /// </summary>
+    /// <remarks>
+    /// The answer tells the writer whether the hidden row holds what they sent. The whole record is compared, so a writer
+    /// must know every other field to find out one.
+    /// </remarks>
+    private bool IsStoredAsSent(NocturneDbContext ctx, TEntity existing, TModel model)
+    {
+        WriteSyncUpsert(existing, model, hidden: true);
+        var entry = ctx.Entry(existing);
+        ctx.CutToStored(entry);
+        foreach (var name in SettledProperties)
+            entry.Property(name).IsModified = false;
+        return NocturneDbContext.WritesNothing(entry);
     }
 
     /// <summary>

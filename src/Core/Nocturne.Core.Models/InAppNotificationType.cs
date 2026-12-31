@@ -130,6 +130,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
 
+    /// <summary>Tells an owner that a connector gets no data until a person acts on its sign-in.</summary>
+    [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
+    ConnectorSignInNeeded,
+
     /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
     [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
     ConnectorSourceEnding,

@@ -6,6 +6,7 @@ import { RoleAccessLevel, type TenantRoleDto } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { createInvite } from "#lib/api/generated/memberInvites.generated.remote.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import CreateInviteCard from "./CreateInviteCard.svelte";
 
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
@@ -48,6 +49,20 @@ describe("CreateInviteCard", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says what the built-in Follower role can see and do, beside its box", async () => {
+    await render(CreateInviteCard, {
+      roles: [...administratorRoles, followerRole],
+      onCancel: () => {},
+    });
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }))
+      .toHaveAccessibleDescription(followerWords);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Caretaker" }))
+      .not.toHaveAccessibleDescription();
   });
 
   it("does not offer a role that gives no access", async () => {

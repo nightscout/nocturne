@@ -36,6 +36,64 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="GetHeldLegacyIdsAsync"/> does. One query when a person deleted
+    /// none of them.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> GetDeletedAfterReplacedAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return new HashSet<string>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        var deleted = await ReadAsync(LegacyIdCase.LookupForms(legacyIds), rows => rows.Where(r => r.DeletedAt != null && r.ByUser));
+        if (deleted.Count == 0)
+            return new HashSet<string>();
+
+        // A partial index holds the legacy ids of the live rows and another those of the deleted ones, so each is asked for alone.
+        var rows = (await ReadAsync(
+                LegacyIdCase.LookupForms(deleted.Select(r => r.LegacyId)),
+                rows => rows.Where(r => r.DeletedAt == null).Concat(rows.Where(r => r.DeletedAt != null))))
+            .ToLookup(r => LegacyIdCase.Stored(r.LegacyId), StringComparer.Ordinal);
+        return legacyIds.Where(id => IsDeletedAfterReplaced(rows[LegacyIdCase.Stored(id)])).ToHashSet(StringComparer.Ordinal);
+
+        Task<List<TreatmentRowLife>> ReadAsync(
+            string[] forms, Func<IQueryable<TreatmentRowLife>, IQueryable<TreatmentRowLife>> of) =>
+            db.WriteWithHistoryClampLiftedAsync(
+                lifted => db.LookUpPlannedForAsync(forms.Length, token => of(Lives(db, forms)).ToListAsync(token), lifted), ct);
+    }
+
+    private static bool IsDeletedAfterReplaced(IEnumerable<TreatmentRowLife> rows)
+    {
+        var bySystem = rows.Where(r => !r.ByUser).ToList();
+        var byUser = rows.Where(r => r.ByUser).Max(r => r.DeletedAt);
+        return bySystem.Count > 0 && bySystem.TrueForAll(r => r.DeletedAt is { } at && at < byUser)
+            && rows.All(r => r.DeletedAt is not null);
+    }
+
+    /// <summary>The rows and treatment spans stored under <paramref name="legacyIdForms"/>, deleted ones and the blocks of erased ones included.</summary>
+    private static IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms)
+    {
+        string[] erasable =
+        [
+            .. V3CollectionTables.Collections[V3Collection.Treatments].Entities.Select(e => db.Model.FindEntityType(e)!.GetTableName()!),
+        ];
+        var others = db.StateSpans.IncludingDeleted().WhereCategoryIsCurrent()
+            .Where(s => s.LegacyId != null && legacyIdForms.Contains(s.LegacyId))
+            .Select(s => new TreatmentRowLife
+            {
+                LegacyId = s.LegacyId!,
+                DeletedAt = s.DeletedAt,
+                ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty),
+            })
+            .Concat(db.RecreationBlocks
+                .Where(b => b.KeyKind == RecreationBlockKind.LegacyId && erasable.Contains(b.RecordTable) && legacyIdForms.Contains(b.Key))
+                .Select(b => new TreatmentRowLife { LegacyId = b.Key, DeletedAt = b.DeletedAt, ByUser = true }));
+        return DecomposedTreatmentTables.All.Aggregate(others, (rows, table) => rows.Concat(table.Lives(db, legacyIdForms)));
+    }
+
+    /// <inheritdoc />
     public async Task<StoredTreatmentRecords> GetStoredAtAsync(
         IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
     {
@@ -629,7 +687,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         Guid[] ids = [.. rowIds];
         await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
-        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
+        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.TempBasals.Where(TempBasalRepository.IsExtendedBolus).Where(e => e.WriterGrantId == null && e.EditedFields == null));
         own.ExceptWith((await StayedKeysAsync(db, [.. own], ct)).Keys);
         return own;
@@ -890,6 +948,26 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
                 ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
+    public async Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    if ((await table.KeptSendsUnderAsync(db, forms, token)).Any(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)))
+                        return true;
+                }
+
+                return false;
+            },
             ct);
     }
 

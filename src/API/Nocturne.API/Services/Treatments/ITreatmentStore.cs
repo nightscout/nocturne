@@ -35,10 +35,16 @@ internal interface ITreatmentStore
     Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
-    /// it, or null when it is stored as one of the two.
+    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a temp basal, a fingerstick or another
+    /// event beside it, or null when it is stored as one of the two.
     /// </summary>
     Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default);
+
+    /// <summary>
+    /// <paramref name="dose"/> with the event stored beside it under <paramref name="legacyId"/>, as
+    /// <see cref="SplitUpload.Whole"/> has it, or itself when there is none.
+    /// </summary>
+    Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
     Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
@@ -52,8 +58,8 @@ internal interface ITreatmentStore
     /// </summary>
     Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default);
 
-    /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
-    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetUploadsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetCurrentTreatmentIdAsync"/>
     Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
@@ -103,6 +109,9 @@ internal interface ITreatmentStore
     /// <param name="toMills">Inclusive upper bound of the time window (Unix ms).</param>
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetProjectedTreatmentsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
     Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
@@ -212,7 +221,7 @@ internal interface ITreatmentStore
     /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
     /// live row holds the key of.
     /// </summary>
-    Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
 
     /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>

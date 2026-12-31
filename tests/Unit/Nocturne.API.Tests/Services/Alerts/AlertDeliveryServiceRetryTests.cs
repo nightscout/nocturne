@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Identity;
@@ -82,7 +83,7 @@ public class AlertDeliveryServiceRetryTests
 
         return DeliveryServices.Build(
             contexts, tenant, providers, clock: _time, relay: _relay,
-            fallback: fallback ?? new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object, _time));
+            fallback: fallback ?? new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object, WebhookTestHarness.Encryption(), _time));
     }
 
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);

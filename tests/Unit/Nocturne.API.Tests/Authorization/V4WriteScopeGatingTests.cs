@@ -76,6 +76,12 @@ public class V4WriteScopeGatingTests
         public const string IdentityAndDelegation = "identity/delegation state, governed by RBAC atoms";
 
         /// <summary>
+        /// The push tokens a connected app keeps for itself, held to its person and its grant in every query. They are no
+        /// record, and an app that only reads glucose needs them, so <c>glucose.read</c> and [RequireConnectedApp] admit it.
+        /// </summary>
+        public const string OwnPushToken = "the app's own push token, held to its person and grant";
+
+        /// <summary>
         /// A team: no tenant's data, and no data-category scope names it. Refused to every credential
         /// but the person's own sign-in by [RequireInteractiveSession], and each write finds the team
         /// only through the caller's own membership of it.
@@ -301,6 +307,10 @@ public class V4WriteScopeGatingTests
             ["ContentContributionsController.SubmitContribution"] = NotDataCategory.OutboundOnly,
             ["ContentContributionsController.AcceptRelayedContribution"] = NotDataCategory.AnonymousByDeclaration,
 
+            ["AppPushTokensController.RegisterAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.UpdateAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.RemoveAppPushToken"] = NotDataCategory.OwnPushToken,
+
             ["AlertsController.MarkSeen"] = NotDataCategory.AlertReceipt,
 
             // The clock face is the capability, and the face's owner turned acknowledging on.
@@ -446,6 +456,9 @@ public class V4WriteScopeGatingTests
             // controllers (ApsSnapshotController's bulk write requires devices.readwrite).
             ["DeviceEventController"] = Scope.DevicesReadWrite,
 
+            // devices: a site placement says where the hardware of a device event went.
+            ["SitePlacementController"] = Scope.DevicesReadWrite,
+
             // devices: system_events are the alarms, warnings and notices a pump or sensor raised,
             // read under devices.read like the device events beside them.
             ["SystemEventsController"] = Scope.DevicesReadWrite,
@@ -491,6 +504,7 @@ public class V4WriteScopeGatingTests
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
             ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
+            ["GlookoModeController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
             // (temporary target, profile switch, exercise, illness, travel) and of the temp-basal
@@ -585,6 +599,9 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
             ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
+
+            // One choice for the whole tenant.
+            ["SiteRotationController.SaveSiteRotationSettings"] = Scope.TenantSettings,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes

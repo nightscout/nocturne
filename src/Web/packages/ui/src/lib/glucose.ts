@@ -243,6 +243,11 @@ export function canonicalDirection(direction: string | null | undefined): string
   return CANONICAL_DIRECTIONS.get(direction.toUpperCase().replace(/[^A-Z]/g, "")) ?? "";
 }
 
+/** Whether a direction names no trend at all, as when a CGM reports none or could not compute one. */
+export function isTrendUnknown(direction: string | null | undefined): boolean {
+  return ["", "None", "NotComputable"].includes(canonicalDirection(direction));
+}
+
 /**
  * What a CGM shows for a reading past the range its sensor can measure, or `null` for a
  * measurement. The web app writes the same words through its translations.
