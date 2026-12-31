@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -432,5 +433,29 @@ public class ChatBotProviderTests
 
             return new HttpResponseMessage(_statusCode);
         }
+    }
+
+    [Fact]
+    public async Task SendAsync_AnUnreachableBotIsReportedWithoutItsAddress()
+    {
+        var unreachable = new HttpRequestException(
+            HttpRequestError.ConnectionError,
+            "Connection refused (s3cret-host:5173)",
+            new SocketException((int)SocketError.ConnectionRefused, "s3cret-host:5173"));
+        var provider = CreateProvider(new Unreachable(unreachable));
+
+        var act = () => provider.SendAsync(
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
+
+        var failure = (await act.Should().ThrowAsync<HttpRequestException>()).Which;
+        failure.Message.Should().Be("The chat bot could not be reached: ConnectionError (ConnectionRefused)");
+        failure.ToString().Should().NotContain("s3cret-host");
+        ChatBotProvider.FailureOf(failure).Should().Be(ChatSendFailure.NotSent);
+    }
+
+    private sealed class Unreachable(HttpRequestException failure) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromException<HttpResponseMessage>(failure);
     }
 }

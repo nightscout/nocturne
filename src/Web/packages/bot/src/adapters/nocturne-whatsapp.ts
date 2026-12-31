@@ -2,8 +2,9 @@ import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
 import { ChatSendFailure } from "@nocturne/api-client";
 import { isRefusal } from "../lib/alert-report.js";
-import { errorMessage, fitFailureError } from "../lib/error-message.js";
+import { fitFailureError } from "../lib/error-message.js";
 import { metaFailureOf, sendFailureOf } from "../lib/send-failure.js";
+import { sendFailureText } from "../lib/unaddressed.js";
 import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
@@ -340,9 +341,10 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
     try {
       sentId = (await this.sendTemplate(card.threadId, message)).id;
     } catch (error) {
+      const text = sendFailureText(error, { threadId: card.threadId });
       this.logger.error("The WhatsApp alert template failed", {
         deliveryId: card.deliveryId,
-        error,
+        error: text.log,
       });
       // After a refusal nothing went out, so a retry that the report below may need is free to
       // send it. Any other error can follow a template that went out: the claim is kept.
@@ -354,7 +356,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
           );
       }
       await alerts.markFailed(card.deliveryId, {
-        error: fitFailureError(errorMessage(error)),
+        error: fitFailureError(text.reason),
         platformMessageId: cardId,
         failure: sendFailureOf(error),
       });

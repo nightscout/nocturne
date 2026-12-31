@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
@@ -12,4 +14,16 @@ internal static class AlertDeliveryClient
 
     public static IHttpClientBuilder AddAlertDeliveryClient(this IServiceCollection services, string name) =>
         services.AddHttpClient(name, client => client.Timeout = Timeout);
+
+    /// <summary>
+    /// Why a call got no answer, for a log line or a delivery's error. The message of the exception names
+    /// the host and the port it was for, so it is not shown.
+    /// </summary>
+    public static string FaultOf(Exception failure) => failure switch
+    {
+        HttpRequestException { InnerException: SocketException socket } http => $"{http.HttpRequestError} ({socket.SocketErrorCode})",
+        HttpRequestException { InnerException: { } inner } http => $"{http.HttpRequestError} ({inner.GetType().Name})",
+        HttpRequestException http => http.HttpRequestError.ToString(),
+        _ => failure.GetType().Name,
+    };
 }

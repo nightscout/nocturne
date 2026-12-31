@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Nocturne.Tests.Shared.Logging;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,8 +33,8 @@ public class DeviceActionProviderTests
         Severity = AlertRuleSeverity.Critical,
     };
 
-    private static DeviceActionProvider CreateProvider(Mock<ISignalRBroadcastService> broadcast, TimeProvider? time = null)
-        => new(broadcast.Object, new MemoryCache(new MemoryCacheOptions()), NullLogger<DeviceActionProvider>.Instance, time ?? TimeProvider.System);
+    private static DeviceActionProvider CreateProvider(Mock<ISignalRBroadcastService> broadcast, TimeProvider? time = null, ILogger<DeviceActionProvider>? logger = null)
+        => new(broadcast.Object, new MemoryCache(new MemoryCacheOptions()), logger ?? NullLogger<DeviceActionProvider>.Instance, time ?? TimeProvider.System);
 
     [Fact]
     public async Task SendAsync_suppresses_local_engine_kind_without_broadcasting()
@@ -75,14 +77,18 @@ public class DeviceActionProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_returns_false_for_unknown_kind()
+    public async Task SendAsync_returns_false_for_an_unknown_kind_and_logs_nothing_of_it()
     {
         var broadcast = new Mock<ISignalRBroadcastService>();
-        var provider = CreateProvider(broadcast);
+        var logger = new ListLogger<DeviceActionProvider>();
+        var provider = CreateProvider(broadcast, logger: logger);
+        var payload = Payload();
 
-        var handled = await provider.SendAsync("smartfridge", Payload(), null, default);
+        var handled = await provider.SendAsync("s3cret-host.example\ns3cret-topic", payload, null, default);
 
         handled.Should().BeFalse();
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(payload.InstanceId.ToString()).And.NotContain("\n");
+        logger.Text.Should().NotContain(text => text.Contains("s3cret"));
         broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
     }
 
