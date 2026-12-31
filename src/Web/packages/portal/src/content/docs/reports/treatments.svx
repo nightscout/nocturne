@@ -84,6 +84,8 @@ To restore a record that you or an app deleted:
   missing.
 - Nocturne cannot restore a record when a newer record is in its place, for
   example after your app sends it again.
+- When two sources send the same record, Nocturne shows one copy. If you restore
+  the other copy, the list does not change, and a message tells you so.
 - An override that you delete does not come back while your app goes on with it.
   The delete does not stop the override in the app. To stop it, use the app.
 - When you stop an override in Trio, Trio sends it again with the time it ran.

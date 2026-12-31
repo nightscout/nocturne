@@ -2641,6 +2641,7 @@ public class StateSpanRepository : IStateSpanRepository
                 {
                     Restored = [.. group.Restored.Select(row => db.AsAnswered(row, Restored(row)))],
                     Conflicts = group.Conflicts,
+                    Hidden = group.Hidden,
                 },
                 ChangeOf(
                     origin,

@@ -116,9 +116,9 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
     expect(cardFields(await posted(command, async () => read(current)))).toContain("BG: HIGH");
   });
 
-  it("says that there is no reading when the site has none", async () => {
+  it("says that there is no current value when the site gives no reading", async () => {
     expect(await posted(command, async () => read(null))).toBe(
-      "No recent glucose readings found for Home."
+      "There is no current glucose value for Home."
     );
   });
 

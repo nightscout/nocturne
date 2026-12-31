@@ -78461,3 +78461,12 @@ msgstr "When it says “Receiving data”, select “Continue to the last step�
 #: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
 msgid "Back to setup"
 msgstr "Back to setup"
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne restored {0}, but already shows another copy of the same data."
+msgstr "Nocturne restored {0}, but already shows another copy of the same data."
+
+#: src/lib/components/settings/DashboardWidgetConfigurator.svelte
+msgid "In the last place, Current glucose joins the chart."
+msgstr "In the last place, Current glucose joins the chart."
