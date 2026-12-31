@@ -339,7 +339,7 @@ When Current glucose is the last widget, on a window from 768px, it is the Gluco
 
 - **The line is decoration.** The field says all of it in words, so the line is hidden from screen readers and takes no pointer.
 - **Path:** straight down from the field to a reading under it, else along the seam and down. It ends on the reading that the chart reports, never on a position of its own.
-- **Colour:** the field's at the top, and the text grade of the range (`--glucose-*-text`) at the reading, with an edge in the surface colour where it crosses the lanes.
+- **Colour:** the field's at the top. At the reading it is the range colour in light mode, and its text grade (`--glucose-*-text`) in dark mode, with an edge in the surface colour where it crosses the lanes.
 - **Old reading:** dotted and grey, to a hollow point.
 - **No line** when the newest reading is not in view, there is no value, or the chart's newest reading is not the one on the field.
 - **Motion:** the line comes down once, and with reduced motion it fades in.

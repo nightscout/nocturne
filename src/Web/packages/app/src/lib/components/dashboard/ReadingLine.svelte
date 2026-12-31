@@ -13,15 +13,14 @@
 
   const gradient = $props.id();
 
-  const POINT: Partial<Record<GlucoseFieldTone, string>> = {
-    "very-low": "var(--glucose-very-low-text)",
-    low: "var(--glucose-low-text)",
-    "in-range": "var(--glucose-in-range-text)",
-    high: "var(--glucose-high-text)",
-    "very-high": "var(--glucose-very-high-text)",
-    unset: "var(--muted-foreground)",
-    old: "var(--muted-foreground)",
-  };
+  /**
+   * The colour at the reading: the range's own, as on the field, and on a dark page its text grade,
+   * since the dark fields are too dark for a thin line.
+   */
+  const pointColors = (tone: GlucoseFieldTone) =>
+    tone === "old" || tone === "unset" || tone === "none"
+      ? { light: "var(--muted-foreground)", dark: "var(--muted-foreground)" }
+      : { light: `var(--glucose-${tone})`, dark: `var(--glucose-${tone}-text)` };
 
   let layer = $state<SVGSVGElement>();
   let edges = $state.raw<FieldEdges | null>(null);
@@ -91,7 +90,12 @@
   {#if now?.path}
     {@const { x, y, path } = now}
     {@const old = now.tone === "old"}
-    <g class="line" style:--field="var(--glucose-field-{now.tone})" style:--point={POINT[now.tone]}>
+    <g
+      class="line"
+      style:--field="var(--glucose-field-{now.tone})"
+      style:--point-light={pointColors(now.tone).light}
+      style:--point-dark={pointColors(now.tone).dark}
+    >
       {#if old}
         <path class="stroke dotted" d={path.whole} />
         <circle class="hollow" cx={x} cy={y} r="5.5" />
@@ -138,7 +142,12 @@
   }
 
   .line {
+    --point: var(--point-light);
     animation: drop 500ms ease-out;
+  }
+
+  :global(.dark) .line {
+    --point: var(--point-dark);
   }
 
   .edge {
