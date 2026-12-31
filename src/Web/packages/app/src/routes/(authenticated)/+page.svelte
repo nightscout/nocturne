@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import {
     CurrentBGDisplay,
     GlucoseChartCard,
@@ -10,17 +9,20 @@
   import {
     endsWithCurrentGlucose,
     showsCurrentGlucoseWidget,
+    widgetsBesideCurrentGlucose,
   } from "#lib/components/dashboard/top-widget-ids.js";
+  import DashboardGlucoseField from "#lib/components/dashboard/DashboardGlucoseField.svelte";
   import { ChartJoin } from "#lib/components/dashboard/chart-join.svelte.js";
   import ReadingLine from "#lib/components/dashboard/ReadingLine.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
-  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
+  import { DashboardOnPhone } from "#lib/hooks/is-mobile.svelte.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import {
     colorTheme,
     dashboardTopWidgets,
     glucoseChartLookback,
   } from "#lib/stores/appearance-store.svelte.js";
+  import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import { WidgetId } from "@nocturne/api-client";
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
@@ -99,21 +101,19 @@
   // no widget grid, and the header's Hours row sets the chart's window.
   const nightscoutLayout = $derived(colorTheme.current === "nightscout");
 
-  const isMobile = new IsMobile();
+  const onPhone = new DashboardOnPhone(() => data.wideWindow);
   const print = new PrintMode();
-  // Hydration has to draw what the server drew, which knows the window from this device's last visit.
-  let hydrated = $state(false);
-  onMount(() => {
-    hydrated = true;
-  });
-  const wide = $derived(hydrated ? !isMobile.current : (data.wideWindow ?? false));
   // A viewer who may not read glucose finds none, which says nothing about the instance.
   const skipsFirstReadingCheck = $derived(hasDataNow || !readsGlucose);
   let chartConfirmed = $state(false);
+  let chartHidden = $state(false);
+  // A phone has the field at the top, with the menu button in it, in place of the header that other
+  // pages have (+layout.svelte). Paper keeps the widget.
+  const phone = $derived(onPhone.current && !print.active && !nightscoutLayout);
   // In the last place Current glucose is next to the chart: it becomes a field, and a line leads
-  // from it to the newest reading. A phone and paper keep the two apart.
+  // from it to the newest reading. Paper keeps the two apart.
   const joined = $derived(
-    wide &&
+    !onPhone.current &&
       !print.active &&
       !nightscoutLayout &&
       showsChart &&
@@ -121,6 +121,9 @@
       endsWithCurrentGlucose(topWidgets)
   );
   const join = new ChartJoin();
+  const continued = $derived(joined || (phone && showsChart));
+  const widgetsBesideField = $derived(widgetsBesideCurrentGlucose(topWidgets));
+  const pillsInChart = $derived(phone && showsChart && !chartHidden);
 
   // Get focusHours setting for chart default time range
   const focusHours = $derived(
@@ -132,6 +135,35 @@
   const reserveFloatingAction = $derived(canLogEvents());
 </script>
 
+{#snippet notices()}
+  <HistoryLimitNotice />
+  <PrimaryCgmNotice />
+{/snippet}
+
+{#snippet menu()}
+  <Sidebar.Trigger variant="on-color" class="size-11" />
+{/snippet}
+
+{#snippet pills()}
+  <div class={pillsInChart ? "@max-md/main:px-2" : ""}>
+    <CurrentBGDisplay withoutReading />
+  </div>
+{/snippet}
+
+<!--
+  Ungated: the grid's contents are a per-user preference (`dashboardTopWidgets`), and tenant settings
+  carry no top-placement row to gate it with.
+-->
+{#snippet widgetGrid(widgets: WidgetId[])}
+  <div
+    {@attach coachmark({
+      ...coachFor("quick-tour.widgets"),
+    })}
+  >
+    <WidgetGrid {widgets} join={joined ? join : undefined} />
+  </div>
+{/snippet}
+
 {#if data.PeoplePage}
   <data.PeoplePage />
 {:else}
@@ -140,42 +172,46 @@
       ? 'max-md:pb-24'
       : ''}"
   >
-    <HistoryLimitNotice />
-    <PrimaryCgmNotice />
+    <h1 class="sr-only">Nocturne</h1>
 
-    {#if nightscoutLayout}
-      <div {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}>
-        <CurrentBGDisplay layout="nightscout" />
-      </div>
-    {:else}
-      <div
-        {@attach 
-          readingInWidget
-            ? undefined
-            : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])
-        }
-      >
-        <CurrentBGDisplay />
-      </div>
+    {#if !phone}
+      {@render notices()}
+
+      {#if nightscoutLayout}
+        <div
+          {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
+        >
+          <CurrentBGDisplay layout="nightscout" />
+        </div>
+      {:else}
+        <div
+          {@attach 
+            readingInWidget
+              ? undefined
+              : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])
+          }
+        >
+          <CurrentBGDisplay />
+        </div>
+      {/if}
+
+      <!-- Above the chart: setup counts as complete before all of it is done. -->
+      <SetupStrip />
     {/if}
 
-    <!-- Above the chart: setup counts as complete before all of it is done. -->
-    <SetupStrip />
-
-    <div class="flex {joined ? 'flex-col gap-0' : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}">
-      <!--
-        Ungated: the grid's contents are a per-user preference
-        (`dashboardTopWidgets`), and tenant settings carry no top-placement row
-        to gate it with.
-      -->
-      {#if !nightscoutLayout}
-        <div
-          {@attach coachmark({
-            ...coachFor("quick-tour.widgets"),
-          })}
-        >
-          <WidgetGrid widgets={topWidgets} join={joined ? join : undefined} />
-        </div>
+    <div
+      class="flex {phone || joined
+        ? 'flex-col gap-0'
+        : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}"
+    >
+      {#if phone}
+        <DashboardGlucoseField
+          {join}
+          leading={menu}
+          class="-mx-3 -mt-3 @md/main:-mx-6 @md/main:-mt-6"
+        />
+      {:else if !nightscoutLayout}
+        {@render widgetGrid(topWidgets)}
       {/if}
 
       {#if showsChart}
@@ -201,11 +237,12 @@
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
-              headerBelowPlot={joined}
-              currentReadings={joined ? join.times : undefined}
-              onNewestReading={joined ? (position) => (join.reading = position) : undefined}
+              headerBelowPlot={continued}
+              belowPlot={pillsInChart ? pills : undefined}
+              currentReadings={continued ? join.times : undefined}
+              onNewestReading={continued ? (position) => (join.reading = position) : undefined}
             />
-            {#if joined}
+            {#if continued}
               <ReadingLine {join} />
             {/if}
           </div>
@@ -215,11 +252,23 @@
           chart={glucoseChart}
           bypass={skipsFirstReadingCheck}
           bind:chartConfirmed
+          bind:chartHidden
           {recentHistoryReady}
           {hasRecentHistory}
         />
       {/if}
     </div>
+
+    {#if phone}
+      {#if !pillsInChart}
+        {@render pills()}
+      {/if}
+      {@render notices()}
+      <SetupStrip />
+      {#if widgetsBesideField.length > 0}
+        {@render widgetGrid(widgetsBesideField)}
+      {/if}
+    {/if}
 
     <!-- Below the reading and the chart, so it never competes with the current reading. -->
     <WrappedEntryCard />

@@ -478,7 +478,7 @@
         bottom: 0;
         display: flex;
         align-items: center;
-        height: var(--glucose-bar-height);
+        height: var(--glucose-bar-height, 56px);
       }
     }
 

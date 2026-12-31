@@ -68,84 +68,13 @@ import {
 } from "#lib/stores/appearance-store.svelte.js";
 import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { dashboardPageData as pageData } from "#lib/test-fixtures/dashboard-page-data.js";
 import DashboardJoinHarness from "./DashboardJoinHarness.test.svelte";
 
 type HarnessProps = ComponentProps<typeof DashboardJoinHarness>;
 
 const MINUTE = 60_000;
 const LAST: TopWidgetId[] = [WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta];
-
-const pageData: HarnessProps["data"] = {
-  tenantless: false,
-  opening: null,
-  reportTimeZone: null,
-  dataSourceLabels: [],
-  regionEnergyUnits: null,
-  isAuthenticated: true,
-  hasAccount: true,
-  isShareHost: false,
-  isWrappedHost: false,
-  canViewRealtimeData: true,
-  showBackupSignInPrompt: false,
-  showRecoveryEmailPrompt: false,
-  recoveryEmailHasAddress: false,
-  relayNotice: { show: false },
-  relayAlertStatus: { show: false },
-  tenantTargets: [],
-  isDemo: false,
-  isGuestSession: false,
-  isPlatformAdmin: false,
-  isPlatformAccessGrant: false,
-  isHandedOffSession: false,
-  tenantSlug: "sleepy",
-  baseDomain: null,
-  guestExpiresAt: null,
-  nextResetAt: null,
-  nextVisitorResetAt: null,
-  demoKind: null,
-  lastSignIn: null,
-  identityOffer: null,
-  dashboardSlugs: [],
-  effectivePermissions: ["*"],
-  limitTo24Hours: false,
-  refusedAsDemoSubject: false,
-  refusedStaffWritesAsDemoSubject: false,
-  demoPersona: null,
-  onboardingComplete: true,
-  pillRows: { desktop: 1, mobile: 1 },
-  sidebarOpen: true,
-  displayPreferences: [],
-  displayLanguage: "en",
-  serverPreferences: null,
-  tenantPreferences: null,
-  user: {
-    subjectId: "subject-1",
-    name: "Test User",
-    roles: [],
-    permissions: [],
-  },
-  initialChartData: {
-    ...transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-      glucoseData: [],
-    }),
-    readAt: 0,
-  },
-  plotSnapshot: null,
-  wideWindow: true,
-  initialUiSettings: null,
-  initialPredictionsAvailable: null,
-  firstReading: null,
-  firstSummary: null,
-  statistics: null,
-  streamedChartData: null,
-  pulse: null,
-  servedAt: null,
-  PeoplePage: null,
-};
 
 const summary = $state<{ current?: object }>({});
 mocked.summary = summary;
@@ -469,7 +398,7 @@ describe("the line from the current glucose field to the newest reading", () => 
   it("does not remember, in a window made wide again, what the field showed before", async () => {
     await joined({ second: 20, age: 5 });
     await page.viewport(767, 1000);
-    await vi.waitFor(() => expect(fieldCell()).toBeNull());
+    await vi.waitFor(() => expect(fieldCell()!.closest("[data-slot=card]")).toBeNull());
     const mills = store.now - 10_000;
     store.entries = [
       ...store.entries,
@@ -811,7 +740,6 @@ describe("the bar that the field becomes on scroll", () => {
   it.each([
     ["the widget is in another place", 1440, [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd]],
     ["the widget is left out", 1440, [WidgetId.TirChart, WidgetId.Tdd]],
-    ["the window is a phone's", 767, LAST],
   ] as [string, number, TopWidgetId[]][])("is not there while %s", async (_, width, widgets) => {
     await page.viewport(width, 700);
     await dashboard({ widgets });
@@ -837,6 +765,14 @@ describe("the dashboard of today", () => {
     if (gap === undefined) return;
     const grid = document.querySelector<HTMLElement>("[data-slot=card]")!.getBoundingClientRect();
     expect(card().getBoundingClientRect().top - grid.bottom).toBe(gap);
+  }
+
+  /** The field is at the top of the page, not one of the widgets. */
+  function onThePhone() {
+    onTheReading();
+    expect(fieldCell()!.closest("[data-slot=card]")).toBeNull();
+    expect(fieldCell()!.getBoundingClientRect().top).toBe(0);
+    expect(tile()).toBeNull();
   }
 
   it.each([
@@ -885,8 +821,7 @@ describe("the dashboard of today", () => {
   it("is what a window ends in that the server took for a wide one, and the other way round", async () => {
     await page.viewport(390, 1000);
     const narrow = await dashboard({ data: { wideWindow: true } });
-    await vi.waitFor(() => chartApart());
-    expect(tile()).not.toBeNull();
+    await vi.waitFor(() => onThePhone());
     await narrow.unmount();
 
     await page.viewport(1440, 1000);
@@ -894,19 +829,18 @@ describe("the dashboard of today", () => {
     await vi.waitFor(() => onTheReading());
   });
 
-  it("stays on a phone, and follows a window that is made wider and narrower", async () => {
+  it("ends at a phone's width, and follows a window that is made wider and narrower", async () => {
     await page.viewport(767, 1000);
     await dashboard();
-    await vi.waitFor(() => expect(tile()).not.toBeNull());
-    await settled();
-    chartApart();
+    await vi.waitFor(() => onThePhone());
 
     await page.viewport(768, 1000);
     await vi.waitFor(() => onTheReading());
     expect(tile()).toBeNull();
+    expect(fieldCell()!.closest("[data-slot=card]")).not.toBeNull();
 
     await page.viewport(767, 1000);
-    await vi.waitFor(() => chartApart());
+    await vi.waitFor(() => onThePhone());
   });
 
   it("stays in the Nightscout theme", async () => {
