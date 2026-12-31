@@ -45,8 +45,7 @@ public class LiveActivityTimingTests
     [Theory]
     [InlineData(null, false)]
     [InlineData(479.9, true)]
-    [InlineData(480d, false)]
-    public void Only_an_activity_that_runs_gets_an_update(double? startedMinutesAgo, bool sends) =>
+    public void Only_an_activity_gets_an_update(double? startedMinutesAgo, bool sends) =>
         LiveActivityTiming.SendsUpdate(
             Running with { StartedAt = startedMinutesAgo is { } minutes ? Ago(minutes) : null, UpdatedAt = null, ContentChanged = true }, Now)
             .Should().Be(sends);
@@ -67,6 +66,7 @@ public class LiveActivityTimingTests
             StartedAt = startedMinutesAgo is { } minutes ? Ago(minutes) : null,
             StartTriedAt = Ago(triedMinutesAgo),
             UpdatedAt = Now,
+            UpdateAnswer = LiveActivityAnswer.Taken,
         };
 
         foreach (var answer in Enum.GetValues<LiveActivityAnswer>())
@@ -95,8 +95,11 @@ public class LiveActivityTimingTests
     [InlineData(450d, 0d, true)]
     [InlineData(450d, 1d, false)]
     [InlineData(450d, null, false)]
-    [InlineData(480d, null, true)]
-    public void A_running_activity_is_only_renewed_just_after_an_update_showed_that_it_is_there(
+    [InlineData(480d, null, false)]
+    [InlineData(480d, 0.1, false)]
+    [InlineData(480d, 0d, true)]
+    [InlineData(490d, 10d, true)]
+    public void An_activity_is_only_renewed_after_an_update_whose_answer_says_whether_it_is_there(
         double startedMinutesAgo, double? updatedMinutesAgo, bool starts) =>
         LiveActivityTiming.SendsStart(
             Running with
@@ -106,6 +109,40 @@ public class LiveActivityTimingTests
                 UpdatedAt = updatedMinutesAgo is { } minutes ? Ago(minutes) : null,
             },
             Now).Should().Be(starts);
+
+    [Theory]
+    [InlineData(LiveActivityAnswer.Taken, true)]
+    [InlineData(LiveActivityAnswer.Refused, false)]
+    [InlineData(LiveActivityAnswer.None, false)]
+    public void An_update_that_did_not_arrive_shows_nothing_but_after_the_limit_nothing_waits_for_it(LiveActivityAnswer answer, bool starts)
+    {
+        var state = Running with { StartedAt = Ago(450), StartTriedAt = Ago(60), UpdatedAt = Now, UpdateAnswer = answer };
+
+        LiveActivityTiming.SendsStart(state, Now).Should().Be(starts);
+        LiveActivityTiming.SendsStart(state with { StartedAt = Ago(480) }, Now).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(300d, true)]
+    [InlineData(20.1, true)]
+    [InlineData(20d, false)]
+    [InlineData(1d, false)]
+    public void An_activity_past_its_limit_gets_one_more_update_for_the_answer(double? updatedMinutesAgo, bool sends)
+    {
+        foreach (var answer in Enum.GetValues<LiveActivityAnswer>())
+        {
+            LiveActivityTiming.SendsUpdate(
+                Running with
+                {
+                    StartedAt = Ago(500),
+                    ContentChanged = true,
+                    UpdatedAt = updatedMinutesAgo is { } minutes ? Ago(minutes) : null,
+                    UpdateAnswer = answer,
+                },
+                Now).Should().Be(sends);
+        }
+    }
 
     [Theory]
     [InlineData(0d, true)]
@@ -130,7 +167,10 @@ public class LiveActivityTimingTests
         LiveActivityTiming.WasDismissed(
             Running with
             {
-                StartedAt = Ago(430), UnansweredStarts = unanswered, StartAnswer = answer, StartTriedAt = Ago(triedMinutesAgo),
+                StartedAt = Ago(430),
+                UnansweredStarts = unanswered,
+                StartAnswer = answer,
+                StartTriedAt = Ago(triedMinutesAgo),
             },
             Now).Should().Be(dismissed);
 

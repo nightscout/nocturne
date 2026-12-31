@@ -92,7 +92,7 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
             var shown = Shown(reading, await _units.UsesMmolAsync(phone.Owner.SubjectId, ct) ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
             // The answer says whether the activity is still there, which decides about a start.
             if (update is not null && sendsUpdate
-                && await SendAsync(update, LiveActivityEvents.Update, shown, state, access, ct) is { } updated)
+                && await SendAsync(update, LiveActivityEvents.Update, start, shown, state, access, ct) is { } updated)
             {
                 state = updated.Outcome == AppPushOutcome.DeadToken
                     ? state with { StartedAt = null, Dismissed = updated.Dismissed }
@@ -100,17 +100,19 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
             }
 
             if (start is not null && LiveActivityTiming.SendsStart(state, Now))
-                await SendAsync(start, LiveActivityEvents.Start, shown, state, access, ct);
+                await SendAsync(start, LiveActivityEvents.Start, start, shown, state, access, ct);
         }
 
         /// <param name="target">The token.</param>
         /// <param name="what">One of <see cref="LiveActivityEvents"/>.</param>
+        /// <param name="start">The start token of the phone, which keeps that the person swiped the activity away.</param>
         /// <param name="shown">The reading.</param>
         /// <param name="state">What the push is decided from.</param>
         /// <param name="access">How <paramref name="shown"/> was read, which must still be how the person may read it.</param>
         /// <param name="ct">Stops the push.</param>
         private async Task<AppPushDelivered?> SendAsync(
-            AppPushTarget target, string what, PushedReading shown, LiveActivityState state, GlucoseAccess access, CancellationToken ct)
+            AppPushTarget target, string what, AppPushTarget? start, PushedReading shown, LiveActivityState state, GlucoseAccess access,
+            CancellationToken ct)
         {
             var readingAt = shown.Mills.ToUtcDateTime();
             var staleAt = AppPushDelivery.StaleAt(readingAt);
@@ -134,9 +136,9 @@ internal sealed class LiveActivityPushJob(IAppPushSender sender, TimeProvider ti
                     RenewalFailed = what == LiveActivityEvents.Update && LiveActivityTiming.RenewalFailed(state, Now),
                 },
             };
-            Func<DateTimeOffset, bool>? wasDismissed =
-                what == LiveActivityEvents.Update ? endedAt => LiveActivityTiming.WasDismissed(state, endedAt) : null;
-            if (await Delivery.DeliverAsync(push, target, readingAt, wasDismissed, ct) is not { } delivered)
+            AppPushTarget? DismissedAt(DateTimeOffset endedAt) =>
+                what == LiveActivityEvents.Update && LiveActivityTiming.WasDismissed(state, endedAt) ? start : null;
+            if (await Delivery.DeliverAsync(push, target, readingAt, DismissedAt, ct) is not { } delivered)
                 return null;
 
             await _tokens.RecordAnswerAsync(target, delivered.ClaimedAt, AnswerOf(delivered.Outcome), ct);

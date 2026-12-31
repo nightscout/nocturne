@@ -94,7 +94,7 @@ internal sealed class WidgetPushJob(
                 Lifetime = Lifetime,
                 CollapseId = CollapseId,
             };
-            if (await delivery.DeliverAsync(push, target, readingAt, wasDismissed: null, ct) is not null)
+            if (await delivery.DeliverAsync(push, target, readingAt, dismissedAt: null, ct) is not null)
                 pushes++;
         }
 

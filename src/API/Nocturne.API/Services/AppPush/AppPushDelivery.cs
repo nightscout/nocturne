@@ -42,10 +42,13 @@ internal sealed class AppPushDelivery(
     /// <param name="push">The push.</param>
     /// <param name="target">Its token.</param>
     /// <param name="readingAt">The time of the reading.</param>
-    /// <param name="wasDismissed">For the token of a Live Activity: whether one that is dead since a time was swiped away.</param>
+    /// <param name="dismissedAt">
+    /// For the token of a Live Activity that is dead since a time: the start token that keeps the dismissal, or null when the
+    /// person did not swipe the activity away.
+    /// </param>
     /// <param name="ct">Stops the push.</param>
     public async Task<AppPushDelivered?> DeliverAsync(
-        AppPush push, AppPushTarget target, DateTime readingAt, Func<DateTimeOffset, bool>? wasDismissed, CancellationToken ct)
+        AppPush push, AppPushTarget target, DateTime readingAt, Func<DateTimeOffset, AppPushTarget?>? dismissedAt, CancellationToken ct)
     {
         var claimedAt = time.GetUtcNow().UtcDateTime;
         if (!await tokens.ClaimPushAsync(target, readingAt, claimedAt, ct))
@@ -59,15 +62,15 @@ internal sealed class AppPushDelivery(
         }
 
         // Apple gives no time with some answers. Then only a registration after the claim is newer than the answer.
-        var dismissed = false;
+        AppPushTarget? dismissed = null;
         if (result.Outcome == AppPushOutcome.DeadToken)
         {
             var deadSince = result.DeadSince?.UtcDateTime ?? claimedAt;
-            dismissed = wasDismissed?.Invoke(deadSince) ?? false;
+            dismissed = dismissedAt?.Invoke(deadSince);
             await tokens.RemoveDeadAsync(target, deadSince, dismissed, ct);
         }
 
-        return new AppPushDelivered(result.Outcome, claimedAt, dismissed);
+        return new AppPushDelivered(result.Outcome, claimedAt, dismissed is not null);
     }
 
     private async Task<AppPushResult> SendAsync(AppPush push, AppPushTarget target, CancellationToken ct)

@@ -69,8 +69,8 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     /// When the person swipes the activity away, the server starts none until the app registers a Live Activity token
     /// again. So each time the person opens the app, it registers its start token, also one that did not change, and the
     /// token of the activity that it then starts. In the background it registers only the token of an activity that runs.
-    /// The server starts an activity itself 30 minutes after such a registration at the earliest. It takes an activity as
-    /// swiped away by its age, so <c>activityStartedMills</c> has to be right.
+    /// While no activity runs, the server starts one itself 30 minutes after such a registration at the earliest. It takes an
+    /// activity as swiped away by its age, so <c>activityStartedMills</c> has to be right.
     /// </para>
     /// </remarks>
     [HttpPost]

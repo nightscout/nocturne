@@ -40,8 +40,8 @@ public sealed record LiveActivityState
     public LiveActivityAnswer? StartAnswer { get; init; }
 
     /// <summary>
-    /// How many starts Apple took, or may have taken, since the app last registered a token. An app that shows a new
-    /// activity registers its token, so nobody answered these.
+    /// How many starts Apple took since the app last registered a token, with one whose sender stopped before it learned
+    /// the answer. An app that shows a new activity registers its token, so nobody answered these.
     /// </summary>
     public int UnansweredStarts { get; init; }
 
@@ -77,13 +77,19 @@ public static class LiveActivityTiming
 
     public static readonly TimeSpan LongestBetweenStarts = TimeSpan.FromHours(4);
 
-    /// <summary>How long an update shows that the activity is still there.</summary>
+    /// <summary>How long an update that Apple took shows that the activity is still there.</summary>
     private static readonly TimeSpan SeenFor = TimeSpan.FromMinutes(1);
 
+    /// <remarks>
+    /// An activity past <see cref="LongestRun"/> gets one more, for the answer: it says since when the token is dead, and so
+    /// whether the person swiped the activity away while nothing was sent.
+    /// </remarks>
     public static bool SendsUpdate(LiveActivityState state, DateTimeOffset now)
     {
-        if (!IsRunning(state, now))
+        if (state.StartedAt is null)
             return false;
+        if (!IsRunning(state, now))
+            return !WasAskedAfterEnd(state);
         if (state.UpdatedAt is not { } last)
             return true;
 
@@ -97,14 +103,17 @@ public static class LiveActivityTiming
 
     /// <summary>Whether to start a new activity, which takes the place of one that still runs.</summary>
     /// <remarks>
-    /// One that still runs gets an update just before, whose answer says when the person swiped it away. A sender asks for
-    /// the update first.
+    /// An activity that the sender knows of gets an update before, whose answer says when the person swiped it away. A
+    /// sender asks for the update first. Without an answer it waits, but not past the end of the activity.
     /// </remarks>
     public static bool SendsStart(LiveActivityState state, DateTimeOffset now) =>
         state is { CanStart: true, Dismissed: false }
         && !(now < RenewsAt(state))
         && now - state.StartTriedAt >= WaitAfterStart(state.UnansweredStarts)
-        && (!IsRunning(state, now) || now - state.UpdatedAt < SeenFor);
+        && (state.StartedAt is null
+            || (IsRunning(state, now)
+                ? state.UpdateAnswer == LiveActivityAnswer.Taken && now - state.UpdatedAt < SeenFor
+                : WasAskedAfterEnd(state)));
 
     /// <summary>
     /// Whether the person swiped the activity away, when Apple says that its token is dead since <paramref name="endedAt"/>.
@@ -133,6 +142,8 @@ public static class LiveActivityTiming
         && (!state.CanStart
             || (state.StartTriedAt >= due && state.StartAnswer != LiveActivityAnswer.Taken)
             || now - due >= BetweenStarts);
+
+    private static bool WasAskedAfterEnd(LiveActivityState state) => state.UpdatedAt >= state.StartedAt + LongestRun;
 
     private static bool IsRunning(LiveActivityState state, DateTimeOffset now) => now - state.StartedAt < LongestRun;
 

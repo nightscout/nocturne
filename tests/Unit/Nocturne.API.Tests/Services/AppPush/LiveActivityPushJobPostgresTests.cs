@@ -525,6 +525,113 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
         (await StartsDuringAsync(server, site, TimeSpan.FromMinutes(40))).Any().Should().Be(starts);
     }
 
+    /// <summary>A sensor change or an uploader that is off. Nothing asks Apple until a reading comes again.</summary>
+    [Theory]
+    [InlineData(190, true)]
+    [InlineData(480, false)]
+    public async Task A_swipe_during_a_gap_in_the_readings_that_lasts_past_the_limit_counts(int endedAfterMinutes, bool dismissed)
+    {
+        var (server, site, phone) = await PhoneAsync();
+        var ended = _clock.GetUtcNow().AddMinutes(endedAfterMinutes);
+        await StartsDuringAsync(server, site, TimeSpan.FromHours(3));
+        _clock.Advance(TimeSpan.FromHours(6));
+
+        await EndsAsync(server, site, phone, ended);
+        await StartsDuringAsync(server, site, TimeSpan.FromHours(3));
+
+        server.Sender.Sent.Any(push => push.LiveActivity!.Event == LiveActivityEvents.Start).Should().Be(!dismissed);
+    }
+
+    /// <summary>The person swipes just before the renewal, and the first push after it gets no answer.</summary>
+    [Theory]
+    [InlineData(AppPushOutcome.Failed)]
+    [InlineData(AppPushOutcome.Refused)]
+    public async Task Without_an_answer_about_the_running_activity_none_is_started(AppPushOutcome outcome)
+    {
+        var (server, site, phone) = await PhoneAsync();
+        await StartsDuringAsync(server, site, TimeSpan.FromMinutes(415));
+        server.Sender.Answer = new(outcome);
+        (await StartsDuringAsync(server, site, TimeSpan.FromMinutes(5))).Should().BeEmpty();
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await EndsAsync(server, site, phone);
+
+        (await StartsDuringAsync(server, site, TimeSpan.FromHours(3))).Should().BeEmpty();
+    }
+
+    /// <summary>The app registers in the background, and slower than the person swipes.</summary>
+    [Fact]
+    public async Task A_swipe_before_the_registration_of_the_activity_arrived_counts()
+    {
+        var (server, site, phone) = await PhoneAsync();
+        var swiped = _clock.GetUtcNow().AddMinutes(420);
+        await StartsDuringAsync(server, site, TimeSpan.FromMinutes(420));
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        var next = await RegisterAsync(server, site, phone.Person, AppPushTokenKinds.LiveActivityUpdate);
+
+        await EndsAsync(server, site, phone with { Update = next }, swiped.AddSeconds(3));
+
+        (await StartsDuringAsync(server, site, TimeSpan.FromHours(9))).Should().BeEmpty();
+        await using var db = Context(site);
+        (await db.AppPushTokens.SingleAsync()).DismissedAt.Should().Be(swiped.AddSeconds(3).UtcDateTime);
+    }
+
+    /// <summary>The activity ran out while no reading came, and the app registers its tokens one after the other.</summary>
+    [Fact]
+    public async Task An_app_that_is_opened_with_no_activity_gets_the_time_to_start_one()
+    {
+        var (server, site, phone) = await PhoneAsync();
+        _clock.Advance(TimeSpan.FromHours(20));
+        var before = (await SendableAsync(server, site)).Single(t => t.Kind == AppPushTokenKinds.LiveActivityStart);
+        await RegisterAsync(server, site, phone.Person, AppPushTokenKinds.LiveActivityStart, phone.Start);
+
+        (await server.InSiteAsync(site, services => services.GetRequiredService<IAppPushTokenRepository>()
+            .ClaimPushAsync(before, Now, Now, default))).Should().BeFalse();
+        await EndsAsync(server, site, phone);
+        (await StartsDuringAsync(server, site, TimeSpan.FromMinutes(40))).Should().Equal(30);
+    }
+
+    /// <summary>One that runs is renewed in time, however often the person opens the app.</summary>
+    [Fact]
+    public async Task Opening_the_app_does_not_delay_a_renewal()
+    {
+        var (server, site, phone) = await PhoneAsync();
+        await StartsDuringAsync(server, site, TimeSpan.FromMinutes(415));
+        await RegisterAsync(server, site, phone.Person, AppPushTokenKinds.LiveActivityStart, phone.Start);
+
+        (await StartsDuringAsync(server, site, TimeSpan.FromMinutes(5))).Should().Equal(5);
+    }
+
+    /// <summary>Another server started the next activity after this one read the tokens, and the app ended the old one.</summary>
+    [Fact]
+    public async Task A_dismissal_that_was_decided_before_another_start_is_not_stored()
+    {
+        var (server, site, phone) = await PhoneAsync();
+        var before = (await SendableAsync(NewServer(), site)).ToDictionary(t => t.Kind);
+        await StartsDuringAsync(server, site, TimeSpan.FromMinutes(420));
+
+        await server.InSiteAsync(site, services => services.GetRequiredService<IAppPushTokenRepository>().RemoveDeadAsync(
+            before[AppPushTokenKinds.LiveActivityUpdate], Now, before[AppPushTokenKinds.LiveActivityStart], default));
+
+        await using var db = Context(site);
+        (await db.AppPushTokens.SingleAsync()).DismissedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_dismissal_on_one_phone_says_nothing_of_the_other_phone_of_the_person()
+    {
+        var (server, site, phone) = await PhoneAsync();
+        var second = await RegisterAsync(
+            server, site, phone.Person, AppPushTokenKinds.LiveActivityStart, install: "phone-2");
+        await EndsAsync(server, site, phone);
+
+        await StartsDuringAsync(server, site, TimeSpan.FromMinutes(30));
+        server.Sender.Sent.Skip(1).Select(push => push.Token).Should().Equal(second);
+
+        await RegisterAsync(server, site, phone.Person, AppPushTokenKinds.LiveActivityStart, second, "phone-2");
+        await using var db = Context(site);
+        (await db.AppPushTokens.SingleAsync(t => t.InstallId == Install)).DismissedAt.Should().NotBeNull();
+    }
+
     /// <summary>The app got the new activity and ended the old one, but its registration did not arrive.</summary>
     [Fact]
     public async Task The_end_of_an_activity_that_a_new_one_replaces_is_no_dismissal()
@@ -728,13 +835,14 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
             return true;
         });
 
-    private Task<string> RegisterAsync(AppPushServer server, Guid site, AppPushOwner person, string kind, string? token = null) =>
+    private Task<string> RegisterAsync(AppPushServer server, Guid site, AppPushOwner person, string kind, string? token = null,
+        string install = Install) =>
         server.InSiteAsync(site, async services =>
         {
             token ??= $"{Guid.NewGuid():N}{Guid.NewGuid():N}";
             var registered = await services.GetRequiredService<AppPushTokens>().RegisterAsync(
                 person, new AppPushSignIn(null, _clock.GetUtcNow()),
-                new AppPushTokenWrite { Kind = kind, InstallId = Install, Token = token, Environment = "sandbox", AppId = AppId },
+                new AppPushTokenWrite { Kind = kind, InstallId = install, Token = token, Environment = "sandbox", AppId = AppId },
                 replaces: null, default);
             registered!.Value.Outcome.Should().Be(AppPushTokenOutcome.Registered);
             return token;

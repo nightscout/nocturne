@@ -90,9 +90,7 @@ public class AppPushTokenRepository(
                 // Another token is another activity, or one that has to show the reading again: nothing was sent to it.
                 if (isNew)
                     (row.LastPushedReadingAt, row.LastPushAt, row.LastPushAnswer) = (null, null, LiveActivityAnswer.None);
-                row.ActivityStartedAt = write.ActivityStartedAt is { } started
-                    ? TimeBounds.Earlier(started, now)
-                    : isNew ? now : row.ActivityStartedAt;
+                row.ActivityStartedAt = TimeBounds.Earlier(now, write.ActivityStartedAt);
             }
             // The gap is the token's, so it moves with the token from the row that held it. The time of a reading that
             // another person was shown does not. The tries to start an activity are the install's, so they stay.
@@ -103,10 +101,12 @@ public class AppPushTokenRepository(
 
             if (onePerInstall)
             {
+                // An app that was opened starts an activity itself, so the server leaves it the time.
+                var startsItself = write.Kind == AppPushTokenKinds.LiveActivityStart
+                    && !locked.Any(t => t.ActivityStartedAt > now - LiveActivityTiming.LongestRun);
                 foreach (var start in locked.Where(t => t.Kind == AppPushTokenKinds.LiveActivityStart))
                 {
-                    // An app that was opened starts an activity itself, so the server leaves it the time.
-                    if (start.DismissedAt is not null || start.UnansweredStarts > 0)
+                    if (startsItself || start.DismissedAt is not null || start.UnansweredStarts > 0)
                         (start.DismissedAt, start.UnansweredStarts, start.TurnedOnAt) = (null, 0, now);
                 }
             }
@@ -253,7 +253,7 @@ public class AppPushTokenRepository(
 
     /// <inheritdoc />
     public async Task<bool> RemoveDeadAsync(
-        AppPushTarget target, DateTime deadSince, bool dismissed = false, CancellationToken ct = default)
+        AppPushTarget target, DateTime deadSince, AppPushTarget? dismissed = null, CancellationToken ct = default)
     {
         var hash = CredentialHash.PushToken(target.Token);
         await using var db = await contexts.CreateAsync(ct);
@@ -264,23 +264,21 @@ public class AppPushTokenRepository(
                 var rows = await db.AppPushTokens
                     .FromSql($"""
                         SELECT * FROM app_push_tokens
-                        WHERE (id = {target.Id} AND token_hash = {hash} AND last_registered_at <= {deadSince})
-                            OR ({dismissed} AND grant_id = {target.Owner.GrantId} AND install_id = {target.InstallId}
-                                AND kind = {AppPushTokenKinds.LiveActivityStart})
+                        WHERE (id = {target.Id} AND token_hash = {hash} AND environment = {target.Environment}
+                                AND (last_registered_at <= {deadSince} OR kind = {AppPushTokenKinds.LiveActivityUpdate}))
+                            OR id = {dismissed?.Id ?? Guid.Empty}
                         ORDER BY id FOR UPDATE
                         """)
                     .ToListAsync(token);
                 var dead = rows.FindAll(t => t.Id == target.Id);
-                if (dismissed && dead.Count > 0)
+                if (dead.Count > 0 && rows.Find(t => t.Id == dismissed?.Id) is { } start
+                    && start.LastPushAt == dismissed?.LastPushAt && start.UnansweredStarts == dismissed?.UnansweredStarts)
                 {
                     // A person who opened the app since then is about to get an activity from it.
-                    foreach (var start in rows.Except(dead))
-                    {
-                        if (start.LastRegisteredAt > deadSince)
-                            start.TurnedOnAt = start.LastRegisteredAt;
-                        else
-                            start.DismissedAt = deadSince;
-                    }
+                    if (start.LastRegisteredAt > deadSince)
+                        start.TurnedOnAt = start.LastRegisteredAt;
+                    else
+                        start.DismissedAt = deadSince;
                 }
 
                 db.StagePushTokenRemoval(dead);

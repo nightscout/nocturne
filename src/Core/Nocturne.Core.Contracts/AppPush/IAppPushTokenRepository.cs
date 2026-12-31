@@ -38,8 +38,7 @@ public sealed class AppPushTokenWrite
     public required string AppId { get; init; }
 
     /// <summary>
-    /// For <see cref="AppPushTokenKinds.LiveActivityUpdate"/>: when the activity started. Without it, a token that is
-    /// stored keeps its time and a new one starts now.
+    /// For <see cref="AppPushTokenKinds.LiveActivityUpdate"/>: when the activity started. Without it, it starts now.
     /// </summary>
     public DateTime? ActivityStartedAt { get; init; }
 }
@@ -81,7 +80,10 @@ public sealed class AppPushTarget
     /// <summary>When the person swiped the activity away. Null when they did not, or a token was registered since.</summary>
     public required DateTime? DismissedAt { get; init; }
 
-    /// <summary>When a registration last ended a dismissal or answered a start. Null when none did.</summary>
+    /// <summary>
+    /// When a registration last showed that the app is about to start an activity itself: it ended a dismissal or answered
+    /// a start, or the start token came with no activity running. Null when none did.
+    /// </summary>
     public required DateTime? TurnedOnAt { get; init; }
 
     /// <summary>What the person let the app do, which their membership can bound further.</summary>
@@ -154,8 +156,7 @@ public interface IAppPushTokenRepository
 
     /// <summary>
     /// Keeps what became of the push that was claimed at <paramref name="claimedAt"/>. A start that Apple did not take is no
-    /// longer counted. Nothing changes when the row holds
-    /// another claim or another token by now.
+    /// longer counted. Nothing changes when the row holds another claim or another token by now.
     /// </summary>
     Task RecordAnswerAsync(AppPushTarget target, DateTime claimedAt, LiveActivityAnswer answer, CancellationToken ct = default);
 
@@ -167,10 +168,18 @@ public interface IAppPushTokenRepository
 
     /// <summary>
     /// Deletes the token of <paramref name="target"/>, which Apple calls dead since <paramref name="deadSince"/>. One that
-    /// its app registered again after that stays, and so does one that was replaced. With <paramref name="dismissed"/>, the
-    /// start token of the install keeps that the person swiped the activity away, unless the app registered it after that.
+    /// its app registered again after that stays, unless it is that of an activity, which does not come back. One that was
+    /// replaced stays too.
     /// </summary>
-    Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, bool dismissed = false, CancellationToken ct = default);
+    /// <param name="target">The dead token.</param>
+    /// <param name="deadSince">Apple's time, or that of the claim when Apple gave none.</param>
+    /// <param name="dismissed">
+    /// When the person swiped the activity of <paramref name="target"/> away: the start token of the install, as it was read
+    /// for that decision. It keeps the dismissal, unless a start was sent or the app registered the start token since.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<bool> RemoveDeadAsync(
+        AppPushTarget target, DateTime deadSince, AppPushTarget? dismissed = null, CancellationToken ct = default);
 
     /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
     Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);

@@ -35,8 +35,14 @@ public class LiveActivityIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         var body = Body(token ?? NewToken(), install, kind: kind);
         body["liveActivityTurnedOn"] = true;
-        if (started is not null)
-            body["activityStartedMills"] = started;
+        if (kind == Update || started is not null)
+            body["activityStartedMills"] = started ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return body;
+    }
+
+    private static JsonObject Without(JsonObject body, string field)
+    {
+        body.Remove(field);
         return body;
     }
 
@@ -44,6 +50,7 @@ public class LiveActivityIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         { "Turn the Live Activity on first", Body("ab", kind: Update) },
         { "Turn the Live Activity on first", Body("ab", kind: StartKind) },
+        { "start of the activity is missing", Without(On(Update, token: "ab"), "activityStartedMills") },
         { "start of an activity", On(StartKind, token: "ab", started: 1) },
         { "Unix milliseconds", On(Update, token: "ab", started: -1) },
         { "Unix milliseconds", On(Update, token: "ab", started: long.MaxValue) },
@@ -140,8 +147,6 @@ public class LiveActivityIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         }
 
         (await StartedAtAsync(On(Update, token: token, started: started))).Should().Be(started.ToUtcDateTime());
-        (await StartedAtAsync(On(Update, token: token))).Should().Be(started.ToUtcDateTime(), "the app registers a token it has at each start");
-        (await StartedAtAsync(On(Update))).Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
         (await StartedAtAsync(On(Update, started: DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeMilliseconds())))
             .Should().BeOnOrBefore(DateTime.UtcNow);
     }
