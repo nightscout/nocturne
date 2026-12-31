@@ -26,8 +26,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <c>tenant_id</c> predicate as the backstop for a target that is not tenant-scoped, or is
 /// <c>ENABLE</c> without <c>FORCE</c>, where the policy would not bound it. The predicate is
 /// free on the audit tables, which index <c>(tenant_id, created_at)</c>, and adds nothing on the
-/// soft-deletable tables, where RLS filters by tenant anyway. None of those has a
-/// <c>(tenant_id, deleted_at)</c> index: some have a partial index on <c>deleted_at</c> alone, whose
+/// soft-deletable tables, where RLS filters by tenant anyway. The tables of
+/// <see cref="NocturneDbContext.DeletedListedEntities"/> have a partial index on
+/// <c>(tenant_id, deleted_at)</c>. Of the others, some have a partial index on <c>deleted_at</c> alone, whose
 /// scan reads the deleted rows of every tenant, and the rest (<c>heart_rates</c>, <c>step_counts</c>)
 /// have none, so a sweep reads all of the tenant's rows, the kept deleted ones included.
 /// </para>

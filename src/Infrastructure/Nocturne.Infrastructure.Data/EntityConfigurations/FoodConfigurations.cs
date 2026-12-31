@@ -21,10 +21,6 @@ internal sealed class FoodEntityConfiguration : IEntityTypeConfiguration<FoodEnt
             .HasIndex(f => new { f.Type, f.Name })
             .HasDatabaseName("ix_foods_type_name");
 
-        entity
-            .HasIndex(f => f.SysCreatedAt)
-            .HasDatabaseName("ix_foods_sys_created_at");
-
         // The v3 food history page; see the V4HistoryPagedEntities index.
         entity
             .HasIndex(f => new { f.TenantId, f.SysUpdatedAt, f.Id })
@@ -80,10 +76,6 @@ internal sealed class ConnectorFoodEntryEntityConfiguration : IEntityTypeConfigu
             .HasDatabaseName("ix_connector_food_entries_consumed_at");
 
         entity
-            .HasIndex(e => e.SysCreatedAt)
-            .HasDatabaseName("ix_connector_food_entries_sys_created_at");
-
-        entity
             .HasOne(e => e.Food)
             .WithMany()
             .HasForeignKey(e => new { e.TenantId, e.FoodId })
@@ -110,10 +102,6 @@ internal sealed class TreatmentFoodEntityConfiguration : IEntityTypeConfiguratio
         entity
             .HasIndex(tf => new { tf.TenantId, tf.FoodId })
             .HasDatabaseName("ix_treatment_foods_tenant_id_food_id");
-
-        entity
-            .HasIndex(tf => tf.SysCreatedAt)
-            .HasDatabaseName("ix_treatment_foods_sys_created_at");
 
         entity
             .Property(tf => tf.TimeOffsetMinutes)
