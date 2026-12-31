@@ -421,14 +421,11 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             await SyncAsync();
         await UploadAsync("v1 POST", meal);
         await SyncAsync();
-        var before = await HeldAsync();
+        (await HeldAsync()).Should().Equal((2, 30));
 
-        await V4Async(HttpMethod.Put, $"{Carbs}/{(string)(await ServedCarbsAsync())["id"]!}",
-            And(CarbsOf(40, Guid.Parse((string)(await ServedCarbsAsync())["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
 
-        (await HeldAsync()).Should().BeEquivalentTo([.. before.Skip(1), (2d, 40d)]);
-
-        async Task<JsonObject> ServedCarbsAsync() => await OneV4Async(Carbs);
+        (await HeldAsync()).Should().Equal((2, 40));
     }
 
     private Task HideTheNextMealAsync(bool behindAPump) => behindAPump ? ReportFromPumpAsync(2) : UploadAsync("v1 POST", Uploaded(2));
