@@ -138,7 +138,7 @@ public class OwnSocketClientGuardTests
         var spellings = SpellingsOf(compilation);
         var scans = ServerSources
             .SelectMany(RepoSources.Under)
-            .Where(source => spellings.Any(spelling => source.Text.Contains(spelling, StringComparison.Ordinal)))
+            .Where(source => source.MayName(spellings))
             .Select(source => (source.Path, Scan: Scan(compilation, source.Tree, spellings)))
             .ToList();
 

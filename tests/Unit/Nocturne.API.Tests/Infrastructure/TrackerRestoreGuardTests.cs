@@ -22,7 +22,7 @@ public class TrackerRestoreGuardTests
         var compilation = RepoCompilation.Under("src");
         var scans = RepoSources.Src
             .Where(file => file.Path != Mapper && file.Path != Declaration)
-            .Where(file => file.Text.Contains("Restore", StringComparison.Ordinal))
+            .Where(file => file.MayName(["Restore"]))
             .Select(file => (file.Path, Scan: Restores(compilation, file.Tree)))
             .ToList();
         var callers = scans.Where(scan => scan.Scan.Calls > 0).Select(scan => scan.Path).ToList();
