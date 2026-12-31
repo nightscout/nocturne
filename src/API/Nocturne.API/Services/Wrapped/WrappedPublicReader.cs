@@ -27,9 +27,9 @@ public sealed record WrappedPublicImage(string Sha256, string ContentType, byte[
 /// </summary>
 /// <remarks>
 /// A route found is kept in memory for <see cref="RouteLifetime"/>, keyed by the token's SHA-256, and a miss is not
-/// kept, as <see cref="ShareTokenCacheService"/> does; a revoke evicts it (<see cref="Evict"/>). Neither the revoke
-/// nor the deactivation of the tenant is trusted to that: each read checks <c>revoked_at</c> and the tenant itself.
-/// The snapshot is never cached here and nothing goes in the tenant cache.
+/// kept, as <see cref="ShareTokenCacheService"/> does; a revoke evicts it (<see cref="Evict"/>), and a route kept
+/// past its link's revoke still finds no row, since the link read checks <c>revoked_at</c> itself. The snapshot is
+/// never cached here and nothing goes in the tenant cache.
 /// </remarks>
 public sealed class WrappedPublicReader(
     INocturneDbContextFactory contexts, ITenantRepository tenants, IMemoryCache cache, TimeProvider time)
@@ -119,17 +119,21 @@ public sealed class WrappedPublicReader(
         var now = time.GetUtcNow().UtcDateTime;
         var route = await cache.GetOrLoadAsync(CacheKey(hash), async () =>
         {
-            await using var db = await contexts.CreatePlatformAsync(ct);
-            var stored = await db.WrappedLinkRoutes.AsNoTracking()
-                .Where(r => r.TokenHash == hash && r.ExpiresAt > now)
-                .Select(r => new Route(r.TenantId, r.LinkId, r.ExpiresAt))
-                .FirstOrDefaultAsync(ct);
-            return new LoadedValue<Route>(stored, stored is null ? null : RouteLifetime);
+            Route? stored;
+            await using (var db = await contexts.CreatePlatformAsync(ct))
+            {
+                stored = await db.WrappedLinkRoutes.AsNoTracking()
+                    .Where(r => r.TokenHash == hash && r.ExpiresAt > now)
+                    .Select(r => new Route(r.TenantId, r.LinkId, r.ExpiresAt))
+                    .FirstOrDefaultAsync(ct);
+            }
+
+            return stored is not null && await tenants.IsActiveAsync(stored.TenantId, ct)
+                ? new LoadedValue<Route>(stored, RouteLifetime)
+                : default;
         });
 
-        return route is not null && route.ExpiresAt > now && await tenants.IsActiveAsync(route.TenantId, ct)
-            ? route
-            : null;
+        return route?.ExpiresAt > now ? route : null;
     }
 
     /// <summary>

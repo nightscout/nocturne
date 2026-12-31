@@ -273,21 +273,6 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeactivatedTenantStopsTheReadAtOnceEvenWithTheRouteKept()
-    {
-        var link = (await CreateStoryAsync()).Link!;
-        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
-        await using (var db = _db.CreateContext())
-        {
-            (await db.Tenants.SingleAsync(t => t.Id == Tenant)).IsActive = false;
-            await db.SaveChangesAsync();
-        }
-
-        (await Reader().ReadAsync(TokenOf(link), CancellationToken.None)).Should().BeNull();
-        (await Reader().ReadImageAsync(TokenOf(link), WrappedCardFormat.Preview, [], CancellationToken.None)).Should().BeNull();
-    }
-
-    [Fact]
     public async Task ARouteEvictedWhileItIsReadIsNotKept()
     {
         var link = (await CreateStoryAsync()).Link!;
