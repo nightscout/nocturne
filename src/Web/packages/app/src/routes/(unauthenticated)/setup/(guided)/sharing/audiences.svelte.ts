@@ -1,13 +1,15 @@
 import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import School from "@lucide/svelte/icons/school";
+import Stethoscope from "@lucide/svelte/icons/stethoscope";
 import Globe from "@lucide/svelte/icons/globe";
 import UserRound from "@lucide/svelte/icons/user-round";
 import type { Component } from "svelte";
 import { RoleAccessLevel, type TenantRoleDto } from "#lib/api/index.js";
 import type { InviteRoleChoice } from "#lib/components/members/CreateInviteCard.svelte";
+import { OWN_DEVICE_PERMISSIONS } from "#lib/components/members/role-summary.svelte.js";
 import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
-export type SharingAudienceId = "family" | "temporary" | "public" | "just-me";
+export type SharingAudienceId = "family" | "school" | "temporary" | "public" | "just-me";
 
 /** One answer to "who else should see it", each opening an existing sharing flow. */
 export interface SharingAudience {
@@ -42,15 +44,26 @@ export function sharingAudiences(voice: PatientVoice): SharingAudience[] {
             : "People who help with day-to-day care. Each signs in with their own account, and you choose what they can do.",
     },
     {
-      id: "temporary",
+      id: "school",
       icon: School,
-      title: "A school, clinic or someone temporary",
+      title: "A school or a teacher",
       description:
         voice.kind === "self"
-          ? "A code that lets a teacher, nurse or doctor see your data without an account. It cannot change anything, and it stops working on its own."
+          ? "People at school who need to see your data all the time. Each signs in with their own account, and they cannot change anything."
           : voice.kind === "named"
-            ? `A code that lets a teacher, nurse or doctor see ${voice.name}'s data without an account. It cannot change anything, and it stops working on its own.`
-            : "A code that lets a teacher, nurse or doctor see the data without an account. It cannot change anything, and it stops working on its own.",
+            ? `People at school who need to see ${voice.name}'s data all the time. Each signs in with their own account, and they cannot change anything.`
+            : "People at school who need to see the data all the time. Each signs in with their own account, and they cannot change anything.",
+    },
+    {
+      id: "temporary",
+      icon: Stethoscope,
+      title: "A clinic visit or another short visit",
+      description:
+        voice.kind === "self"
+          ? "A code that lets a doctor or nurse see your data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
+          : voice.kind === "named"
+            ? `A code that lets a doctor or nurse see ${voice.name}'s data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code.`
+            : "A code that lets a doctor or nurse see the data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code.",
     },
     {
       id: "public",
@@ -106,6 +119,30 @@ export function familyRoleChoices(roles: TenantRoleDto[]): InviteRoleChoice[] {
     const role = roles.find((r) => r.slug === slug);
     return role?.id && role.accessLevel === level ? [{ roleId: role.id, label, description }] : [];
   });
+}
+
+/** What the words of {@link schoolRoleChoices} name. */
+const VIEWER_READS = ["glucose.read", "reports.read"];
+
+/**
+ * The seeded viewer role, for a person at school who looks and changes nothing. It is offered only
+ * while its permissions are the ones its words name, since they can be edited.
+ */
+export function schoolRoleChoices(roles: TenantRoleDto[]): InviteRoleChoice[] {
+  const viewer = roles.find((r) => r.slug === "viewer");
+  const permissions = viewer?.permissions ?? [];
+  return viewer?.id &&
+    VIEWER_READS.every((p) => permissions.includes(p)) &&
+    permissions.every((p) => VIEWER_READS.includes(p) || OWN_DEVICE_PERMISSIONS.includes(p))
+    ? [
+        {
+          roleId: viewer.id,
+          label: "Can see glucose and reports",
+          description:
+            "Glucose readings and the Reports section. They do not see alerts and cannot change anything.",
+        },
+      ]
+    : [];
 }
 
 /** The owner role, the one thing a helper's invite grants: the person they hand Nocturne over to. */

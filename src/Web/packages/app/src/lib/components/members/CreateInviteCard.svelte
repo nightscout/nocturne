@@ -51,6 +51,8 @@
      * someone who should not need to know the roles by name. Empty falls back to the checkboxes.
      */
     roleChoices?: InviteRoleChoice[];
+    /** Offers no direct permissions, which can let a person change data whatever their role. */
+    rolesOnly?: boolean;
     /** The link lets in one person, with no choice to allow more. */
     singleUseOnly?: boolean;
     /** Offers the 24-hour limit. Off for a role the server never clamps, which would refuse it. */
@@ -65,12 +67,16 @@
     roles,
     rolesQuery,
     roleChoices,
+    rolesOnly = false,
     singleUseOnly = false,
     offerHistoryLimit = true,
     callerAccessEndsAt,
     onCreated,
     onCancel,
   }: Props = $props();
+
+  /** Setup can show two of these cards at the same time. */
+  const uid = $props.id();
 
   // A role with no access level grants nothing. It is how a member is given no access, which
   // an invite cannot mean.
@@ -231,9 +237,9 @@
     {:else}
       <div class="space-y-4">
         <div class="space-y-2">
-          <Label for="invite-label">Label (optional)</Label>
+          <Label for="{uid}-invite-label">Label (optional)</Label>
           <Input
-            id="invite-label"
+            id="{uid}-invite-label"
             type="text"
             placeholder="For example, Mom, Endocrinologist"
             bind:value={inviteLabel}
@@ -242,10 +248,10 @@
 
         {#if grantableChoices.length}
           <div class="space-y-2">
-            <Label id="invite-access-label">What can they do?</Label>
+            <Label id="{uid}-invite-access-label">What can they do?</Label>
             <RadioGroup.Root
               class="gap-2"
-              aria-labelledby="invite-access-label"
+              aria-labelledby="{uid}-invite-access-label"
               value={inviteRoleIds[0]}
               onValueChange={(value) => (chosenRoleIds = [value])}
             >
@@ -270,20 +276,26 @@
                   <div>
                     <div class="flex items-center gap-2">
                       <Checkbox
-                        id="invite-role-{role.id}"
+                        id="{uid}-invite-role-{role.id}"
                         checked={inviteRoleIds.includes(role.id ?? "")}
-                        aria-describedby={summary ? `invite-role-summary-${role.id}` : undefined}
+                        aria-describedby={
+                          summary ? `${uid}-invite-role-summary-${role.id}` : undefined
+                        }
                         onCheckedChange={() => toggleInviteRole(role.id ?? "")}
                       />
                       <label
-                        for="invite-role-{role.id}"
+                        for="{uid}-invite-role-{role.id}"
                         class="text-sm text-foreground cursor-pointer select-none"
                       >
                         {role.name}
                       </label>
                     </div>
                     {#if summary}
-                      <RoleSummary {summary} id="invite-role-summary-{role.id}" class="pl-6" />
+                      <RoleSummary
+                        {summary}
+                        id="{uid}-invite-role-summary-{role.id}"
+                        class="pl-6"
+                      />
                     {/if}
                   </div>
                 {/each}
@@ -293,13 +305,13 @@
         {/if}
 
         <div class="space-y-2">
-          <Label for="invite-expiry">Link expires</Label>
+          <Label for="{uid}-invite-expiry">Link expires</Label>
           <Select
             type="single"
             value={String(expiresInDays)}
             onValueChange={(value) => (expiresInDays = Number(value))}
           >
-            <SelectTrigger id="invite-expiry" class="w-full">
+            <SelectTrigger id="{uid}-invite-expiry" class="w-full">
               {expiryLabel}
             </SelectTrigger>
             <SelectContent>
@@ -314,14 +326,14 @@
         </div>
 
         <AccessEndField
-          id="invite-access-end"
+          id="{uid}-invite-access-end"
           bind:value={accessEndDay}
           now={now.current}
           isOwner={givesOwner}
           ceiling={callerAccessEndsAt}
         />
 
-        {#if !grantableChoices.length}
+        {#if !grantableChoices.length && !rolesOnly}
           <!-- Direct permissions (collapsible) -->
           <Collapsible.Root
             open={showInvitePermissions}
@@ -350,14 +362,17 @@
         {#if offerHistoryLimit}
           <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
             <Checkbox
-              id="limit-to-24-hours"
+              id="{uid}-limit-to-24-hours"
               checked={limitTo24Hours}
               onCheckedChange={(checked: boolean) => {
                 limitTo24Hours = checked === true;
               }}
             />
             <div class="flex-1">
-              <label for="limit-to-24-hours" class="text-sm font-medium cursor-pointer select-none">
+              <label
+                for="{uid}-limit-to-24-hours"
+                class="text-sm font-medium cursor-pointer select-none"
+              >
                 Only last 24 hours
               </label>
               <p class="text-xs text-muted-foreground mt-0.5">
@@ -370,7 +385,7 @@
         {#if !singleUseOnly}
           <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
             <Checkbox
-              id="allow-multiple-uses"
+              id="{uid}-allow-multiple-uses"
               checked={allowMultipleUses}
               onCheckedChange={(checked: boolean) => {
                 allowMultipleUses = checked === true;
@@ -378,7 +393,7 @@
             />
             <div class="flex-1">
               <label
-                for="allow-multiple-uses"
+                for="{uid}-allow-multiple-uses"
                 class="text-sm font-medium cursor-pointer select-none"
               >
                 Allow multiple uses
