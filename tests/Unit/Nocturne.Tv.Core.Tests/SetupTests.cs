@@ -219,9 +219,12 @@ public class SetupTests : IDisposable
     public void Only_a_web_address_is_shown_to_scan(string address, bool shown) =>
         new PairingCode("ABCD-EFGH", "", address, DateTimeOffset.UtcNow).ToScan.Should().Be(shown ? address : null);
 
-    [Fact]
-    public void An_address_too_long_to_scan_from_the_screen_is_left_out() =>
-        new PairingCode("ABCD-EFGH", "", "https://alex.example.test/" + new string('a', 300), DateTimeOffset.UtcNow).ToScan.Should().BeNull();
+    // Each of the accented letters is six characters in the QR code.
+    [Theory]
+    [InlineData('a', 300)]
+    [InlineData('\u00E9', 100)]
+    public void An_address_too_long_to_scan_from_the_screen_is_left_out(char letter, int times) =>
+        new PairingCode("ABCD-EFGH", "", "https://alex.example.test/" + new string(letter, times), DateTimeOffset.UtcNow).ToScan.Should().BeNull();
 
     [Fact]
     public void A_QR_code_has_a_light_border_and_its_three_corner_marks()

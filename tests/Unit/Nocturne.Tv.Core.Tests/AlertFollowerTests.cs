@@ -81,6 +81,7 @@ public class AlertFollowerTests : IAsyncLifetime
         public volatile bool LinkEnded;
         public volatile bool Hangs;
         public volatile bool Active = true;
+        public volatile Task Summary = Task.CompletedTask;
         public ConcurrentQueue<string> Posts { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -88,6 +89,8 @@ public class AlertFollowerTests : IAsyncLifetime
             if (Hangs)
                 await Task.Delay(Timeout.Infinite, ct);
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/v4/summary")
+                await Summary;
             if (request.Method == HttpMethod.Post)
                 Posts.Enqueue(path);
             if (Down)
@@ -134,6 +137,24 @@ public class AlertFollowerTests : IAsyncLifetime
             action();
 
         Shown().Should().Be("6.7 mmol/L \u2192, just now");
+    }
+
+    [Fact]
+    public async Task A_glucose_asked_for_before_the_TV_slept_does_not_show_when_its_answer_comes_after()
+    {
+        var summary = new TaskCompletionSource();
+        _site.Summary = summary.Task;
+        _screen.Watch(displayOn: true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var reading = _follower.ReadGlucoseAsync();
+        await Task.Delay(50);
+        _screen.Watch(displayOn: true, DateTimeOffset.UtcNow.AddHours(8), DateTimeOffset.UtcNow).Should().BeTrue();
+
+        summary.SetResult();
+        await reading;
+        while (_posted.TryTake(out var action))
+            action();
+
+        _screen.People(_now).Single().Glucose.Should().BeNull();
     }
 
     [Fact]

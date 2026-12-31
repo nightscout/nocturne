@@ -152,6 +152,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         using var answer = await SendAsync(HttpMethod.Get, "/api/v4/summary", null, ct).ConfigureAwait(false);
         answer.EnsureSuccessStatusCode();
         var summary = await SiteJson.ReadAsync<SummaryAnswer>(answer).ConfigureAwait(false);
+        var readAt = clock();
         if (summary.Current is not { } current)
             return null;
 
@@ -171,7 +172,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         };
         // Its age is told by the clock of the site alone: the one of a TV can be wrong.
         return new Glucose(
-            value, clock() - TimeSpan.FromMilliseconds(summary.ServerMills - current.Mills),
+            value, readAt - TimeSpan.FromMilliseconds(summary.ServerMills - current.Mills),
             TimeSpan.FromMilliseconds(summary.StaleAfterMills));
     }
 

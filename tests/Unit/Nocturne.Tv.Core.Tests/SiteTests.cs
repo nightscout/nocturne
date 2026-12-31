@@ -422,6 +422,20 @@ public class SiteTests
     }
 
     [Fact]
+    public async Task A_glucose_does_not_look_younger_when_the_unit_takes_long_to_come()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        var (read, session) = (_now, _site.Answers["/api/auth/oidc/session"]);
+        _site.Answers["/api/auth/oidc/session"] = body =>
+        {
+            _now = _now.AddSeconds(30);
+            return session(body);
+        };
+
+        (await Client().GlucoseAsync(default))!.At.Should().Be(read.AddMinutes(-3));
+    }
+
+    [Fact]
     public async Task A_site_without_a_reading_has_no_glucose()
     {
         Site_glucose(current: null);
