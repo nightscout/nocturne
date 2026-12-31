@@ -260,19 +260,21 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         (await StoredAsync()).Carbs.Should().Equal(before.Carbs);
     }
 
+    /// <summary>The upload sent again shares a group with the added insulin, and the carbs are served with the larger dose.</summary>
     [Fact]
-    public async Task Insulin_added_to_a_calculation_that_its_upload_took_back_goes_alone()
+    public async Task Insulin_added_to_a_calculation_that_its_upload_took_back_goes_with_no_more_than_it_was_served_with()
     {
         var calculation = await StoreApartAsync(carbsMoved: true);
         calculation["insulin"] = 2;
         await SendAsync("v1 put", calculation);
         await SendAsync("v1 post", Upload(insulin: 1, carbs: 10));
+        (await ServedAsync()).Select(t => (AmountOf(t["insulin"]), AmountOf(t["carbs"])))
+            .Should().BeEquivalentTo(new (double?, double?)[] { (2, 10), (1, null) });
 
         (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{calculation["_id"]}")).IsSuccessStatusCode.Should().BeTrue();
 
         var after = await StoredAsync();
         after.Boluses.Select(b => b.Amount).Should().Equal(1);
-        after.Carbs.Select(c => c.Amount).Should().Equal(10);
         after.Calculations.Should().ContainSingle("it is part of the upload again");
     }
 
