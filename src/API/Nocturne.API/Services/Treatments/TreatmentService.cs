@@ -830,6 +830,7 @@ internal class TreatmentService : ITreatmentService
             await SendUpdatedUpstreamAsync(reupload, linked, [], groups, began);
         if (doseTookCarbs)
             await SendMealsLeftUpstreamAsync(reshaped, linked, distinct.Select(t => t.Id).ToHashSet(), began);
+        await SendLeftOutAsync(stored.Where(s => s.InsertedRows.Count > 0).Select(s => s.LegacyId));
     }
 
     /// <summary>
@@ -1430,7 +1431,7 @@ internal class TreatmentService : ITreatmentService
     public async Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
         Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record
     {
-        if (_meals is null)
+        if (_meals is null || NightscoutPull.IsUnderWay)
             return await change();
 
         var stayed = await _store.GetStayedDocumentsAsync(await rows(), CancellationToken.None);
@@ -1438,6 +1439,16 @@ internal class TreatmentService : ITreatmentService
         await _meals.SendChangedByConnectorAsync(changed, stayed);
         return changed;
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The sink itself takes out the documents that stayed for a record. It finds them by its duplicate group, and those of
+    /// a bolus or carbs that left it by the copies the row keeps.
+    /// </remarks>
+    public Task SendChangedByConnectorAsync<T>(IReadOnlyCollection<T> changed) where T : class, IV4Record =>
+        _meals is null || changed.Count == 0 || NightscoutPull.IsUnderWay
+            ? Task.CompletedTask
+            : _meals.SendChangedByConnectorAsync(changed, new Dictionary<Guid, IReadOnlyList<SentDocument>>());
 
     /// <summary>
     /// <see cref="AnnounceWrittenAsync"/> of the edit written under <paramref name="key"/>, for each treatment reads serve
@@ -1500,7 +1511,15 @@ internal class TreatmentService : ITreatmentService
             byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
         if (leadInserted)
             await SendMealsLeftUpstreamAsync(reshaped, copies, new HashSet<string?> { written.Id }, began);
+        if (inserted?.Count > 0)
+            await SendLeftOutAsync([written.LegacyId]);
     }
+
+    /// <summary>Sends <see cref="V4TreatmentChanges.SendLeftOutAsync"/> for the records a write stored under <paramref name="keys"/>.</summary>
+    private Task SendLeftOutAsync(IEnumerable<string?> keys) =>
+        _meals is null || NightscoutPull.IsUnderWay
+            ? Task.CompletedTask
+            : _meals.SendLeftOutAsync([.. keys.OfType<string>().Where(key => key.Length > 0).Distinct(StringComparer.Ordinal)]);
 
     private static readonly IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> NoGroups = new Dictionary<Guid, IReadOnlyList<Guid>>();
 
@@ -1558,7 +1577,7 @@ internal class TreatmentService : ITreatmentService
                     sent = true;
                 }
             }
-            else if (sent && await RemoveUpstreamAsync(written, held, overtakenSince: began) is { } back)
+            else if (sent && (await RemoveUpstreamAsync(written, held, overtakenSince: began)).StoredAgain is { } back)
             {
                 current = back;
                 Watch(back);
@@ -1650,26 +1669,31 @@ internal class TreatmentService : ITreatmentService
     /// </param>
     /// <returns>
     /// The treatment, when it was stored again under one of the keys meanwhile: the removal may have taken the new document.
+    /// And whether a document held the deleted half alone, beside a live one whose dose it need not hold
+    /// (<see cref="DeletedDocument.LiveHalfHasNoOther"/>).
     /// </returns>
     /// <remarks>The delete has committed, so a failed read leaves the documents.</remarks>
-    private async Task<Treatment?> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
+    private async Task<(Treatment? StoredAgain, bool WentAlone)> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
     {
         if (_upstreamDeletion is null || rows.Count == 0)
-            return null;
+            return (null, false);
 
+        var wentAlone = false;
         try
         {
             var gone = await _store.GetDeletedDocumentsAsync(rows, asOneDocument: overtakenSince is not null, CancellationToken.None);
             var stay = overtakenSince is { } since ? _overlapping?.OriginalsThatStay(gone, since) ?? [] : [];
             List<SentDocument> documents = [.. gone.Select(d => d.Document).Except(stay)];
             if (documents.Count == 0)
-                return null;
+                return (null, false);
 
+            wentAlone = gone.Any(d => d is { IsBesideALiveHalf: true, LiveHalfHasNoOther: false });
             await _upstreamDeletion.DeleteUpstreamAsync(deleted, documents, CancellationToken.None);
-            foreach (var document in documents)
+            // A live half beside the document was not stored again: it was never sent, or is held in another document.
+            foreach (var document in documents.Except(gone.Where(d => d.IsBesideALiveHalf).Select(d => d.Document)))
             {
                 if (await ReadingForUpstreamAsync(store => store.GetByIdAsync(document.Id, CancellationToken.None)) is { } back)
-                    return back;
+                    return (back, wentAlone);
             }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -1677,7 +1701,7 @@ internal class TreatmentService : ITreatmentService
             _logger.LogWarning(ex, "Whether a deleted treatment has a copy upstream could not be read");
         }
 
-        return null;
+        return (null, wentAlone);
     }
 
     /// <summary>
@@ -1839,11 +1863,13 @@ internal class TreatmentService : ITreatmentService
         await _events.OnDeletedAsync(deletion.Served, CancellationToken.None);
         Guid[] rows = [.. (copies?.Deleted.SelectMany(ids => ids) ?? []).Union(RowsOf(deletion.Served))];
         _overlapping?.NoteUpstreamDelete(rows);
-        if (await RemoveUpstreamAsync(deletion.Served, rows) is { } back)
+        var (back, wentAlone) = await RemoveUpstreamAsync(deletion.Served, rows);
+        if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
 
-        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
-        if (deletion.LeftId is { } leftId
+        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Beside carbs that went
+        // alone, a hidden bolus is sent only when no other document holds its dose.
+        if (deletion.LeftId is { } leftId && !(wentAlone && deletion.LeftHidden is not null)
             && (deletion.LeftHidden
                 ?? await ReadingForUpstreamAsync(store => store.GetByIdAsync(leftId, CancellationToken.None))) is { } left)
             await SendUpdatedUpstreamAsync(

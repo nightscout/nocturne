@@ -13,4 +13,20 @@ public sealed class AppPushOptions
     /// the pushes above it.
     /// </summary>
     public TimeSpan MinimumGap { get; set; } = TimeSpan.FromMinutes(25);
+
+    /// <summary>The push service that carries the pushes to Apple. With no address the server sends none.</summary>
+    public PushServiceOptions Service { get; set; } = new();
+}
+
+/// <summary>The settings <c>AppPush:Service</c>, read once at the start.</summary>
+public sealed class PushServiceOptions
+{
+    /// <summary>
+    /// The address of the service, without the path of its endpoint. The key and the push tokens go there, so it has
+    /// https unless the two are on one private network.
+    /// </summary>
+    public string? Url { get; set; }
+
+    /// <summary>The key that the operator of the service gave this server. A secret: no log and no answer shows it.</summary>
+    public string? Key { get; set; }
 }
