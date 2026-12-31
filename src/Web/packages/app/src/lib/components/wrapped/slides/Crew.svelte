@@ -237,6 +237,22 @@
   .since {
     margin-top: 30px;
   }
+  /* The page does not scroll. On a small upright phone, a name of three lines over eight devices
+     pushed the last line off it. */
+  @media (max-height: 666px) and (max-aspect-ratio: 4 / 3) {
+    .headliner {
+      font-size: 40px;
+    }
+    .kind {
+      margin-bottom: 8px;
+    }
+    .acts.many li {
+      font-size: 16px;
+    }
+    .since {
+      margin-top: 14px;
+    }
+  }
   @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .people,
     .acts {
