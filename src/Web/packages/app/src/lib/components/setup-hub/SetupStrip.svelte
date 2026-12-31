@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import ListChecks from "@lucide/svelte/icons/list-checks";
@@ -8,11 +9,30 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { alertsProblemHref, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { dismissSetupStrip, getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
+
+  /** How often to ask again whether alerts are sent, while the page is in view. */
+  const RECHECK_MS = 5 * 60_000;
+
+  interface Props {
+    /**
+     * Only the notice that alerts are not sent, as a strip from edge to edge, or only the rest. A
+     * phone has the two in different places.
+     */
+    part?: "alerts" | "rest";
+  }
+
+  const { part }: Props = $props();
 
   // The hub is the owner's, so nobody else is asked for it.
   const hubQuery = satisfiesScope(page.data.effectivePermissions ?? [], "*") ? getSetupHub() : null;
   const hub = $derived(hubQuery?.current);
+  if (hubQuery) {
+    // The sidebar can hold an answer from before the alerts were repaired.
+    if (untrack(() => hubQuery.ready)) void hubQuery.refresh();
+    refreshOnVisible(() => void hubQuery.refresh(), RECHECK_MS);
+  }
 
   /** Hidden at once on dismissal, ahead of the refreshed hub that agrees. */
   let dismissedAt = $state<string | undefined>(undefined);
@@ -32,9 +52,12 @@
   }
 </script>
 
-{#if shown && notSent}
+{#if shown && notSent && part !== "rest"}
   <div
-    class="flex flex-wrap items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-2.5 text-sm"
+    class={[
+      "flex flex-wrap items-center gap-3 border-warning/50 bg-warning/10 px-4 py-2.5 text-sm",
+      part === "alerts" ? "border-b" : "rounded-lg border",
+    ]}
     role="status"
     data-testid="setup-strip"
   >
@@ -51,7 +74,7 @@
     </a>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
   </div>
-{:else if shown && hub}
+{:else if shown && hub && !notSent && part !== "alerts"}
   <div
     class="flex items-center gap-3 rounded-lg border bg-card px-4 py-2.5 text-sm"
     data-testid="setup-strip"
