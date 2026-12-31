@@ -20,7 +20,7 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
 
     private static readonly string[] Ways = ["v1 post", "v1 put", "v3 post", "v3 bulk"];
 
-    private readonly string _at = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+    private string _at = At(hoursAgo: 1);
 
     public static TheoryData<string, bool, bool> Resends()
     {
@@ -187,6 +187,32 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         (await StoredAsync()).Should().BeEquivalentTo(before);
     }
 
+    /// <summary>An app limited to the last 24 hours does not read the calculation it sends again.</summary>
+    [Theory]
+    [InlineData("v1 post", 10.0, true)]
+    [InlineData("v1 post", 10.0, false)]
+    [InlineData("v1 post", null, true)]
+    [InlineData("v1 post", null, false)]
+    [InlineData("v1 put", null, false)]
+    [InlineData("v3 post", 10.0, true)]
+    [InlineData("v3 post", 10.0, false)]
+    [InlineData("v3 post", null, false)]
+    public async Task A_calculation_apart_that_the_app_may_no_longer_read_leaves_the_dose(string way, double? carbs, bool named)
+    {
+        _at = At(hoursAgo: 72);
+        var calculation = await StoreApartAsync(carbsMoved: true, carbs);
+        var before = await StoredAsync();
+        if (!named)
+            calculation.Remove("_id");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await SendAsync(way, calculation, clamped);
+
+        var after = await StoredAsync();
+        after.Boluses.Should().Equal(before.Boluses);
+        after.Carbs.Should().Equal(before.Carbs);
+    }
+
     /// <summary>The whole upload sent again has its insulin, which counts once.</summary>
     [Theory]
     [InlineData("v1 post", true)]
@@ -259,30 +285,31 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         return dose;
     }
 
-    private JsonObject Upload(double insulin, double carbs) => new()
+    private static string At(int hoursAgo) => DateTime.UtcNow.AddHours(-hoursAgo).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private JsonObject Upload(double insulin, double? carbs)
     {
-        ["eventType"] = Wizard,
-        ["insulin"] = insulin,
-        ["carbs"] = carbs,
-        ["created_at"] = _at,
-        ["boluscalc"] = new JsonObject { ["carbs"] = carbs, ["insulin"] = insulin },
-    };
+        var upload = Dose(insulin, carbs);
+        upload["eventType"] = Wizard;
+        upload["boluscalc"] = new JsonObject { ["insulin"] = insulin };
+        return upload;
+    }
 
     /// <summary>Uploads 1 U and 10 g with their calculation, and gives the bolus, or the bolus and the carbs, another group.</summary>
     /// <returns>The calculation as it is served.</returns>
-    private async Task<JsonObject> StoreApartAsync(bool carbsMoved)
+    private async Task<JsonObject> StoreApartAsync(bool carbsMoved, double? carbs = 10)
     {
-        await SendAsync("v1 post", Upload(insulin: 1, carbs: 10));
+        await SendAsync("v1 post", Upload(insulin: 1, carbs));
         var group = Guid.CreateVersion7();
         await RegroupAsync("insulin/boluses", group);
-        if (carbsMoved)
+        if (carbsMoved && carbs is not null)
             await RegroupAsync("nutrition/carbs", group);
 
         var served = await ServedAsync();
         served.Should().HaveCount(2, "the calculation is served apart from the bolus");
         var calculation = served.Single(IsWizard);
         AmountOf(calculation["insulin"]).Should().BeNull();
-        AmountOf(calculation["carbs"]).Should().Be(10);
+        AmountOf(calculation["carbs"]).Should().Be(carbs);
         return calculation.DeepClone().AsObject();
     }
 
@@ -297,8 +324,9 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
     private async Task StoreV4Async(string route, JsonObject record) =>
         (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/{route}", record)).IsSuccessStatusCode.Should().BeTrue();
 
-    private async Task SendAsync(string way, JsonObject treatment)
+    private async Task SendAsync(string way, JsonObject treatment, HttpClient? client = null)
     {
+        client ??= AuthenticatedClient;
         var sent = treatment.DeepClone().AsObject();
         sent.Remove("identifier");
         if (way == "v3 post")
@@ -310,10 +338,10 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
 
         var response = await (way switch
         {
-            "v1 put" => AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", sent),
-            "v3 post" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", sent),
-            "v3 bulk" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(sent)),
-            _ => AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent)),
+            "v1 put" => client.PutAsJsonAsync("/api/v1/treatments", sent),
+            "v3 post" => client.PostAsJsonAsync("/api/v3/treatments", sent),
+            "v3 bulk" => client.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(sent)),
+            _ => client.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent)),
         });
         response.IsSuccessStatusCode.Should().BeTrue("{0} answered {1}", way, await response.Content.ReadAsStringAsync());
     }

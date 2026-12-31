@@ -136,4 +136,20 @@ public class TreatmentFallbackKeyTests
                 withAmounts: true)
             .Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(null, 2.0, null, 2.0, 0)]
+    [InlineData(10.0, 2.0, 10.0, 2.0, 0)]
+    [InlineData(0.0, 2.0, null, 2.0, 0)]
+    [InlineData(null, 2.0, 10.0, 2.0, 1)]
+    [InlineData(10.0, 2.0, null, 2.0, 2)]
+    [InlineData(10.0, null, 10.0, 2.0, 2)]
+    [InlineData(null, 2.0, null, 1.0, 2)]
+    public void The_dose_sent_is_nearest_to_the_stored_one_with_its_amounts(
+        double? carbs, double? insulin, double? storedCarbs, double? storedInsulin, int distance)
+    {
+        TreatmentFallbackKey.DoseDistance(
+                Make(carbs: carbs, insulin: insulin), Make(carbs: storedCarbs, insulin: storedInsulin))
+            .Should().Be(distance);
+    }
 }

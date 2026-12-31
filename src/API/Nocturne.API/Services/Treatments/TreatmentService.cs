@@ -357,8 +357,8 @@ internal class TreatmentService : ITreatmentService
     /// read it.
     /// </summary>
     /// <remarks>
-    /// Null too for one that a write under its legacy id cannot replace. One stored through v4 has no such id. Carbs served
-    /// apart from the bolus they were sent with share its id, so the write would drop the bolus. A profile switch the clamp
+    /// Null too for one that a write under its legacy id cannot replace. One stored through v4 has no such id. Carbs and a
+    /// calculation served apart from the bolus they were sent with share its id, so the write would drop the bolus. A profile switch the clamp
     /// hides is kept as stored by <see cref="ITreatmentDecomposer"/>, so the answer would name a change that was lost.
     /// </remarks>
     private async Task<Treatment?> FindHiddenAsync(
@@ -371,7 +371,7 @@ internal class TreatmentService : ITreatmentService
             _services!, _services!.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
         return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>()) is { LegacyId: { Length: > 0 } key } found
             && !EffectiveProfileSwitch.IsAnySwitch(found)
-            && (found.Insulin is not null || !TreatmentFallbackKey.HoldsFood(found)
+            && (found.Insulin is not null || !(TreatmentFallbackKey.HoldsFood(found) || found.EventType == TreatmentTypes.BolusWizard)
                 || await job.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(key, cancellationToken) is null)
             ? found
             : null;
