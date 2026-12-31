@@ -28,10 +28,14 @@
   // The hub is the owner's, so nobody else is asked for it.
   const hubQuery = satisfiesScope(page.data.effectivePermissions ?? [], "*") ? getSetupHub() : null;
   const hub = $derived(hubQuery?.current);
-  if (hubQuery) {
-    // The sidebar can hold an answer from before the alerts were repaired.
-    if (untrack(() => hubQuery.ready)) void hubQuery.refresh();
-    refreshOnVisible(() => void hubQuery.refresh(), RECHECK_MS);
+  // The page can hold an answer from before the alerts were repaired, which is not shown as true.
+  let current = $state(!untrack(() => hubQuery?.ready));
+  // Of the two parts, one asks for both.
+  // svelte-ignore state_referenced_locally
+  if (hubQuery && part !== "rest") {
+    const ask = () => hubQuery.refresh().catch(() => {});
+    if (!untrack(() => current)) void ask().then(() => (current = true));
+    refreshOnVisible(() => void ask(), RECHECK_MS);
   }
 
   /** Hidden at once on dismissal, ahead of the refreshed hub that agrees. */
@@ -52,7 +56,7 @@
   }
 </script>
 
-{#if shown && notSent && part !== "rest"}
+{#if shown && notSent && current && part !== "rest"}
   <div
     class={[
       "flex flex-wrap items-center gap-3 border-warning/50 bg-warning/10 px-4 py-2.5 text-sm",

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushSync } from "svelte";
+import { flushSync, type ComponentProps } from "svelte";
 import { page as pageState } from "$app/state";
 import {
   AlertConditionType,
@@ -79,7 +79,7 @@ async function press(at: { x: number; y: number }) {
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 550));
 
-async function mount(props: { chrome?: number; above?: number } = {}) {
+async function mount(props: ComponentProps<typeof Harness> = {}) {
   const screen = await render(Harness, props);
   await document.fonts.ready;
   await painted();
@@ -240,6 +240,57 @@ describe("the alert bar on a desktop", () => {
   });
 });
 
+describe("the page around the alert bar", () => {
+  it("does not move at its end when an alert comes, changes or ends", async () => {
+    active = [alert("a"), alert("b")];
+    await mount({ rest: 1400 });
+    await scrollPageTo(root.scrollHeight);
+    const seen = () => page.getByTestId("control").element().getBoundingClientRect().top;
+    const before = seen();
+    active = [alert("a", { ruleName: "Another name" }), alert("b")];
+    flushSync();
+    await painted();
+    await painted();
+    expect(seen()).toBeCloseTo(before, 0);
+    window.dispatchEvent(new Event("resize"));
+    await painted();
+    expect(seen()).toBeCloseTo(before, 0);
+  });
+
+  it("keeps each control that the keyboard is on in a bar that is larger than half the screen", async () => {
+    await page.viewport(320, 568);
+    root.style.fontSize = "200%";
+    active = ["a", "b", "c"].map((id) => alert(id));
+    await mount();
+    await scrollPageTo(2200);
+    (page.getByTestId("before").element() as HTMLElement).focus({ preventScroll: true });
+    const reached = new Set<string>();
+    for (let i = 0; i < 15; i++) {
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await painted();
+      await painted();
+      const on = document.activeElement!;
+      if (!bar().contains(on)) break;
+      const box = on.getBoundingClientRect();
+      const frame = bar().getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(frame.top - 0.5);
+      expect(box.bottom).toBeLessThanOrEqual(frame.bottom + 0.5);
+      expect(frame.bottom).toBeLessThanOrEqual(568 / 2 + 1);
+      reached.add(`${on.closest<HTMLElement>("[data-alert]")!.dataset.alert} ${on.ariaLabel}`);
+    }
+    expect(reached.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("slides with the header, and measures where it ends", async () => {
+    const { rerender } = await mount({ chrome: 56, above: 56, slides: true });
+    await scrollPageTo(600);
+    await rerender({ chrome: 0 });
+    await scrollPageTo(620);
+    expect(bar().getAnimations().length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(below()).toBeCloseTo(49, 0));
+  });
+});
+
 describe("a press on the alert bar", () => {
   it("answers one time from the closed row", async () => {
     await mount();
@@ -253,6 +304,7 @@ describe("a press on the alert bar", () => {
     let done = () => {};
     calls.held = new Promise((resolve) => (done = resolve));
     await mount();
+    await settled();
     const at = middle(answer("a"));
     await press(at);
     await press(at);
@@ -263,7 +315,7 @@ describe("a press on the alert bar", () => {
 
   it("counts when the bar closes under it, for the alert it began on", async () => {
     await mount();
-    answer("a").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await settled();
     const button = answer("a");
     const before = middle(button);
     await mouse("mousePressed", before);
@@ -330,6 +382,58 @@ describe("a press on the alert bar", () => {
     expect(calls.acknowledged).toEqual([]);
   });
 
+  it.each([true, false])(
+    "does not reach the next alert with a second fast tap, below a header that slides: %s",
+    async (slides) => {
+      active = [alert("a"), alert("b")];
+      await mount({ chrome: 0, slides });
+      await scrollPageTo(600);
+      await settled();
+      const at = middle(answer("a"));
+      await press(at);
+      await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+      active = [alert("b")];
+      flushSync();
+      for (let i = 0; i < 3; i++) {
+        await press(middle(answer("b")));
+        await press(at);
+        await painted();
+      }
+      expect(calls.acknowledged).toEqual(["a"]);
+      await settled();
+      await press(middle(answer("b")));
+      await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a", "b"]));
+    }
+  );
+
+  it("does not answer a first alert that appears under it", async () => {
+    active = [];
+    await mount();
+    await scrollPageTo(600);
+    active = [alert("a")];
+    flushSync();
+    await painted();
+    expect(answer("a").ariaDisabled).toBe("true");
+    await press(middle(answer("a")));
+    await painted();
+    expect(calls.acknowledged).toEqual([]);
+    await vi.waitFor(() => expect(answer("a").ariaDisabled).toBeNull());
+  });
+
+  it("that began too early does not count, however long it lasts", async () => {
+    active = [];
+    await mount();
+    active = [alert("a")];
+    flushSync();
+    await painted();
+    const at = middle(answer("a"));
+    await mouse("mousePressed", at);
+    await settled();
+    await mouse("mouseReleased", at);
+    await painted();
+    expect(calls.acknowledged).toEqual([]);
+  });
+
   it("from the keyboard is not held back", async () => {
     await page.viewport(1440, 900);
     active = [alert("a"), alert("b")];
@@ -345,6 +449,7 @@ describe("a press on the alert bar", () => {
   it("snoozes its own alert", async () => {
     active = [alert("a"), alert("b")];
     await mount();
+    await settled();
     await press(middle(row("b").querySelector('[aria-label="Snooze for 15 minutes"]')!));
     await vi.waitFor(() =>
       expect(calls.snoozed).toEqual([{ instanceId: "instance-b", request: { minutes: 15 } }])
@@ -369,11 +474,31 @@ describe("what a screen reader hears", () => {
     active = [alert("a"), alert("b", { severity: AlertRuleSeverity.Info })];
     await vi.waitFor(() => expect(heard).toEqual(["Info: Rule b"]));
     active = [alert("a", { snoozedUntil: new Date(Date.now() + 60_000).toISOString() })];
+    flushSync();
+    await painted();
     active = [alert("a"), alert("b", { severity: AlertRuleSeverity.Info })];
     await scrollPageTo(0);
     await painted();
     watch.disconnect();
-    expect(heard).toEqual(["Info: Rule b"]);
+    expect(heard.filter(Boolean)).toEqual(["Info: Rule b"]);
+  });
+
+  it("is an alert that was quiet, when it starts to alarm", async () => {
+    active = [alert("a", { heldByDoNotDisturb: true })];
+    await mount();
+    expect(spoken()).toBe("");
+    active = [alert("a")];
+    await vi.waitFor(() => expect(spoken()).toBe("Warning: Rule a"));
+  });
+
+  it("is a second alert with the same words too", async () => {
+    await mount();
+    const first = document.querySelector("span[role=alert] > span")!;
+    active = [alert("a"), alert("b", { ruleName: "Rule a" })];
+    await vi.waitFor(() =>
+      expect(document.querySelector("span[role=alert] > span")).not.toBe(first)
+    );
+    expect(spoken()).toBe("Warning: Rule a");
   });
 
   it("leaves a critical alert to its full screen", async () => {

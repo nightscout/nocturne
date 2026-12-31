@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import { Button } from "#lib/components/ui/button/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { plural } from "#lib/utils/plural.js";
@@ -55,7 +56,12 @@
   let bar = $state<HTMLElement>();
   $effect(() => {
     if (!start || !bar) return;
-    const follower = followAlertBar({ start, bar, phone: () => onPhone.current });
+    const follower = followAlertBar({
+      start,
+      bar,
+      phone: () => onPhone.current,
+      slides: () => belowHeader && onPhone.current && !prefersReducedMotion.current,
+    });
     $effect(() => {
       void onPhone.current;
       void lead?.id;
@@ -71,10 +77,11 @@
   $effect(() => {
     const ids = visibleAlerts.map((a) => a.id ?? "");
     if (untrack(() => announced)?.ids.some((id) => !ids.includes(id))) announced = undefined;
-    const fresh = visibleAlerts.filter((a) => !known.has(a.id ?? ""));
-    for (const alert of fresh) known.add(alert.id ?? "");
+    // One that is quiet is heard when it starts to alarm.
+    const starts = visibleAlerts.filter((a) => actions.isAlarming(a) && !known.has(a.id ?? ""));
+    for (const alert of starts) known.add(alert.id ?? "");
     // The full-screen alert speaks for itself.
-    const spoken = fresh.filter((a) => a.severity !== "critical" || !actions.isAlarming(a));
+    const spoken = starts.filter((a) => a.severity !== "critical");
     if (spoken.length === 0) return;
     announced = {
       ids: spoken.map((a) => a.id ?? ""),
@@ -91,16 +98,16 @@
   });
 </script>
 
-<span role="alert" class="sr-only print:hidden">{announced?.text}</span>
+<!-- Keyed, so that the same words for another alert are spoken again. -->
+<span role="alert" class="sr-only print:hidden">
+  {#key announced}<span>{announced?.text}</span>{/key}
+</span>
 {#if visibleAlerts.length > 0}
   <div bind:this={start} class="top-(--app-alert-top,0px)"></div>
   <div
     bind:this={bar}
     data-slot="alert-bar"
-    class={[
-      "group/bar @container sticky z-40 flex flex-col justify-end border-b bg-background data-held:overflow-y-auto print:hidden",
-      belowHeader && "transition-[top] duration-300 motion-reduce:transition-none",
-    ]}
+    class="group/bar @container sticky z-40 flex flex-col border-b bg-background data-closed:justify-end data-held:overflow-y-auto print:hidden"
     role="region"
     aria-label="Active alerts"
   >
@@ -120,16 +127,16 @@
           class="flex min-w-0 items-start gap-2 group-data-closed/bar:flex-1 group-data-closed/bar:items-center @xl:flex-1 @xl:items-center"
         >
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 group-data-closed/bar:mt-0 @xl:mt-0" />
-          <div class="flex-1 min-w-0">
+          <div
+            class="flex-1 min-w-0 group-data-closed/bar:flex group-data-closed/bar:flex-wrap group-data-closed/bar:items-center group-data-closed/bar:gap-x-2"
+          >
             <!-- Named as well as coloured: colour alone is unavailable to a
                  screen reader and to anyone who can't distinguish these hues. -->
-            <span
-              class="text-2xs font-semibold uppercase tracking-wider group-data-closed/bar:sr-only"
-            >
+            <span class="text-2xs font-semibold uppercase tracking-wider">
               {severityLabel(alert.severity)}
             </span>
             <span
-              class="text-sm font-medium text-foreground group-data-closed/bar:line-clamp-2"
+              class="text-sm font-medium text-foreground group-data-closed/bar:order-last group-data-closed/bar:line-clamp-2 group-data-closed/bar:basis-full"
               data-testid="alert-name"
             >
               {alert.ruleName ?? "Alert"}
@@ -152,31 +159,35 @@
               >
                 {relativeAge(alert.startedAt, { fallback: "Unknown" })}
               </span>
-              {#if alert.snoozedUntil}
-                <!-- Still listed: a snooze pauses notifications, it does not
+            </span>
+            {#if alert.snoozedUntil}
+              <!-- Still listed: a snooze pauses notifications, it does not
                    acknowledge the alert. -->
-                <span class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <BellOff class="h-3 w-3" />
-                  Snoozed until {time(alert.snoozedUntil)}
-                </span>
-              {/if}
-              {#if alert.silencedAt}
-                <span
-                  class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
-                  data-testid="alert-silent"
-                >
-                  <BellOff class="h-3 w-3" />
-                  Silent while a higher alert is active
-                </span>
-              {:else if alert.heldByDoNotDisturb && !alert.snoozedUntil}
-                <span
-                  class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
-                  data-testid="alert-held-by-dnd"
-                >
-                  <BellOff class="h-3 w-3" />
-                  Held by Do Not Disturb
-                </span>
-              {/if}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground group-data-closed/bar:ml-0"
+              >
+                <BellOff class="h-3 w-3" />
+                Snoozed until {time(alert.snoozedUntil)}
+              </span>
+            {/if}
+            {#if alert.silencedAt}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground group-data-closed/bar:ml-0"
+                data-testid="alert-silent"
+              >
+                <BellOff class="h-3 w-3" />
+                Silent while a higher alert is active
+              </span>
+            {:else if alert.heldByDoNotDisturb && !alert.snoozedUntil}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground group-data-closed/bar:ml-0"
+                data-testid="alert-held-by-dnd"
+              >
+                <BellOff class="h-3 w-3" />
+                Held by Do Not Disturb
+              </span>
+            {/if}
+            <span class="contents group-data-closed/bar:hidden">
               {#if actions.hasAccount && seenBy(alert.receipts)}
                 <span class="ml-2 text-xs text-muted-foreground">
                   {seenBy(alert.receipts)}
@@ -259,7 +270,7 @@
   }
 
   /* The bar is on the screen already, so the page does not scroll when the focus goes into it. */
-  :global([data-slot="alert-bar"] button) {
+  :global([data-slot="alert-bar"][data-stuck] button) {
     scroll-margin-top: -100vh;
   }
 

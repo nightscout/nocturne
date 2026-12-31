@@ -4,10 +4,14 @@ const LEAST_GAIN = 24;
 const LARGEST_SHARE = 0.25;
 /** The most of the screen that an open bar covers while the keyboard is in it. */
 const HELD_SHARE = 0.5;
-/** How long a button that came to where another alert had its button takes no press. */
+/** How long the buttons of an alert that came or moved take no press of a pointer. */
 const SETTLE_MS = 500;
+/** A button that moved less than this, in pixels, is still under the finger that aims at it. */
+const SAME_PLACE = 24;
 /** Free space, in pixels, between the bar and what the browser scrolls to. */
 const SCROLL_GAP = 12;
+/** As the header slides, which is above the bar on a phone. */
+const SLIDE = { duration: 300, easing: "cubic-bezier(0.4, 0, 0.2, 1)" };
 
 const pixels = (value: number) => `${Math.round(value * 100) / 100}px`;
 
@@ -16,6 +20,14 @@ interface Options {
   start: HTMLElement;
   bar: HTMLElement;
   phone: () => boolean;
+  /** Whether the bar goes with a header that slides. */
+  slides: () => boolean;
+}
+
+/** Where the answer of an alert is, from the top of the screen and from the lower edge of the bar. */
+interface Place {
+  screen: number;
+  bar: number;
 }
 
 /**
@@ -24,70 +36,117 @@ interface Options {
  * lower edge on the screen, so nothing below it jumps. `data-closed` on the bar is the closed form,
  * which the stylesheet lays out from the same elements.
  *
- * A press must not reach another alert than the one it was meant for. The buttons stay the elements
- * of their alert, so a press that began on one never ends on another. A button that comes to where
- * another alert had its button takes no press for a moment.
+ * A press must not reach another alert than the one it was meant for, nor one that nobody has seen.
+ * The buttons stay the elements of their alert, so a press that began on one never ends on another.
+ * The buttons of an alert that came, or that moved with no scroll, take no press for a moment.
  */
-export function followAlertBar({ start, bar, phone }: Options) {
+export function followAlertBar({ start, bar, phone, slides }: Options) {
   const root = document.documentElement;
   let frame = 0;
   let sizes: { open: number; closed: number } | null = null;
   let measured = "";
-  let places = new Map<string, DOMRect>();
-  const settling = new Map<string, number>();
+  let lastStop: number | undefined;
+  let places = new Map<string, Place>();
+  const settling = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const rows = () => [...bar.querySelectorAll<HTMLElement>("[data-alert]")];
-  const placesNow = () =>
-    new Map(
-      rows()
-        .map((row) => [row.dataset.alert!, row.querySelector("[data-answer]")] as const)
-        .map(([id, button]) => [id, button!.getBoundingClientRect()] as const)
-        .filter(([, { height }]) => height > 0)
-    );
+  const width = () => `${bar.offsetWidth} ${getComputedStyle(root).fontSize}`;
+
+  function placesNow(): Map<string, Place> {
+    // Where a slide ends, not where it is.
+    const slide = parseFloat(getComputedStyle(bar).translate.split(" ")[1] ?? "0") || 0;
+    const edge = bar.getBoundingClientRect().bottom;
+    const found = new Map<string, Place>();
+    for (const row of bar.querySelectorAll<HTMLElement>("[data-alert]")) {
+      const { top, height } = row.querySelector("[data-answer]")!.getBoundingClientRect();
+      if (height > 0) found.set(row.dataset.alert!, { screen: top - slide, bar: edge - top });
+    }
+    return found;
+  }
 
   function measure() {
     const closed = bar.hasAttribute("data-closed");
+    const { scrollTop } = bar;
+    // The page does not get shorter meanwhile, which would move one that is scrolled to its end.
+    bar.style.marginBottom = pixels(root.clientHeight + bar.offsetHeight);
     bar.style.minHeight = bar.style.maxHeight = "";
     bar.removeAttribute("data-closed");
     const open = bar.getBoundingClientRect().height;
     bar.setAttribute("data-closed", "");
     sizes = { open, closed: bar.getBoundingClientRect().height };
     bar.toggleAttribute("data-closed", closed);
-    measured = `${bar.offsetWidth} ${getComputedStyle(root).fontSize}`;
+    measured = width();
+    return scrollTop;
   }
 
-  /** `changed` is whether the rows can be others than before, not only elsewhere by a scroll. */
-  function update(changed: boolean) {
+  function settle(id: string) {
+    clearTimeout(settling.get(id));
+    const buttons = [
+      ...bar.querySelectorAll(`[data-alert="${CSS.escape(id)}"] :is(button, [aria-disabled])`),
+    ];
+    for (const button of buttons) button.setAttribute("aria-disabled", "true");
+    settling.set(
+      id,
+      setTimeout(() => {
+        settling.delete(id);
+        for (const button of buttons) button.removeAttribute("aria-disabled");
+      }, SETTLE_MS)
+    );
+  }
+
+  /** `rows` is whether the rows can be others than before, not only elsewhere by a scroll. */
+  function update(rows: boolean) {
     cancelAnimationFrame(frame);
     frame = 0;
-    if (!sizes) measure();
+    const scrolled = sizes ? bar.scrollTop : measure();
     const { open, closed } = sizes!;
     const gain = open - closed;
     const closes =
       gain >= LEAST_GAIN && (phone() || open > window.innerHeight * LARGEST_SHARE) ? gain : 0;
-    // Closing would take the control away that the keyboard is on.
-    const held = closes > 0 && bar.querySelector(":focus-visible") !== null;
     const stop = parseFloat(getComputedStyle(start).top) || 0;
-    const close = closes > 0 && !held && start.getBoundingClientRect().top <= stop - closes + 0.5;
+    const from = start.getBoundingClientRect().top;
+    const stuck = from < stop - 0.5;
+    const focused = bar.querySelector<HTMLElement>(":focus-visible");
+    // Closing would take the control away that the keyboard is on.
+    const held = closes > 0 && stuck && focused !== null;
+    const close = closes > 0 && !held && from <= stop - closes + 0.5;
     const heldHeight = Math.min(open, window.innerHeight * HELD_SHARE);
     const height = held ? heldHeight : open - closes;
 
-    if (close !== bar.hasAttribute("data-closed")) changed = true;
+    const changed = rows || close !== bar.hasAttribute("data-closed");
     bar.toggleAttribute("data-closed", close);
     bar.toggleAttribute("data-held", held);
+    bar.toggleAttribute("data-stuck", stuck);
     bar.style.minHeight = close ? pixels(open) : "";
     bar.style.maxHeight = held ? pixels(heldHeight) : "";
     bar.style.marginBottom = held ? pixels(open - heldHeight) : "";
     bar.style.top = `calc(var(--app-alert-top, 0px) - ${pixels(held ? 0 : closes)})`;
     root.style.setProperty("--alert-bar-height", pixels(height));
-    root.style.setProperty("--alert-scroll-padding", pixels(stop + height + SCROLL_GAP));
+
+    if (held) {
+      bar.scrollTop = scrolled;
+      const box = bar.getBoundingClientRect();
+      const control = focused.getBoundingClientRect();
+      if (control.top < box.top + SCROLL_GAP) bar.scrollTop -= box.top + SCROLL_GAP - control.top;
+      else if (control.bottom > box.bottom - SCROLL_GAP)
+        bar.scrollTop += control.bottom - box.bottom + SCROLL_GAP;
+    }
+    if (lastStop !== undefined && lastStop !== stop && stuck && slides())
+      bar.animate([{ translate: `0 ${lastStop - stop}px` }, { translate: "0 0" }], SLIDE);
+    lastStop = stop;
+
+    const lower = Math.max(stop + height, bar.getBoundingClientRect().bottom);
+    root.style.setProperty("--alert-scroll-padding", pixels(lower + SCROLL_GAP));
 
     const now = placesNow();
     if (changed)
-      for (const [id, place] of now)
-        for (const [other, before] of places)
-          if (other !== id && place.top < before.bottom && place.bottom > before.top)
-            settling.set(id, performance.now());
+      for (const [id, place] of now) {
+        const before = places.get(id);
+        const onScreen = before ? Math.abs(place.screen - before.screen) : Infinity;
+        // A scroll that closes the bar moves it on the screen too, which is no change of its rows.
+        const moved =
+          rows || !before ? onScreen : Math.min(onScreen, Math.abs(place.bar - before.bar));
+        if (moved > SAME_PLACE) settle(id);
+      }
     places = now;
   }
 
@@ -98,23 +157,32 @@ export function followAlertBar({ start, bar, phone }: Options) {
   const next = () => {
     frame ||= requestAnimationFrame(() => update(false));
   };
-  // A press from the keyboard or a screen reader names its button, so only a pointer can miss.
+
+  const settles = ({ target }: Event) => {
+    const id = (target as Element).closest<HTMLElement>("[data-alert]")?.dataset.alert;
+    return id !== undefined && settling.has(id);
+  };
+  /** Whether the press that is on its way began too early. It can end long after. */
+  let early: boolean | undefined;
+  const begin = (event: PointerEvent) => (early = settles(event));
   const guard = (event: MouseEvent) => {
-    const id = (event.target as Element).closest<HTMLElement>("[data-alert]")?.dataset.alert;
-    const since = id === undefined ? undefined : settling.get(id);
-    if (event.detail === 0 || since === undefined || performance.now() - since > SETTLE_MS) return;
+    // The keyboard is on its button already, and a click with no pointer before it is judged now.
+    const refused = event.detail > 0 && (early ?? settles(event));
+    early = undefined;
+    if (!refused) return;
     event.preventDefault();
     event.stopPropagation();
   };
 
   const observer = new ResizeObserver(() => {
-    if (measured === `${bar.offsetWidth} ${getComputedStyle(root).fontSize}`) update(false);
+    if (measured === width()) update(false);
     else again();
   });
   observer.observe(bar);
   if (bar.parentElement) observer.observe(bar.parentElement);
   const words = new MutationObserver(again);
   words.observe(bar, { subtree: true, childList: true, characterData: true });
+  bar.addEventListener("pointerdown", begin, true);
   bar.addEventListener("click", guard, true);
   // On its way from one control to the next the focus is nowhere, so the bar waits a frame.
   bar.addEventListener("focusin", next);
@@ -127,6 +195,7 @@ export function followAlertBar({ start, bar, phone }: Options) {
     again,
     stop() {
       cancelAnimationFrame(frame);
+      for (const timer of settling.values()) clearTimeout(timer);
       observer.disconnect();
       words.disconnect();
       window.removeEventListener("scroll", next);
