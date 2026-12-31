@@ -53,6 +53,47 @@ public class RefusedKeyLogTests
         }
     }
 
+    private void RefusePaused(string address, RefusedKeyKind kind = RefusedKeyKind.PausedMemberKey) =>
+        _log.Record(Tenant, new RefusedKeySource(address, "xDrip+", kind, null, "Their phone"), _clock.GetUtcNow());
+
+    [Fact]
+    public void A_paused_member_who_changes_address_stays_all_the_notice_is_about()
+    {
+        for (var i = 0; i <= RefusedKeyLog.MaxLines; i++)
+            RefusePaused($"203.0.113.{i}", i % 2 == 0 ? RefusedKeyKind.PausedMemberKey : RefusedKeyKind.PausedMemberAppConnection);
+
+        var notice = _log.GetOpen(Tenant)!;
+        notice.Lines.Should().HaveCount(RefusedKeyLog.MaxLines);
+        notice.IsOnlyOfPausedMembers.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_paused_member_stays_in_the_notice_when_others_take_every_line()
+    {
+        RefusePaused("203.0.113.100");
+        for (var i = 0; i < RefusedKeyLog.MaxLines; i++)
+            Refuse(address: $"203.0.113.{i}");
+
+        var notice = _log.GetOpen(Tenant)!;
+        notice.Lines.Should().NotContain(l => l.Source.Kind == RefusedKeyKind.PausedMemberKey);
+        notice.PausedCount.Should().Be(1);
+        notice.IsOnlyOfPausedMembers.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_refusal_without_a_line_can_be_of_a_wrong_key_and_a_new_notice_forgets_the_paused_member()
+    {
+        for (var i = 0; i < RefusedKeyLog.OpensAt; i++)
+            RefusePaused("203.0.113.7");
+        _log.Record(Tenant, source: null, _clock.GetUtcNow());
+        _log.GetOpen(Tenant)!.IsOnlyOfPausedMembers.Should().BeFalse();
+
+        _clock.Advance(RefusedKeyLog.Lifetime);
+        Refuse(RefusedKeyLog.OpensAt);
+
+        _log.GetOpen(Tenant)!.PausedCount.Should().Be(0);
+    }
+
     [Fact]
     public void It_closes_8_hours_after_the_last_refusal_and_counts_from_the_start_again()
     {

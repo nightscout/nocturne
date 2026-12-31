@@ -62,7 +62,7 @@ internal static class RefusedKeyText
                 : "wrong credentials. Check if you have an uploader setup with wrong API_SECRET or token?"),
             $"Refused requests: {notice.Count.ToString(CultureInfo.InvariantCulture)}.",
         };
-        if (notice is { NamesPausedMember: true, IsOnlyOfPausedMembers: false })
+        if (notice is { PausedCount: > 0, IsOnlyOfPausedMembers: false })
             sentences.Add("A new key does not help a paused member.");
         sentences.AddRange(notice.Lines.Select(LineText));
         return string.Concat(string.Join(' ', sentences).Where(c => c is not ('<' or '>' or '&')));

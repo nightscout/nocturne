@@ -213,7 +213,8 @@ public enum NotificationLabel
 
     /// <summary>
     /// The subtitle of the notice of refused keys, which the web app words with
-    /// <see cref="NotificationParameters.RefusedCount"/> and <see cref="NotificationParameters.RefusedKeys"/>.
+    /// <see cref="NotificationParameters.RefusedCount"/>, <see cref="NotificationParameters.RefusedKeys"/>,
+    /// <see cref="NotificationParameters.RefusedPausedMember"/> and <see cref="NotificationParameters.RefusedOnlyPausedMembers"/>.
     /// </summary>
     [EnumMember(Value = "key_refused_subtitle"), JsonStringEnumMemberName("key_refused_subtitle")]
     KeyRefusedSubtitle,

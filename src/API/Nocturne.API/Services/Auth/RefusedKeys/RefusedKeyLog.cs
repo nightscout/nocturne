@@ -16,19 +16,13 @@ public sealed record RefusedKeyLine(RefusedKeySource Source, int Count);
 
 /// <summary>An open notice of a site.</summary>
 /// <param name="Count">Every request refused since the notice opened, those with no line included.</param>
+/// <param name="PausedCount">How many of them are known to have sent the key of a paused member, whom another key does not help.</param>
 /// <param name="LastRefusedAt">The latest of them.</param>
 /// <param name="Lines">The latest first.</param>
-public sealed record RefusedKeyNotice(int Count, DateTimeOffset LastRefusedAt, IReadOnlyList<RefusedKeyLine> Lines)
+public sealed record RefusedKeyNotice(
+    int Count, int PausedCount, DateTimeOffset LastRefusedAt, IReadOnlyList<RefusedKeyLine> Lines)
 {
-    /// <summary>Whether a line is the key of a paused member, whom another key does not help.</summary>
-    public bool NamesPausedMember => Lines.Any(IsOfPausedMember);
-
-    /// <summary>Whether every refused request is known to have sent the key of a paused member.</summary>
-    public bool IsOnlyOfPausedMembers =>
-        Lines.Count > 0 && Lines.All(IsOfPausedMember) && Lines.Sum(line => line.Count) == Count;
-
-    private static bool IsOfPausedMember(RefusedKeyLine line) =>
-        line.Source.Kind is RefusedKeyKind.PausedMemberKey or RefusedKeyKind.PausedMemberAppConnection;
+    public bool IsOnlyOfPausedMembers => PausedCount == Count;
 }
 
 /// <summary>
@@ -113,7 +107,7 @@ public sealed class RefusedKeyLog(TimeProvider time)
         lock (site)
         {
             return site.IsOpenAt(time.GetUtcNow()) && shows(site)
-                ? new RefusedKeyNotice(site.Count, site.LastRefusedAt, [.. site.Lines])
+                ? new RefusedKeyNotice(site.Count, site.PausedCount, site.LastRefusedAt, [.. site.Lines])
                 : null;
         }
     }
@@ -123,6 +117,8 @@ public sealed class RefusedKeyLog(TimeProvider time)
         internal List<(DateTimeOffset At, RefusedKeySource? Source)> Waiting { get; } = [];
 
         internal int Count { get; private set; }
+
+        internal int PausedCount { get; private set; }
 
         internal DateTimeOffset LastRefusedAt { get; private set; }
 
@@ -134,7 +130,7 @@ public sealed class RefusedKeyLog(TimeProvider time)
 
         internal void Close()
         {
-            Count = 0;
+            (Count, PausedCount) = (0, 0);
             Lines.Clear();
         }
 
@@ -145,6 +141,8 @@ public sealed class RefusedKeyLog(TimeProvider time)
                 LastRefusedAt = at;
             if (source is null)
                 return;
+            if (source.Kind is RefusedKeyKind.PausedMemberKey or RefusedKeyKind.PausedMemberAppConnection)
+                PausedCount++;
 
             var index = Lines.FindIndex(line => line.Source == source);
             var count = 1;

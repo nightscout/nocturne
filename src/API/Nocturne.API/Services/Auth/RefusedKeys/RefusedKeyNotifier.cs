@@ -25,7 +25,7 @@ public class RefusedKeyNotifier(
         var metadata = new Dictionary<string, object>
         {
             [NotificationParameters.RefusedCount] = notice.Count,
-            [NotificationParameters.RefusedPausedMember] = notice.NamesPausedMember,
+            [NotificationParameters.RefusedPausedMember] = notice.PausedCount > 0,
             [NotificationParameters.RefusedOnlyPausedMembers] = notice.IsOnlyOfPausedMembers,
             [NotificationParameters.RefusedKeys] = notice.Lines.Select(line => new Dictionary<string, object?>
             {

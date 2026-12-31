@@ -62,7 +62,7 @@ public class RefusedKeyNotifierPostgresTests(RefusedKeyNotifierPostgresTests.Dat
         var line = new RefusedKeyLine(new("203.0.113.7", "xDrip+", kind, null, "Kitchen tablet"), count);
 
         return new RefusedKeyNotifier(owners.Object, service, repository, NullLogger<RefusedKeyNotifier>.Instance)
-            .NotifyAsync(_tenant, new RefusedKeyNotice(count, lastRefusedAt, [line]), CancellationToken.None);
+            .NotifyAsync(_tenant, new RefusedKeyNotice(count, kind is RefusedKeyKind.RevokedKey ? 0 : count, lastRefusedAt, [line]), CancellationToken.None);
     }
 
     private async Task<List<InAppNotificationEntity>> RowsAsync(string? owner = null)

@@ -10,7 +10,10 @@ public class RefusedKeyTextTests
     private static readonly DateTimeOffset At = new(2026, 8, 17, 12, 0, 0, TimeSpan.Zero);
 
     private static string Message(int count, params RefusedKeyLine[] lines) =>
-        RefusedKeyText.LegacyNotification(new RefusedKeyNotice(count, At, lines)).Message;
+        RefusedKeyText.LegacyNotification(new RefusedKeyNotice(count, lines.Where(IsPaused).Sum(l => l.Count), At, lines)).Message;
+
+    private static bool IsPaused(RefusedKeyLine line) =>
+        line.Source.Kind is RefusedKeyKind.PausedMemberKey or RefusedKeyKind.PausedMemberAppConnection;
 
     [Fact]
     public void The_v1_message_is_Nightscouts_sentence_then_the_count_and_the_lines()
@@ -60,13 +63,6 @@ public class RefusedKeyTextTests
             + "A new key does not help a paused member. "
             + "Refused 2 times: 203.0.113.7, xDrip+, key Kitchen tablet of a paused member. "
             + "Refused 1 time: 203.0.113.8, unknown key.");
-    }
-
-    [Fact]
-    public void A_refusal_without_a_line_can_be_of_a_wrong_key()
-    {
-        new RefusedKeyNotice(4, At, [Paused(3)]).IsOnlyOfPausedMembers.Should().BeFalse();
-        new RefusedKeyNotice(4, At, []).IsOnlyOfPausedMembers.Should().BeFalse();
     }
 
     [Fact]

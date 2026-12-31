@@ -36,7 +36,7 @@ public static class NotificationParameters
     /// </summary>
     public const string RefusedKeys = "refusedKeys";
 
-    /// <summary>Whether one of <see cref="RefusedKeys"/> is of a paused member, whom another key does not help.</summary>
+    /// <summary>Whether a request of <see cref="RefusedCount"/> sent the key of a paused member, whom another key does not help.</summary>
     public const string RefusedPausedMember = "refusedPausedMember";
 
     /// <summary>Whether every request of <see cref="RefusedCount"/> sent the key of a paused member.</summary>

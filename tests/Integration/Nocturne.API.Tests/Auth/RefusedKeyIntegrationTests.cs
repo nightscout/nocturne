@@ -267,25 +267,28 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         await RefuseAsync(1, "bearer", "noc_paused-revoked");
         await RefuseAsync(1, "api-secret", "noc_paused-expired");
-        await RefuseAsync(1, "bearer", Jwt(await SeedAppConnectionAsync(revoked: true, "Their app", paused)));
+        await RefuseAsync(1, "bearer", Jwt(await SeedAppConnectionAsync(revoked: true, "Their old app", paused), paused));
+        await RefuseAsync(1, "bearer", Jwt(await SeedAppConnectionAsync(revoked: false, "Their app", paused, live: true), paused));
 
-        var notice = await NoticeAsync(3);
+        var notice = await NoticeAsync(4);
         notice.Lines.Select(l => (l.Source.Kind, l.Source.Label)).Should().Equal(
             (RefusedKeyKind.PausedMemberAppConnection, "Their app"),
+            (RefusedKeyKind.PausedMemberAppConnection, "Their old app"),
             (RefusedKeyKind.PausedMemberKey, "Expired"),
             (RefusedKeyKind.PausedMemberKey, "Revoked"));
         notice.IsOnlyOfPausedMembers.Should().BeTrue();
     }
 
-    private string Jwt(Guid grant)
+    private string Jwt(Guid grant, Guid? subject = null)
     {
         using var scope = Fixture.Services.CreateScope();
         return scope.ServiceProvider.GetRequiredService<IJwtService>().GenerateAccessToken(
-            new SubjectInfo { Id = _owner, Name = "Site Owner" }, permissions: [], roles: [], scopes: ["glucose.read"],
+            new SubjectInfo { Id = subject ?? _owner, Name = "Site Owner" }, permissions: [], roles: [], scopes: ["glucose.read"],
             clientId: "app", tenantId: _tenant, lifetime: TimeSpan.FromHours(1), grantId: grant);
     }
 
-    private async Task<Guid> SeedAppConnectionAsync(bool revoked, string? label, Guid? subject = null)
+    private async Task<Guid> SeedAppConnectionAsync(
+        bool revoked, string? label, Guid? subject = null, bool live = false)
     {
         var (client, grant) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await _conn.ExecuteAsync(
@@ -298,10 +301,10 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             """
             INSERT INTO oauth_grants (id, tenant_id, client_id, subject_id, grant_type, scopes, label, created_at, revoked_at, expires_at)
             VALUES (@id, @tenant, @client, @subject, @type, ARRAY['glucose.read'], @label, now(),
-                CASE WHEN @revoked THEN now() END, CASE WHEN NOT @revoked THEN now() - interval '1 minute' END);
+                CASE WHEN @revoked THEN now() END, CASE WHEN NOT @revoked AND NOT @live THEN now() - interval '1 minute' END);
             """,
             ("id", grant), ("tenant", _tenant), ("client", client), ("subject", subject ?? _owner), ("type", OAuthGrantTypes.App),
-            ("label", (object?)label ?? DBNull.Value), ("revoked", revoked));
+            ("label", (object?)label ?? DBNull.Value), ("revoked", revoked), ("live", live));
         return grant;
     }
 
