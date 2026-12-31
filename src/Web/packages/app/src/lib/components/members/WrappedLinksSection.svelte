@@ -12,11 +12,6 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { page } from "$app/state";
   import { deleteLink, getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
-<<<<<<< origin/main
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
-=======
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
->>>>>>> refs/pr/8106
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { ReadFailed } from "#lib/components/shared/index.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
