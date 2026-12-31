@@ -1,3 +1,4 @@
+import { addressShown, livePage } from "#lib/test-stubs/live-page.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,7 @@ describe("Treatment Log page", () => {
     remote.remove.mockReset();
     remote.withheld = [];
     pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
+    pageState.shallow = null;
     pageState.data = { effectivePermissions: ["*"] };
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -149,6 +151,25 @@ describe("Treatment Log page", () => {
     await render(TreatmentsPage);
     await expect.element(rowOf("Jogging")).toBeVisible();
     pageState.url = new URL("http://localhost/reports/treatments");
+  });
+
+  it("keeps each filter in the address when another one changes, and opens on them again", async () => {
+    livePage("http://localhost/reports/treatments");
+    const { unmount } = await render(TreatmentsPage);
+
+    await page.getByRole("tab", { name: /Insulin/ }).click();
+    await page.getByLabelText("Search", { exact: true }).fill("3");
+    expect(Object.fromEntries(addressShown().searchParams)).toEqual({
+      category: "bolus",
+      search: "3",
+    });
+    await unmount();
+
+    await render(TreatmentsPage);
+    await expect.element(page.getByLabelText("Search", { exact: true })).toHaveValue("3");
+    await expect
+      .element(page.getByRole("tab", { name: /Insulin/ }))
+      .toHaveAttribute("aria-selected", "true");
   });
 
   it("offers no deleted records to a viewer who can restore none", async () => {

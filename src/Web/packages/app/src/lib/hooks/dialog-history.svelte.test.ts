@@ -131,4 +131,64 @@ describe("useDialogHistory", () => {
 
     expect(d.close).toHaveBeenCalledOnce();
   });
+
+  describe("with a param", () => {
+    const param = { name: "edit", value: () => "bolus:1" };
+    const shown = () => (fake.page.shallow?.url ?? fake.page.url).search;
+
+    it("closes on back, and takes the param off the address", async () => {
+      const d = dialog(true, { param });
+      await settle();
+      expect(shown()).toBe("?edit=bolus%3A1");
+
+      history.back();
+      await settle();
+
+      expect(d.close).toHaveBeenCalledOnce();
+      expect(shown()).toBe("");
+    });
+
+    it("pops its entry each time it is closed another way", async () => {
+      const d = dialog(false, { param });
+      for (const times of [1, 2]) {
+        d.open = true;
+        await settle();
+        expect(shown()).toBe("?edit=bolus%3A1");
+
+        d.open = false;
+        await settle();
+        expect(history.back).toHaveBeenCalledTimes(times);
+        expect(shown()).toBe("");
+      }
+    });
+
+    it("keeps what a shallow rewrite put in the address", async () => {
+      fake.replaceState("?category=carbs", {});
+      const d = dialog(true, { param });
+      await settle();
+
+      expect(shown()).toBe("?category=carbs&edit=bolus%3A1");
+      d.open = false;
+      await settle();
+      expect(shown()).toBe("?category=carbs");
+    });
+
+    it("adds an entry for the next dialog after it closed one that a link opened", async () => {
+      fake.reset("http://localhost/?edit=bolus:1&category=carbs");
+      const d = dialog(true, { param });
+      d.open = false;
+      await settle();
+      expect(shown()).toBe("?category=carbs");
+      expect(history.back).not.toHaveBeenCalled();
+
+      fake.reloadData();
+      d.open = true;
+      await settle();
+      history.back();
+      await settle();
+
+      expect(d.close).toHaveBeenCalledOnce();
+      expect(shown()).toBe("?category=carbs");
+    });
+  });
 });

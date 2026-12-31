@@ -1,6 +1,6 @@
 /** Stub for $app/navigation in browser test environment. */
 import type { BeforeNavigate } from "$app/navigation";
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import { page } from "./app-state";
 
 export function goto(_url: string, _opts?: unknown) {
@@ -60,9 +60,13 @@ export function afterNavigate(_callback: unknown) {}
 
 export function onNavigate(_callback: unknown) {}
 
-/** Shallow routing: the URL (when given) and `page.state` change, nothing navigates. */
+/**
+ * Shallow routing: `page.shallow` and `page.state` change, nothing navigates. An effect that calls
+ * it does not depend on the address it reads, as SvelteKit reads that after an `await`.
+ */
 function setShallowState(url: string | URL, state: App.PageState) {
-  if (url !== "") page.url = new URL(url, page.url);
+  const shown = untrack(() => page.shallow?.url ?? page.url);
+  page.shallow = { params: null, route: null, url: new URL(url, shown) };
   page.state = state;
 }
 

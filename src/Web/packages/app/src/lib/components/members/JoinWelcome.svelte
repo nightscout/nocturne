@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import X from "@lucide/svelte/icons/x";
   import { getMyTenants } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { isWelcomeViewer, takeWelcome } from "./welcome";
 
   let shown = $state(false);
@@ -13,7 +14,7 @@
   // Stripped on sight, so a reload, a bookmark or the back button never greets
   // anyone twice.
   $effect(() => {
-    const rest = takeWelcome(page.url);
+    const rest = takeWelcome(shownAddress());
     if (!rest) return;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
     replaceState(rest, {});
