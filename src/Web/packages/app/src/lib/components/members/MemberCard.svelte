@@ -38,6 +38,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
   import { formatList, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import RolesUnread, { type RolesQuery } from "#lib/components/members/RolesUnread.svelte";
   import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
@@ -59,7 +60,9 @@
 
   interface Props {
     member: TenantMemberDto;
-    roles: TenantRoleDto[];
+    /** Undefined until they are read. */
+    roles: TenantRoleDto[] | undefined;
+    rolesQuery?: RolesQuery | null;
     canEditRoles: boolean;
     canManage: boolean;
     canViewHistory?: boolean;
@@ -83,7 +86,8 @@
 
   let {
     member,
-    roles = [],
+    roles,
+    rolesQuery,
     canEditRoles = false,
     canManage = false,
     canViewHistory = false,
@@ -174,7 +178,7 @@
   let editingEndDay = $state("");
   let originalEndDay = $state("");
 
-  const grantableRoles = $derived(roles.filter((r) => r.canGrant));
+  const grantableRoles = $derived((roles ?? []).filter((r) => r.canGrant));
 
   /** The server keeps a held role the editor cannot grant as is, so it shows read-only. */
   const ungrantableHeldRoles = $derived(
@@ -204,7 +208,7 @@
 
   function isOwnerRole(roleId: string | undefined): boolean {
     return (
-      roles.find((r) => r.id === roleId)?.slug === "owner" ||
+      roles?.find((r) => r.id === roleId)?.slug === "owner" ||
       (edited.roles ?? []).some((r) => r.roleId === roleId && r.slug === "owner")
     );
   }
@@ -480,61 +484,65 @@
       <!-- Role selection -->
       <div class="space-y-2">
         <Label>Roles</Label>
-        <div class="grid gap-2 @sm:grid-cols-2">
-          {#each ungrantableHeldRoles as role (role.roleId)}
-            <div class="flex items-center gap-2">
-              <Checkbox id="member-role-{member.subjectId}-{role.roleId}" checked disabled />
-              <label
-                for="member-role-{member.subjectId}-{role.roleId}"
-                class="text-sm text-muted-foreground select-none"
-              >
-                {role.name}
-              </label>
-            </div>
-          {/each}
-          {#each grantableRoles as role (role.id)}
-            {@const summary = roleSummary(role)}
-            <div>
+        {#if !roles}
+          <RolesUnread query={rolesQuery} />
+        {:else}
+          <div class="grid gap-2 @sm:grid-cols-2">
+            {#each ungrantableHeldRoles as role (role.roleId)}
               <div class="flex items-center gap-2">
-                <Checkbox
-                  id="member-role-{member.subjectId}-{role.id}"
-                  checked={editingRoleIds.includes(role.id ?? "")}
-                  disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                  aria-describedby={
-                    isOwnerRole(role.id) && ownerBlockedByEnd
-                      ? `member-owner-reason-${member.subjectId}`
-                      : summary
-                        ? `member-role-summary-${member.subjectId}-${role.id}`
-                        : undefined
-                  }
-                  onCheckedChange={() => toggleRole(role.id ?? "")}
-                />
+                <Checkbox id="member-role-{member.subjectId}-{role.roleId}" checked disabled />
                 <label
-                  for="member-role-{member.subjectId}-{role.id}"
-                  class="cursor-pointer text-sm text-foreground select-none"
+                  for="member-role-{member.subjectId}-{role.roleId}"
+                  class="text-sm text-muted-foreground select-none"
                 >
                   {role.name}
                 </label>
               </div>
-              {#if summary}
-                <RoleSummary
-                  {summary}
-                  id="member-role-summary-{member.subjectId}-{role.id}"
-                  class="pl-6"
-                />
-              {/if}
-            </div>
-          {/each}
-        </div>
-        {#if ownerBlockedByEnd && grantableRoles.some((r) => isOwnerRole(r.id))}
-          <p id="member-owner-reason-{member.subjectId}" class="text-xs text-muted-foreground">
-            Clear the access end date before you make this member an owner.
-          </p>
-        {/if}
-        {#if ungrantableHeldRoles.length > 0}
-          <p class="text-xs text-muted-foreground">
-            You cannot change a role that gives more access than you have.
-          </p>
+            {/each}
+            {#each grantableRoles as role (role.id)}
+              {@const summary = roleSummary(role)}
+              <div>
+                <div class="flex items-center gap-2">
+                  <Checkbox
+                    id="member-role-{member.subjectId}-{role.id}"
+                    checked={editingRoleIds.includes(role.id ?? "")}
+                    disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
+                    aria-describedby={
+                      isOwnerRole(role.id) && ownerBlockedByEnd
+                        ? `member-owner-reason-${member.subjectId}`
+                        : summary
+                          ? `member-role-summary-${member.subjectId}-${role.id}`
+                          : undefined
+                    }
+                    onCheckedChange={() => toggleRole(role.id ?? "")}
+                  />
+                  <label
+                    for="member-role-{member.subjectId}-{role.id}"
+                    class="cursor-pointer text-sm text-foreground select-none"
+                  >
+                    {role.name}
+                  </label>
+                </div>
+                {#if summary}
+                  <RoleSummary
+                    {summary}
+                    id="member-role-summary-{member.subjectId}-{role.id}"
+                    class="pl-6"
+                  />
+                {/if}
+              </div>
+            {/each}
+          </div>
+          {#if ownerBlockedByEnd && grantableRoles.some((r) => isOwnerRole(r.id))}
+            <p id="member-owner-reason-{member.subjectId}" class="text-xs text-muted-foreground">
+              Clear the access end date before you make this member an owner.
+            </p>
+          {/if}
+          {#if ungrantableHeldRoles.length > 0}
+            <p class="text-xs text-muted-foreground">
+              You cannot change a role that gives more access than you have.
+            </p>
+          {/if}
         {/if}
       </div>
 
