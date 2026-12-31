@@ -1,4 +1,5 @@
 import { AccentedSlackAdapter } from "../adapters/accented-slack.js";
+import { createChatLogger } from "../lib/chat-logger.js";
 import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
 
@@ -11,6 +12,8 @@ const webClientOptions = {
   rejectRateLimitedCalls: true,
   timeout: 30_000,
 };
+
+const logger = createChatLogger("slack");
 
 export const slack = {
   name: "slack",
@@ -30,6 +33,7 @@ export const slack = {
           botToken: credentials.botToken!,
           signingSecret: credentials.signingSecret!,
           webClientOptions,
+          logger,
         })
-      : new AccentedSlackAdapter({ webClientOptions }),
+      : new AccentedSlackAdapter({ webClientOptions, logger }),
 } as const satisfies PlatformModule;

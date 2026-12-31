@@ -1,0 +1,223 @@
+import { Writable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import winston from "winston";
+import type { Adapter } from "chat";
+import { createBot } from "../bot.js";
+import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
+import { PLATFORMS } from "../platforms/registry.js";
+import { createChatLogger } from "./chat-logger.js";
+import { createLogger } from "./logger.js";
+
+const DELIVERY = "018f2a1b-3c4d-7000-8000-123456789012";
+
+let written = "";
+const consoleLines: unknown[][] = [];
+const transport = new winston.transports.Stream({
+  stream: new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      written += chunk.toString();
+      done();
+    },
+  }),
+});
+
+beforeEach(() => {
+  written = "";
+  consoleLines.length = 0;
+  const logger = createLogger();
+  for (const existing of logger.transports) existing.silent = existing !== transport;
+  logger.add(transport);
+  for (const level of ["info", "warn", "error", "log"] as const)
+    vi.spyOn(console, level).mockImplementation((...line) => void consoleLines.push(line));
+});
+
+afterEach(() => {
+  createLogger().remove(transport);
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const CREDENTIALS: Record<string, Record<string, string>> = {
+  discord: { botToken: "t", publicKey: "a".repeat(64), applicationId: "app" },
+  slack: { botToken: "xoxb-t", signingSecret: "s" },
+  telegram: { botToken: "1:t", webhookSecretToken: "w" },
+  whatsapp: { accessToken: "t", appSecret: "s", phoneNumberId: "7001002003", verifyToken: "v" },
+};
+
+const adapterOf = (name: string): Adapter => {
+  const platform = PLATFORMS.find((p) => p.name === name);
+  if (!platform) throw new Error(`no platform ${name}`);
+  return platform.createAdapter(CREDENTIALS[name]);
+};
+
+const refuseEverything = (answer: object) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(answer, { status: 400 }))
+  );
+
+describe("a chat adapter's own log", () => {
+  it("does not name the channel of a request that Discord refused", async () => {
+    refuseEverything({ message: "Unknown Channel" });
+
+    await expect(
+      adapterOf("discord").postMessage("discord:@me:998877665544332211", "x")
+    ).rejects.toThrow();
+
+    expect(written).toContain("[discord] Discord API error");
+    expect(written).toContain("/channels/(destination)/messages");
+    expect(written).not.toContain("998877665544332211");
+    expect(consoleLines).toEqual([]);
+  });
+
+  it("does not name a short Telegram chat, also where the error quotes it", async () => {
+    refuseEverything({ ok: false, error_code: 400, description: "no chat 7654321" });
+
+    const tasks: Promise<unknown>[] = [];
+    const telegram = adapterOf("telegram");
+
+    Reflect.get(telegram, "startTypingForPrivateMessage").call(
+      telegram,
+      { chat: { id: 7654321, type: "private" } },
+      "telegram:7654321",
+      { waitUntil: (task: Promise<unknown>) => tasks.push(task) }
+    );
+    await Promise.all(tasks);
+
+    expect(written).toContain("[telegram] Failed to send Telegram typing action");
+    expect(written).toContain("no chat (destination)");
+    expect(written).not.toContain("7654321");
+    expect(consoleLines).toEqual([]);
+  });
+
+  it("does not name the number of a WhatsApp user", async () => {
+    refuseEverything({ error: { message: "no user +15550001111", code: 100 } });
+
+    await expect(
+      Reflect.get(adapterOf("whatsapp"), "graphApiRequest").call(
+        adapterOf("whatsapp"),
+        "/7001002003/messages",
+        {}
+      )
+    ).rejects.toThrow();
+
+    expect(written).toContain("[whatsapp] WhatsApp API error");
+    expect(written).toContain("no user (destination)");
+    expect(written).not.toMatch(/15550001111|7001002003/);
+    expect(consoleLines).toEqual([]);
+  });
+
+  it.each(["discord", "slack", "telegram", "whatsapp"])(
+    "of %s goes to the bot's log, also when the environment holds the credentials",
+    (name) => {
+      for (const [key, value] of Object.entries({
+        DISCORD_BOT_TOKEN: "t",
+        DISCORD_PUBLIC_KEY: "a".repeat(64),
+        DISCORD_APPLICATION_ID: "app",
+        SLACK_BOT_TOKEN: "xoxb-t",
+        SLACK_SIGNING_SECRET: "s",
+        TELEGRAM_BOT_TOKEN: "1:t",
+        WHATSAPP_ACCESS_TOKEN: "t",
+        WHATSAPP_APP_SECRET: "s",
+        WHATSAPP_PHONE_NUMBER_ID: "1",
+        WHATSAPP_VERIFY_TOKEN: "v",
+      }))
+        vi.stubEnv(key, value);
+      const platform = PLATFORMS.find((p) => p.name === name)!;
+
+      for (const adapter of [platform.createAdapter(undefined), adapterOf(name)]) {
+        written = "";
+        Reflect.get(adapter, "logger").warn("Could not fetch channel info", {
+          channelId: "C0S3CRET1",
+        });
+        expect(written).toContain(`[${name}] Could not fetch channel info`);
+        expect(written).not.toContain("C0S3CRET1");
+      }
+      expect(consoleLines).toEqual([]);
+    }
+  );
+
+  it("of Discord through the relay goes to the bot's log", () => {
+    const discord = PLATFORMS.find((p) => p.name === "discord")!;
+    const adapter = discord.createRelayAdapter({ applicationId: "app", send: vi.fn() });
+
+    expect(adapter).toBeInstanceOf(RelayDiscordAdapter);
+    Reflect.get(adapter, "logger").warn("from the relay adapter");
+    expect(written).toContain("[discord] from the relay adapter");
+  });
+
+  it("of the chat library goes to the bot's log", () => {
+    const bot = createBot({
+      platforms: { telegram: CREDENTIALS["telegram"] },
+      postgresUrl: "postgres://localhost/none",
+    } as Parameters<typeof createBot>[0]);
+    written = "";
+
+    bot.getLogger("sub").error("Message processing error", {
+      error: new Error("no thread 7654321"),
+      threadId: "telegram:7654321",
+    });
+
+    expect(written).toContain("[chat:sub] Message processing error");
+    expect(written).toContain("no thread (destination)");
+    expect(written).not.toContain("7654321");
+    expect(consoleLines).toEqual([]);
+  });
+
+  it("leaves out the debug lines, which hold what people write", () => {
+    const logger = createLogger();
+    const level = logger.level;
+    logger.level = "debug";
+    createChatLogger("chat").debug("Incoming", { text: "private words" });
+    logger.level = level;
+
+    expect(written).toBe("");
+  });
+});
+
+describe("the bot's log", () => {
+  it("keeps the id of a delivery, with as many digits in a row as a phone number has", () => {
+    createLogger().info(`Alert delivered for ${DELIVERY}`, { deliveryId: DELIVERY });
+
+    expect(written.split(DELIVERY)).toHaveLength(3);
+  });
+
+  it("writes an error by its text, without the request it holds", () => {
+    const refused = Object.assign(new Error("refused s3cret@mail.example"), {
+      original: Object.assign(new Error("socket"), {
+        config: { headers: { Authorization: "Bearer s3cret-token" } },
+      }),
+    });
+
+    createLogger().error("Error handling /connect:", refused);
+    createLogger().warn("While idle", { error: refused, nested: [{ error: refused }] });
+
+    expect(written).toContain("Error handling /connect: refused (destination)");
+    expect(written.match(/caused by Error: socket/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(written).not.toContain("s3cret");
+  });
+
+  it("takes an address out of a number, a list, and a field below another", () => {
+    createChatLogger("x").warn("m", {
+      chatId: 15550001111,
+      list: ["s3cret@mail.example"],
+      event: { userId: 4242424, text: "user 4242424" },
+      status: 400,
+    });
+    createChatLogger("x").error("m", new Error("s3cret@mail.example"));
+    createChatLogger("x").error("m", "to s3cret@mail.example");
+
+    expect(written).toContain("400");
+    expect(written).not.toMatch(/1555|s3cret|4242424/);
+  });
+
+  it("writes a line that holds itself", () => {
+    const held: Record<string, unknown> = { status: 400 };
+    held["again"] = held;
+
+    createLogger().warn("m", held);
+
+    expect(written).toContain("(more)");
+  });
+});
