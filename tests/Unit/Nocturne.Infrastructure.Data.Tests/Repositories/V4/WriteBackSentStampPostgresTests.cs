@@ -947,7 +947,12 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var bolus = BolusFrom("app", "app-1");
         var carbs = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "app-1", DataSource = "app", WriteBackSentFingerprint = ofCarbs,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Now.UtcDateTime,
+            Carbs = 30,
+            LegacyId = "app-1",
+            DataSource = "app",
+            WriteBackSentFingerprint = ofCarbs,
         };
         await StoreAsync(bolus, carbs);
 
