@@ -133,6 +133,20 @@ public class DemoTenantServiceResetTests : IDisposable
     }
 
     [Fact]
+    public async Task ResetAsync_WhoseProvisionAfterAFailureFailsToo_ThrowsTheFirstFailureAndLogsTheOther()
+    {
+        SeedDemoTenant();
+        _tenantCache.Setup(c => c.RemoveTenantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("The wipe failed"));
+        _tenantService.Setup(t => t.SeedAfterResetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("The provision failed"));
+
+        await FluentActions.Awaiting(() => _service.ResetAsync()).Should().ThrowAsync<IOException>();
+
+        VerifyLogged(LogLevel.Error, "after a failed reset", typeof(TimeoutException), Times.Once());
+    }
+
+    [Fact]
     public async Task IsClinicPersonaAsync_IsTrueOnlyForThePersonaTheClinicProvisionRecorded()
     {
         var tenantId = SeedDemoTenant();

@@ -583,13 +583,13 @@ public class DemoDataHostedService : BackgroundService
     }
 
     /// <summary>
-    /// The next periodic reset, or when periodic resets are off, one generation interval after a reset that failed:
-    /// without it a tenant that never got its backfill stays empty until a restart. A seed that failed after a good
-    /// reset is not retried this way, because the retry would wipe the realtime readings taken since.
+    /// The next periodic reset, or one generation interval after a reset that failed, periodic resets on or off: a
+    /// failed reset may have deleted part of the history or all of it, which only the seed after a good reset brings back.
+    /// A seed that failed after a good reset is not retried this way, because the retry would wipe the realtime
+    /// readings taken since.
     /// </summary>
     private DateTime? NextResetAfter(ResetResult reset) =>
-        NextResetDue(_config, reset.LastResetUtc)
-        ?? (reset.ResetFailed ? UtcNow.AddMinutes(_config.IntervalMinutes) : null);
+        reset.ResetFailed ? UtcNow.AddMinutes(_config.IntervalMinutes) : NextResetDue(_config, reset.LastResetUtc);
 
     /// <param name="LastResetUtc">The reset the next periodic one is measured from.</param>
     /// <param name="ResetFailed">Whether a regeneration's reset failed.</param>

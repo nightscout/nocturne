@@ -646,6 +646,29 @@ public class DemoDataHostedServiceStartupTests
         RegenerationLogs(logger).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1440)]
+    public async Task A_failed_reset_is_tried_again_a_generation_interval_later_whether_or_not_resets_are_periodic(int resetIntervalMinutes)
+    {
+        var api = new FakeDemoApi { LastResetAt = Now.AddMinutes(-5), ResetFails = true };
+        api.Readings(Now.AddDays(-91), Now.AddMinutes(-2));
+        List<DateTime> Resets()
+        {
+            lock (api.Calls)
+                return [.. api.ResetsAt];
+        }
+
+        await RunStartupAsync(Config(resetIntervalMinutes: resetIntervalMinutes), api, then: (service, until) =>
+        {
+            service.RequestRegeneration();
+            return until("the reset tried again", () => Resets().Count == 2);
+        });
+
+        var interval = TimeSpan.FromMinutes(Config().IntervalMinutes);
+        (Resets()[1] - Resets()[0]).Should().BeCloseTo(interval, TimeSpan.FromMinutes(1));
+    }
+
     [Fact]
     public async Task A_start_whose_reset_fails_seeds_the_people_without_logging_a_regeneration()
     {
@@ -837,6 +860,7 @@ public class DemoDataHostedServiceStartupTests
         public string? PersonSeedFails { get; set; }
         public List<(string Person, int Days)> PersonSeeds { get; } = [];
         public List<string> Calls { get; } = [];
+        public List<DateTime> ResetsAt { get; } = [];
         public List<StatusPatch> StatusPatches { get; } = [];
 
         public void Readings(DateTime oldest, DateTime newest) => (_oldest, _newest) = (oldest, newest);
@@ -855,9 +879,13 @@ public class DemoDataHostedServiceStartupTests
                     PersonSeeds.Add((key, person.Days));
             }
 
-            lock (Calls)
-                Calls.Add(call);
             var now = Clock.GetUtcNow().UtcDateTime;
+            lock (Calls)
+            {
+                Calls.Add(call);
+                if (call == Reset)
+                    ResetsAt.Add(now);
+            }
 
             switch (call)
             {
