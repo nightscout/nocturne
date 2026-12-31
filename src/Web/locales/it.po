@@ -3161,17 +3161,12 @@ msgstr ""
 #~ msgid "Receiving Data"
 #~ msgstr ""
 
-#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
-#. 0: app ? app.name \\: ""; 1: ds.entriesLast24h ?? 0
-#: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
-msgid "{0} is sending data. {1} entries in the last 24 hours."
-msgstr ""
+#~ msgid "{0} is sending data. {1} entries in the last 24 hours."
+#~ msgstr ""
 
 #~ msgid "Continue to Dashboard"
 #~ msgstr ""
 
-#: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Waiting for data"
 msgstr ""
@@ -33016,14 +33011,11 @@ msgid "Device authorized"
 msgstr ""
 
 #: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Receiving data"
 msgstr ""
 
-#: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/lib/components/connectors/UploaderSetupView.svelte
-msgid "Continue to dashboard"
-msgstr ""
+#~ msgid "Continue to dashboard"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/oauth/device/+page.svelte
 msgid "Authorization denied"
@@ -77210,9 +77202,8 @@ msgstr ""
 msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. <0/>"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
-msgid "Nocturne needs a domain name, because a passkey does not work at an IP address."
-msgstr ""
+#~ msgid "Nocturne needs a domain name, because a passkey does not work at an IP address."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
 msgid "Enter the address that starts with https, because a passkey works only there."
@@ -78438,4 +78429,35 @@ msgstr ""
 
 #: src/lib/components/dashboard/GlucoseFieldHarness.test.svelte
 msgid "Menu"
+msgstr ""
+
+#: src/lib/components/connectors/UploaderSetupView.svelte
+msgid "# record in the last 24 hours."
+msgid_plural "# records in the last 24 hours."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: app ? app.name \\: ""; 1: plural(appSource.entriesLast24h ?? 0, [ "# record in the last 24 hours.", "# records in the last 24 hours.", ])
+#: src/lib/components/connectors/UploaderSetupView.svelte
+msgid "{0} is sending data. {1}"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+msgid "Continue to the last step"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "Nocturne needs a domain name, because a passkey does not work at an IP address. Enter the domain name of your site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "This port is not correct. Enter a number from 1 to 65535 after the colon, or enter only the domain."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "When it says “Receiving data”, select “Continue to the last step”. Then select “Continue setting up”."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
+msgid "Back to setup"
 msgstr ""
