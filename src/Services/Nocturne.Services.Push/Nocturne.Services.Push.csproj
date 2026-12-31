@@ -15,6 +15,7 @@
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Nocturne.Services.Push.Tests"/>
+        <InternalsVisibleTo Include="Nocturne.API.Tests"/>
     </ItemGroup>
     <ItemGroup>
         <AdditionalFiles Include="..\..\Infrastructure\Nocturne.Infrastructure.Outbound\BannedSymbols.txt"/>

@@ -20,8 +20,9 @@ namespace Nocturne.API.Services.AppPush;
 /// range, tells a person when to look, which is what an alert does.
 /// </para>
 /// <para>
-/// Each push is claimed in the database first (<see cref="IAppPushTokenRepository.ClaimPushAsync"/>) and never sent
-/// again. A server that stops between the two, or a sender that fails, costs that widget one refresh.
+/// Each push is claimed in the database first (<see cref="IAppPushTokenRepository.ClaimPushAsync"/>). A server that stops
+/// between the two, or a sender that fails, costs that widget one refresh. The claim is given back only when the sender
+/// took no push for now, since then nothing went to Apple.
 /// </para>
 /// <para>
 /// A run sends to <see cref="PushesPerRun"/> widgets at most and comes back after <see cref="Pause"/> for the others, so
@@ -35,7 +36,14 @@ internal sealed class WidgetPushJob(
     internal const string JobName = "widget-push";
     internal const int PushesPerRun = 20;
     internal static readonly TimeSpan Pause = TimeSpan.FromSeconds(10);
-    internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>For a sender that does not keep to a time of its own.</summary>
+    internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The app asks for new data when the push comes, and by then a push that is older says nothing new.</summary>
+    internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+
+    internal const string CollapseId = "widgets";
 
     public string Name => JobName;
 
@@ -71,41 +79,77 @@ internal sealed class WidgetPushJob(
             .ToList();
         var access = run.Services.GetRequiredService<GrantAccess>();
         var tokens = run.Services.GetRequiredService<IAppPushTokenRepository>();
-        foreach (var target in due.Take(PushesPerRun))
+        DateTimeOffset? waitsUntil = null;
+        var pushes = 0;
+        foreach (var target in due)
         {
             if (!IsCurrent(readingAt, Now))
                 return JobOutcome.Done;
-            if (await access.StillGivesAsync(target.Owner.GrantId, target.Owner.SubjectId, Scope.GlucoseRead, ct)
-                && await tokens.ClaimPushAsync(target, readingAt, Now, gap, ct))
-                await SendAsync(target, run.RequiredTenant.TenantId, ct);
+            // Those that wait do not count, so they never take the place of the others.
+            if (sender.HeldUntil(target.Environment) is { } held && held > time.GetUtcNow())
+            {
+                waitsUntil = TimeBounds.Earlier(held, waitsUntil);
+                continue;
+            }
+
+            if (pushes == PushesPerRun)
+                return JobOutcome.Resume(null, time.GetUtcNow() + Pause);
+            if (!await access.StillGivesAsync(target.Owner.GrantId, target.Owner.SubjectId, Scope.GlucoseRead, ct))
+                continue;
+
+            var claimedAt = Now;
+            if (!await tokens.ClaimPushAsync(target, readingAt, claimedAt, gap, ct))
+                continue;
+
+            pushes++;
+            var result = await SendAsync(target, run.RequiredTenant.TenantId, ct);
+            if (result.Outcome == AppPushOutcome.TooMany)
+            {
+                await tokens.GiveBackPushAsync(target, readingAt, claimedAt, ct);
+                waitsUntil = TimeBounds.Earlier(sender.HeldUntil(target.Environment) ?? time.GetUtcNow(), waitsUntil);
+            }
+
+            // Apple gives no time with some answers. Then only a registration after the claim is newer than the answer.
+            if (result.Outcome == AppPushOutcome.DeadToken)
+                await tokens.RemoveDeadAsync(target, result.DeadSince?.UtcDateTime ?? claimedAt, ct);
         }
 
-        return due.Count > PushesPerRun ? JobOutcome.Resume(null, time.GetUtcNow() + Pause) : JobOutcome.Done;
+        return waitsUntil is { } until
+            ? JobOutcome.Resume(null, TimeBounds.Later(time.GetUtcNow() + Pause, until))
+            : JobOutcome.Done;
     }
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    private async Task SendAsync(AppPushTarget target, Guid tenantId, CancellationToken ct)
+    private async Task<AppPushResult> SendAsync(AppPushTarget target, Guid tenantId, CancellationToken ct)
     {
         using var timeout = new CancellationTokenSource(SendTimeout, time);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
         {
-            await sender.SendAsync(
+            var result = await sender.SendAsync(
                 new AppPush
                 {
                     Kind = AppPushTokenKinds.Widget,
                     Token = target.Token,
                     Environment = target.Environment,
                     AppId = target.AppId,
+                    Lifetime = Lifetime,
+                    CollapseId = CollapseId,
                 },
                 bound.Token).WaitAsync(bound.Token);
+            if (result.Outcome != AppPushOutcome.Sent)
+                Log(result.Detail, result.Outcome == AppPushOutcome.DeadToken ? LogLevel.Information : LogLevel.Warning);
+            return result;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            // Not the exception itself: Apple's address of a push holds the token, and its text can name the address.
-            logger.LogWarning(
-                "A widget push of tenant {TenantId} was not sent (token {TokenId}): {Error}", tenantId, target.Id, ex.GetType().Name);
+            // Not the exception itself, since its text can hold the token.
+            Log(ex.GetType().Name, LogLevel.Warning);
+            return new AppPushResult(AppPushOutcome.Failed);
         }
+
+        void Log(string? reason, LogLevel level) => logger.Log(
+            level, "A widget push of tenant {TenantId} was not sent (token {TokenId}): {Reason}", tenantId, target.Id, reason);
     }
 }
