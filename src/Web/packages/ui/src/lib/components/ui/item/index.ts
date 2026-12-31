@@ -8,7 +8,7 @@ import Group from "./item-group.svelte";
 import { type VariantProps, tv } from "tailwind-variants";
 
 export const itemVariants = tv({
-  base: "relative flex w-full items-center gap-3 rounded-lg text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-busy:ring-2 aria-busy:ring-primary aria-[current=true]:border-primary aria-[current=true]:bg-primary/5",
+  base: "relative flex w-full items-center gap-3 rounded-lg text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring aria-busy:ring-2 aria-busy:ring-primary aria-[current=true]:border-primary aria-[current=true]:bg-primary/5",
   variants: {
     variant: {
       default: "bg-muted/40 border border-border/40",

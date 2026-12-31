@@ -3,8 +3,8 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
   import { formatGlucoseDelta } from "#lib/utils/formatting.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
-  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
+  import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
     chartLineColorMode,
@@ -63,11 +63,9 @@
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
 
-  // Trend metadata
-  const bgDelta = $derived(glucose.bgDelta);
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
+  const trend = $derived(shownTrend(glucose, isStale));
   const timeSinceReading = $derived(realtimeStore?.timeSinceReading ?? "");
-  const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
+  const displayDelta = $derived(formatGlucoseDelta(trend?.change, units));
   const hasData = $derived(value !== null);
 </script>
 
@@ -92,13 +90,13 @@
         size="lg"
         class="text-lg"
       />
-      {#if hasData && !isStale}
+      {#if trend}
         <div class="flex flex-col items-center gap-0.5">
-          <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
-            {#if direction !== null}
-              <TrendArrow {direction} size={16} />
+          <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
+            {#if trend.direction !== null}
+              <TrendArrow direction={trend.direction} size={16} />
             {/if}
-            {#if bgDelta !== null}
+            {#if trend.change !== null}
               <span class="text-sm font-medium">{displayDelta}</span>
             {/if}
           </div>
@@ -154,12 +152,12 @@
     size="xs"
     class="text-lg"
   />
-  {#if hasData && !isStale}
-    <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
-      {#if direction !== null}
-        <TrendArrow {direction} size={12} />
+  {#if trend}
+    <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
+      {#if trend.direction !== null}
+        <TrendArrow direction={trend.direction} size={12} />
       {/if}
-      {#if bgDelta !== null}
+      {#if trend.change !== null}
         <span class="text-2xs font-medium">{displayDelta}</span>
       {/if}
     </div>

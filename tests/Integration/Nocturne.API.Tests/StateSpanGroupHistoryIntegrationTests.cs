@@ -54,8 +54,10 @@ public partial class StateSpanGroupHistoryIntegrationTests(ApiIntegrationTestFix
             var spans = await db.StateSpans.OrderBy(s => s.StartTimestamp).Select(s => s.Id).ToListAsync();
             spans.Should().HaveCount(3);
             await db.LinkedRecords.Where(l => spans.Contains(l.RecordId)).ExecuteDeleteAsync();
-            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, spans[0], spans[1], spans[2]);
-            return new Group(spans[0], spans[1], spans[2]);
+            // The links carry one time, so the copy of the lower id is promoted first.
+            Guid[] copies = [.. spans.Skip(1).Order()];
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, spans[0], copies);
+            return new Group(spans[0], copies[0], copies[1]);
         });
     }
 

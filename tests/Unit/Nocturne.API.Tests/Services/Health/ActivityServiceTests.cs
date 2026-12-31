@@ -1204,6 +1204,80 @@ public class ActivityServiceTests
             x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>The answer holds the length guessed for a night the writer cannot see, and the store the one it kept.</summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true, false, 390)]
+    [InlineData(true, true, 390)]
+    [InlineData(false, false, 480)]
+    public async Task ANightAClampedWriterSends_IsAnsweredAsSentAndAnnouncedAsStored(bool clamped, bool create, double announced)
+    {
+        var sent = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c01", Type = "sleep", Mills = 1_780_000_000_000 };
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(sent.Mills).UtcDateTime;
+        var answered = new SleepSession { Id = Guid.CreateVersion7().ToString(), StartTime = start, EndTime = start.AddHours(8) };
+        _mockSleepService.Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>())).ReturnsAsync(answered);
+        var served = new ServedDocumentsDouble { WriterIsClamped = clamped };
+        served.Served[answered.Id] = new Activity { Id = answered.Id, Type = "sleep", Mills = sent.Mills, Duration = 390 };
+        var events = new Mock<IDataEventSink<Activity>>();
+        if (create)
+        {
+            _mockActivityDecomposer
+                .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) =>
+                {
+                    var decomposed = Decomposed(batch);
+                    foreach (var night in decomposed.CreatedRecords.Cast<Activity>())
+                        (night.Id, night.Duration) = (answered.Id, 480);
+                    return decomposed;
+                });
+        }
+        var service = new ActivityService(
+            _mockStateSpanService.Object, _mockSleepService.Object, _mockDocumentProcessingService.Object,
+            _mockSignalRBroadcastService.Object, events.Object, _mockActivityDecomposer.Object,
+            _mockHeartRateService.Object, _mockStepCountService.Object, _mockLogger.Object, served: served.OfARequest());
+
+        var answer = create
+            ? (await service.CreateActivitiesAsync([sent], WriteOrigin.Live)).Single()
+            : (await service.UpdateActivityAsync(sent.Id, sent, WriteOrigin.Live))!;
+
+        answer.Duration.Should().Be(480);
+        events.Verify(e => e.OnUpdatedAsync(It.Is<Activity>(a => a.Id == answered.Id && a.Duration == announced), It.IsAny<CancellationToken>()), Times.Once);
+        events.Verify(e => e.OnUpdatedAsync(It.IsAny<Activity>(), It.IsAny<CancellationToken>()), Times.Once);
+        var broadcast = _mockSignalRBroadcastService.Invocations.Should().ContainSingle(i => i.Method.Name.StartsWith("BroadcastStorage")).Subject;
+        System.Text.Json.JsonSerializer.Serialize(broadcast.Arguments[1]).Should().Contain($"\"duration\":{announced}");
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true, 45d)]
+    [InlineData(false, null)]
+    public async Task ExercisesAClampedWriterSendsAgain_AreAnsweredAsSentAndAnnouncedAsStored(bool clamped, double? announced)
+    {
+        Activity[] sent =
+        [
+            .. new[] { "5f0c0c0c0c0c0c0c0c0c0c01", "5f0c0c0c0c0c0c0c0c0c0c02" }
+                .Select(id => new Activity { Id = id, Type = "exercise", Mills = 1_780_000_000_000 }),
+        ];
+        _mockStateSpanService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Activity>(sent, 0) { Updated = sent });
+        var served = new ServedDocumentsDouble { WriterIsClamped = clamped };
+        foreach (var activity in sent)
+            served.Served[activity.Id!] = new Activity { Id = activity.Id, Type = "exercise", Mills = activity.Mills, Duration = 45 };
+        var events = new Mock<IDataEventSink<Activity>>();
+        var service = new ActivityService(
+            _mockStateSpanService.Object, _mockSleepService.Object, _mockDocumentProcessingService.Object,
+            _mockSignalRBroadcastService.Object, events.Object, _mockActivityDecomposer.Object,
+            _mockHeartRateService.Object, _mockStepCountService.Object, _mockLogger.Object, served: served.OfARequest());
+
+        var answer = await service.CreateActivitiesAsync(sent, WriteOrigin.Live);
+
+        answer.Select(a => a.Duration).Should().AllSatisfy(duration => duration.Should().BeNull());
+        foreach (var activity in sent)
+            events.Verify(e => e.OnUpdatedAsync(
+                It.Is<Activity>(a => a.Id == activity.Id && a.Duration == announced), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task AnnounceDeletedAsync_BroadcastsEachIdOnceAndTellsTheSinksOnce()

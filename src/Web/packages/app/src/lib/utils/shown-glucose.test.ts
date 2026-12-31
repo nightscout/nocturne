@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SensorRangeSide } from "@nocturne/api-client";
-import { rangeSideOf, shownGlucose } from "./shown-glucose.svelte.js";
+import { rangeSideOf, shownGlucose, shownTrend } from "./shown-glucose.svelte.js";
 
 describe("shownGlucose", () => {
   it.each([
@@ -26,5 +26,27 @@ describe("rangeSideOf", () => {
     expect(rangeSideOf("ABOVE")).toBe(SensorRangeSide.Above);
     for (const text of [undefined, null, "", "high", "0"])
       expect(rangeSideOf(text)).toBeUndefined();
+  });
+});
+
+describe("shownTrend", () => {
+  const reading = { value: 120, direction: "SingleUp", bgDelta: 5 };
+
+  it("is the direction and the change of a current reading", () => {
+    expect(shownTrend(reading, false)).toEqual({ direction: "SingleUp", change: 5 });
+  });
+
+  it("is none for an old reading and for no reading", () => {
+    expect(shownTrend(reading, true)).toBeNull();
+    expect(shownTrend({ ...reading, value: null }, false)).toBeNull();
+  });
+
+  it("keeps the change where a flat arrow would be wrong", () => {
+    expect(
+      shownTrend(
+        { ...reading, direction: "Flat", outsideSensorRange: SensorRangeSide.Above },
+        false
+      )
+    ).toEqual({ direction: null, change: 5 });
   });
 });

@@ -1077,6 +1077,7 @@ proptest! {
                     awaiting_rearm: false,
                     held_since: Some(tick.now),
                     lifecycle: Default::default(),
+                    through_doubt: None,
                 },
             });
             let window_elapsed = before.is_some_and(|s| {
@@ -2048,6 +2049,7 @@ fn seeded_tracker(now: DateTime<Utc>) -> BoxedStrategy<Option<TrackerState>> {
                 awaiting_rearm,
                 held_since: None,
                 lifecycle: Default::default(),
+                through_doubt: None,
             }
         }),
     )

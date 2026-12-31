@@ -12,11 +12,11 @@
   let result = $state<{ host: string; outcome: ApiCheckResult } | null>(null);
 
   // A result is for the domain it tested. A new domain needs a new test.
-  const shown = $derived(result && result.host === docsSite.host ? result.outcome : null);
-  const probeUrl = $derived(`https://${docsSite.host}${PROBE_PATH}`);
+  const shown = $derived(result && result.host === docsSite.address ? result.outcome : null);
+  const probeUrl = $derived(`https://${docsSite.address}${PROBE_PATH}`);
 
   async function check() {
-    const host = docsSite.host;
+    const host = docsSite.address;
     if (!host || checking) return;
     checking = true;
     try {
@@ -31,7 +31,7 @@
 </script>
 
 <div class="not-prose rounded-lg border border-border/60 bg-muted/30 p-4 space-y-3">
-  {#if !docsSite.host}
+  {#if !docsSite.address}
     <p class="m-0 text-sm text-muted-foreground">
       Enter your domain in the docs menu. Then this page can test your site from your browser.
     </p>
@@ -44,7 +44,7 @@
           Testing
         {:else}
           <Activity aria-hidden="true" />
-          Test {docsSite.host}
+          Test {docsSite.address}
         {/if}
       </Button>
       <p class="m-0 text-xs text-muted-foreground">
@@ -111,7 +111,7 @@
               </p>
             {:else if shown.kind === "unreachable"}
               <p class="m-0 font-medium text-foreground">
-                Your browser cannot connect to {docsSite.host}.
+                Your browser cannot connect to {docsSite.address}.
               </p>
               <p class="m-0">The usual causes are:</p>
               <ul class="m-0 list-disc space-y-1 pl-5">
@@ -124,7 +124,7 @@
                   <strong class="text-foreground">The TLS certificate.</strong> The proxy gets the
                   certificate after DNS points to the server, which can take a minute. Open
                   <a
-                    href="https://{docsSite.host}"
+                    href="https://{docsSite.address}"
                     target="_blank"
                     rel="external noopener noreferrer"
                     class="text-primary hover:underline"

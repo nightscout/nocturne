@@ -21,6 +21,10 @@ public static class HttpResponseExtensions
         /// <inheritdoc cref="IsRetryableStatusCode"/>
         public bool IsRetryableError() => IsRetryableStatusCode(response.StatusCode);
 
+        /// <summary>How long after <paramref name="now"/> the source asks to wait, or null when it does not say.</summary>
+        public TimeSpan? RetryAfter(DateTimeOffset now) =>
+            response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - now;
+
         /// <summary>
         ///     Throws for a non-success status. The exception carries the status code, which the
         ///     connector retry loop branches on, and the response body, which is usually the only

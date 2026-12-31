@@ -1337,6 +1337,10 @@ public class TidepoolConnectorServiceTests
                         It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync([]);
                 Treatments
+                    .Setup(p => p.GetDeletedCarbIntakesAsync(
+                        It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync([]);
+                Treatments
                     .Setup(p => p.GetStoredCarbIntakesAsync(
                         It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync([]);

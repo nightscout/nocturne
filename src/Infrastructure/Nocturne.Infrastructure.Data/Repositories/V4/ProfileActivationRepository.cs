@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -19,20 +20,35 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public class ProfileActivationRepository
     : SyncUpsertRepositoryBase<ProfileActivation, ProfileActivationEntity>, IProfileActivationRepository
 {
+    private readonly ICategoryReadContext? _reader;
+
     public ProfileActivationRepository(
         INocturneDbContextFactory contextFactory,
         IAuditContext auditContext,
         ILogger<ProfileActivationRepository> logger,
-        IRecordChangePublisher? changes = null)
+        IRecordChangePublisher? changes = null,
+        ICategoryReadContext? reader = null)
         : base(contextFactory, auditContext, logger, changes)
     {
+        _reader = reader;
     }
 
     protected override ProfileActivationEntity ToEntity(ProfileActivation model) => ProfileActivationMapper.ToEntity(model);
 
-    protected override ProfileActivation ToDomain(ProfileActivationEntity entity) => ProfileActivationMapper.ToDomainModel(entity);
+    protected override ProfileActivation ToDomain(ProfileActivationEntity entity) =>
+        ProfileActivationMapper.ToDomainModelFor(entity, _reader is { IsHistoryClamped: true });
 
     protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
+
+    /// <remarks>A changed activation is settled among its neighbours, and the writer cannot see which ones the stored one ended.</remarks>
+    protected override bool LeavesHiddenAsStored => true;
+
+    protected override IReadOnlyList<string> SettledProperties { get; } =
+    [
+        nameof(ProfileActivationEntity.EndTimestamp),
+        nameof(ProfileActivationEntity.RequestedActivationId),
+        nameof(ProfileActivationEntity.PatientDeviceId),
+    ];
 
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
         ProfileActivationMapper.UpdateEntity(target, source);
@@ -66,7 +82,7 @@ public class ProfileActivationRepository
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await Overlapping(ctx, from, to, limit).ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).Reverse().ToList();
+        return entities.Select(ToDomain).Reverse().ToList();
     }
 
     private async Task<IReadOnlyList<ProfileActivation>> ReadOverlappingWithoutSnapshotsAsync(
@@ -101,9 +117,10 @@ public class ProfileActivationRepository
                 SyncIdentifier = e.SyncIdentifier,
                 DeviceId = e.DeviceId,
                 PatientDeviceId = e.PatientDeviceId,
+                ReopenedIntoWindow = e.ReopenedIntoWindow,
             })
             .ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).Reverse().ToList();
+        return entities.Select(ToDomain).Reverse().ToList();
     }
 
     private static IQueryable<ProfileActivationEntity> Overlapping(NocturneDbContext ctx, DateTime from, DateTime to, int limit) =>
@@ -123,7 +140,7 @@ public class ProfileActivationRepository
             .ThenBy(e => e.Id)
             .Take(limit)
             .ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+        return entities.Select(ToDomain).ToList();
     }
 
     public async Task<IReadOnlyList<ProfileActivation>> GetRequestedAtOrBeforeAsync(
@@ -137,7 +154,7 @@ public class ProfileActivationRepository
             .ThenByDescending(e => e.Id)
             .Take(limit)
             .ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+        return entities.Select(ToDomain).ToList();
     }
 
     public async Task<IReadOnlyList<(string? DataSource, string? App, string? EnteredBy, DateTime FirstStart)>> GetEffectiveSourcesAsync(
@@ -164,7 +181,7 @@ public class ProfileActivationRepository
         var entities = await ctx.ProfileActivations.IncludingDeleted().AsNoTracking()
             .Where(e => wanted.Contains(e.Id))
             .ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+        return entities.Select(ToDomain).ToList();
     }
 
     public async Task<IReadOnlyList<ProfileActivation>> GetSettledByAsync(
@@ -178,7 +195,7 @@ public class ProfileActivationRepository
             .OrderBy(e => e.Timestamp)
             .ThenBy(e => e.Id)
             .ToListAsync(ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+        return entities.Select(ToDomain).ToList();
     }
 
     public async Task<bool> IsHeldByAnotherWriterAsync(
@@ -205,7 +222,11 @@ public class ProfileActivationRepository
         foreach (var entity in entities)
         {
             if (ends.TryGetValue(entity.Id, out var end))
+            {
+                entity.ReopenedIntoWindow = WithheldSpanSources.OfClampedWriter(ctx)
+                    && WithheldSpanSources.ReopenedIntoWindow(ctx, entity.EndTimestamp, entity.ReopenedIntoWindow, end);
                 entity.EndTimestamp = end;
+            }
             if (confirms.TryGetValue(entity.Id, out var requested))
                 entity.RequestedActivationId = requested;
         }
@@ -232,7 +253,7 @@ public class ProfileActivationRepository
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.GetUnattributedAsync<ProfileActivationEntity>(from, to, limit, ct);
-        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+        return entities.Select(ToDomain).ToList();
     }
 
     public async Task<int> SetPatientDeviceIdsAsync(

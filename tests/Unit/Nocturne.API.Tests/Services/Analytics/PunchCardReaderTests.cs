@@ -195,6 +195,21 @@ public class PunchCardReaderTests
     }
 
     [Fact]
+    public async Task ReadAsync_WithoutTheSchedule_DividesAnExtendedBolusByIt_AndSaysItWasRead()
+    {
+        var extended = Temp(0, 2, 2.0, scheduledRate: null);
+        extended.Origin = TempBasalOrigin.ExtendedBolus;
+        ServeTemps(extended);
+
+        var read = await ReaderOver(MockBasalSegments.Flat(1.0))
+            .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, excludedDays: true, CancellationToken.None);
+
+        TheDay(read).TotalBasal.Should().Be(2);
+        read.Card.IsBasalEstimated.Should().BeTrue("the time the pump reported nothing is still left out");
+        read.ScheduleRead.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ReadAsync_WithoutTheSchedule_CountsOnlyTheDeliveredBasal_ReadsNoSchedule_AndSaysItIsNotExact()
     {
         ServeTemps(Temp(0, 2, 2.0), Temp(12, 13, 0));

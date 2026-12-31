@@ -21,7 +21,7 @@ public class BasalInjectionControllerTests
     private BasalInjectionController CreateController()
     {
         var controller = new BasalInjectionController(
-            _repoMock.Object, _insulinRepoMock.Object, DeviceDateClockDoubles.Utc());
+            _repoMock.Object, _insulinRepoMock.Object, Mock.Of<ISitePlacementRepository>(), DeviceDateClockDoubles.Utc());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()

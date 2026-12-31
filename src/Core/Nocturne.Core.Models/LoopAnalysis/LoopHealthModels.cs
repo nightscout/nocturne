@@ -172,7 +172,7 @@ public class LoopHealthHourValue
 /// stands for five minutes of closed loop and any cycle for five minutes of pump use, or, with no
 /// APS cycles in the range, any temp basal stands for pump use and an algorithm temp basal for
 /// closed loop where its origin was reported or confirmed by a snapshot, not where it is only the
-/// uploader's default; a CGM reading stands for its stream's cadence.
+/// uploader's default; a CGM reading stands for the interval its source sends at around that time.
 /// </remarks>
 public class LoopHealthActivity
 {

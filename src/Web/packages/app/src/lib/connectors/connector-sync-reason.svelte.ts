@@ -87,10 +87,12 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
   [ConnectorSyncReason.GlookoOtherPatient]:
     "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
+  [ConnectorSyncReason.GlookoTwoFactorRequired]:
+    "This Glooko account uses two-factor sign-in, and Nocturne cannot sign in to such an account. Nocturne will not sign in again until you act. To connect the account, turn off two-factor sign-in in Glooko. The account is then less protected. Then save the connector settings in Nocturne.",
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
-    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, select Show people and choose the person whose data you want.",
   [ConnectorSyncReason.TandemNoPump]:
     "This Tandem Source account has no pump. Use the account that your pump uploads to, then sync again.",
   [ConnectorSyncReason.TandemPumpUnknown]:

@@ -8,9 +8,10 @@ use uuid::Uuid;
 
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::Elapsed;
-use crate::eval::{Env, Held, eval_held};
+use crate::eval::{Env, Held, TempBasalReading, eval_held};
 use crate::model::SustainedPayload;
 use crate::paths::node_child_path;
+use crate::through_doubt::reads_temp_basal;
 use crate::truth::Truth;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +165,27 @@ impl TimerStore {
         }
     }
 
+    /// Records each run at one of `paths` that `second` began from the states
+    /// in `before` where this store was left as it was (engine-semantics.md
+    /// §6.6).
+    pub(crate) fn adopt_begun(
+        &mut self,
+        rule_id: Uuid,
+        paths: &[String],
+        before: &TimerStore,
+        second: &TimerStore,
+    ) {
+        for path in paths {
+            let was = before.get(rule_id, path);
+            if matches!(was, Some(TimerState::Running(_))) || self.get(rule_id, path) != was {
+                continue;
+            }
+            if let Some(at) = second.get_first_true(rule_id, path) {
+                self.set_first_true(rule_id, path, at);
+            }
+        }
+    }
+
     /// The ops recorded since the last drain.
     pub fn drain_ops(&mut self) -> Vec<TimerOp> {
         std::mem::take(&mut self.log)
@@ -205,6 +227,9 @@ impl TimerStore {
 pub(crate) fn eval_sustained(p: &SustainedPayload, path: &str, env: &mut Env) -> Held {
     let now = env.now;
     let child = eval_held(&p.child, &node_child_path(path, 0, &p.child), env);
+    if env.temp_basal == TempBasalReading::Absent && reads_temp_basal(&p.child) {
+        return child;
+    }
     match child.truth {
         Truth::Unknown => child,
         Truth::False => {

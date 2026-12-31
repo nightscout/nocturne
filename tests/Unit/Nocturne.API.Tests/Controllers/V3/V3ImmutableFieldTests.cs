@@ -95,7 +95,6 @@ public class V3ImmutableFieldTests
     {
         _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _treatments.Setup(s => s.GetUploadedTreatmentAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
-        _treatments.Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.GetTreatmentTombstonesAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);

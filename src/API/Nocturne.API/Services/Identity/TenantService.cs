@@ -235,6 +235,7 @@ public partial class TenantService : ITenantService
                     HomeServer: m.HomeServer)
                 {
                     HeldAccess = m.HeldAccess,
+                    PausedAt = m.Pause?.At,
                 })
                 .ToList());
     }
@@ -355,7 +356,7 @@ public partial class TenantService : ITenantService
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         await RequireAsync(id, ct);
-        await TenantRowWrites.DeleteAsync(_factory, _cache, id, ct);
+        await TenantRowWrites.DeleteAsync(_factory, _cache, id, _time.GetUtcNow().UtcDateTime, ct);
     }
 
     public async Task<bool> AddMemberAsync(
@@ -382,6 +383,11 @@ public partial class TenantService : ITenantService
         Guid tenantId, Guid memberId, MemberChange change, DateTime? at, Func<MemberChangeBasis, bool>? allows,
         CallerStanding? caller, CancellationToken ct = default) =>
         _directMembership.ChangeAsync(tenantId, memberId, change, at, allows, caller, ct);
+
+    public Task<MemberPauseOutcome> SetMemberPausedAsync(
+        Guid tenantId, Guid memberId, bool paused, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default) =>
+        _directMembership.SetPausedAsync(tenantId, memberId, paused, allows, caller, ct);
 
     public async Task<List<TenantDto>> GetTenantsForSubjectAsync(
         Guid subjectId, CancellationToken ct = default) =>

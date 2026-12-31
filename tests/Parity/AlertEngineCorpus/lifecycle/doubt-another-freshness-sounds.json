@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "name": "doubt-another-freshness-sounds",
+  "description": "a rule with another freshness is another rule",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met",
+        "glucose_freshness_minutes": 12
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met",
+        "glucose_freshness_minutes": 12
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "active_temp_basal": {
+          "rate": 2,
+          "scheduled_rate": 1,
+          "started_at": "2026-01-05T11:00:00Z"
+        }
+      }
+    },
+    {
+      "call": "tracker_close_elapsed_hysteresis",
+      "now": "2026-01-05T12:05:00Z"
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met",
+        "glucose_freshness_minutes": 13
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "last_reading_at": "2026-01-05T12:10:00Z",
+        "active_temp_basal_unknown": true
+      }
+    }
+  ]
+}

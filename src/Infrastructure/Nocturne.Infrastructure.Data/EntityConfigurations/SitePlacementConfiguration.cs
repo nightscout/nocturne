@@ -15,9 +15,9 @@ internal sealed class SitePlacementEntityConfiguration : IEntityTypeConfiguratio
             "ck_site_placements_one_source",
             "(CASE WHEN device_event_id IS NULL THEN 0 ELSE 1 END) + (CASE WHEN bolus_id IS NULL THEN 0 ELSE 1 END) + (CASE WHEN basal_injection_id IS NULL THEN 0 ELSE 1 END) <= 1"));
 
-        entity.HasOne<DeviceEventEntity>().WithMany().HasForeignKey(e => e.DeviceEventId).OnDelete(DeleteBehavior.SetNull);
-        entity.HasOne<BolusEntity>().WithMany().HasForeignKey(e => e.BolusId).OnDelete(DeleteBehavior.SetNull);
-        entity.HasOne<BasalInjectionEntity>().WithMany().HasForeignKey(e => e.BasalInjectionId).OnDelete(DeleteBehavior.SetNull);
+        entity.HasOne<DeviceEventEntity>().WithMany().HasForeignKey(e => e.DeviceEventId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<BolusEntity>().WithMany().HasForeignKey(e => e.BolusId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne<BasalInjectionEntity>().WithMany().HasForeignKey(e => e.BasalInjectionId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne<TrackerInstanceEntity>().WithMany().HasForeignKey(e => e.TrackerInstanceId).OnDelete(DeleteBehavior.SetNull);
         entity.HasOne<PatientDeviceEntity>().WithMany().HasForeignKey(e => e.PatientDeviceId).OnDelete(DeleteBehavior.SetNull);
         entity.HasOne<DeviceEventEntity>().WithMany().HasForeignKey(e => e.ClosedByDeviceEventId).OnDelete(DeleteBehavior.SetNull);

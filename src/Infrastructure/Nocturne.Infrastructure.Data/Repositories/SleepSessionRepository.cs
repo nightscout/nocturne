@@ -195,7 +195,8 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId, session.DataSource);
+            SleepSession? answer = null;
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -254,19 +255,43 @@ public class SleepSessionRepository : ISleepSessionRepository
 
                 if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
                     (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
+                if (hidden)
+                {
+                    // The writer is not told what a night it cannot see holds, nor what a person kept in it.
+                    answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
+                    (answer.CreatedAt, answer.Source, answer.OriginalId, answer.DataSource) = sent;
+                }
+
+                await KeepEditsAsync(ctx, existing, entity, session, hidden, token);
+                if (hidden)
+                    HistoryClampRefusalException.ThrowIfRefused(ctx, entity.EndTime);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
 
             ctx.SleepSessions.Add(entity);
             await ctx.SaveChangesAsync(token);
-            var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
-            if (hidden)
-                (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
-            return answer;
+            return answer ?? SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
         return upserted;
+    }
+
+    /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
+    private static async Task KeepEditsAsync(
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession sent, bool hidden,
+        CancellationToken ct)
+    {
+        if (!PersonEdits.ReadsWhole(stored, sent, ctx.AuditContext))
+            return;
+
+        var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
+        PersonEdits.Onto(whole, replacement, sent, ctx.AuditContext);
+
+        // Untracked, so the save of the removed row leaves its stages and samples to the database.
+        Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
+            WithSoftDeleted(ctx).AsNoTracking().Include(s => s.Stages).Include(s => s.BiometricSamples).AsSplitQuery()
+                .SingleAsync(s => s.Id == stored.Id, token);
     }
 
     /// <summary>
@@ -344,6 +369,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
+            await KeepEditsAsync(ctx, existing, entity, session, hidden: false, token);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 
@@ -416,7 +442,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var storedSource = source.ToString();
         return await AnnouncedAsync(lease, _changes, await lease.Context.SleepSessions
             .Where(s => s.Source == storedSource && s.SourceApp == sourceApp
-                        && s.DeletedAt == null && ids.Contains(s.Id))
+                        && s.DeletedAt == null && s.EditedFields == null && ids.Contains(s.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.DeletedAt, deletedAt)
                 .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), false),

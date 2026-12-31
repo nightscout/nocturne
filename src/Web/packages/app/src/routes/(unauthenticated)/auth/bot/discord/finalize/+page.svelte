@@ -10,7 +10,7 @@
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import {
     confirmDiscordLink,
     confirmRelayDiscordLink,
@@ -134,7 +134,7 @@
   {:else if retryReason}
     <h1 class="text-2xl font-bold">Could not open the link</h1>
     <p class="text-destructive max-w-md" role="alert">{retryReason}</p>
-    <RetryLinkButton query={readQuery} />
+    <RetryButton query={readQuery} />
   {:else if pending === null || readQuery?.error}
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>
     <p class="text-destructive max-w-md">

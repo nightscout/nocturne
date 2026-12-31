@@ -30,7 +30,9 @@
   };
 </script>
 
-<header class="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-md">
+<header
+  class="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-md print:hidden"
+>
   <div class="container mx-auto px-4">
     <div class="flex h-16 items-center justify-between">
       <!-- Logo -->

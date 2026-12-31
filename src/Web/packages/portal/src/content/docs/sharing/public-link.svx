@@ -108,6 +108,9 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
+The page reads new data about once a minute while it is open. The visitor does not
+have to load it again.
+
 If **Blood glucose** and **Reports** are both on, and the link shows _All history_,
 the menu also has the **Calendar**. Select a day there to open its **Day in review**.
 Day in review also needs **Treatments** and **Device status**. If one of them is off,

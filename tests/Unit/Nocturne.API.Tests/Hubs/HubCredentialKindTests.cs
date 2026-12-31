@@ -10,6 +10,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.ClientDevices;
@@ -472,6 +473,7 @@ public class HubCredentialKindTests
             Mock.Of<IHubContext<HomeAssistantHub>>(),
             Mock.Of<IHubContext<OverviewHub>>(),
             tenantAccessor,
+            new OverlayAlarmState(),
             Options.Create(new JsonHubProtocolOptions()),
             Mock.Of<ILogger<SignalRBroadcastService>>());
 

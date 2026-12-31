@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <!-- This project reads the clock only through an injected TimeProvider; the banned symbols of
+             the outbound project hold it there. -->
+        <WarningsAsErrors>$(WarningsAsErrors);RS0030</WarningsAsErrors>
+    </PropertyGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Nocturne.Infrastructure.Apns.Tests"/>
+    </ItemGroup>
+    <ItemGroup>
+        <AdditionalFiles Include="..\Nocturne.Infrastructure.Outbound\BannedSymbols.txt"/>
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\..\Core\Nocturne.Core.Constants\Nocturne.Core.Constants.csproj"/>
+    </ItemGroup>
+</Project>

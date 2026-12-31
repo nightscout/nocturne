@@ -1,5 +1,7 @@
 using Nocturne.Infrastructure.Data.Services;
 using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
@@ -7,6 +9,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -104,10 +107,14 @@ public class IobCobReaderTests
                 _storedStatuses.Where(s => s.Timestamp >= from && s.Timestamp <= to).ToList().AsEnumerable());
     }
 
-    private IobCobReader NewReader(string? partition = "full", ICobCalculator? cobCalculator = null) =>
-        NewReader(out _, partition, cobCalculator);
+    private IobCobReader NewReader(
+        string? partition = "full", ICobCalculator? cobCalculator = null,
+        IMemoryCache? local = null, ScheduleReading reading = ScheduleReading.Aaps) =>
+        NewReader(out _, partition, cobCalculator, local, reading);
 
-    private IobCobReader NewReader(out IobCalculator iob, string? partition = "full", ICobCalculator? cobCalculator = null)
+    private IobCobReader NewReader(
+        out IobCalculator iob, string? partition = "full", ICobCalculator? cobCalculator = null,
+        IMemoryCache? local = null, ScheduleReading reading = ScheduleReading.Aaps)
     {
         var aps = new Mock<IApsSnapshotRepository>();
         aps.Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -138,7 +145,8 @@ public class IobCobReaderTests
         return new IobCobReader(
             iob, cobCalculator ?? cob, _boluses.Object, _tempBasals.Object, _carbs.Object,
             _timelines.Object, MockBasalSegments.Flat(1.0).Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
-            TestTenantCache.Create(partition: partition), _reads, _time, NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(local, partition: partition), new ScheduleConvention { Reading = reading },
+            _reads, _time, NullLogger<IobCobReader>.Instance);
     }
 
     private void Snapshot(AidAlgorithm algorithm, int minutesAgo, double? iob, double? cob) =>
@@ -434,6 +442,18 @@ public class IobCobReaderTests
     }
 
     [Fact]
+    public async Task ALiveReadAsNightscoutReadsIt_IsNeverServedToAReadAsAapsReadsIt()
+    {
+        using var local = new MemoryCache(new MemoryCacheOptions());
+
+        await Live(NewReader(local: local, reading: ScheduleReading.Nightscout));
+        await Live(NewReader(local: local, reading: ScheduleReading.Aaps));
+        await Live(NewReader(local: local, reading: ScheduleReading.Nightscout));
+
+        VerifyBolusReads(Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task ReaderWithoutAPartition_NeverTouchesTheCache()
     {
         var reader = NewReader(partition: null);
@@ -610,7 +630,7 @@ public class IobCobReaderTests
         var fetch = new DataFetchStage(
             Mock.Of<ISensorGlucoseRepository>(), _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(),
             Mock.Of<IDeviceEventRepository>(), _tempBasals.Object, _seriesAps.Object, _seriesPump.Object, _stateSpans.Object,
-            MockBasalSegments.None().Object, Mock.Of<IProfileActivationResolver>(),
+            MockBasalSegments.None().Object, MockProfileActivations.None().Object,
             Mock.Of<ISystemEventRepository>(), Mock.Of<ITrackerRepository>(),
             Mock.Of<IBasalInjectionRepository>(), NullLogger<DataFetchStage>.Instance, Mock.Of<IHeartRateService>(),
             Mock.Of<IStepCountService>(), Mock.Of<IFluidIntakeService>(), Mock.Of<ISleepService>(),
