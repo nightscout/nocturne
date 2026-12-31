@@ -1017,6 +1017,24 @@ public partial class SensorContextEnricherTests
         PumpModeReads(Times.Once());
     }
 
+    [Fact]
+    public async Task A_CareLink_status_without_a_battery_level_leaves_the_last_level_standing()
+    {
+        var enricher = BuildEnricher();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var gap = new PumpSnapshot { Timestamp = now.AddMinutes(-2), Device = "CareLink BLE" };
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())).ReturnsAsync(gap);
+        _pumpSnapshotRepository.Setup(r => r.GetLastWithLevelAsync(gap, PumpLevel.Battery, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddHours(-30), Device = "CareLink BLE", BatteryPercent = 15 });
+        SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-3)));
+        var rule = MakeRule(AlertConditionType.PumpBattery, """{"schema_version":2,"operator":"<=","value":20}""");
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.PumpBatteryPercent.Should().Be(15m);
+        enriched.ActivePumpSuspension.Should().NotBeNull("the pump reported two minutes ago, whatever the age of its level");
+    }
+
     /// <summary>
     /// The reads of a live pass: the spans open at <paramref name="at"/>, apart from them the open ones starting
     /// after it within the tolerance, and the newest one not ended before it alone. A replay pass makes only the first.

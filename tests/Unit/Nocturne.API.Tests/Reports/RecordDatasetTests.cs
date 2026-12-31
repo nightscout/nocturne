@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Devices;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -921,6 +922,36 @@ public class RecordDatasetTests
             + "Uploader battery: 55% at 2026-10-29 10:30, lowest 55%.\n"
             + "Sensor age now: 2 days 4 hours.");
         readLog.Datasets.Should().Equal("device_status", "device_events");
+    }
+
+    /// <summary>The newest CareLink status has a battery level and no reservoir, and the last reservoir can be before the range.</summary>
+    [Theory]
+    [InlineData("CareLink BLE", 6, 12.0)]
+    [InlineData("CareLink BLE", 1, null)]
+    [InlineData("loop://phone", 6, null)]
+    public async Task Device_status_tiles_take_the_last_level_a_CareLink_status_leaves_out(string device, int hours, double? reservoir)
+    {
+        var harness = new Harness();
+        PumpSnapshot[] stored =
+        [
+            new() { Device = device, Timestamp = Now.AddHours(-2).UtcDateTime, Reservoir = 12, BatteryPercent = 70 },
+            new() { Device = device, Timestamp = Now.AddMinutes(-10).UtcDateTime, BatteryPercent = 69 },
+        ];
+        harness.Pump.Setup(p => p.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? _, string? _, string? _, int _, int _, bool _, CancellationToken _) => stored.Where(p => p.Timestamp >= from));
+        harness.Uploader.Setup(u => u.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        harness.Age.Setup(a => a.GetSensorAgeAsync(It.IsAny<DeviceAgePreferences>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(new SensorAgeInfo());
+        var (runner, context, _) = harness.Arrange(Scope.DevicesRead);
+
+        var tiles = (await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": {{hours}} }, "panels": [ { "dataset": { "name": "device_status" }, "kind": "stat_tiles" } ] }
+            """), context, CancellationToken.None)).Panels.Single().Rows.Single();
+
+        tiles["reservoir"].Should().Be(reservoir);
+        tiles["pumpBattery"].Should().Be(69);
+        DeviceStatusDataset.PumpRowOf(LastPumpLevels.Among(stored, stored[^1]), Now.AddHours(-hours), Now, new ReportReadLog())
+            .Should().BeEquivalentTo(new Dictionary<string, object?> { ["reservoir"] = reservoir, ["pumpBattery"] = 69 }, "the overview judges the same tiles");
     }
 
     [Fact]
