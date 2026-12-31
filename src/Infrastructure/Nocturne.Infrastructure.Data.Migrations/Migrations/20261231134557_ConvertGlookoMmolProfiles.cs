@@ -21,8 +21,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// A document, or all versions of a copy, is converted only when nothing in it is in doubt. A right target beside a
     /// sensitivity that is still 18 times too low looks right, and an app that refused the wrong target takes both.
     /// Only values that are right stay behind in converted settings: those a person corrected that can be mg/dL ones,
-    /// and in a copy those over the highest mmol/L ones. In doubt is all else, also a sensitivity changed since it was
-    /// written with no record of the change, because a tenant can limit how long its audit log is kept.
+    /// and in a copy those over the highest mmol/L ones. In doubt is all else.
+    /// </para>
+    /// <para>
+    /// The audit log reaches back only so far, and the import changes the rows it wrote without a record. So a
+    /// sensitivity changed with no record of it is in doubt only when a person can have typed a value of it: when any is
+    /// 9 mg/dL or more. One such value is enough, since a person can have corrected some blocks and not the others. A
+    /// copy follows the same rule, because the value alone decides it.
     /// </para>
     /// <para>
     /// The audit log records the old and the new values, and a value that is the result of a recorded change is not
@@ -74,12 +79,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// The schedules of one table. <c>given</c>: a value is not 0. <c>mmol</c>: one is from 0.5 to 22.2, and every
         /// other one is too or is 0. <c>over</c>: every one is over what the kind can be in mmol/L, or is 0.
         /// <c>fits</c>: every one can be a mg/dL value or is 0, and they are not on both sides of 22.2, as after a
-        /// correction of only some blocks.
+        /// correction of only some blocks. <c>some_fit</c>: one is high enough for a mg/dL value.
         /// </summary>
         private static string Schedules(string kind, string table, string highest, string lowest, string import, params string[] fields) =>
             $"""
             SELECT {Keys("r")},
-                               '{kind}' AS kind, r.entries_json AS entries, n.given, n.mmol AND {import} AS mmol, n.over, n.fits, n.held, n.converted,
+                               '{kind}' AS kind, r.entries_json AS entries, n.given, n.mmol AND {import} AS mmol, n.over, n.fits, n.some_fit, n.held, n.converted,
                                coalesce(r.additional_properties ? 'correctedHere', false) OR coalesce(a.settled, false) AS settled,
                                a.entity_id IS NULL AND r.sys_updated_at > r.sys_created_at + interval '1 minute' AS unrecorded
                         FROM {table} r
@@ -90,6 +95,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                                    coalesce(bool_and(coalesce(x.v = 0 OR x.v > {highest}, false)), false) AS over,
                                    coalesce(bool_and(coalesce(x.v = 0 OR x.v >= {lowest}, false))
                                             AND NOT (bool_or(x.v BETWEEN 0.5 AND 22.2) AND bool_or(x.v > 22.2)), false) AS fits,
+                                   coalesce(bool_or(x.v >= {lowest}), false) AS some_fit,
                                    array_agg(DISTINCT x.v ORDER BY x.v) FILTER (WHERE x.v <> 0) AS held,
                                    array_agg(DISTINCT round(x.v * {Factor}) ORDER BY round(x.v * {Factor})) FILTER (WHERE x.v <> 0) AS converted
                             FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.entries_json) = 'array' THEN r.entries_json ELSE '[]' END) e
@@ -170,7 +176,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         SELECT r.*,
                                mmol AND mgdl AND NOT settled
                                AND (kind = 'TargetRangeSchedule'
-                                    OR proof AND NOT target_settled AND NOT unrecorded
+                                    OR proof AND NOT target_settled AND NOT (unrecorded AND some_fit)
                                        AND held NOT IN (SELECT held FROM related WHERE (isf_is_mgdl OR settled AND fits) AND kind = 'SensitivitySchedule' AND held IS NOT NULL)) AS wrong,
                                fits AND (settled OR copied AND over) AS is_right
                         FROM related r

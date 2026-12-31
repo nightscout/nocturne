@@ -1375,6 +1375,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "Mills")
                         .HasDatabaseName("ix_body_weights_tenant_mills");
 
+                    b.HasIndex("TenantId", "SysCreatedAt")
+                        .HasDatabaseName("ix_body_weights_tenant_created");
+
                     b.HasIndex("TenantId", "DataSource", "SyncIdentifier")
                         .IsUnique()
                         .HasDatabaseName("ix_body_weights_tenant_source_sync_id")
@@ -2676,6 +2679,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("TenantId", "Id");
 
+                    b.HasIndex("TenantId", "SysCreatedAt")
+                        .HasDatabaseName("ix_fluid_intakes_tenant_created");
+
                     b.HasIndex("TenantId", "Timestamp")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_fluid_intakes_tenant_timestamp");
@@ -3235,6 +3241,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "OriginalId")
                         .HasDatabaseName("ix_heart_rates_tenant_original_id")
                         .HasFilter("original_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "SysCreatedAt")
+                        .HasDatabaseName("ix_heart_rates_tenant_created");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .HasDatabaseName("ix_heart_rates_tenant_timestamp");
@@ -7010,6 +7019,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId", "OriginalId")
                         .HasDatabaseName("ix_step_counts_tenant_original_id")
                         .HasFilter("original_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "SysCreatedAt")
+                        .HasDatabaseName("ix_step_counts_tenant_created");
 
                     b.HasIndex("TenantId", "Timestamp")
                         .HasDatabaseName("ix_step_counts_tenant_timestamp");
