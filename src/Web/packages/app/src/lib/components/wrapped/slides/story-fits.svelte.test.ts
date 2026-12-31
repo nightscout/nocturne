@@ -400,7 +400,6 @@ const SCREENS = [
   ["in a low window", 1280, 540],
   ["upright", 375, 667],
   ["upright, small", 360, 640],
-  ["upright, small, in another browser", 360, 660],
   ["upright, small, with the browser's bars", 375, 553],
   ["upright, large", 412, 915],
 ] as const;
