@@ -22,6 +22,7 @@ public enum LatestRecordType
     [EnumMember(Value = "pumpSnapshot"), JsonStringEnumMemberName("pumpSnapshot")] PumpSnapshot,
     [EnumMember(Value = "uploaderSnapshot"), JsonStringEnumMemberName("uploaderSnapshot")] UploaderSnapshot,
     [EnumMember(Value = "sensorStateReport"), JsonStringEnumMemberName("sensorStateReport")] SensorStateReport,
+    [EnumMember(Value = "deviceStatusExtras"), JsonStringEnumMemberName("deviceStatusExtras")] DeviceStatusExtras,
     [EnumMember(Value = "tempBasal"), JsonStringEnumMemberName("tempBasal")] TempBasal,
     [EnumMember(Value = "basalInjection"), JsonStringEnumMemberName("basalInjection")] BasalInjection,
     [EnumMember(Value = "stateSpan"), JsonStringEnumMemberName("stateSpan")] StateSpan,

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
 using System.Reflection;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
@@ -101,7 +102,7 @@ public static class SourceFilter
         where TEntity : IWriterStamped
         => selector switch
         {
-            RecordSelector.BySource s => source(s.Source),
+            RecordSelector.BySource s => And(source(s.Source), InPart<TEntity>(s.Part)),
             RecordSelector.ByWriters w => WrittenBy<TEntity>(w.GrantIds),
             _ => throw new ArgumentOutOfRangeException(nameof(selector), selector, null),
         };
@@ -115,6 +116,69 @@ public static class SourceFilter
     public static Expression<Func<TEntity, bool>> NotNamed<TEntity>(RecordSelector selector)
         where TEntity : ISourcedEntity, IWriterStamped
         => Not(Named<TEntity>(selector));
+
+    /// <summary>The rows of <typeparamref name="TEntity"/> in <paramref name="part"/>, or null when it is the whole source.</summary>
+    private static Expression<Func<TEntity, bool>>? InPart<TEntity>(SourcePart? part)
+        where TEntity : IWriterStamped
+    {
+        if (part is null)
+            return null;
+        if (V4RecordTables.ModelOf(typeof(TEntity)) is not { } model || !part.Kinds.TryGetValue(model, out var kept))
+            return _ => false;
+
+        Expression<Func<TEntity, bool>> inPart = _ => true;
+        if (part.From is { } from)
+        {
+            var time = V4RecordTables.EventTimeNameOf(typeof(TEntity));
+            inPart = And(inPart, e => EF.Property<DateTime>(e, time) >= from);
+        }
+
+        if (kept.WithoutSyncIdentifier)
+            inPart = And(inPart, e => EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)) != null);
+        if (kept.Ids.Count > 0)
+        {
+            string[] ids = [.. kept.Ids];
+            inPart = And(inPart, e => EF.Property<string?>(e, nameof(ILegacyIdentified.LegacyId)) == null
+                || !ids.Contains(EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId))));
+        }
+
+        if (kept.Only.Count > 0)
+            inPart = And(inPart, kept.Only
+                .Select(prefix => (Expression<Func<TEntity, bool>>)(e => EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId)).StartsWith(prefix)))
+                .Aggregate(Or));
+
+        foreach (var name in IdNames<TEntity>.All)
+            foreach (var prefix in kept.Prefixes)
+                inPart = And(inPart, e => EF.Property<string?>(e, name) == null || !EF.Property<string>(e, name).StartsWith(prefix));
+        return inPart;
+    }
+
+    /// <summary>The columns that hold the id a source stored a row under.</summary>
+    private static class IdNames<TEntity>
+    {
+        public static readonly string[] All =
+        [
+            .. new[] { nameof(ILegacyIdentified.LegacyId), nameof(ISyncDedupable.SyncIdentifier) }
+                .Where(name => typeof(TEntity).GetProperty(name) is not null),
+        ];
+    }
+
+    private static Expression<Func<TEntity, bool>> And<TEntity>(
+        Expression<Func<TEntity, bool>> one, Expression<Func<TEntity, bool>>? other)
+        => other is null
+            ? one
+            : Expression.Lambda<Func<TEntity, bool>>(
+                Expression.AndAlso(one.Body, new Rebind(other.Parameters[0], one.Parameters[0]).Visit(other.Body)), one.Parameters);
+
+    private static Expression<Func<TEntity, bool>> Or<TEntity>(
+        Expression<Func<TEntity, bool>> one, Expression<Func<TEntity, bool>> other)
+        => Expression.Lambda<Func<TEntity, bool>>(
+            Expression.OrElse(one.Body, new Rebind(other.Parameters[0], one.Parameters[0]).Visit(other.Body)), one.Parameters);
+
+    private sealed class Rebind(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
 
     /// <summary>The rows <paramref name="predicate"/> leaves out.</summary>
     public static Expression<Func<TEntity, bool>> Not<TEntity>(Expression<Func<TEntity, bool>> predicate)
@@ -132,7 +196,9 @@ public static class SourceFilter
         where TEntity : IWriterStamped
         => selector switch
         {
-            RecordSelector.BySource s => sourceParts(s.Source).Select(rows.Where).Aggregate(Queryable.Concat),
+            RecordSelector.BySource s => sourceParts(s.Source)
+                .Select(part => rows.Where(And(part, InPart<TEntity>(s.Part))))
+                .Aggregate(Queryable.Concat),
             RecordSelector.ByWriters w => rows.Where(WrittenBy<TEntity>(w.GrantIds)),
             _ => throw new ArgumentOutOfRangeException(nameof(selector), selector, null),
         };

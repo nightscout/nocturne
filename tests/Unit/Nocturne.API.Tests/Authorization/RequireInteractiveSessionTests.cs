@@ -82,6 +82,7 @@ public class RequireInteractiveSessionTests
         { typeof(ShareLinkController), nameof(ShareLinkController.RevealShareLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.RotateShareLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkScopes) },
+        { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkScope) },
         { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkFullHistory) },
         { typeof(MemberInviteController), nameof(MemberInviteController.CreateInvite) },
         { typeof(MemberInviteController), nameof(MemberInviteController.StepDown) },

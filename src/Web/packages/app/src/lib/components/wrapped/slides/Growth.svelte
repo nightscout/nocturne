@@ -12,11 +12,7 @@
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import { BACK, backX, recoveries } from "../formations/formations.js";
-  import {
-    growthDotsPerPoint,
-    growthFocus,
-    growthWaffle,
-  } from "../formations/growth-formations.js";
+  import { growthFocus, growthWaffle } from "../formations/growth-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { growthFigureName, minutesText } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
@@ -48,7 +44,6 @@
   {@const from = growth.from ?? 0}
   {@const to = growth.to ?? 0}
   {@const focus = growthFocus(growth.figure)}
-  {@const per = growthDotsPerPoint(growth.figure)}
   {@const build = growthWaffle(growth, later)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
@@ -76,7 +71,6 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="2600ms"
       >
-        Each dot is 1% of your time.
         {growth.better === WrappedDirection.Up
           ? "More time where you want to be."
           : "Less time out of range."}
@@ -96,8 +90,7 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="2600ms"
       >
-        {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it
-        lower. You did that.
+        Lower is better, and you got it lower. You did that.
       </p>
     {/if}
   </SlideBody>
@@ -128,6 +121,8 @@
         {/each}
       </div>
     </div>
+    <!-- The canvas tells a screen reader nothing. -->
+    <p class="sr-only">Each dot is one low, placed by the minutes it took.</p>
     <div class="back-fig wrapped-rise" style:--d="2000ms">
       <span
         class="text-wrapped-fig font-bold tabular-nums"
@@ -137,7 +132,7 @@
       </span>
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         minutes, typically, from the start of a low to back above {glucoseText(70, view.unit)}
-        {view.unitLabel}. Each dot is one low, placed by the minutes it took.
+        {view.unitLabel}.
       </span>
     </div>
   </SlideBody>
@@ -215,5 +210,20 @@
     display: flex;
     align-items: baseline;
     gap: 12px;
+  }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    /* The names of the two charts, under them. */
+    .pair {
+      position: absolute;
+      inset: auto 24px 12px 53%;
+      margin: 0;
+    }
+    .state {
+      justify-items: start;
+      margin: 14px 0 26px;
+    }
+    .back-fig {
+      margin-top: 12px;
+    }
   }
 </style>

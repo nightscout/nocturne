@@ -601,16 +601,29 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             }
 
             var longer = await RunSeedAsync(await RequestAsync(3));
-            longer.Readings.Should().BePositive();
-            longer.Treatments.Should().BePositive();
             var shorter = await RunSeedAsync(await RequestAsync(2));
-            shorter.Readings.Should().BeLessThan(longer.Readings, "the third day the first run left is purged");
-            shorter.Treatments.Should().BeLessThan(longer.Treatments, "the third day the first run left is purged");
+
+            shorter.Select(r => r.Id).Should().NotIntersectWith(longer.Select(r => r.Id), "the second run purges every record the first left");
+
+            var begins = shorter.Where(r => r.Table == Readings).Min(r => r.At);
+            longer.Where(r => r.Table == Readings && r.At < begins)
+                .Should().NotBeEmpty("the first run seeds readings on a third day");
+            longer.Where(r => r.Table is not (Readings or DeviceChanges) && r.At < begins)
+                .Should().NotBeEmpty("the first run seeds treatments on a third day");
         });
     }
 
-    /// <summary>Runs the seed job for <paramref name="tenant"/> as the scheduler does, then counts what it holds.</summary>
-    private async Task<(int Readings, long Treatments)> RunSeedAsync(TenantContext tenant)
+    private const string Readings = "sensor_glucose";
+
+    /// <summary>Scheduled a cycle further back than the seed, so these alone are older than its first day.</summary>
+    private const string DeviceChanges = "device_events";
+
+    /// <summary>
+    /// Runs the seed job for <paramref name="tenant"/> as the scheduler does, then reads the demo rows it holds. Each
+    /// row a run writes gets a new id. The number of treatments does not tell the days seeded: a run draws its days at
+    /// random from its first one on, so a run of fewer days can hold more.
+    /// </summary>
+    private async Task<IReadOnlyList<(string Table, Guid Id, DateTime At)>> RunSeedAsync(TenantContext tenant)
     {
         var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(DemoSampleSeedJob.JobName)))
@@ -619,12 +632,20 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 .Should().Be(JobOutcome.Done);
         }
 
-        await using var read = TenantJobScope.Open(Fixture.Services, tenant, "test:demo-seed");
-        return (
-            await read.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()
-                .CountAsync(from: null, to: null, device: null, source: null, patientDeviceId: null),
-            await read.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
-                .CountTreatmentsAsync());
+        (string Table, string Time)[] tables =
+        [
+            (Readings, "timestamp"), (DeviceChanges, "timestamp"), ("boluses", "timestamp"), ("carb_intakes", "timestamp"),
+            ("temp_basals", "start_timestamp"), ("bg_checks", "timestamp"), ("notes", "timestamp"),
+        ];
+        await using var conn = await OpenPostgresAsync();
+        var rows = await conn.QueryAsync(
+            string.Join(" UNION ALL ", tables.Select(t =>
+                $"""SELECT '{t.Table}', id, "{t.Time}" FROM {t.Table} WHERE tenant_id = @tenant AND data_source = @source""")),
+            r => (Table: r.GetString(0), Id: r.GetGuid(1), At: r.GetDateTime(2)),
+            ("tenant", tenant.TenantId), ("source", Nocturne.Core.Constants.DataSources.DemoService));
+        foreach (var day in rows.GroupBy(r => r.At.Date).OrderBy(d => d.Key))
+            Output.WriteLine($"{day.Key:yyyy-MM-dd}: {string.Join(", ", day.GroupBy(r => r.Table).Select(t => $"{t.Key} {t.Count()}"))}");
+        return rows;
     }
 
     private async Task InDemoModeAsync(Func<Task> act)

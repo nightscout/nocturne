@@ -7,8 +7,14 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>A drink a person logged (<see cref="Core.Models.FluidIntake"/>).</summary>
 [Table("fluid_intakes")]
 public class FluidIntakeEntity
-    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped
+    : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     [Column("tenant_id")]
     public Guid TenantId { get; set; }
 

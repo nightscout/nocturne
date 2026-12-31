@@ -60,8 +60,8 @@ public class ConfiguredProviderKeptRowIntegrationTests : ApiIntegrationTestBase
         var id = fromAdminUi ? Guid.CreateVersion7() : OldSlashedHash(_issuer + "/");
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@id, 'Kept IdP', @issuer, 'nocturne', true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@id, 'Kept IdP', @issuer, 'nocturne', true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("id", id), ("issuer", fromAdminUi ? _issuer : _issuer + "/"));
         return id;

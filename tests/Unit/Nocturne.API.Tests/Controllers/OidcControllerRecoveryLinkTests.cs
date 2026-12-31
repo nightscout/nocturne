@@ -252,7 +252,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
         PresentCookies(session);
         var second = await CallbackAsync();
 
-        second.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        second.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Once);
     }
@@ -286,7 +287,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
@@ -296,7 +298,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
     {
         var session = await IssueAsync(LoginCodePurpose.RecoverySession);
         PresentCookies(session);
-        LinkAnswers(OidcLinkResult.Failed("identity_already_linked", "already linked"));
+        LinkAnswers(OidcLinkResult.Failed(AuthErrorCode.IdentityAlreadyLinked, "already linked"));
 
         var result = await CallbackAsync();
 
@@ -311,7 +313,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
     {
         var session = await IssueAsync(LoginCodePurpose.RecoverySession);
         PresentCookies(session);
-        LinkAnswers(OidcLinkResult.Failed("invalid_state", "State subject mismatch"));
+        LinkAnswers(OidcLinkResult.Failed(AuthErrorCode.InvalidState, "State subject mismatch"));
 
         var result = await CallbackAsync();
 
@@ -328,7 +330,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
         _authService.Verify(s => s.HandleLinkCallbackAsync(
@@ -346,7 +349,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }

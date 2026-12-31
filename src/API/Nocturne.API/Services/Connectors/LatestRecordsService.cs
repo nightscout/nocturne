@@ -126,7 +126,12 @@ public sealed class LatestRecordsService(
     private async Task<DataSourceInfo> DescribeAsync(
         string key, IReadOnlyList<ArrivedRecords> arrivals, DateTime since, CancellationToken ct)
     {
-        if (arrivals.SelectMany(a => a.Records).Any(r => r.Record is IV4Record record && record.DataSource == key))
+        if (arrivals.SelectMany(a => a.Records).Any(r => r.Record switch
+            {
+                IV4Record record => record.DataSource == key,
+                DeviceStatusExtras status => status.DataSource == key,
+                _ => false,
+            }))
             return DataSourceService.DescribeStream(key, null, new HashSet<string>());
 
         var androidAps = (await sourceData.ApsSnapshotDevicesAsync(since, ct))
@@ -150,8 +155,16 @@ public sealed class LatestRecordsService(
 
         if (source.Name is { } name)
             names.Add(name);
-        foreach (var record in arrivals.SelectMany(a => a.Records).Select(r => r.Record).OfType<IV4Record>())
-            names.UnionWith(new[] { record.DataSource, record.App, record.Device }.OfType<string>());
+        foreach (var arrived in arrivals.SelectMany(a => a.Records))
+        {
+            string?[] carried = arrived.Record switch
+            {
+                IV4Record record => [record.DataSource, record.App, record.Device],
+                DeviceStatusExtras status => [status.DataSource, status.Device],
+                _ => [],
+            };
+            names.UnionWith(carried.OfType<string>());
+        }
 
         names.RemoveWhere(n => n.Length == 0
             || string.Equals(n, AnyUpload, StringComparison.OrdinalIgnoreCase)

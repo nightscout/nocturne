@@ -76,6 +76,8 @@ export function latestRecordTypeLabel(type: LatestRecordType): string {
       return "Uploader status";
     case LatestRecordType.SensorStateReport:
       return "Sensor status";
+    case LatestRecordType.DeviceStatusExtras:
+      return "Other device status";
     case LatestRecordType.ProfileActivation:
       return "Profile switches";
   }
@@ -185,6 +187,7 @@ export function latestRecordSummary(type: LatestRecordType, record: LatestRecord
     case LatestRecordType.Calibration:
     case LatestRecordType.BolusCalculation:
     case LatestRecordType.SensorStateReport:
+    case LatestRecordType.DeviceStatusExtras:
       break;
   }
   return parts.filter(Boolean).join(" · ");

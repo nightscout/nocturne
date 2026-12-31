@@ -1,0 +1,20 @@
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+The installer makes the container, starts it, and installs Docker in it. The installer
+then starts one very small container (`hello-world`) to make sure that Docker operates,
+and installs Nocturne. This takes from 5 to 15 minutes, most of it for downloads.
+
+The installer ends with your **instance key**. The instance key is the master
+credential for this installation. You use it for administrative API access and to
+recover an account. Save it in a password manager.
+
+<Callout type="info" title="If anything goes wrong, run it again">
+
+  Run the same command again on the same node. The installer finds the container
+  that it made, starts the container if it is stopped, and repairs the
+  installation. It does not change keys, passwords or data that exist. It never
+  changes a container that it did not make.
+
+</Callout>

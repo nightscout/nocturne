@@ -169,6 +169,48 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task A_member_limited_to_24_hours_reads_no_withheld_writer_of_a_profile_switch()
+    {
+        await using var site = await SiteAsync();
+        var reopened = new ProfileActivationEntity
+        {
+            Id = Guid.CreateVersion7(), Timestamp = _now.AddDays(-4), DataSource = "app", Device = Rig, ReopenedIntoWindow = true,
+            Phase = "Active", Origin = "User", BaseProfileName = "Default",
+        };
+        await site.StoreAsync((reopened, _now));
+
+        (await site.ReadOneTypeAsync(new RecordOrigin.Handle("app"))).Should().ContainSingle();
+
+        site.Clamp();
+        (await site.ReadAsync(new RecordOrigin.Handle("app"))).Should().BeEmpty();
+        (await site.ReadAsync(new RecordOrigin.Handle(Rig))).Should().BeEmpty("the device alone would name the withheld switch");
+    }
+
+    [Fact]
+    public async Task A_status_without_a_snapshot_is_a_record_and_a_part_of_another_status_is_not()
+    {
+        await using var site = await SiteAsync();
+        var alone = new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(), CorrelationId = Guid.NewGuid(), Timestamp = _now, Device = Rig, ExtrasJson = """{"cgm":1}""",
+        };
+        var part = new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(), CorrelationId = Guid.NewGuid(), Timestamp = _now, Device = Rig,
+        };
+        var pump = new PumpSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(), CorrelationId = part.CorrelationId, Timestamp = _now, Device = Rig,
+        };
+        await site.StoreAsync((alone, _now), (part, _now), (pump, _now));
+
+        var types = await site.ReadAsync(new RecordOrigin.Handle(Rig));
+
+        types.Select(t => t.Model).Should().BeEquivalentTo([typeof(PumpSnapshot), typeof(DeviceStatusExtras)]);
+        types.Single(t => t.Model == typeof(DeviceStatusExtras)).Records.Should().ContainSingle().Which.Id.Should().Be(alone.Id);
+    }
+
+    [Fact]
     public async Task Another_site_is_never_read()
     {
         await using var other = await SiteAsync();

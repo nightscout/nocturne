@@ -202,6 +202,19 @@ public class LatestRecordsServiceTests
     }
 
     [Fact]
+    public async Task AStatusWithoutASnapshotNamesItsSourceToo_AndNotTheSite()
+    {
+        Arrived(new DeviceStatusExtras { TenantId = Guid.NewGuid(), DataSource = "dev-sample", Device = "Pixel 9" });
+
+        var records = await ReadAsync("source:dev-sample");
+
+        records!.Name.Should().Be(DataSourceService.DescribeStream("dev-sample", null, new HashSet<string>()).Name);
+        _names.Should().Contain("Pixel 9");
+        System.Text.Json.JsonSerializer.Serialize(records.Types.Single().Records.Single().Record)
+            .Should().NotContainEquivalentOf("tenantId");
+    }
+
+    [Fact]
     public async Task RejectedUploadsAreNotCountedForAMemberWhoMayNotOpenThem()
     {
         var withoutSettings = await ReadAsync("source:x", [Scope.DevicesRead, Scope.GlucoseRead]);

@@ -1,5 +1,11 @@
 import { tick } from "svelte";
-import { isDomain, normaliseSite, siteUrl, type SiteLinkMedium } from "./address.js";
+import {
+  isSiteAddress,
+  normaliseSite,
+  siteRefusal,
+  siteUrl,
+  type SiteLinkMedium,
+} from "./address.js";
 
 export interface ReaderSiteOptions {
   /** The domain shown until the reader gives theirs. */
@@ -8,6 +14,8 @@ export interface ReaderSiteOptions {
   storageKey: string;
   /** Every site is a subdomain of this, so the reader may give only the site's name. */
   baseDomain?: string;
+  /** Names from the text of the docs. A reader who copied one has not given a domain. */
+  examples?: readonly string[];
   /** Brings the field into view, e.g. by opening the menu that holds it. */
   reveal?: () => void;
 }
@@ -19,6 +27,7 @@ export interface ReaderSiteOptions {
 export class ReaderSite {
   readonly placeholder: string;
   readonly baseDomain: string | undefined;
+  readonly #examples: readonly string[];
   readonly #storageKey: string;
   readonly #reveal: (() => void) | undefined;
 
@@ -28,22 +37,38 @@ export class ReaderSite {
 
   readonly domain: string;
   readonly valid: boolean;
-  /** The domain once it is usable in an address or a command. */
+  /** Why Nocturne cannot be there, see `siteRefusal`. */
+  readonly refusal: "ip" | "http" | undefined;
+  /**
+   * The domain without a port, once it is usable in a command, a DNS record or the configuration of
+   * a proxy. The installers take no port.
+   */
   readonly host: string | null;
+  /** The domain with its port, for a link to the site. */
+  readonly address: string | null;
+  /** The reader gave a name from the text of the docs, see `examples`. */
+  readonly isExample: boolean;
   /** The host, or the placeholder the docs show until the reader gives one. */
   readonly shown: string;
+  /** The address, or the placeholder. */
+  readonly shownAddress: string;
   /** {@link shown} with each dot as `[.]`, for a regular expression in a proxy's config. */
   readonly shownPattern: string;
 
   constructor(options: ReaderSiteOptions) {
     this.placeholder = options.placeholder;
     this.baseDomain = options.baseDomain;
+    this.#examples = options.examples ?? [];
     this.#storageKey = options.storageKey;
     this.#reveal = options.reveal;
     // Declared here, not as field initialisers, which would run before the options are set.
     this.domain = $derived(normaliseSite(this.input, this.baseDomain));
-    this.valid = $derived(isDomain(this.domain));
-    this.host = $derived(this.valid ? this.domain : null);
+    this.isExample = $derived(this.#fromDocs(this.domain.split(":")[0]));
+    this.refusal = $derived(siteRefusal(this.input));
+    this.valid = $derived(this.#usable(this.input));
+    this.address = $derived(this.valid ? this.domain : null);
+    this.host = $derived(this.address?.split(":")[0] ?? null);
+    this.shownAddress = $derived(this.address ?? this.placeholder);
     this.shown = $derived(this.host ?? this.placeholder);
     this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
   }
@@ -57,7 +82,7 @@ export class ReaderSite {
     this.input = value;
     const domain = normaliseSite(value, this.baseDomain);
     if (domain === "") this.#write(null);
-    else if (isDomain(domain)) this.#write(domain);
+    else if (this.#usable(value)) this.#write(domain);
   }
 
   clear(): void {
@@ -70,8 +95,8 @@ export class ReaderSite {
    * own site gets the UTM parameters.
    */
   url(path: string, medium: SiteLinkMedium, content: string): string {
-    return this.host
-      ? siteUrl(this.host, path, medium, content)
+    return this.address
+      ? siteUrl(this.address, path, medium, content)
       : `https://${this.placeholder}${path.startsWith("/") ? path : `/${path}`}`;
   }
 
@@ -83,6 +108,15 @@ export class ReaderSite {
     this.#reveal?.();
     await tick();
     this.field?.focus({ preventScroll: true });
+  }
+
+  #usable(value: string): boolean {
+    const domain = normaliseSite(value, this.baseDomain);
+    return isSiteAddress(domain) && !siteRefusal(value) && !this.#fromDocs(domain.split(":")[0]);
+  }
+
+  #fromDocs(domain: string): boolean {
+    return this.#examples.some((example) => domain === example || domain.endsWith(`.${example}`));
   }
 
   #read(): string | null {

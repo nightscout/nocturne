@@ -23,7 +23,7 @@
   import { teamAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
   import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import AccessApprovalForm from "#lib/components/teams/AccessApprovalForm.svelte";
   import type { ApproveTeamAccessRequest } from "@nocturne/api-client";
 
@@ -217,7 +217,7 @@
       </Card.Header>
       {#if retryReason}
         <Card.Content>
-          <RetryLinkButton query={linkQuery} class="w-full" size="lg" />
+          <RetryButton query={linkQuery} class="w-full" size="lg" />
         </Card.Content>
       {/if}
     {:else}

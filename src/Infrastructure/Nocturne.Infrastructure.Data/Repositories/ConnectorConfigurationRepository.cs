@@ -390,6 +390,8 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             kept[ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone();
         if (state[ConnectorVendorStateKeys.ApprovedAddresses] is { } approved)
             kept[ConnectorVendorStateKeys.ApprovedAddresses] = approved.DeepClone();
+        if (state[ConnectorVendorStateKeys.ReadMode] is { } readMode)
+            kept[ConnectorVendorStateKeys.ReadMode] = readMode.DeepClone();
         return kept;
     }
 

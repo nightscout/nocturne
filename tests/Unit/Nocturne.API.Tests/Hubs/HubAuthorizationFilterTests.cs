@@ -112,6 +112,7 @@ public class HubAuthorizationFilterTests
         { typeof(AlertHub), nameof(AlertHub.AcknowledgeAll) },
         { typeof(AlarmHub), nameof(AlarmHub.Ack) },
         { typeof(AlarmHub), nameof(AlarmHub.CurrentAlarm) },
+        { typeof(AlarmHub), nameof(AlarmHub.OverlayAlarmCleared) },
         { typeof(HomeAssistantHub), nameof(HomeAssistantHub.Subscribe) },
         { typeof(HomeAssistantHub), nameof(HomeAssistantHub.Acknowledge) },
         { typeof(ConfigHub), nameof(ConfigHub.Subscribe) },

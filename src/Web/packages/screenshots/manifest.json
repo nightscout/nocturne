@@ -279,6 +279,70 @@
 			}
 		}
 	},
+	"api-token-loopfollow": {
+		"alt": "The Create API token box. The label is LoopFollow. Blood glucose is set to Read, Treatments is set to Read, Device status is set to Read, Therapy settings is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-loopfollow.light.webp",
+				"width": 1024,
+				"height": 2984
+			},
+			"dark": {
+				"file": "images/api-token-loopfollow.dark.webp",
+				"width": 1024,
+				"height": 2984
+			}
+		}
+	},
+	"api-token-nightwatch": {
+		"alt": "The Create API token box. The label is Nightwatch. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-nightwatch.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-nightwatch.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
+	"api-token-sugarmate": {
+		"alt": "The Create API token box. The label is Sugarmate. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-sugarmate.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-sugarmate.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
+	"api-token-sugarpixel": {
+		"alt": "The Create API token box. The label is SugarPixel. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-sugarpixel.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-sugarpixel.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
 	"carb-entry-edit": {
 		"alt": "The Edit Record box for a carb entry. A line across the top gives when it was recorded and which app and device sent it; under that are the date and time, the grams of carbohydrate, and boxes for absorption time and carb time, both left empty by a source that reported neither. A Linked Records list at the bottom shows the other records written as part of the same event.",
 		"scale": 2,
@@ -484,6 +548,22 @@
 			},
 			"dark": {
 				"file": "images/connector-dexcom-enable.dark.webp",
+				"width": 1440,
+				"height": 256
+			}
+		}
+	},
+	"connector-dexcom-enabled": {
+		"alt": "The Enable connector card of the Dexcom connection page, with its switch on.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-dexcom-enabled.light.webp",
+				"width": 1440,
+				"height": 256
+			},
+			"dark": {
+				"file": "images/connector-dexcom-enabled.dark.webp",
 				"width": 1440,
 				"height": 256
 			}
@@ -1317,6 +1397,22 @@
 			}
 		}
 	},
+	"sharing-public-link-new": {
+		"alt": "The Public access card just after it is switched on. The address is hidden behind dots, with buttons to show it, copy it, and regenerate it. Blood glucose is the only kind of data that is shared, and the time window is the last 24 hours.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/sharing-public-link-new.light.webp",
+				"width": 1696,
+				"height": 1585
+			},
+			"dark": {
+				"file": "images/sharing-public-link-new.dark.webp",
+				"width": 1696,
+				"height": 1585
+			}
+		}
+	},
 	"sharing-settings": {
 		"alt": "The top of the Sharing and Privacy settings page. The Public access card fills the screen: a switch for whether anyone with the link can view your data, a tile for each kind of data, and a choice of how far back. Invites, guest links and your list of members follow further down the page.",
 		"scale": 2,
@@ -1516,7 +1612,7 @@
 		}
 	},
 	"uploader-setup-aaps": {
-		"alt": "The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a Create API token button that makes a token with read and write access to health data, and a note on where AAPS takes the two: Nightscout URL and NS access token, in the NSClient V3 settings.",
+		"alt": "The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a switch that lets the AAPS phone get commands from paired phones, and a Create API token button that makes a token with read and write access to health data.",
 		"scale": 2,
 		"variants": {
 			"light": {
@@ -1533,13 +1629,13 @@
 		"anchors": {
 			"url": {
 				"x": 50,
-				"y": 848,
+				"y": 928,
 				"width": 1156,
 				"height": 72
 			},
 			"create-token": {
 				"x": 50,
-				"y": 992,
+				"y": 1292,
 				"width": 299,
 				"height": 64
 			}

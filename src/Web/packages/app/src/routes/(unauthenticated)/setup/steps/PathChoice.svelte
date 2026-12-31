@@ -4,15 +4,18 @@
   import Cable from "@lucide/svelte/icons/cable";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import ChoiceCard from "#lib/components/wizard/ChoiceCard.svelte";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
 
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
   interface Props {
     path: "fresh" | "migration";
     voice: PatientVoice;
+    /** The Nightscout path is in the person's plan. It then comes first, with a mark. */
+    migrationPlanned?: boolean;
   }
 
-  let { path = $bindable(), voice }: Props = $props();
+  let { path = $bindable(), voice, migrationPlanned = false }: Props = $props();
 
   const PATHS = $derived([
     {
@@ -53,6 +56,7 @@
       ],
     },
   ] as const);
+  const shown = $derived(migrationPlanned ? PATHS.toReversed() : PATHS);
 </script>
 
 <div class="@container flex flex-col items-center gap-10 px-4 py-8">
@@ -77,10 +81,15 @@
       if (value === "fresh" || value === "migration") path = value;
     }}
   >
-    {#each PATHS as option (option.value)}
+    {#each shown as option (option.value)}
       <ChoiceCard value={option.value}>
         <span class="flex w-full flex-col gap-5 p-2">
-          <option.icon class="size-6 text-primary" aria-hidden="true" />
+          <span class="flex items-center gap-2">
+            <option.icon class="size-6 text-primary" aria-hidden="true" />
+            {#if migrationPlanned && option.value === "migration"}
+              <PlanBadge />
+            {/if}
+          </span>
 
           <span class="font-brand text-xl font-normal leading-snug text-foreground">
             {option.title}

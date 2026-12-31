@@ -264,7 +264,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         try
         {
             Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
-                record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
+                record, PatchOf(WithTextForNumbers(set)), KeepSent, unset, options: NightscoutJsonBody.Options));
         }
         catch (JsonException)
         {

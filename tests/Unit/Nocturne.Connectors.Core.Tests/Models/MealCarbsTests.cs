@@ -57,6 +57,110 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
+    /// <summary>
+    /// <c>c1</c> and <c>c2</c> are copies of <c>e1</c>. What a person deleted is given to the store, which refuses it.
+    /// </summary>
+    [Theory]
+    [InlineData("", "", "n", "")]
+    [InlineData("e1", "", "e1 e2", "")]
+    [InlineData("c1", "", "c1 e2", "")]
+    [InlineData("e1 c1 c2", "", "e1 c1 c2 e2", "")]
+    [InlineData("n e1 c1", "", "n", "c1 e1")]
+    [InlineData("", "c1", "c1 e2", "")]
+    [InlineData("e2", "c1", "c1 e2", "")]
+    [InlineData("", "n", "n", "")]
+    [InlineData("c1", "n", "e1 c1 c2 n", "")]
+    public void The_copies_of_an_entry_are_in_its_meal_once(string live, string deleted, string write, string delete)
+    {
+        Entry("e1", 20, Named);
+        foreach (var copy in new[] { "c1", "c2" })
+        {
+            _entries.Add(_entries[0] with { LegacyId = copy, CopyOf = "e1" });
+            _records.Add(new CarbIntake { LegacyId = copy, Carbs = 20 });
+        }
+
+        Entry("e2", 10, Named);
+        NamedCarbs(30);
+        foreach (var id in live.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            _live[id] = new HeldCarbs(20, false);
+        foreach (var id in deleted.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            _deletedByPerson[id] = new HeldCarbs(20, false);
+
+        Expect(write, delete);
+    }
+
+    /// <summary><c>o</c> holds the carbs of the bolus under an id that the source no longer has.</summary>
+    [Theory]
+    [InlineData("o", "", "", "n", "o")]
+    [InlineData("o", "", "e1", "n", "o")]
+    [InlineData("o e1", "", "", "n", "e1 o")]
+    [InlineData("o", "o", "", "", "")]
+    [InlineData("o e1", "e1", "", "e1 n", "")]
+    public void The_carbs_of_a_bolus_under_an_earlier_id_go_on_under_the_new_one(
+        string live, string edited, string deleted, string write, string delete)
+    {
+        Entry("e1", 30, Named);
+        _entries.Add(new MealEntry("o", 30, Deleted: false, [Named]) { CopyOf = "n" });
+        NamedCarbs(30);
+        foreach (var id in live.Split(' '))
+            _live[id] = new HeldCarbs(30, id == edited);
+        if (deleted.Length > 0)
+            _deletedByPerson[deleted] = new HeldCarbs(30, false);
+
+        Expect(write, delete);
+    }
+
+    /// <summary><c>m</c> names nearly the same carbs as <c>n</c>. Only as a copy of it is it deleted with it.</summary>
+    [Theory]
+    [InlineData(true, "e1", "")]
+    [InlineData(false, "m", "e1")]
+    public void A_copy_of_a_bolus_a_person_deleted_is_left_out(bool copied, string write, string delete)
+    {
+        var other = Named with { LegacyId = "m", CopyOf = copied ? "n" : null };
+        Entry("e1", 30, Named, other);
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _live["e1"] = new HeldCarbs(30, false);
+        _deletedByPerson["n"] = new HeldCarbs(30, false);
+        Expect(write, delete);
+    }
+
+    /// <summary><c>m</c> is a copy of <c>n</c> and names 0.4 g more.</summary>
+    [Fact]
+    public void An_entry_a_person_deleted_covers_each_copy_of_the_bolus()
+    {
+        Entry("e1", 30, Named, Named with { LegacyId = "m", CopyOf = "n" });
+        NamedCarbs(30);
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _deletedByPerson["e1"] = new HeldCarbs(30, false);
+        Expect("e1", "");
+    }
+
+    /// <summary><c>m</c> is a copy of <c>n</c>, which a person changed while <c>e1</c> was stored beside it.</summary>
+    [Theory]
+    [InlineData(true, "e1 m")]
+    [InlineData(false, "e1")]
+    public void An_entry_stays_beside_a_bolus_a_person_changed_whatever_its_copies_name(bool stored, string write)
+    {
+        Entry("e1", 30, Named, Named with { LegacyId = "m", CopyOf = "n" });
+        _records.Add(new CarbIntake { LegacyId = "m", Carbs = 30.4 });
+        _live["e1"] = new HeldCarbs(30, false);
+        _live["n"] = new HeldCarbs(20, true);
+        if (stored)
+            _live["m"] = new HeldCarbs(30.4, false);
+        Expect(write, "");
+    }
+
+    [Fact]
+    public void A_copy_a_person_changed_stands_for_the_others()
+    {
+        Entry("e1", 30, Named);
+        _entries.Add(_entries[0] with { LegacyId = "c1", CopyOf = "e1" });
+        _records.Add(new CarbIntake { LegacyId = "c1", Carbs = 30 });
+        NamedCarbs(30);
+        _live["c1"] = new HeldCarbs(7, true);
+        Expect("c1", "");
+    }
+
     [Fact]
     public void An_entry_a_person_changed_stays_whatever_the_bolus_names()
     {

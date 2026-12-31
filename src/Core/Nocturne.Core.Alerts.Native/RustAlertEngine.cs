@@ -247,9 +247,13 @@ public static partial class RustAlertEngine
         Require(
             result.Renotify is null
                 || (result.Renotify.Type == RustLifecycleOutcome.Renotify
-                    && result.Renotify.Interval != result.Renotify.AfterGap),
+                    && result.Renotify is { Interval: true, AfterGap: false, Worse: false }
+                        or { Interval: false, AfterGap: true, Worse: false }
+                        or { Interval: false, AfterGap: false, Worse: true }),
             "evaluate", "result.renotify");
-        Require(result.Renotify is not { AfterGap: true } || result.AcknowledgementEnded, "evaluate", "result.acknowledgement_ended");
+        Require(
+            result.Renotify is not ({ AfterGap: true } or { Worse: true }) || result.AcknowledgementEnded,
+            "evaluate", "result.acknowledgement_ended");
         return result;
     }
 
