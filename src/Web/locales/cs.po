@@ -15465,6 +15465,7 @@ msgstr "Funkce"
 #: src/lib/components/dashboard/widgets/WidgetPlaceholder.svelte
 #: src/lib/components/reports/loop-analysis/PageBodyLoading.svelte
 #: src/lib/components/shared/ReadPending.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "Loading"
 msgstr "Načítání"
 
@@ -37152,6 +37153,7 @@ msgstr "Zastaralé měření"
 msgid "Uploader battery"
 msgstr "Baterie odesílacího zařízení"
 
+#: src/lib/components/dashboard/GlucoseField.svelte
 #: src/lib/components/dashboard/widgets/CurrentGlucoseWidget.svelte
 #: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Current glucose"
@@ -44776,6 +44778,7 @@ msgid "Glucose over the last 3 hours"
 msgstr ""
 
 #: src/lib/components/people/ReadingAge.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "No reading"
 msgstr ""
 
@@ -65835,6 +65838,7 @@ msgid "any state"
 msgstr ""
 
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "# min ago"
 msgid_plural "# min ago"
 msgstr[0] ""
@@ -78407,4 +78411,74 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
 msgid "Your proxy must also pass WebSocket connections, and its certificate must have all three names. In the settings below, use the address from above in place of <0/>."
+msgstr ""
+
+#. 0: hours
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0} h ago"
+msgstr ""
+
+#. 0: hours; 1: rest
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0} h {1} min ago"
+msgstr ""
+
+#. 0: readingAge(mills, now); 1: time(mills)
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0}, at {1}"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "trend unknown"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Below the sensor range"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Above the sensor range"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Glucose is not shared"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Glucose could not be loaded"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Nothing in the last 24 hours"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Old reading"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Range not known"
+msgstr ""
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Sensor limit"
+msgstr ""
+
+#: src/lib/components/dashboard/GlucoseField.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "No connection"
+msgstr ""
+
+#. 0: battery.text
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Uploader battery {0}"
+msgstr ""
+
+#. 0: said
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Current glucose: {0}"
+msgstr ""
+
+#: src/lib/components/dashboard/GlucoseFieldHarness.test.svelte
+msgid "Menu"
 msgstr ""

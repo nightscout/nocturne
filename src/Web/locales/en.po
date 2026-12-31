@@ -15465,6 +15465,7 @@ msgstr "Capabilities"
 #: src/lib/components/dashboard/widgets/WidgetPlaceholder.svelte
 #: src/lib/components/reports/loop-analysis/PageBodyLoading.svelte
 #: src/lib/components/shared/ReadPending.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "Loading"
 msgstr "Loading"
 
@@ -37117,6 +37118,7 @@ msgstr "Stale reading"
 msgid "Uploader battery"
 msgstr "Uploader battery"
 
+#: src/lib/components/dashboard/GlucoseField.svelte
 #: src/lib/components/dashboard/widgets/CurrentGlucoseWidget.svelte
 #: src/lib/components/wrapped/entry/FirstRunTakeoverHarness.test.svelte
 msgid "Current glucose"
@@ -44731,6 +44733,7 @@ msgid "Glucose over the last 3 hours"
 msgstr "Glucose over the last 3 hours"
 
 #: src/lib/components/people/ReadingAge.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "No reading"
 msgstr "No reading"
 
@@ -65790,6 +65793,7 @@ msgid "any state"
 msgstr "any state"
 
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
 msgid "# min ago"
 msgid_plural "# min ago"
 msgstr[0] "# min ago"
@@ -78363,3 +78367,73 @@ msgstr "Settings for Caddy"
 #: ../portal/src/lib/components/docs/install/reverse-proxy/ProxyHelp.svelte
 msgid "Your proxy must also pass WebSocket connections, and its certificate must have all three names. In the settings below, use the address from above in place of <0/>."
 msgstr "Your proxy must also pass WebSocket connections, and its certificate must have all three names. In the settings below, use the address from above in place of <0/>."
+
+#. 0: hours
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0} h ago"
+msgstr "{0} h ago"
+
+#. 0: hours; 1: rest
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0} h {1} min ago"
+msgstr "{0} h {1} min ago"
+
+#. 0: readingAge(mills, now); 1: time(mills)
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "{0}, at {1}"
+msgstr "{0}, at {1}"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "trend unknown"
+msgstr "trend unknown"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Below the sensor range"
+msgstr "Below the sensor range"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Above the sensor range"
+msgstr "Above the sensor range"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Glucose is not shared"
+msgstr "Glucose is not shared"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Glucose could not be loaded"
+msgstr "Glucose could not be loaded"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Nothing in the last 24 hours"
+msgstr "Nothing in the last 24 hours"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Old reading"
+msgstr "Old reading"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Range not known"
+msgstr "Range not known"
+
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Sensor limit"
+msgstr "Sensor limit"
+
+#: src/lib/components/dashboard/GlucoseField.svelte
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "No connection"
+msgstr "No connection"
+
+#. 0: battery.text
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Uploader battery {0}"
+msgstr "Uploader battery {0}"
+
+#. 0: said
+#: src/lib/utils/glucose-field-text.svelte.ts
+msgid "Current glucose: {0}"
+msgstr "Current glucose: {0}"
+
+#: src/lib/components/dashboard/GlucoseFieldHarness.test.svelte
+msgid "Menu"
+msgstr "Menu"

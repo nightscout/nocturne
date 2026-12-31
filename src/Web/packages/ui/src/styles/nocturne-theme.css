@@ -122,6 +122,8 @@
   --glucose-field-old-foreground: oklch(0.44 0.025 264);
   --glucose-field-none-foreground: oklch(0.44 0.025 264);
   --glucose-field-unset-foreground: oklch(0.97 0.008 264);
+  /* The words on the two grey fields, which stand out from the dimmed number. */
+  --glucose-field-strong: oklch(0.27 0.03 264);
 
   /* Synthetic demo data, kept apart from every clinical and outcome hue so it is never
      mistaken for a real reading or a real sync state. */
@@ -203,6 +205,7 @@
     --glucose-field-very-high-foreground: oklch(0.97 0.01 200);
     --glucose-field-old-foreground: oklch(0.8 0.015 264);
     --glucose-field-none-foreground: oklch(0.8 0.015 264);
+    --glucose-field-strong: oklch(0.96 0.005 264);
   }
 }
 

@@ -164,7 +164,8 @@ Defined in `packages/ui/src/styles/nocturne-theme.css`. Each token family has ex
   - `--glucose-field-very-low`, `--glucose-field-low`, `--glucose-field-in-range`, `--glucose-field-high`, and `--glucose-field-very-high`: the range of the reading. In light mode each is the range colour itself. In dark mode it is worked out from the range colour, darker and less vivid, because a large area of the range colour is too bright there. A dark yellow turns toward orange, because a screen cannot show it, so the range is always named on the field and never left to the colour. The Clarity palette has its own dark fields, in `range-palette.css`, except where the Nightscout theme keeps its own range colours: lightness sets very low apart from low, and high apart from very high, for people with red-green colour blindness too. Points, bars, and small tiles keep `--glucose-*`.
   - `--glucose-field-old`: the reading is old, so its range is no longer known.
   - `--glucose-field-none`: there is no reading.
-  - `--glucose-field-unset`: there is a reading, but no range is set.
+  - `--glucose-field-unset`: there is a reading, but its range is not known.
+  - `--glucose-field-strong`: the words on the two grey fields, old and none, where the number is dimmed.
 - **Severity:** `--severity-urgent`, `--severity-hazard`, `--severity-warn`, and `--severity-info` cover notification and tracker urgency, as text and tints. Each scheme sets its own lightness. `--severity-info` is blue, never green.
 - **System events and status:** `--system-event-*` and `--status-*` (critical, warning, normal, info).
 - **Pump modes, predictions, GRI zones, eHbA1c zones, heatmap, sleep lanes, weekdays:** each family is its own set: `--pump-mode-*`, `--pred-*`, `--gri-zone-*`, `--ehba1c-zone-*`, `--glucose-heatmap-*`, `[data-lane]`, and `--weekday-*`. The weekday series is derived from Okabe-Ito so it stays distinguishable for colour-blind viewers.
@@ -321,6 +322,17 @@ A page about one thing with several parts, such as a team, is one header and the
 
 ### Glucose Value Indicator (signature)
 The current reading is a solid tile filled with the range colour, holding the value in heavy numerals, with a trend arrow, the delta, and the age of the reading beside it. It comes in `lg` (dashboard and top bar), `sm` (sidebar), and `xs` (collapsed sidebar). It pulses once when the value changes. When the reading is stale, the fill drops to `--muted`. When the connection is lost, the border turns dashed, and stale plus disconnected flashes the border. The value is never shown without its age.
+
+### Glucose Field (signature)
+The current reading as a solid field (`CurrentGlucoseField`), for the dashboard. It holds the number with its unit and trend arrow, the range word, the change, the age, and the uploader battery. It has two sizes, on either side of the 768px viewport, and fills the cell it is in.
+
+- **The word is always there.** The range is never left to the colour. A field with no range says why in the same place: "Old reading", "No reading", "Glucose is not shared", "Glucose could not be loaded", or "Range not known".
+- **Old reading:** the grey field, with no arrow and no change. `shownTrend()` holds that rule for the field, the tile, the header, and the sidebar.
+- **No value:** a dash, never 0. LOW and HIGH from the sensor take the place of the number, with no unit.
+- **No connection:** the words on the field and an icon beside the age. The field keeps its colour until the reading is old.
+- **Low battery:** a `TriangleAlert` icon in the text colour of the field.
+- **Focus:** `--ring` is the text colour of the field for each control on it.
+- **Screen readers:** the field is one image, named with the reading, its range word, and its age. A new reading is spoken once, without the age, so the minutes are not spoken.
 
 ### Charts
 Charts are drawn with layerchart. The main glucose chart stacks lanes over a shared time axis: basal (scheduled pale, temp full, with a hatched pattern for gaps), pump mode, glucose points coloured by range against target bands, predictions (a cone or per-input lines), and IOB/COB. A vertical rule marks "now" and the last pump sync. Chart fills and strokes use the chart tokens, and labels use the `entry-*` text grades. Textures from `CHART_TEXTURES` give print and colour-blind readers a second channel.
