@@ -368,7 +368,8 @@ const VIEWS = [
     lastChecked: CHECKED,
   },
   {
-    // The same account in Nocturne. The setup offers a school less access than a family.
+    // The same account in Nocturne, so the plan has one step for both. The setup offers a school less
+    // access than a family.
     id: "school-account",
     searchTerms: ["invite", "school", "childcare", "nurse", "teacher"],
     platforms: [],

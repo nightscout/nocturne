@@ -1607,25 +1607,18 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     };
   },
 
-  "invite-member": ({ product }) => {
-    const atSchool = product.id === "school-account";
-    return {
-      title: atSchool
-        ? "Create an invite for each person at school or childcare"
-        : "Create an invite for each person",
-      body: [
-        atSchool
-          ? "Each person gets their own account. With the Viewer role, the person sees glucose and reports, and cannot change anything."
-          : "Each person gets their own account. You select what the person can see and do.",
-        "Send each link only to that person, and not to a group.",
-      ],
-      device: "here",
-      picture: { kind: "screenshot", id: "sharing-invite-card" },
-      action: { label: "Open Sharing & privacy", path: "/settings/members" },
-      sees: "Each person in the list of members, after they accept the invite.",
-      fixes: inviteFixes(),
-    };
-  },
+  "invite-member": () => ({
+    title: "Create an invite for each person",
+    body: [
+      "Each person gets their own account. You select what the person can see and do.",
+      "Send each link only to that person, and not to a group.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "sharing-invite-card" },
+    action: { label: "Open Sharing & privacy", path: "/settings/members" },
+    sees: "Each person in the list of members, after they accept the invite.",
+    fixes: inviteFixes(),
+  }),
   "create-guest-link": () => ({
     title: "Create a guest link",
     body: [

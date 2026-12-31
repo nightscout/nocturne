@@ -100,6 +100,13 @@ describe("the plan of the answers", () => {
     expect(planProducts(planFor(selections), true)).toEqual(ids);
   });
 
+  it("has one invite step for a family, a school or both, and finished steps stay finished", () => {
+    const family = idsOf({ start: ["nightscout"], people: ["family"] });
+    expect(family.filter((id) => id.endsWith("/invite-member"))).toHaveLength(1);
+    expect(idsOf({ start: ["nightscout"], people: ["school"] })).toEqual(family);
+    expect(idsOf({ start: ["nightscout"], people: ["family", "school"] })).toEqual(family);
+  });
+
   it("ignores what the guide does not offer, such as an answer of an older guide", () => {
     const odd = { glucose: ["dexcom-g4"], insulin: ["pump"], pump: ["x"], people: ["aliens"] };
     const { selections } = reading(odd);

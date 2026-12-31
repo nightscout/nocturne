@@ -1,4 +1,3 @@
-import Backpack from "@lucide/svelte/icons/backpack";
 import Droplet from "@lucide/svelte/icons/droplet";
 import Laptop from "@lucide/svelte/icons/laptop";
 import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
@@ -63,7 +62,6 @@ const LOGOS: Partial<Record<ProductId | SensorId | PumpId, string>> = {
 
 const VIEW_ICONS: Partial<Record<ProductId, Look["icon"]>> = {
   "member-account": Users,
-  "school-account": Backpack,
   "guest-link": Users,
   loopfollow: Smartphone,
   nightwatch: Smartphone,

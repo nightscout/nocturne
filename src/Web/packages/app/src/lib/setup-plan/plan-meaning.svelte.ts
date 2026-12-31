@@ -103,7 +103,7 @@ function ownName(id: PlanViewId | PlanAlertId): string {
     case "member-account":
       return "An account for another person";
     case "school-account":
-      return "An account for a person at school";
+      return "An account for a person at school or childcare";
     case "guest-link":
       return "A guest link";
     case "public-link":

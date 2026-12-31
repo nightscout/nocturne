@@ -153,7 +153,7 @@ export function noWayText(sensor: string, hasSite: boolean): string {
 export function ownName(id: OwnProductId): string {
   const texts: Record<OwnProductId, string> = {
     "member-account": "Member account",
-    "school-account": "School account",
+    "school-account": "Member account for a school",
     "guest-link": "Guest link",
     "public-link": "Public link",
     clock: "Clock",
