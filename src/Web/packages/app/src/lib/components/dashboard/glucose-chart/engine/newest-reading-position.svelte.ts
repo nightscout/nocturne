@@ -29,7 +29,12 @@ interface Options {
   /** What else in the card can move the plot without a change to its size. */
   above: () => HTMLElement | null;
   report: () => ((position: NewestReadingPosition | null) => void) | undefined;
+  /** See {@link trackNewestReading}. */
+  current: () => number | undefined;
 }
+
+/** Whether the two are one reading. The page and the chart read it apart, so not to the millisecond. */
+export const isReadingOf = (time: Date, mills: number) => Math.abs(time.getTime() - mills) < 1000;
 
 const hundredths = (px: number) => Math.round(px * 100) / 100;
 
@@ -47,6 +52,9 @@ const sameAs = (a: NewestReadingPosition | null, b: NewestReadingPosition | null
  * is not drawn or not shown, there is no reading, the reading is outside the time shown, or the
  * chart is of a period that ended before now. Hand `onGlucosePlot` to the chart. Call it during
  * component init.
+ *
+ * With two sensors the newest reading need not be the current one, so while the chart draws a
+ * reading of the time `current`, that reading is the one reported.
  */
 export function trackNewestReading(options: Options): {
   onGlucosePlot: (toPixel: ToPixel) => void;
@@ -61,7 +69,11 @@ export function trackNewestReading(options: Options): {
       return null;
     const axis = options.axis();
     // The server's readings can run past the end of the axis, which is the start of the minute.
-    const newest = options.view.glucoseData.findLast(({ time }) => time <= axis.to);
+    const drawn = options.view.glucoseData.filter(({ time }) => time <= axis.to);
+    const current = options.current();
+    const newest =
+      (current !== undefined && drawn.findLast(({ time }) => isReadingOf(time, current))) ||
+      drawn.at(-1);
     const [from, to] = options.zoom() ?? [axis.from, axis.to];
     return newest && newest.time >= from && newest.time <= to ? newest : null;
   });

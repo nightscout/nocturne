@@ -96,6 +96,8 @@
     headerBelowPlot?: boolean;
     /** See {@link trackNewestReading}. */
     onNewestReading?: (position: NewestReadingPosition | null) => void;
+    /** The time of the current reading, for {@link trackNewestReading}. */
+    currentReading?: number;
   }
 
   let {
@@ -117,6 +119,7 @@
     title,
     headerBelowPlot = false,
     onNewestReading,
+    currentReading,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -244,6 +247,7 @@
     plot: () => plotElement,
     above: () => headerElement,
     report: () => onNewestReading,
+    current: () => currentReading,
   });
 
   function resetZoom() {

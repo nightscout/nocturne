@@ -17,8 +17,18 @@ export class ChartJoin {
   /** The cell of the field. */
   field = $state<HTMLElement>();
   shown = $state.raw<ShownOnField>({ tone: "none", mills: undefined });
-  /** Where the chart draws its newest reading, from its card's top left. */
+  /**
+   * What the field last showed that the chart can have drawn: a reading of the running minute is
+   * drawn when the minute ends, and until then the line stays on the one before it.
+   */
+  charted = $state.raw<ShownOnField>({ tone: "none", mills: undefined });
+  /** Where the chart draws that reading, or else its newest, from its card's top left. */
   reading = $state.raw<NewestReadingPosition | null>(null);
+
+  show(shown: ShownOnField, nowMinute: number) {
+    this.shown = shown;
+    if (shown.mills === undefined || shown.mills <= nowMinute) this.charted = shown;
+  }
 
   readonly attachField: Attachment<HTMLElement> = (element) => {
     this.field = element;

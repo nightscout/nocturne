@@ -42,7 +42,7 @@
   const tone = $derived(text.tone);
   const mills = $derived(glucose.mills);
   $effect.pre(() => {
-    if (join) join.shown = { tone, mills };
+    join?.show({ tone, mills }, realtimeStore.nowMinute);
   });
 
   const announcement = $derived(

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { type ComponentProps, flushSync } from "svelte";
-import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { GlucoseStatus, WidgetId, WidgetPlacement } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
@@ -161,14 +161,15 @@ const tile = () => document.querySelector<HTMLElement>("[data-testid=current-glu
 const plot = () => page.getByTestId("glucose-plot").element();
 const card = () => plot().closest<HTMLElement>("[data-slot=card]")!;
 
-/** The centre on the screen of the reading that the chart draws furthest right. */
-function newestDrawn() {
+/** The centres on the screen of the readings that the chart draws, from left to right. */
+function drawnReadings() {
   const centres = [...plot().querySelectorAll("svg circle.opacity-90")].map((circle) => {
     const { left, top, width, height } = circle.getBoundingClientRect();
     return { x: left + width / 2, y: top + height / 2 };
   });
-  return centres.reduce((a, b) => (b.x > a.x ? b : a));
+  return centres.sort((a, b) => a.x - b.x);
 }
+const newestDrawn = () => drawnReadings().at(-1)!;
 
 /** A point of the drawn stroke on the screen: its start, or the end at the reading. */
 function strokeAt(end: "start" | "end") {
@@ -180,10 +181,9 @@ function strokeAt(end: "start" | "end") {
 
 const shows = () => layer()?.dataset.shows === "true";
 
-function onTheReading() {
+function onTheReading(reading = newestDrawn()) {
   expect(shows()).toBe(true);
   const end = strokeAt("end");
-  const reading = newestDrawn();
   expect(Math.abs(end.x - reading.x), `x ${end.x} against ${reading.x}`).toBeLessThan(1);
   expect(Math.abs(end.y - reading.y), `y ${end.y} against ${reading.y}`).toBeLessThan(1);
 }
@@ -206,6 +206,8 @@ interface Options {
   status?: GlucoseStatus;
   /** Minutes since the newest reading; no readings when null. */
   age?: number | null;
+  /** Seconds after the start of its minute that the page is opened. */
+  second?: number;
   /** Hours of readings before it. */
   hours?: number;
   data?: Partial<HarnessProps["data"]>;
@@ -219,12 +221,14 @@ async function dashboard({
   widgets = LAST,
   status = GlucoseStatus.InRange,
   age = 3,
+  second,
   hours = 6,
   data,
   prepare,
 }: Options = {}) {
   dashboardTopWidgets.hydrate(widgets);
-  const now = Date.now();
+  const now =
+    second === undefined ? Date.now() : Math.floor(Date.now() / MINUTE) * MINUTE + second * 1000;
   const readings =
     age === null
       ? []
@@ -252,6 +256,8 @@ async function dashboard({
     } as HarnessProps["data"],
     sidebar,
     onstore: (made: RealtimeStore) => {
+      // The store outlives a test.
+      made.heldReading = null;
       made.now = now;
       made.currentReadingLoaded = true;
       made.entries = newest
@@ -266,7 +272,7 @@ async function dashboard({
 
 async function joined(options?: Options) {
   const screen = await dashboard(options);
-  await vi.waitFor(onTheReading);
+  await vi.waitFor(() => onTheReading());
   await settled();
   onTheReading();
   return screen;
@@ -359,6 +365,62 @@ describe("the line from the current glucose field to the newest reading", () => 
     );
   });
 
+  it.each([0, 30])(
+    "stays on the reading before a new one until the chart draws that, with a forecast of %i minutes",
+    async (forecast) => {
+      settings.algorithm.prediction.enabled = forecast > 0;
+      await joined({ second: 20, age: 5 });
+      const stroke = () => layer()!.querySelector(".stroke")!.getAttribute("d");
+      const color = (name: string) =>
+        layer()!.querySelector<SVGGElement>("g")!.style.getPropertyValue(name);
+      const before = stroke();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const mills = store.now - 10_000;
+        store.entries = [...store.entries, { _id: "new", type: "sgv", mills, sgv: 240 }] as never;
+        summary.current = { mills, sgv: 240, status: GlucoseStatus.High, delta: 9 };
+        for (let i = 0; i < 60 && color("--field") !== "var(--glucose-field-high)"; i++)
+          await painted();
+        expect(color("--field")).toBe("var(--glucose-field-high)");
+        expect(color("--point-light"), "the point keeps the range of its reading").toBe(
+          "var(--glucose-in-range)"
+        );
+
+        for (let i = 0; i < 4; i++) {
+          vi.advanceTimersByTime(PAIR_HOLD_MS);
+          await settled();
+          expect(shows()).toBe(true);
+          expect(stroke()).toBe(before);
+        }
+
+        store.now += 41_000;
+        for (let i = 0; i < 60 && stroke() === before; i++) await painted();
+        await settled();
+        onTheReading();
+        expect(stroke()).not.toBe(before);
+        expect(color("--point-light")).toBe("var(--glucose-high)");
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("ends on the field's reading when another sensor has a newer one, seconds apart", async () => {
+    await joined({ second: 50, age: 5 });
+    const { mills } = store.entries[0]!;
+    store.entries = [
+      ...store.entries,
+      { _id: "other", type: "sgv", mills: mills! + 40_000, sgv: 210 },
+    ] as never;
+    await vi.waitFor(() => {
+      const [current, other] = drawnReadings().slice(-2);
+      expect(current!.y - other!.y, "both are drawn").toBeGreaterThan(20);
+      onTheReading(current);
+    });
+    await settled();
+    onTheReading(drawnReadings().at(-2));
+  });
+
   it("goes when a zoom leaves the reading out, and comes back with Reset zoom", async () => {
     // Long enough that the ends of the overview's window are apart.
     glucoseChartLookback.current = 24;
@@ -399,7 +461,7 @@ describe("the line from the current glucose field to the newest reading", () => 
     expect(fieldCell()).not.toBeNull();
 
     await page.getByRole("button", { name: "Reset zoom" }).first().click();
-    await vi.waitFor(onTheReading);
+    await vi.waitFor(() => onTheReading());
   });
 
   it("keeps the line on the screen through a moment without a position", async () => {
@@ -418,7 +480,7 @@ describe("the line from the current glucose field to the newest reading", () => 
     await painted();
     expect(layer()!.querySelector(".stroke")!.getAttribute("d")).toBe(path);
     box.style.display = "";
-    await vi.waitFor(onTheReading);
+    await vi.waitFor(() => onTheReading());
     await vi.waitFor(() => expect(seen).toHaveLength(20));
     expect(new Set(seen)).toEqual(new Set(["1"]));
   });
@@ -450,8 +512,7 @@ describe("the states of the joined dashboard", () => {
     expect(layer()!.querySelector("path")).toBeNull();
   });
 
-  it("leaves the chart when its newest reading stays another one than the field's", async () => {
-    // As while a primary CGM is the current one, and another sensor reads later.
+  it("leaves the chart when that stays without the field's reading", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await dashboard();
@@ -460,7 +521,7 @@ describe("the states of the joined dashboard", () => {
       const { mills } = store.entries[0]!;
       store.heldReading = {
         type: "sgv",
-        mills: mills! - 9 * MINUTE,
+        mills: mills! - 7 * MINUTE,
         sgv: 109,
         served: { status: GlucoseStatus.InRange, delta: 1 },
         heldUntil: store.now + 60 * MINUTE,
@@ -524,12 +585,29 @@ describe("the states of the joined dashboard", () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(768);
   });
 
-  it("fades the line in with reduced motion, and lets it come down without", async () => {
+  it.each([
+    ["reduce", "appear"],
+    ["no-preference", "drop"],
+  ])("brings the line in with motion %s", async (value, animation) => {
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+    onTestFinished(() => void cdp().send("Emulation.setEmulatedMedia", { features: [] }));
     await joined();
     const { animationName } = getComputedStyle(layer()!.querySelector("g")!);
-    expect(animationName).toContain(
-      matchMedia("(prefers-reduced-motion: reduce)").matches ? "appear" : "drop"
-    );
+    expect(animationName).toContain(animation);
+  });
+
+  it("lets what stands over the chart cover the line", async () => {
+    await joined();
+    const cover = document.createElement("div");
+    cover.className = "absolute inset-0 bg-card";
+    layer()!.parentElement!.after(cover);
+    onTestFinished(() => cover.remove());
+    layer()!.style.pointerEvents = "auto";
+    layer()!.querySelector<SVGElement>(".point")!.style.pointerEvents = "auto";
+    const { x, y } = strokeAt("end");
+    expect(document.elementFromPoint(x, y)).toBe(cover);
   });
 });
 
@@ -537,6 +615,16 @@ describe("the dashboard of today", () => {
   function apart() {
     expect(layer()).toBeNull();
     expect(fieldCell()).toBeNull();
+  }
+
+  /** The chart card as it stands apart: `gap` below the widgets on a wide page, its header on top. */
+  function chartApart({ gap }: { gap?: number } = {}) {
+    apart();
+    const title = page.getByText("Blood glucose", { exact: true }).element();
+    expect(title.getBoundingClientRect().top).toBeLessThan(plot().getBoundingClientRect().top);
+    if (gap === undefined) return;
+    const grid = document.querySelector<HTMLElement>("[data-slot=card]")!.getBoundingClientRect();
+    expect(card().getBoundingClientRect().top - grid.bottom).toBe(gap);
   }
 
   it.each([
@@ -551,11 +639,7 @@ describe("the dashboard of today", () => {
     await dashboard({ widgets });
     await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
     await settled();
-    apart();
-    const grid = document.querySelector<HTMLElement>("[data-slot=card]")!.getBoundingClientRect();
-    expect(card().getBoundingClientRect().top - grid.bottom).toBe(24);
-    const title = page.getByText("Blood glucose", { exact: true }).element();
-    expect(title.getBoundingClientRect().top).toBeLessThan(plot().getBoundingClientRect().top);
+    chartApart({ gap: 24 });
   });
 
   it("stays while the chart is turned off", async () => {
@@ -579,19 +663,38 @@ describe("the dashboard of today", () => {
     await vi.waitFor(() => expect(shows()).toBe(true));
   });
 
+  it("stays while it is not known whether there was a reading ever", async () => {
+    await dashboard({ age: null, prepare: (made) => (made.currentReadingLoaded = false) });
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await settled();
+    chartApart({ gap: 24 });
+  });
+
+  it("is what a window ends in that the server took for a wide one, and the other way round", async () => {
+    await page.viewport(390, 1000);
+    const narrow = await dashboard({ data: { wideWindow: true } });
+    await vi.waitFor(() => chartApart());
+    expect(tile()).not.toBeNull();
+    await narrow.unmount();
+
+    await page.viewport(1440, 1000);
+    await dashboard({ data: { wideWindow: false } });
+    await vi.waitFor(() => onTheReading());
+  });
+
   it("stays on a phone, and follows a window that is made wider and narrower", async () => {
     await page.viewport(767, 1000);
     await dashboard();
     await vi.waitFor(() => expect(tile()).not.toBeNull());
     await settled();
-    apart();
+    chartApart();
 
     await page.viewport(768, 1000);
-    await vi.waitFor(onTheReading);
+    await vi.waitFor(() => onTheReading());
     expect(tile()).toBeNull();
 
     await page.viewport(767, 1000);
-    await vi.waitFor(apart);
+    await vi.waitFor(() => chartApart());
   });
 
   it("stays in the Nightscout theme", async () => {
@@ -605,8 +708,8 @@ describe("the dashboard of today", () => {
     await joined();
     window.dispatchEvent(new Event("beforeprint"));
     flushSync();
-    apart();
+    chartApart({ gap: 24 });
     window.dispatchEvent(new Event("afterprint"));
-    await vi.waitFor(onTheReading);
+    await vi.waitFor(() => onTheReading());
   });
 });

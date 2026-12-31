@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import { directionArrowCount } from "@nocturne/ui/glucose";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -36,7 +36,11 @@
   // Derived, so that a change of another prop with the same words does not speak them again.
   const words = $derived(announcement);
   let announced = $state("");
+  // The field can take the place of the tile while the page is open, which is no new reading.
+  let spoken = untrack(() => announcement);
   $effect(() => {
+    if (words === spoken) return;
+    spoken = words;
     announced = words;
     const timer = setTimeout(() => (announced = ""), ANNOUNCED_MS);
     return () => clearTimeout(timer);

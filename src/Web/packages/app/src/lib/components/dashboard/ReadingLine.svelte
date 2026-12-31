@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
   import { PAIR_HOLD_MS } from "#lib/stores/current-glucose-status.svelte.js";
+  import { isReadingOf } from "./glucose-chart/engine/newest-reading-position.svelte.js";
   import type { ChartJoin } from "./chart-join.svelte.js";
   import { LINE_WIDTH, readingLinePath, type FieldEdges } from "./reading-line-path.js";
 
@@ -41,18 +42,13 @@
     return () => observer.disconnect();
   });
 
-  /**
-   * How far apart in time the reading on the field and the newest one on the chart can be and still
-   * be one: the chart draws a reading of the running minute when that minute ends.
-   */
-  const SAME_READING_MS = 60_000;
   const differs = $derived(
     join.reading !== null &&
-      join.shown.mills !== undefined &&
-      Math.abs(join.reading.time.getTime() - join.shown.mills) > SAME_READING_MS
+      join.charted.mills !== undefined &&
+      !isReadingOf(join.reading.time, join.charted.mills)
   );
-  // The field holds the reading before a new one for a moment, so a difference counts only when it
-  // stays, as it does while a primary CGM is the current one and another sensor is the newer.
+  // The chart can learn of a new reading later than the field, so a difference counts only when it
+  // stays, as it does while the chart lacks the reading.
   let apart = $state(false);
   $effect(() => {
     if (!differs) {
@@ -66,7 +62,12 @@
   const tone = $derived(join.shown.tone);
   const target = $derived(
     join.reading && edges && tone !== "none" && !apart
-      ? { ...join.reading, tone, path: readingLinePath(join.reading, edges) }
+      ? {
+          ...join.reading,
+          tone,
+          point: join.charted.tone,
+          path: readingLinePath(join.reading, edges),
+        }
       : null
   );
   const shows = $derived(target?.path != null);
@@ -89,14 +90,14 @@
 >
   {#if now?.path}
     {@const { x, y, path } = now}
-    {@const old = now.tone === "old"}
+    {@const point = pointColors(now.point)}
     <g
       class="line"
       style:--field="var(--glucose-field-{now.tone})"
-      style:--point-light={pointColors(now.tone).light}
-      style:--point-dark={pointColors(now.tone).dark}
+      style:--point-light={point.light}
+      style:--point-dark={point.dark}
     >
-      {#if old}
+      {#if now.tone === "old"}
         <path class="stroke dotted" d={path.whole} />
         <circle class="hollow" cx={x} cy={y} r="5.5" />
       {:else}
@@ -127,7 +128,6 @@
   .layer {
     position: absolute;
     inset: 0;
-    z-index: 10;
     width: 100%;
     height: 100%;
     overflow: visible;
@@ -143,6 +143,7 @@
 
   .line {
     --point: var(--point-light);
+    --surface: var(--background);
     animation: drop 500ms ease-out;
   }
 
@@ -152,13 +153,13 @@
 
   .edge {
     fill: none;
-    stroke: var(--background);
+    stroke: var(--surface);
     stroke-width: 6;
   }
 
   @container (min-width: 42rem) {
-    .edge {
-      stroke: var(--card);
+    .line {
+      --surface: var(--card);
     }
   }
 
@@ -183,12 +184,12 @@
 
   .point {
     fill: var(--point);
-    stroke: var(--card);
+    stroke: var(--surface);
     stroke-width: 2;
   }
 
   .hollow {
-    fill: var(--card);
+    fill: var(--surface);
     stroke: var(--point);
     stroke-width: 2.25;
   }

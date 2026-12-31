@@ -107,7 +107,9 @@
     hydrated = true;
   });
   const wide = $derived(hydrated ? !isMobile.current : (data.wideWindow ?? false));
-  let emptyStateUp = $state(false);
+  // A viewer who may not read glucose finds none, which says nothing about the instance.
+  const skipsFirstReadingCheck = $derived(hasDataNow || !readsGlucose);
+  let chartConfirmed = $state(false);
   // In the last place Current glucose is next to the chart: it becomes a field, and a line leads
   // from it to the newest reading. A phone and paper keep the two apart.
   const joined = $derived(
@@ -115,7 +117,7 @@
       !print.active &&
       !nightscoutLayout &&
       showsChart &&
-      !emptyStateUp &&
+      (skipsFirstReadingCheck || chartConfirmed) &&
       endsWithCurrentGlucose(topWidgets)
   );
   const join = new ChartJoin();
@@ -160,11 +162,7 @@
     <!-- Above the chart: setup counts as complete before all of it is done. -->
     <SetupStrip />
 
-    <div
-      class="stack flex {joined
-        ? 'flex-col gap-0'
-        : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}"
-    >
+    <div class="flex {joined ? 'flex-col gap-0' : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}">
       <!--
         Ungated: the grid's contents are a per-user preference
         (`dashboardTopWidgets`), and tenant settings carry no top-placement row
@@ -204,6 +202,7 @@
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
               headerBelowPlot={joined}
+              currentReading={joined ? join.charted.mills : undefined}
               onNewestReading={joined ? (position) => (join.reading = position) : undefined}
             />
             {#if joined}
@@ -214,8 +213,8 @@
 
         <FirstReadingChartArea
           chart={glucoseChart}
-          onEmptyState={(up) => (emptyStateUp = up)}
-          bypass={hasDataNow || !readsGlucose}
+          bypass={skipsFirstReadingCheck}
+          bind:chartConfirmed
           {recentHistoryReady}
           {hasRecentHistory}
         />
@@ -237,11 +236,3 @@
     <LogEventButton placement="floating" />
   </div>
 {/if}
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .stack {
-      transition: gap 300ms;
-    }
-  }
-</style>
