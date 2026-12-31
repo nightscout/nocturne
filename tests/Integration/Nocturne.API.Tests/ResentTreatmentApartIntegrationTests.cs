@@ -241,6 +241,28 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         }
     }
 
+    /// <summary>As many carbs as the calculation was given, but entered by a person with the added insulin.</summary>
+    [Theory]
+    [InlineData("v3 patch")]
+    [InlineData("v1 put")]
+    public async Task Carbs_a_person_adds_to_insulin_added_to_a_calculation_apart_outlive_its_edit(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        calculation["insulin"] = 2;
+        await SendAsync("v1 put", calculation);
+        var group = (await V4Async("insulin/boluses")).Single(b => AmountOf(b!["insulin"]) == 2)!["correlationId"]!;
+        await StoreV4Async("nutrition/carbs", new JsonObject { ["timestamp"] = _at, ["carbs"] = 10, ["correlationId"] = group.DeepClone() });
+        var served = (await ServedAsync()).Single(t => AmountOf(t["insulin"]) == 2).DeepClone().AsObject();
+        AmountOf(served["carbs"]).Should().Be(10);
+
+        if (way == "v3 patch")
+            (await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{served["_id"]}", new JsonObject { ["insulin"] = 3 })).IsSuccessStatusCode.Should().BeTrue();
+        else
+            await SendAsync(way, served);
+
+        (await StoredAsync()).Carbs.Select(c => c.Amount).Should().Equal(10, 10);
+    }
+
     [Theory]
     [InlineData("v1 post")]
     [InlineData("v1 put")]
@@ -275,6 +297,7 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
 
         var after = await StoredAsync();
         after.Boluses.Select(b => b.Amount).Should().Equal(1);
+        after.Carbs.Should().BeEmpty("they were served with it");
         after.Calculations.Should().ContainSingle("it is part of the upload again");
     }
 

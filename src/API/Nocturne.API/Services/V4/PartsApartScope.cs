@@ -19,7 +19,7 @@ internal sealed record PartsApart(CarbIntake? Carbs, BolusCalculation? Calculati
 
     /// <summary>
     /// The carbs of a calculation alone that are stored with the dose it was sent with: a document that names as many has
-    /// brought no more of them.
+    /// brought no more of them. None when they are the calculation's own, or when insulin added to it has carbs already.
     /// </summary>
     public double? StatesCarbs { get; init; }
 

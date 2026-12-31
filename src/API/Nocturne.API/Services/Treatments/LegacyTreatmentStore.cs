@@ -897,8 +897,8 @@ internal sealed class LegacyTreatmentStore(
 
         if (stored.Record is Bolus dose && await CalculationOfDoseAsync(dose, id, together, ct) is { } given)
         {
-            var ownCarbs = await _repositories.CarbIntakes.GetByLegacyIdAsync(dose.LegacyId!, ct);
-            return (new PartsApart(null, given) { StatesCarbs = ownCarbs is null ? CarbsOfTheDose(given) : null }, null);
+            var ownCarbs = given.CorrelationId is { } added ? await _repositories.CarbIntakes.GetGroupCarbsAsync([added], ct) : [];
+            return (new PartsApart(null, given) { StatesCarbs = ownCarbs.Any() ? null : CarbsOfTheDose(given) }, null);
         }
 
         var carbs = stored.Record switch
