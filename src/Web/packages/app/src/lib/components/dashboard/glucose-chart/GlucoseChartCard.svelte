@@ -91,11 +91,14 @@
     title?: string;
     /**
      * Puts the title, the forecast controls and Reset zoom below the plot, and leaves 36px free
-     * above it for what the page joins to the chart. The Nightscout theme has no header to move.
+     * above it for what the page joins to the chart, on which the card has no rounded corners. The
+     * Nightscout theme has no header to move.
      */
     headerBelowPlot?: boolean;
     /** See {@link trackNewestReading}. */
     onNewestReading?: (position: NewestReadingPosition | null) => void;
+    /** The times of the readings to report first, for {@link trackNewestReading}. */
+    currentReadings?: readonly number[];
   }
 
   let {
@@ -117,6 +120,7 @@
     title,
     headerBelowPlot = false,
     onNewestReading,
+    currentReadings,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -180,7 +184,7 @@
   $effect(() => {
     if (!recordsPlotSize || print.active || plotWidth === 0 || plotHeight === 0 || cardWidth === 0)
       return;
-    writePlotSize({ width: plotWidth, height: plotHeight, compact });
+    writePlotSize({ width: plotWidth, height: plotHeight, compact, wide: !isMobile.current });
   });
 
   // ===== ENGINE =====
@@ -244,6 +248,7 @@
     plot: () => plotElement,
     above: () => headerElement,
     report: () => onNewestReading,
+    current: () => currentReadings,
   });
 
   function resetZoom() {
@@ -539,7 +544,12 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow size="compactPrint" class="@container">
+    <Card
+      bareWhenNarrow
+      size="compactPrint"
+      joins={headerBelow ? "previous" : undefined}
+      class="@container"
+    >
       {@render chartBody()}
     </Card>
   {/if}

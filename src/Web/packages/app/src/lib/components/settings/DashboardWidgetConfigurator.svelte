@@ -18,6 +18,7 @@
     knownTopWidgets,
     type TopWidgetId,
   } from "#lib/components/dashboard/widget-registry.js";
+  import { endsWithCurrentGlucose } from "#lib/components/dashboard/top-widget-ids.js";
   import { WIDGET_ICONS } from "#lib/types/dashboard-widgets.js";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
@@ -58,6 +59,7 @@
 
   const selectedWidgets = $derived(knownTopWidgets(value));
   const availableWidgets = $derived(offered.filter((w) => !selectedWidgets.includes(w.id)));
+  const joinsChart = $derived(endsWithCurrentGlucose(selectedWidgets));
   const canAddMore = $derived(selectedWidgets.length < maxWidgets);
 
   const drag = new DragReorder<TopWidgetId>(
@@ -141,6 +143,11 @@
             </div>
           {/if}
         </div>
+        {#if joinsChart}
+          <p class="text-xs text-muted-foreground">
+            In the last place, Current glucose joins the chart.
+          </p>
+        {/if}
       </div>
 
       <!-- Available widgets to add -->
