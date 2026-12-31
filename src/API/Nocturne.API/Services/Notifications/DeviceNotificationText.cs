@@ -59,6 +59,9 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     ? $"Confirm you ate \"{food}\" {await WordTimeAsync(DateTimeOffset.FromUnixTimeMilliseconds((long)mills), ct)}"
                     : $"Confirm you ate \"{food}\"";
 
+            case NotificationLabel.ConnectorSignInNeeded:
+                return $"{Text(metadata, NotificationParameters.ConnectorName) ?? "A connector"} needs your action to sign in";
+
             default:
                 return label switch
                 {
@@ -173,6 +176,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "A rate in the active basal program could not be read, so Nocturne uses an earlier version of it.",
             NotificationLabel.BasalProgramUnreadSubtitle =>
                 "A rate in the active basal program could not be read, so Nocturne has no basal rate for it.",
+            NotificationLabel.ConnectorSignInNeededSubtitle =>
+                "Nocturne gets no data from the connector until you act.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
             NotificationLabel.KeyRefusedSubtitle =>

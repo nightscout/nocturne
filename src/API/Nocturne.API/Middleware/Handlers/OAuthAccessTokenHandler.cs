@@ -131,6 +131,8 @@ public class OAuthAccessTokenHandler : IAuthHandler
             ClientId = claims.ClientId,
             RawToken = token,
             ExpiresAt = claims.ExpiresAt,
+            JwtId = claims.JwtId,
+            IssuedAt = claims.IssuedAt,
             LimitTo24Hours = claims.LimitTo24Hours,
         };
 

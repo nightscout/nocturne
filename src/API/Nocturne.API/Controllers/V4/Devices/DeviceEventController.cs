@@ -245,6 +245,7 @@ public class DeviceEventController(
         EventType = request.EventType,
         Notes = request.Notes,
         SyncIdentifier = request.SyncIdentifier,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     protected override DeviceEvent MapUpdateToModel(Guid id, UpsertDeviceEventRequest request, DeviceEvent existing) => new DeviceEvent
@@ -259,6 +260,7 @@ public class DeviceEventController(
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
         AdditionalProperties = existing.AdditionalProperties,
+        InlineSite = request.Site?.ForUpdate(),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>

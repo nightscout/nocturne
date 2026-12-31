@@ -146,12 +146,14 @@ public class ChildScopeGuardTests
 
         // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
         // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing
-        // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
-        // the matched meal's id (TreatmentService.HiddenMatchEcho).
+        // but the writer's own legacy ids and the tables that lost rows, and the match of a re-send without an
+        // id is written under the matched treatment's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
-        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.FindHiddenAsync",
         // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
+        // The settle of the profile activations another had ended, after it was removed, ended or moved.
+        "src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs: ProfileActivationWriter.SettleAsNoOneAsync",
 
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.

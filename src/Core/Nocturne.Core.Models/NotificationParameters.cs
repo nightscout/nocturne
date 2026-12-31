@@ -36,7 +36,8 @@ public static class NotificationParameters
     /// </summary>
     public const string RefusedKeys = "refusedKeys";
 
-    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
+    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> or a
+    /// <see cref="InAppNotificationType.ConnectorSignInNeeded"/> notice.</summary>
     public const string ConnectorName = "connectorName";
 
     /// <summary>The number of doses left out, for <see cref="NotificationLabel.DosesUnread"/>.</summary>

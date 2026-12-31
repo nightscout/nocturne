@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-worse-while-open-ends-the-answer",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "snoozed_until": "2026-01-05T13:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "snoozed_until": "2026-01-05T13:01:00Z",
+          "snooze_count": 1,
+          "watched_until": "2026-01-05T12:05:00Z"
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "snoozed_until": "2026-01-05T13:01:00Z",
+        "snooze_count": 1,
+        "watched_until": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "acknowledgement_ended": true,
+        "worse": true,
+        "renotify": {
+          "type": "renotify",
+          "worse": true
+        },
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:11:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:11:00Z",
+          "watched_until": "2026-01-05T12:15:00Z"
+        },
+        "next_change_at": "2026-01-05T12:27:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:11:00Z",
+        "watched_until": "2026-01-05T12:15:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:11:00Z",
+          "watched_until": "2026-01-05T12:20:00Z"
+        },
+        "next_change_at": "2026-01-05T12:32:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:11:00Z",
+        "watched_until": "2026-01-05T12:20:00Z"
+      }
+    }
+  ]
+}

@@ -150,6 +150,12 @@ public record MigrationJobInfo
     /// </summary>
     public bool HasUnimportedCollections { get; init; }
 
+    /// <summary>
+    /// Why a failed run ended, or <see langword="null"/> when it stored no cause. A run can fail before it reaches
+    /// any collection, so no <see cref="Migration.CollectionProgress.FailureCause"/> need say it.
+    /// </summary>
+    public MigrationFailureCause? FailureCause { get; init; }
+
     /// <summary>How many documents the run could not import, over all its collections.</summary>
     public long DocumentsFailed { get; init; }
 }
@@ -185,6 +191,9 @@ public record MigrationJobStatus
 
     /// <inheritdoc cref="MigrationJobInfo.HasUnimportedCollections"/>
     public bool HasUnimportedCollections { get; init; }
+
+    /// <inheritdoc cref="MigrationJobInfo.FailureCause"/>
+    public MigrationFailureCause? FailureCause { get; init; }
 
     /// <summary>
     /// Whether the newest part of the range has been read from every collection, so the app has

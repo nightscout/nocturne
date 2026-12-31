@@ -5,6 +5,7 @@
  *
  * - a link to `https://{placeholder}/...` goes to that path on the reader's site, with the UTM
  *   parameters that name this page;
+ * - after `https://` the placeholder shows the reader's domain with its port;
  * - any other placeholder shows the reader's domain, or the placeholder until they give one, and the
  *   placeholder with each dot as `[.]` (a proxy's regular expression) the same.
  *
@@ -63,6 +64,8 @@ export function rehypeReaderSite(options: RehypeReaderSiteOptions) {
     value
       .split(patternPlaceholder)
       .join(wrap(`${SITE}.shownPattern`))
+      .split(siteUrl)
+      .join(`https://${wrap(`${SITE}.shownAddress`)}`)
       .split(placeholder)
       .join(wrap(`${SITE}.shown`));
 
@@ -112,12 +115,13 @@ export function rehypeReaderSite(options: RehypeReaderSiteOptions) {
         const value = child.value ?? "";
         if (child.type === "text" && value.includes(placeholder)) {
           // Text is escaped on output, so the expression goes in a raw node beside it.
-          const replaced = value
-            .split(placeholder)
-            .flatMap((part, index) => [
-              ...(index > 0 ? [{ type: "raw", value: inMarkup(`${SITE}.shown`) }] : []),
+          const replaced = value.split(placeholder).flatMap((part, index, parts) => {
+            const name = parts[index - 1]?.endsWith("https://") ? "shownAddress" : "shown";
+            return [
+              ...(index > 0 ? [{ type: "raw", value: inMarkup(`${SITE}.${name}`) }] : []),
               ...(part ? [{ type: "text", value: part }] : []),
-            ]);
+            ];
+          });
           children.splice(i, 1, ...replaced);
           i += replaced.length - 1;
           used = true;

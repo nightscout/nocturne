@@ -62,6 +62,6 @@ public class EversenseConnectorConfiguration : BaseConnectorConfiguration
     /// <summary>
     /// Username (email) of the patient to follow; see <see cref="LinkedPerson"/> for when it may be left out.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.PatientUsername)]
+    [ConnectorProperty(ConnectorPropertyKey.PatientUsername, ListsPeople = true)]
     public string? PatientUsername { get; init; }
 }

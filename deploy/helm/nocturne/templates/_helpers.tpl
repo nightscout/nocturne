@@ -29,6 +29,18 @@
 {{- printf "%s-bootstrap" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/*
+The Job of the bundled database is no hook (see bootstrap-job.yaml), and Kubernetes refuses a change
+to a Job that exists: an upgrade makes a new one, and Helm deletes the one before it.
+*/}}
+{{- define "nocturne.bootstrap.jobName" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s-bootstrap-%d" (include "nocturne.fullname" . | trunc 45 | trimSuffix "-") (int .Release.Revision) -}}
+{{- else -}}
+{{- include "nocturne.bootstrap.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "nocturne.demo.fullname" -}}
 {{- printf "%s-demo" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
@@ -146,6 +158,32 @@ back to `<registry>/<repository>:<tag>`.
 {{- printf "http://%s.%s.svc.cluster.local:%d" (include "nocturne.web.fullname" .) .Release.Namespace (int .Values.web.service.port) -}}
 {{- end -}}
 
+{{/*
+The hosts of the Ingress, one per line: the ones the values name, or else the three that Nocturne
+answers on. A wildcard matches one label, so share links need one of their own.
+*/}}
+{{- define "nocturne.ingress.hosts" -}}
+{{- $base := .Values.baseDomain -}}
+{{- $named := .Values.ingress.hosts | default (list .Values.ingress.host) | compact -}}
+{{- join "\n" ($named | default (list $base (printf "*.%s" $base) (printf "*.share.%s" $base))) -}}
+{{- end -}}
+
+{{/*
+The paths that the API serves itself, one per line. The web app serves the rest, and forwards the
+other /api paths. The gateway of the Compose bundle has the same list, and routes for requests without
+a cookie, which an Ingress cannot match (HelmIngressPathsTests).
+*/}}
+{{- define "nocturne.ingress.apiPaths" -}}
+/api/auth/oidc
+/api/auth/platform-access
+/api/oauth
+/.well-known
+/hubs
+/openapi
+/pebble
+/scalar
+{{- end -}}
+
 {{/* ============================================================
      Database helpers
      ============================================================ */}}
@@ -156,7 +194,7 @@ back to `<registry>/<repository>:<tag>`.
 
 {{- define "nocturne.db.host" -}}
 {{- if .Values.postgresql.enabled -}}
-{{- printf "%s-postgresql" .Release.Name -}}
+{{- include "nocturne.postgres.fullname" . -}}
 {{- else -}}
 {{- .Values.externalDatabase.host -}}
 {{- end -}}
@@ -225,17 +263,17 @@ Usage: {{ include "nocturne.db.connectionString" (dict "ctx" . "role" "app") }}
 
 {{/* Name of the chart-managed bundled-DB Secret (or user-provided existingSecret) */}}
 {{- define "nocturne.bundledDb.secretName" -}}
-{{- if and .Values.postgresql.enabled .Values.postgresql.auth.existingSecret -}}
+{{- if .Values.postgresql.auth.existingSecret -}}
 {{- .Values.postgresql.auth.existingSecret -}}
 {{- else -}}
-{{- printf "%s-db" (include "nocturne.fullname" .) -}}
+{{- include "nocturne.postgres.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
 Returns the Secret name holding a given role's password.
 Usage: {{ include "nocturne.db.passwordSecret" (dict "ctx" . "role" "app") }}
-Roles: app | migrator | web | postgres (postgres only valid in bundled mode)
+Roles: app | migrator | web
 */}}
 {{- define "nocturne.db.passwordSecret" -}}
 {{- $ctx := .ctx -}}
@@ -247,19 +285,6 @@ Roles: app | migrator | web | postgres (postgres only valid in bundled mode)
 {{- else if eq $role "migrator" -}}{{ $ctx.Values.externalDatabase.migratorSecret.existingSecret }}
 {{- else if eq $role "web" -}}{{ $ctx.Values.externalDatabase.webSecret.existingSecret }}
 {{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Bitnami's own auth Secret name and key for the postgres superuser password.
-Defaults to <release>-postgresql / postgres-password unless the user provided
-postgresql.auth.existingSecret + custom secretKeys.
-*/}}
-{{- define "nocturne.bundledPostgresSuperSecret" -}}
-{{- if .Values.postgresql.auth.existingSecret -}}
-{{- .Values.postgresql.auth.existingSecret -}}
-{{- else -}}
-{{- printf "%s-postgresql" .Release.Name -}}
 {{- end -}}
 {{- end -}}
 

@@ -11,6 +11,10 @@
   }
 
   let { prefix = "", suffix = "", fallback = SITE_PLACEHOLDER }: Props = $props();
+
+  // An address has the port of the site. A name for DNS or an installer has none.
+  // @wc-ignore
+  const domain = $derived(prefix.startsWith("https://") ? docsSite.address : docsSite.host);
 </script>
 
 <code
@@ -18,5 +22,5 @@
     ? 'text-foreground font-medium'
     : ''}"
 >
-  {prefix}{docsSite.host ?? fallback}{suffix}
+  {prefix}{domain ?? fallback}{suffix}
 </code>

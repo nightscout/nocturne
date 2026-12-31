@@ -20,7 +20,7 @@ internal sealed record DocumentSends(
     Func<object, Task> Create, Func<object, Task> Update, Func<string, object?, Task> Delete);
 
 /// <summary>
-/// Sends entries, device statuses, activities, profiles and foods so that the last message says what reads serve,
+/// Sends the documents of the legacy collections and the health series so that the last message says what reads serve,
 /// whatever other write changed them meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
 /// <remarks>
@@ -36,7 +36,8 @@ internal sealed record DocumentSends(
 /// </para>
 /// </remarks>
 internal sealed class ServedDocuments(
-    OverlappingWrites writes, IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<ServedDocuments> logger)
+    OverlappingWrites writes, IServiceScopeFactory scopes, ITenantAccessor tenant, ICategoryReadContext writer,
+    ILogger<ServedDocuments> logger)
 {
     private const string Actor = "overlapping-write:read";
 
@@ -62,6 +63,14 @@ internal sealed class ServedDocuments(
             (true, await services.GetRequiredService<IProfileProjectionService>().GetProfileByIdAsync(id, CancellationToken.None)),
         [typeof(Food)] = async (services, id) =>
             (true, await services.GetRequiredService<IFoodRepository>().GetFoodByIdAsync(id, CancellationToken.None)),
+        [typeof(HeartRate)] = async (services, id) =>
+            (true, await services.GetRequiredService<IHeartRateService>().GetHeartRateByIdAsync(id, CancellationToken.None)),
+        [typeof(StepCount)] = async (services, id) =>
+            (true, await services.GetRequiredService<IStepCountService>().GetStepCountByIdAsync(id, CancellationToken.None)),
+        [typeof(BodyWeight)] = async (services, id) =>
+            (true, await services.GetRequiredService<IBodyWeightService>().GetBodyWeightByIdAsync(id, CancellationToken.None)),
+        [typeof(FluidIntake)] = async (services, id) =>
+            (true, await services.GetRequiredService<IFluidIntakeService>().GetFluidIntakeByIdAsync(id, CancellationToken.None)),
     };
 
     /// <summary>Whether documents of <paramref name="document"/> are corrected.</summary>
@@ -81,6 +90,41 @@ internal sealed class ServedDocuments(
 
     /// <summary>Tells overlapping writes that this one changed the documents <paramref name="ids"/> name.</summary>
     public void Note(IEnumerable<string> ids) => writes.Note([.. ids.Select(KeyOf).Distinct()]);
+
+    /// <summary><see cref="Note"/> for a delete that goes upstream too (<see cref="OverlappingWrites.NoteUpstreamDelete"/>).</summary>
+    public void NoteUpstreamDelete(IReadOnlyCollection<string> ids)
+    {
+        // First, so that a send that finds the other finds it too.
+        writes.NoteUpstreamDelete([.. ids.Select(KeyOf).Distinct()]);
+        Note(ids);
+    }
+
+    /// <inheritdoc cref="OverlappingWrites.IsDeletedUpstream"/>
+    public bool IsDeletedUpstream(string id, long? since) => writes.IsDeletedUpstream(KeyOf(id), since);
+
+    /// <summary>
+    /// <paramref name="answered"/> for the events of their write, with those <paramref name="leftOut"/> picks as they are
+    /// stored. A writer whose history clamp hides a record is answered only what they sent of it: told of that, clients and
+    /// upstream would lose what the record kept. No clamped credential receives the events.
+    /// </summary>
+    /// <param name="answered">What the write answered.</param>
+    /// <param name="leftOut">Whether a document may keep something the writer left out.</param>
+    public async Task<IReadOnlyList<T>> AsStoredAsync<T>(IReadOnlyList<T> answered, Func<T, bool> leftOut) where T : class
+    {
+        if (!writer.IsHistoryClamped || !answered.Any(leftOut))
+            return answered;
+
+        try
+        {
+            var stored = await ReadAsync(typeof(T), answered.Where(leftOut).Select(IdOf).OfType<string>().Distinct(StringComparer.Ordinal));
+            return [.. answered.Select(item => IdOf(item) is { } id && stored.GetValueOrDefault(id) is T now ? now : item)];
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "{Count} documents a clamped writer changed could not be read before they are sent", answered.Count);
+            return answered;
+        }
+    }
 
     /// <summary>
     /// Runs <paramref name="send"/>, the live events of a committed write, then sends each document another write
@@ -146,7 +190,7 @@ internal sealed class ServedDocuments(
     /// <param name="document">The type of the documents.</param>
     /// <param name="ids">The ids the write sent.</param>
     /// <param name="correct">Sends one document.</param>
-    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it.</param>
+    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it; 0 finds every note that is still kept.</param>
     public Task CorrectAsync(
         Type document, IReadOnlyCollection<string> ids, Func<string, object?, Task> correct, long? began = null)
     {

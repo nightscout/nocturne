@@ -63,6 +63,9 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// </summary>
     private bool _attemptSpentByRetryHandler;
 
+    /// <summary>Whether the current login attempt was answered with a 429 last.</summary>
+    private bool _attemptLimited;
+
     /// <summary>
     ///     Default token lifetime buffer in minutes.
     ///     Tokens will be refreshed this many minutes before actual expiry to prevent edge cases.
@@ -135,6 +138,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _attemptLimited = false;
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
             var signIn = new ConnectorSignIn(config, PersonOf(config));
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -210,17 +214,17 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// </summary>
     /// <remarks>
     ///     Unlike the cached sign-in failure, a login that ran out of attempts or threw is reported
-    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>: that run did fail, and
+    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>, or as
+    ///     <see cref="ConnectorSyncReason.RateLimited"/> when a 429 ended it: that run did fail, and
     ///     only a refusal may send the tenant to their credentials. Read it only right after the null
     ///     token it explains.
     /// </remarks>
-    public ConnectorSyncReason SignInFailureReason => _signInFailure ?? ConnectorSyncReason.SignInUnavailable;
+    public ConnectorSyncReason SignInFailureReason =>
+        _signInFailure ?? (_attemptLimited ? ConnectorSyncReason.RateLimited : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
-    ///     Attempts a live authentication with the supplied configuration, bypassing the
-    ///     per-tenant token cache entirely: no cached session is read, nothing is stored, and no
-    ///     tenant context is required. Used for credential verification, where a cache hit would
-    ///     skip the provider and a cache write would overwrite the tenant's live session.
+    ///     Attempts a live authentication with the supplied configuration; see
+    ///     <see cref="SignInUncachedAsync"/>.
     /// </summary>
     /// <param name="config">The configuration carrying the credentials to verify.</param>
     /// <param name="cancellationToken">Cancels the sign-in.</param>
@@ -231,25 +235,39 @@ public abstract class AuthTokenProviderBase<TConfig>(
     public async Task<ConnectorCredentialVerificationResult> VerifyCredentialsAsync(
         TConfig config, CancellationToken cancellationToken = default)
     {
+        var (token, refusal) = await SignInUncachedAsync(config, cancellationToken);
+        return token is null
+            ? ConnectorCredentialVerificationResult.Failed(refusal)
+            : ConnectorCredentialVerificationResult.Verified();
+    }
+
+    /// <summary>
+    ///     Signs in with the supplied configuration, bypassing the per-tenant token cache entirely: no
+    ///     cached session is read, nothing is stored, and no tenant context is required. For credentials a
+    ///     person submitted, where a cache hit would skip the provider and a cache write would overwrite
+    ///     the tenant's live session.
+    /// </summary>
+    /// <returns>The token, or null and why there is none. The reason has no meaning beside a token.</returns>
+    public async Task<(string? Token, ConnectorSyncReason Refusal)> SignInUncachedAsync(
+        TConfig config, CancellationToken cancellationToken = default)
+    {
         _signInFailure = null;
+        _attemptLimited = false;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
-            if (!string.IsNullOrEmpty(result.Token))
-                return ConnectorCredentialVerificationResult.Verified();
-
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            return (string.IsNullOrEmpty(result.Token) ? null : result.Token, SignInFailureReason);
         }
         catch (OutboundRefusedException ex) when (ex.IsFinal)
         {
-            _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
+            _logger.LogWarning("Sign-in with submitted credentials for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
             EndLoginOnRefusal(ex);
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            return (null, SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            _logger.LogWarning(ex, "Sign-in with submitted credentials failed for {ProviderName}", GetType().Name);
+            return (null, SignInFailureReason);
         }
     }
 
@@ -364,6 +382,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             async (attempt, _) =>
             {
                 _attemptRefusal = null;
+                _attemptLimited = false;
                 _attemptSpentByRetryHandler = false;
                 try
                 {
@@ -397,6 +416,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     // all — a transport failure, which another attempt can change.
                     var shouldRetry = ex.StatusCode is not { } status
                                       || HttpResponseExtensions.IsRetryableStatusCode(status);
+                    _attemptLimited = ex.StatusCode is HttpStatusCode.TooManyRequests;
 
                     _logger.Log(
                         shouldRetry ? LogLevel.Warning : LogLevel.Error,
@@ -485,6 +505,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         CancellationToken cancellationToken)
     {
         RecordLoginAnswer(response.StatusCode);
+        _attemptLimited = response.StatusCode is HttpStatusCode.TooManyRequests;
         var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
 
         if (response.IsRetryableError())

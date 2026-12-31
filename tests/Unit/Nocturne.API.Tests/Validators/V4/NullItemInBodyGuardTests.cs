@@ -5,6 +5,7 @@ using FluentValidation;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Validators.V4.V4ActionBodies;
 
@@ -28,6 +29,8 @@ public class NullItemInBodyGuardTests
 
     private const string YearOverview = "YearOverviewColorPreferences.Validate refuses it";
 
+    private const string CopiesAreAnswered = "only an answer names copies: nothing reads them from a body";
+
     private static readonly Dictionary<string, string> RefusedElsewhere = new(StringComparer.Ordinal)
     {
         [Key<Food>(nameof(Food.Foods))] = "the V4 actions refuse it; the v1 food update binds the same type and stores it",
@@ -42,6 +45,8 @@ public class NullItemInBodyGuardTests
         [Key<YearOverviewColorPreferences>(nameof(YearOverviewColorPreferences.TddBoundaries))] = YearOverview,
         [Key<YearOverviewColorPreferences>(nameof(YearOverviewColorPreferences.CarbsBoundaries))] = YearOverview,
         [Key<ServicesSettings>(nameof(ServicesSettings.AvailableServices))] = "never stored from a body: each read serves the catalog",
+        [Key<Bolus>(nameof(Bolus.HiddenCopies))] = CopiesAreAnswered,
+        [Key<CarbIntake>(nameof(CarbIntake.HiddenCopies))] = CopiesAreAnswered,
     };
 
     [Fact]

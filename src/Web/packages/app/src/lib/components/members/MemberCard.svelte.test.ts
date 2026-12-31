@@ -9,6 +9,7 @@ import {
   type TenantMemberDto,
   type TenantRoleDto,
 } from "@nocturne/api-client";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { formatMediumDate, formatShortDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 import MemberCard, { type MemberChanges } from "./MemberCard.svelte";
@@ -54,11 +55,12 @@ const ownerMember: TenantMemberDto = {
 
 async function openEditor(
   onSave: (changes: MemberChanges) => void = () => {},
-  member: TenantMemberDto = ownerMember
+  member: TenantMemberDto = ownerMember,
+  roles: TenantRoleDto[] = administratorRoles
 ) {
   const props = {
     member,
-    roles: administratorRoles,
+    roles,
     canEditRoles: true,
     canManage: true,
     isExpanded: false,
@@ -70,6 +72,7 @@ async function openEditor(
   const screen = await render(MemberCard, props);
   await page.getByRole("button", { name: "Edit" }).click();
   await screen.rerender({ ...props, isExpanded: true });
+  return screen;
 }
 
 describe("MemberCard", () => {
@@ -89,6 +92,17 @@ describe("MemberCard", () => {
     await expect.element(page.getByRole("checkbox", { name: "Denied" })).not.toBeInTheDocument();
   });
 
+  it("says what a Follower can see and do, beside its box", async () => {
+    await openEditor(undefined, ownerMember, [...administratorRoles, followerRole]);
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }))
+      .toHaveAccessibleDescription(followerWords);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Caretaker" }))
+      .not.toHaveAccessibleDescription();
+  });
+
   it("counts the permissions of a held role the editor cannot grant", async () => {
     await openEditor();
 
@@ -102,7 +116,9 @@ describe("MemberCard", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ roleIds: [ownerRoleId] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [ownerRoleId], seenRoleIds: [ownerRoleId, caretakerRoleId] }],
+    ]);
   });
 
   it("saves only the direct permissions when a permission changed", async () => {
@@ -118,7 +134,22 @@ describe("MemberCard", () => {
     await page.getByRole("option", { name: "Read & write", exact: true }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ permissions: ["glucose.read", "glucose.readwrite"] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ permissions: ["glucose.read", "glucose.readwrite"], seenPermissions: ["glucose.read"] }],
+    ]);
+  });
+
+  it("saves the change from what the editor opened with when the member is read again meanwhile", async () => {
+    const onSave = vi.fn();
+    const screen = await openEditor(onSave, { ...ownerMember, directPermissions: ["food.read"] });
+    await screen.rerender({ member: { ...ownerMember, roles: [], directPermissions: [] } });
+
+    await page.getByRole("checkbox", { name: "Caretaker" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [ownerRoleId], seenRoleIds: [ownerRoleId, caretakerRoleId] }],
+    ]);
   });
 });
 
@@ -754,7 +785,9 @@ describe("MemberCard reasons", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ roleIds: [viewerRoleId, caretakerRoleId] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [viewerRoleId, caretakerRoleId], seenRoleIds: [viewerRoleId] }],
+    ]);
   });
 
   it("shows the end of a reason that has one", async () => {

@@ -255,7 +255,8 @@ If you change the address, the switch turns off.
 
 #### Webhook signature
 
-If the channel has a signing secret, each message has these headers:
+You can set a signing secret for a **Webhook** channel of a rule and for a webhook that
+is a fallback channel. Then each message to that webhook has these headers:
 
 | Header | Value |
 |--------|-------|

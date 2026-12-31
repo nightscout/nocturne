@@ -22,6 +22,9 @@ public static class CredentialHash
     /// <summary>Digest of a guest code. Codes are displayed uppercase but typed either way.</summary>
     public static string GuestCode(string code) => Sha256Hex(code.ToUpperInvariant());
 
+    /// <summary>Digest of an Apple push token, whose hex an app can write in either case.</summary>
+    public static string PushToken(string token) => Sha256Hex(token.ToLowerInvariant());
+
     /// <summary>
     /// Lowercase hex SHA-256 of the UTF-8 bytes of <paramref name="value"/>. Private: the case
     /// normalization each credential needs is part of its digest, so callers go through the named

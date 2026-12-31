@@ -47,8 +47,8 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
         _defaultRole = await conn.ScalarAsync<string>("SELECT name FROM roles ORDER BY name LIMIT 1;");
         _providerId = Guid.CreateVersion7();
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Admission IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '{}'::jsonb, @roles::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Admission IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, @roles::jsonb, now(), now());
             """,
             ("provider", _providerId), ("issuer", _issuer), ("client", $"client-{_providerId:N}"),
             ("roles", $"[\"{_defaultRole}\"]"));

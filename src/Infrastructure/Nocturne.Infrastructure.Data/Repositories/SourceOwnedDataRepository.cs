@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -34,9 +35,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 ///   a row holding the record's sync key or primary key, so it blocks re-import the same way; once
 ///   released, a record keyed by its primary key revives its row in place.</item>
 /// </list>
-/// A device status's extras row has no source, so it follows its status
-/// (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device status tables, uncounted and
-/// unannounced, since no alert or cache reads its writes; a release revives no row.
+/// A device status's extras row follows its status (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device
+/// status tables, uncounted and unannounced, since no alert or cache reads its writes; a release revives no row. A
+/// status that is its extras row alone (<see cref="V4RecordTables.StatusesWithoutSnapshot"/>) is counted, deleted and
+/// released by the row's own source or writer, unannounced too.
 /// An override span a device status opened has the status's device as its source, so it follows its status too
 /// (<see cref="StatusOverrideSpans"/>), counted with the state spans, unless a status that stays still
 /// carries it (<see cref="IStatusOverrideKeeper"/>). The spans are settled before any table is purged, so a purge
@@ -108,6 +110,26 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var labels = await db.SensorGlucose
+            .Where(e => e.Timestamp >= windowStart && e.Device != null && devices.Contains(e.Device))
+            .Join(
+                db.OAuthGrants.Where(g => g.GrantType == OAuthGrantTypes.Direct && g.Label != null),
+                e => e.WriterGrantId, g => g.Id, (e, g) => new { e.Device, g.Label, e.Timestamp })
+            .GroupBy(e => new { e.Device, e.Label })
+            .Select(g => new { g.Key.Device, g.Key.Label, Latest = g.Max(e => e.Timestamp) })
+            .ToListAsync(ct);
+
+        return labels
+            .GroupBy(l => l.Device!)
+            .Select(g => new DeviceTokenLabel(g.Key, g.MaxBy(l => l.Latest)!.Label!))
+            .ToList();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<ApsDeviceLastSeen>> ApsSnapshotDevicesAsync(
         DateTime windowStart, CancellationToken ct)
     {
@@ -134,7 +156,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<SourceBucket>();
-        foreach (var table in V4RecordTables.All)
+        foreach (var table in V4RecordTables.Attributed)
             buckets.AddRange(await table.BucketsAsync(db, windowStart, last24Hours, ct));
         return buckets;
     }
@@ -146,7 +168,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<WriterBucket>();
-        foreach (var table in V4RecordTables.All)
+        foreach (var table in V4RecordTables.Attributed)
             buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
         return buckets;
     }
@@ -174,7 +196,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     {
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
-        foreach (var table in V4RecordTables.All)
+        foreach (var table in V4RecordTables.Attributed)
         {
             if (await table.HoldsDataSourceAsync(db, dataSource, ct))
                 return true;
@@ -188,7 +210,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     {
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
-        foreach (var table in V4RecordTables.All)
+        foreach (var table in V4RecordTables.Attributed)
         {
             if (await table.HoldsOwnedRowAsync(db, source, ct))
                 return true;
@@ -214,8 +236,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
         // Only now: the keeper reads on contexts of its own.
         await db.HoldConnectionOpenAsync(ct);
-        var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
-        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.Attributed, selector, ct);
+        foreach (var table in V4RecordTables.Attributed.Where(V4RecordTables.IsTallied))
         {
             if (table.RecordKeys is null)
                 Add(table.DataType, await table.CountAsync(db, source, ct));
@@ -239,7 +261,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             stats[more.DataType] = stats.TryGetValue(more.DataType, out var held) ? held.Plus(more) : more;
 
         var selector = RecordSelector.ForSource(source);
-        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        foreach (var table in V4RecordTables.Attributed.Where(V4RecordTables.IsTallied))
         {
             if (ExtentTables.Contains(table.Entity) && table.Timed is { } timed)
             {
@@ -259,13 +281,13 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             Add(new SourceTypeStats(table.DataType, total, (int)recent, latest));
         }
 
-        foreach (var (type, total) in await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct))
+        foreach (var (type, total) in await V4RecordTables.CountRecordsAsync(db, V4RecordTables.Attributed, selector, ct))
         {
             if (total == 0)
                 continue;
 
             var recent = await V4RecordTables.CountRecordsAsync(
-                db, V4RecordTables.All.Where(t => t.DataType == type), selector, ct, last24Hours);
+                db, V4RecordTables.Attributed.Where(t => t.DataType == type), selector, ct, last24Hours);
             stats[type] = stats[type] with { Count = total, CountLast24Hours = (int)recent[type] };
         }
 
@@ -319,7 +341,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             .FirstOrDefault() != null;
         var candidate = holdsFood.Parameters[0];
         var name = Expression.Property(candidate, nameof(AskedSource.Name));
-        var holdsAny = V4RecordTables.All.Where(V4RecordTables.IsTallied)
+        var holdsAny = V4RecordTables.Attributed.Where(V4RecordTables.IsTallied)
             .SelectMany(table => table.HoldsOwnedRow(db, name))
             .Append(holdsFood.Body)
             .Aggregate(Expression.OrElse);
@@ -362,6 +384,52 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        long edited = 0, deleted = 0;
+        foreach (var table in TablesOf(selector))
+        {
+            edited += await table.CountEditedAsync(db, selector, ct);
+            deleted += await table.CountDeletedByPersonAsync(db, selector, ct);
+        }
+
+        return new PersonChanges(edited, deleted);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<object>> WrittenBackAsync(
+        RecordSelector selector, DateTime since, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var written = new List<object>();
+        foreach (var table in TablesOf(selector))
+            written.AddRange(await table.WrittenBackAsync(db, selector, since, ct));
+        return written;
+    }
+
+    private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>
+        V4RecordTables.All.Where(table => V4RecordTables.IsTallied(table)
+            && (selector is not RecordSelector.BySource { Part: { } part } || part.Kinds.ContainsKey(table.Model)));
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await V4RecordTables.All.Single(t => t.Model == model).HoldsAsync(db, selector, ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(
+        string source, Type model, string idPrefix, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return (await V4RecordTables.All.Single(t => t.Model == model).DaysOfIdsAsync(db, source, idPrefix, ct)).ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(
         RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
     {
@@ -392,6 +460,9 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, reopened, ct);
             }
 
+            // First, since a deleted snapshot leaves the extras of its status looking like one that never had any.
+            var alone = await V4RecordTables.StatusesWithoutSnapshot.SoftDeleteAsync(db, selector, _audit, reopened, ct);
+
             var held = await db.OverridesHeldByOthersAsync(selector, ct);
             foreach (var table in PurgedTables)
             {
@@ -414,6 +485,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
             await db.AuditedSoftDeleteAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct: ct);
 
+            if (alone > 0)
+                deleted[SourceDataTypes.DeviceStatus] = deleted.GetValueOrDefault(SourceDataTypes.DeviceStatus) + alone;
             if (overrides > 0)
                 deleted[SourceDataTypes.StateSpans] = deleted.GetValueOrDefault(SourceDataTypes.StateSpans) + overrides;
         }
@@ -462,10 +535,11 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             }
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
+            await V4RecordTables.StatusesWithoutSnapshot.AllowReimportAsync(db, selector, _audit, ct);
 
             // The food catalog is no V4 record table, and a purge leaves its foods, but a connector's write
             // leaves out the ones a person deleted.
-            if (selector is RecordSelector.BySource { Source: var source })
+            if (selector is RecordSelector.BySource { Source: var source, Part: null })
             {
                 if (await db.AuditedAllowReimportAsync(db.Foods.Where(f => f.ExternalSource == source), _audit, selector.Scope, ct) > 0)
                     written.Add(typeof(Food));

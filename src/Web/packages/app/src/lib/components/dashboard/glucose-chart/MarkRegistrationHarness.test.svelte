@@ -10,6 +10,7 @@
   } from "#lib/api/index.js";
   import MarkCounter from "./MarkCounter.test.svelte";
   import {
+    BgCheckMarkers,
     BolusMarker,
     CarbMarker,
     DeviceEventMarker,
@@ -27,6 +28,7 @@
     DisplaySpan,
     DisplayTempBasalSpan,
     DisplayTemporaryTargetSpan,
+    MarkerClick,
   } from "@nocturne/charts";
 
   interface Props {
@@ -37,7 +39,7 @@
     offDomain?: number;
     width?: number;
     height?: number;
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let {
@@ -153,6 +155,10 @@
     get displayTemporaryTargetSpans() {
       return temporaryTargetSpans;
     },
+    get bgCheckMarkers() {
+      return indices.map((i) => ({ time: at(i), glucose: 120, recordId: `check-${i}` }));
+    },
+    thresholds: null,
     maxBasalRate,
   });
 
@@ -201,6 +207,7 @@
       <BasalTrack />
       <SwimLaneTrack />
       <TemporaryTargetTrack />
+      <BgCheckMarkers {onMarkerClick} />
       {#each indices as i (i)}
         <BolusMarker
           time={new Date(i * 60_000)}
@@ -208,7 +215,7 @@
           yPos={100}
           insulin={1.5}
           isOverride={i % 3 === 0}
-          treatmentId="bolus-{i}"
+          recordId="bolus-{i}"
           {onMarkerClick}
         />
         <CarbMarker
@@ -217,15 +224,16 @@
           yPos={150}
           carbs={30}
           label={i % 2 === 0 ? "Lunch" : null}
-          treatmentId="carb-{i}"
+          recordId="carb-{i}"
           {onMarkerClick}
         />
         <DeviceEventMarker
+          time={new Date(i * 60_000)}
           xPos={i * 10}
           yPos={200}
           eventType={DeviceEventType.SiteChange}
           color="var(--color-muted-foreground)"
-          treatmentId="event-{i}"
+          recordId="event-{i}"
           {onMarkerClick}
         />
         <SystemEventMarker

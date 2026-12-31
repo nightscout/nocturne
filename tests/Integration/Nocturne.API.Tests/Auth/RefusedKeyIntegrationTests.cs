@@ -233,6 +233,22 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             .Match<RefusedKeySource>(s => s.Kind == RefusedKeyKind.RevokedKey && s.Label == "Their phone");
     }
 
+    [Fact]
+    public async Task A_key_of_a_paused_member_stays_refused_and_counts_as_revoked()
+    {
+        var (paused, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(_conn, _tenant, "Paused");
+        await _conn.PinTenantAsync(_tenant);
+        await _conn.ExecuteAsync(
+            "UPDATE tenant_members SET paused_at = now() WHERE tenant_id = @tenant AND subject_id = @subject;",
+            ("tenant", _tenant), ("subject", paused));
+        await SeedKeyAsync("noc_paused-member", KeyState.Live, "Their phone", subject: paused);
+
+        await RefuseAsync(3, "bearer", "noc_paused-member");
+
+        (await NoticeAsync(3)).Lines.Should().ContainSingle().Which.Source.Should()
+            .Match<RefusedKeySource>(s => s.Kind == RefusedKeyKind.RevokedKey && s.Label == "Their phone");
+    }
+
     private string Jwt(Guid grant)
     {
         using var scope = Fixture.Services.CreateScope();

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Auth;
@@ -41,9 +42,9 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         _otherProviderId = Guid.CreateVersion7();
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Leftover IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now()),
-                   (@other, 'Other IdP', @otherIssuer, @otherClient, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Leftover IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now()),
+                   (@other, 'Other IdP', @otherIssuer, @otherClient, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("provider", _providerId), ("issuer", _issuer), ("client", $"client-{_providerId:N}"),
             ("other", _otherProviderId), ("otherIssuer", _issuer + "/other"), ("otherClient", $"client-{_otherProviderId:N}"));
@@ -133,7 +134,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, Fixture.OwnerSubjectId, "held-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("held-sub")).Should().Be(holder);
         (await CountAsync("SELECT count(*) FROM subjects WHERE id = @subject", holder)).Should().Be(1);
     }
@@ -146,7 +147,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, Fixture.OwnerSubjectId, "clamped-sub", clamped: true);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("clamped-sub")).Should().Be(leftover);
     }
 
@@ -158,7 +159,7 @@ public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
         var result = await LinkAsync(Fixture.OwnerSubjectId, stateSubjectId: Guid.CreateVersion7(), "someone-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
         (await LinkedSubjectAsync("someone-sub")).Should().Be(leftover);
     }
 

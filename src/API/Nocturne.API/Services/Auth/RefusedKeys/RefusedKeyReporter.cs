@@ -169,7 +169,7 @@ public sealed class RefusedKeyReporter(
     }
 
     /// <remarks>
-    /// A grant that is neither revoked nor expired was refused because its holder is inactive or no
+    /// A grant that is neither revoked nor expired was refused because its holder is inactive, paused or no
     /// longer a member, which an owner knows as a revoked key.
     /// </remarks>
     private static RefusedKeyKind KindOf(OAuthGrantRecord grant, DateTime at)

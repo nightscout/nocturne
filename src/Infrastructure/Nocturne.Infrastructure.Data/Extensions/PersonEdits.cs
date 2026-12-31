@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -21,10 +22,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
-/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
-/// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
-/// marked field it changes is no longer the person's. A marked field that a later edit leaves out keeps its value,
-/// since no sync would fill it again.
+/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves the
+/// marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a marked field
+/// it changes is no longer the person's. Of a night sent as a Nightscout activity, whoever sends it, only what an
+/// activity can say is written (<see cref="TakeWhatAnActivityCannotSay"/>). A marked field that a later edit leaves out
+/// keeps its value, since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
 /// offset, which a client can fill in by itself) is never marked, so it follows the source. Values that only mean
@@ -209,11 +211,87 @@ public static class PersonEdits
         },
     ];
 
+    private static readonly Field<MeterGlucoseEntity>[] MeterGlucoseFields =
+    [
+        Time<MeterGlucoseEntity>(),
+        Of<MeterGlucoseEntity, double>(nameof(MeterGlucose.Mgdl), e => e.Mgdl, (e, v) => e.Mgdl = v),
+    ];
+
+    /// <remarks>The slope, the intercept and the scale are one formula, so an edit of one keeps the three.</remarks>
+    private static readonly Field<CalibrationEntity>[] CalibrationFields =
+    [
+        Time<CalibrationEntity>(),
+        Of<CalibrationEntity, (double? Slope, double? Intercept, double? Scale)>(
+            nameof(Calibration.Slope),
+            e => (e.Slope, e.Intercept, e.Scale),
+            (e, v) => (e.Slope, e.Intercept, e.Scale) = v,
+            (before, after) => UnlessLeftOut(before.Slope, after.Slope) || UnlessLeftOut(before.Intercept, after.Intercept)
+                || UnlessLeftOut(before.Scale, after.Scale),
+            fill: (before, after) => (after.Slope ?? before.Slope, after.Intercept ?? before.Intercept, after.Scale ?? before.Scale)) with
+        {
+            Properties = [nameof(CalibrationEntity.Slope), nameof(CalibrationEntity.Intercept), nameof(CalibrationEntity.Scale)],
+        },
+    ];
+
+    /// <remarks>The recommended dose and its two parts are one field, since the parts add up to it. An edit
+    /// that leaves out the whole changed a part, so the whole is made again: the stored one is a dose of the old parts.</remarks>
+    private static readonly Field<BolusCalculationEntity>[] BolusCalculationFields =
+    [
+        Time<BolusCalculationEntity>(),
+        Of<BolusCalculationEntity, (double? Glucose, string? Source)>(
+            nameof(BolusCalculation.BloodGlucoseInput),
+            e => (e.BloodGlucoseInput, e.BloodGlucoseInputSource),
+            (e, v) => (e.BloodGlucoseInput, e.BloodGlucoseInputSource) = v,
+            (before, after) => UnlessLeftOut(before.Glucose, after.Glucose) || UnlessLeftOut(before.Source, after.Source),
+            fill: (before, after) => (after.Glucose ?? before.Glucose, after.Source ?? before.Source)) with
+        {
+            Properties = [nameof(BolusCalculationEntity.BloodGlucoseInput), nameof(BolusCalculationEntity.BloodGlucoseInputSource)],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.CarbInput), e => e.CarbInput, (e, v) => e.CarbInput = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.InsulinOnBoard), e => e.InsulinOnBoard, (e, v) => e.InsulinOnBoard = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, (double? Whole, double? ForCorrection, double? ForCarbs)>(
+            nameof(BolusCalculation.InsulinRecommendation),
+            e => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs),
+            (e, v) => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs) = v,
+            (before, after) => UnlessLeftOut(before.Whole, after.Whole) || UnlessLeftOut(before.ForCorrection, after.ForCorrection)
+                || UnlessLeftOut(before.ForCarbs, after.ForCarbs),
+            fill: (before, after) =>
+            {
+                var (forCorrection, forCarbs) = (after.ForCorrection ?? before.ForCorrection, after.ForCarbs ?? before.ForCarbs);
+                return (after.Whole ?? BolusCalculation.WholeRecommendation(forCarbs, forCorrection), forCorrection, forCarbs);
+            }) with
+        {
+            Properties =
+            [
+                nameof(BolusCalculationEntity.InsulinRecommendation), nameof(BolusCalculationEntity.InsulinRecommendationForCorrection),
+                nameof(BolusCalculationEntity.InsulinRecommendationForCarbs),
+            ],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.CarbRatio), e => e.CarbRatio, (e, v) => e.CarbRatio = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, string?>(
+            nameof(BolusCalculation.CalculationType), e => e.CalculationType, (e, v) => e.CalculationType = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.InsulinProgrammed), e => e.InsulinProgrammed, (e, v) => e.InsulinProgrammed = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.EnteredInsulin), e => e.EnteredInsulin, (e, v) => e.EnteredInsulin = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, (double? Now, double? Extended)>(
+            nameof(BolusCalculation.SplitNow),
+            e => (e.SplitNow, e.SplitExt),
+            (e, v) => (e.SplitNow, e.SplitExt) = v,
+            (before, after) => UnlessLeftOut(before.Now, after.Now) || UnlessLeftOut(before.Extended, after.Extended),
+            fill: (before, after) => (after.Now ?? before.Now, after.Extended ?? before.Extended)) with
+        {
+            Properties = [nameof(BolusCalculationEntity.SplitNow), nameof(BolusCalculationEntity.SplitExt)],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.PreBolus), e => e.PreBolus, (e, v) => e.PreBolus = v, UnlessLeftOut),
+    ];
+
     /// <remarks>
     /// A person sets the start, the end or both. An end they set stands for the length, so it follows the source to another
-    /// start; with their start alone, the end is the one the source sends. An end another span gave the row
-    /// (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The category owns the metadata whole, which
-    /// means something else in another one.
+    /// start, and stays theirs when an app moves the span whole; with their start alone, the end is the one the source
+    /// sends. An end another span gave the row (<see cref="StateSpanEntity.SupersededById"/>), or lost it, is no edit. The
+    /// category owns the metadata whole, which means something else in another one.
     /// </remarks>
     private static readonly Field<StateSpanEntity>[] StateSpanFields =
     [
@@ -230,7 +308,7 @@ public static class PersonEdits
             e => (e.EndTimestamp - e.StartTimestamp, e.EndTimestamp, e.SupersededById),
             (e, v) => e.EndTimestamp = v.EndedBy is null ? e.StartTimestamp + v.Length : e.EndTimestamp,
             (before, after) => after.EndedBy is null && IsAnotherEnd(before.End, after.End) && !(before.EndedBy is not null && after.End is null),
-            (before, after) => IsAnotherEnd(before.End, after.End)) with
+            (before, after) => IsAnotherEnd(before.End, after.End) && IsAnotherLength(before.Length, after.Length)) with
         {
             Properties = [nameof(StateSpanEntity.EndTimestamp)],
             IsAlwaysSent = true,
@@ -247,6 +325,153 @@ public static class PersonEdits
         },
     ];
 
+    /// <remarks>The creation time a body weight keeps as text is the time it was measured, so it goes with it.</remarks>
+    private static readonly Field<BodyWeightEntity>[] BodyWeightFields =
+    [
+        Of<BodyWeightEntity, (long Mills, string? CreatedAt)>(
+            nameof(V4RecordBase.Timestamp),
+            e => (e.Mills, e.CreatedAt),
+            (e, v) => (e.Mills, e.CreatedAt) = v,
+            (before, after) => before.Mills != after.Mills,
+            (before, after) => before.Mills != after.Mills) with
+        {
+            Properties = [nameof(BodyWeightEntity.Mills), nameof(BodyWeightEntity.CreatedAt)],
+        },
+        Of<BodyWeightEntity, decimal>(nameof(BodyWeight.WeightKg), e => e.WeightKg, (e, v) => e.WeightKg = v),
+        Of<BodyWeightEntity, decimal?>(
+            nameof(BodyWeight.BodyFatPercent), e => e.BodyFatPercent, (e, v) => e.BodyFatPercent = v, UnlessLeftOut),
+        Of<BodyWeightEntity, decimal?>(nameof(BodyWeight.LeanMassKg), e => e.LeanMassKg, (e, v) => e.LeanMassKg = v, UnlessLeftOut),
+    ];
+
+    private static readonly Field<HeartRateEntity>[] HeartRateFields =
+    [
+        Of<HeartRateEntity, DateTime>(nameof(HeartRate.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime),
+        Of<HeartRateEntity, int>(nameof(HeartRate.Bpm), e => e.Bpm, (e, v) => e.Bpm = v),
+        Of<HeartRateEntity, int>(nameof(HeartRate.Accuracy), e => e.Accuracy, (e, v) => e.Accuracy = v, UnlessZero),
+    ];
+
+    private static readonly Field<StepCountEntity>[] StepCountFields =
+    [
+        Of<StepCountEntity, DateTime>(nameof(StepCount.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime),
+        Of<StepCountEntity, int>(nameof(StepCount.Metric), e => e.Metric, (e, v) => e.Metric = v),
+    ];
+
+    private static readonly Field<FluidIntakeEntity>[] FluidIntakeFields =
+    [
+        Of<FluidIntakeEntity, DateTime>(nameof(FluidIntake.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v, IsAnotherTime),
+        Of<FluidIntakeEntity, decimal>(nameof(FluidIntake.VolumeMl), e => e.VolumeMl, (e, v) => e.VolumeMl = v),
+    ];
+
+    /// <remarks>
+    /// The start, the end and the length are one field: with one of them from the source, a night could end before it starts.
+    /// How the source detected the night is its own.
+    /// </remarks>
+    private static readonly Field<SleepSessionEntity>[] SleepSessionFields =
+    [
+        Of<SleepSessionEntity, (DateTime Start, DateTime End, long DurationMs)>(
+            nameof(V4RecordBase.Timestamp),
+            e => (e.StartTime, e.EndTime, e.DurationMs),
+            (e, v) => (e.StartTime, e.EndTime, e.DurationMs) = v,
+            (before, after) => IsAnotherTime(before.Start, after.Start) || IsAnotherEnd(before.End, after.End)
+                || UnlessZero(before.DurationMs, after.DurationMs)) with
+        {
+            Properties =
+            [
+                nameof(SleepSessionEntity.StartTime), nameof(SleepSessionEntity.EndTime), nameof(SleepSessionEntity.DurationMs),
+            ],
+        },
+        Of<SleepSessionEntity, string?>(nameof(SleepSession.Timezone), e => e.Timezone, (e, v) => e.Timezone = v, UnlessLeftOut),
+        Of<SleepSessionEntity, string>(
+            nameof(SleepSession.Type), e => e.Type, (e, v) => e.Type = v,
+            (before, after) => before != after && after != nameof(SleepSessionType.Unknown)),
+        Of<SleepSessionEntity, bool?>(nameof(SleepSession.IsMainSleep), e => e.IsMainSleep, (e, v) => e.IsMainSleep = v, UnlessLeftOut),
+        Of<SleepSessionEntity, SleepTotals>(
+            nameof(SleepSession.TotalSleepMs),
+            TotalsOf,
+            (e, v) => (e.TotalSleepMs, e.TotalAwakeMs, e.DeepSleepMs, e.LightSleepMs, e.RemSleepMs, e.SleepLatencyMs, e.Efficiency,
+                e.RestlessPeriods) = v,
+            IsAnotherTotal) with
+        {
+            Properties =
+            [
+                nameof(SleepSessionEntity.TotalSleepMs), nameof(SleepSessionEntity.TotalAwakeMs), nameof(SleepSessionEntity.DeepSleepMs),
+                nameof(SleepSessionEntity.LightSleepMs), nameof(SleepSessionEntity.RemSleepMs), nameof(SleepSessionEntity.SleepLatencyMs),
+                nameof(SleepSessionEntity.Efficiency), nameof(SleepSessionEntity.RestlessPeriods),
+            ],
+        },
+        Of<SleepSessionEntity, short?>(nameof(SleepSession.SleepScore), e => e.SleepScore, (e, v) => e.SleepScore = v, UnlessLeftOut),
+        Of<SleepSessionEntity, float?>(nameof(SleepSession.AvgHeartRate), e => e.AvgHeartRate, (e, v) => e.AvgHeartRate = v, UnlessLeftOut),
+        Of<SleepSessionEntity, float?>(nameof(SleepSession.MinHeartRate), e => e.MinHeartRate, (e, v) => e.MinHeartRate = v, UnlessLeftOut),
+        Of<SleepSessionEntity, float?>(nameof(SleepSession.AvgHrv), e => e.AvgHrv, (e, v) => e.AvgHrv = v, UnlessLeftOut),
+        Of<SleepSessionEntity, float?>(
+            nameof(SleepSession.AvgBreathRate), e => e.AvgBreathRate, (e, v) => e.AvgBreathRate = v, UnlessLeftOut),
+        Of<SleepSessionEntity, float?>(nameof(SleepSession.AvgSpo2), e => e.AvgSpo2, (e, v) => e.AvgSpo2 = v, UnlessLeftOut),
+        Of<SleepSessionEntity, ICollection<SleepStageEntity>>(
+            nameof(SleepSession.Stages),
+            e => e.Stages,
+            (e, v) => e.Stages = [.. v.Select(stage => new SleepStageEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = stage.TenantId,
+                SleepSessionId = e.Id,
+                StartTime = stage.StartTime,
+                EndTime = stage.EndTime,
+                Stage = stage.Stage,
+                Ordinal = stage.Ordinal,
+            })],
+            (before, after) => after.Count > 0 && AreOtherStages(before, after),
+            AreOtherStages),
+        Of<SleepSessionEntity, ICollection<SleepBiometricSampleEntity>>(
+            nameof(SleepSession.BiometricSamples),
+            e => e.BiometricSamples,
+            (e, v) => e.BiometricSamples = [.. v.Select(sample => new SleepBiometricSampleEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = sample.TenantId,
+                SleepSessionId = e.Id,
+                Timestamp = sample.Timestamp,
+                HeartRate = sample.HeartRate,
+                Hrv = sample.Hrv,
+                Spo2 = sample.Spo2,
+                RespirationRate = sample.RespirationRate,
+                Movement = sample.Movement,
+            })],
+            (before, after) => after.Count > 0 && AreOtherSamples(before, after),
+            AreOtherSamples),
+    ];
+
+    private readonly record struct SleepTotals(
+        long Asleep, long? Awake, long? Deep, long? Light, long? Rem, long? Latency, float? Efficiency, int? RestlessPeriods);
+
+    private static SleepTotals TotalsOf(SleepSessionEntity night) => new(
+        night.TotalSleepMs, night.TotalAwakeMs, night.DeepSleepMs, night.LightSleepMs, night.RemSleepMs, night.SleepLatencyMs,
+        night.Efficiency, night.RestlessPeriods);
+
+    private static bool IsAnotherTotal(SleepTotals before, SleepTotals after) =>
+        UnlessLeftOut(before.Awake, after.Awake) || UnlessLeftOut(before.Deep, after.Deep) || UnlessLeftOut(before.Light, after.Light)
+        || UnlessLeftOut(before.Rem, after.Rem) || UnlessLeftOut(before.Latency, after.Latency)
+        || UnlessLeftOut(before.Efficiency, after.Efficiency) || UnlessLeftOut(before.RestlessPeriods, after.RestlessPeriods)
+        || UnlessZero(before.Asleep, after.Asleep);
+
+    private static bool AreOtherStages(ICollection<SleepStageEntity> before, ICollection<SleepStageEntity> after)
+    {
+        return !Read(before).SequenceEqual(Read(after));
+
+        static IEnumerable<(DateTime, DateTime, string)> Read(IEnumerable<SleepStageEntity> stages) =>
+            stages.OrderBy(s => s.Ordinal).ThenBy(s => s.StartTime)
+                .Select(s => (RecordTime.AtMillisecond(s.StartTime), RecordTime.AtMillisecond(s.EndTime), s.Stage));
+    }
+
+    private static bool AreOtherSamples(
+        ICollection<SleepBiometricSampleEntity> before, ICollection<SleepBiometricSampleEntity> after)
+    {
+        return !Read(before).SequenceEqual(Read(after));
+
+        static IEnumerable<(DateTime, float?, float?, float?, float?, float?)> Read(IEnumerable<SleepBiometricSampleEntity> samples) =>
+            samples.OrderBy(s => s.Timestamp)
+                .Select(s => (RecordTime.AtMillisecond(s.Timestamp), s.HeartRate, s.Hrv, s.Spo2, s.RespirationRate, s.Movement));
+    }
+
     private const string MetadataPrefix = nameof(StateSpan.Metadata) + "/";
 
     /// <summary>
@@ -257,43 +482,52 @@ public static class PersonEdits
     [
         StateSpanMetadataExtensions.UploadedDurationKey, UploadedLength.ExactKey, StateSpanMetadataExtensions.ExpiredEndKey,
         StateSpanMetadataExtensions.CollectionKey, StateSpanMetadataExtensions.OriginSourceKey, StateSpanMetadataExtensions.UtcOffsetKey,
-        UploadedAppFields.EnteredByKey, "createdAt", "dateString", "timestamp",
+        UploadedAppFields.EnteredByKey, ActivityStateSpanMapper.SleepActivityTypeKey, "createdAt", "dateString", "timestamp",
     ];
 
     /// <summary>Whether a client that sends the end in whole minutes and a start gives another one.</summary>
     private static bool IsAnotherEnd(DateTime? before, DateTime? after) =>
-        before is { } end && after is { } other ? (end - other).Duration() >= TimeSpan.FromSeconds(1) : before != after;
+        before is { } end && after is { } other ? IsAnotherLength(end - other, TimeSpan.Zero) : before != after;
+
+    /// <summary>As <see cref="IsAnotherEnd"/>, for the length.</summary>
+    private static bool IsAnotherLength(TimeSpan? before, TimeSpan? after) =>
+        before is { } length && after is { } other ? (length - other).Duration() >= TimeSpan.FromSeconds(1) : before != after;
 
     /// <summary>
     /// <see cref="StateSpanFields"/> and a field for each key of the metadata that <paramref name="metadata"/> or
     /// <paramref name="marks"/> name: an edit of a target's upper end leaves its reason to the source. A key with a comma
     /// cannot be kept in the list of names, so it follows the source.
     /// </summary>
-    private static Field<StateSpanEntity>[] FieldsOf(string[]? marks, params ReadOnlySpan<string?> metadata)
+    private static Field<StateSpanEntity>[] FieldsOf(string[]? marks, params ReadOnlySpan<string?> metadata) =>
+        [.. StateSpanFields, .. MetadataFields<StateSpanEntity>(e => e.MetadataJson, (e, v) => e.MetadataJson = v, marks, metadata)];
+
+    /// <summary><see cref="SleepSessionFields"/> and the metadata of a night, as <see cref="FieldsOf"/> reads that of a span.</summary>
+    private static Field<SleepSessionEntity>[] SleepFieldsOf(string[]? marks, params ReadOnlySpan<string?> metadata) =>
+        [.. SleepSessionFields, .. MetadataFields<SleepSessionEntity>(e => e.MetadataJson, (e, v) => e.MetadataJson = v, marks, metadata)];
+
+    private static IEnumerable<Field<T>> MetadataFields<T>(
+        Func<T, string?> read, Action<T, string?> write, string[]? marks, ReadOnlySpan<string?> metadata)
     {
         var keys = (marks ?? []).Where(IsOfMetadata).Select(mark => mark[MetadataPrefix.Length..]).ToHashSet(StringComparer.Ordinal);
         foreach (var json in metadata)
             keys.UnionWith(MetadataOf(json).Select(field => field.Key));
-        return
-        [
-            .. StateSpanFields,
-            .. keys.Where(key => !MetadataOfTheSource.Contains(key) && !key.Contains(',')).Order(StringComparer.Ordinal).Select(MetadataField),
-        ];
+        return keys.Where(key => !MetadataOfTheSource.Contains(key) && !key.Contains(',')).Order(StringComparer.Ordinal)
+            .Select(key => MetadataField(key, read, write));
     }
 
     private static bool IsOfMetadata(string field) => field.StartsWith(MetadataPrefix, StringComparison.Ordinal);
 
-    private static Field<StateSpanEntity> MetadataField(string key) =>
-        Of<StateSpanEntity, string?>(
+    private static Field<T> MetadataField<T>(string key, Func<T, string?> read, Action<T, string?> write) =>
+        Of<T, string?>(
             MetadataPrefix + key,
-            e => MetadataOf(e.MetadataJson).TryGetPropertyValue(key, out var value) ? value?.ToJsonString() ?? "null" : null,
+            e => MetadataOf(read(e)).TryGetPropertyValue(key, out var value) ? value?.ToJsonString() ?? "null" : null,
             (e, v) =>
             {
-                var fields = MetadataOf(e.MetadataJson);
+                var fields = MetadataOf(read(e));
                 fields.Remove(key);
                 if (v is not null)
                     fields[key] = JsonNode.Parse(v);
-                e.MetadataJson = fields.Count == 0 ? null : fields.ToJsonString();
+                write(e, fields.Count == 0 ? null : fields.ToJsonString());
             },
             (before, after) => after is not null && IsAnotherValue(before, after),
             IsAnotherValue) with
@@ -322,6 +556,13 @@ public static class PersonEdits
             case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
             case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             case SensorGlucoseEntity reading: Write(reading, SensorGlucoseFields, writer, write); break;
+            case MeterGlucoseEntity reading: Write(reading, MeterGlucoseFields, writer, write); break;
+            case CalibrationEntity calibration: Write(calibration, CalibrationFields, writer, write); break;
+            case BolusCalculationEntity calculation: Write(calculation, BolusCalculationFields, writer, write); break;
+            case BodyWeightEntity weight: Write(weight, BodyWeightFields, writer, write); break;
+            case HeartRateEntity heartRate: Write(heartRate, HeartRateFields, writer, write); break;
+            case StepCountEntity steps: Write(steps, StepCountFields, writer, write); break;
+            case FluidIntakeEntity fluid: Write(fluid, FluidIntakeFields, writer, write); break;
             default: write(); break;
         }
     }
@@ -340,11 +581,100 @@ public static class PersonEdits
         return written;
     }
 
+    /// <summary>Whether a write of <paramref name="writer"/> leaves <paramref name="row"/> at the time a person gave it.</summary>
+    internal static bool KeepsTime(object row, IAuditContext? writer) =>
+        writer.IsSystemWriter()
+        && row is IPersonEditedEntity { EditedFields: { } edited } && edited.Contains(nameof(V4RecordBase.Timestamp));
+
+    /// <summary>
+    /// Makes <paramref name="replacement"/>, the new row that takes the place of <paramref name="stored"/>, what
+    /// <paramref name="writer"/> would have written onto it, with the edits it then holds.
+    /// </summary>
+    /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
+    /// <param name="replacement">The row of <paramref name="sent"/>.</param>
+    /// <param name="sent">The night as the writer sent it.</param>
+    /// <param name="writer">Who writes.</param>
+    internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession sent, IAuditContext? writer)
+    {
+        if (!ReadsWhole(stored, sent, writer))
+            return;
+
+        // Of a deleted night only what a person changed comes back, not what its source measured.
+        var isLive = stored.DeletedAt is null;
+        if (sent is { SentAsActivity: true, SentWithoutLength: true }
+            && (isLive || stored.EditedFields?.Contains(nameof(V4RecordBase.Timestamp)) == true))
+        {
+            replacement.EndTime = ActivityStateSpanMapper.EndOfKeptLength(replacement.StartTime, stored.StartTime, stored.EndTime);
+            replacement.DurationMs = replacement.TotalSleepMs = stored.DurationMs;
+        }
+        if (sent.SentAsActivity && isLive)
+            TakeWhatAnActivityCannotSay(stored, replacement);
+        var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
+        var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
+        CopyAll(stored, row);
+        Write(row, fields, IsOfConnector(stored), writer, () => CopyAll(replacement, row));
+        CopyAll(row, replacement);
+        replacement.EditedFields = row.EditedFields;
+
+        void CopyAll(SleepSessionEntity from, SleepSessionEntity to)
+        {
+            foreach (var field in fields)
+                field.Copy(from, to);
+        }
+    }
+
+    /// <summary>Whether a connector reads the night again. The Google Health and Oura imports store one with no data source.</summary>
+    private static bool IsOfConnector(SleepSessionEntity night) =>
+        DataSources.IsConnector(night.DataSource)
+        || (string.IsNullOrEmpty(night.DataSource) && night.OriginalId is not null
+            && night.Source is nameof(SleepSource.Google) or nameof(SleepSource.Oura));
+
+    /// <summary>
+    /// Gives <paramref name="edit"/>, a night sent as a Nightscout activity
+    /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
+    /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
+    /// the time asleep.
+    /// </summary>
+    private static void TakeWhatAnActivityCannotSay(SleepSessionEntity stored, SleepSessionEntity edit)
+    {
+        if (!IsAnotherTime(stored.StartTime, edit.StartTime) && !IsAnotherEnd(stored.EndTime, edit.EndTime))
+            edit.DurationMs = stored.DurationMs;
+        var saysTheKind = MetadataOf(edit.MetadataJson).ContainsKey(ActivityStateSpanMapper.SleepActivityTypeKey);
+        if (!saysTheKind || (stored.Type == nameof(SleepSessionType.Nap)) == (edit.Type == nameof(SleepSessionType.Nap)))
+            edit.Type = stored.Type;
+        // A night that came as an activity has its length for the time asleep, which goes with the length.
+        var asleepThroughout = new SleepTotals(stored.DurationMs, null, null, null, null, null, null, null);
+        string[] taken =
+        [
+            .. TotalsOf(stored) == asleepThroughout ? [] : new[] { nameof(SleepSession.TotalSleepMs) },
+            nameof(SleepSession.Timezone), nameof(SleepSession.IsMainSleep), nameof(SleepSession.SleepScore),
+            nameof(SleepSession.AvgHeartRate), nameof(SleepSession.MinHeartRate), nameof(SleepSession.AvgHrv),
+            nameof(SleepSession.AvgBreathRate), nameof(SleepSession.AvgSpo2), nameof(SleepSession.Stages),
+            nameof(SleepSession.BiometricSamples),
+        ];
+        foreach (var field in SleepSessionFields.Where(field => taken.Contains(field.Name)))
+            field.Copy(stored, edit);
+        (edit.DetectionMethod, edit.SourceDevice, edit.SourceApp) = (stored.DetectionMethod, stored.SourceDevice, stored.SourceApp);
+
+        var metadata = MetadataOf(edit.MetadataJson);
+        foreach (var (key, value) in MetadataOf(stored.MetadataJson))
+            if (!ActivityStateSpanMapper.SleepMetadataKeys.Contains(key))
+                metadata.TryAdd(key, value?.DeepClone());
+        edit.MetadataJson = metadata.Count == 0 ? null : metadata.ToJsonString();
+    }
+
+    /// <summary>
+    /// Whether a write of <paramref name="writer"/> onto <paramref name="stored"/> sets or meets a person's edit, or leaves
+    /// out what the night holds because it was sent as an activity.
+    /// </summary>
+    internal static bool ReadsWhole(SleepSessionEntity stored, SleepSession sent, IAuditContext? writer) =>
+        (sent.SentAsActivity && stored.DeletedAt is null) || stored.EditedFields is not null || writer.IsPerson();
+
     /// <summary><see cref="Write(object, IAuditContext, Action)"/> for a write of <paramref name="sent"/> onto a time span.</summary>
     internal static void Write(StateSpanEntity row, StateSpan sent, IAuditContext? writer, Action write)
     {
         var (category, metadata) = (row.Category, row.MetadataJson);
-        Write(row, FieldsOf(row.EditedFields, row.MetadataJson, StateSpanMapper.ToEntity(sent).MetadataJson), row.Source, writer, () =>
+        Write(row, FieldsOf(row.EditedFields, row.MetadataJson, StateSpanMapper.ToEntity(sent).MetadataJson), DataSources.IsConnector(row.Source), writer, () =>
         {
             write();
             metadata = row.MetadataJson;
@@ -426,6 +756,9 @@ public static class PersonEdits
             case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
             case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             case (SensorGlucoseEntity row, SensorGlucoseEntity from): Take(row, from, SensorGlucoseFields, keptIsLater); break;
+            case (MeterGlucoseEntity row, MeterGlucoseEntity from): Take(row, from, MeterGlucoseFields, keptIsLater); break;
+            case (CalibrationEntity row, CalibrationEntity from): Take(row, from, CalibrationFields, keptIsLater); break;
+            case (BolusCalculationEntity row, BolusCalculationEntity from): Take(row, from, BolusCalculationFields, keptIsLater); break;
             case (StateSpanEntity row, StateSpanEntity { EditedFields: { } edited }):
                 row.EditedFields = [.. (row.EditedFields ?? []).Union(edited).Order(StringComparer.Ordinal)];
                 break;
@@ -451,7 +784,15 @@ public static class PersonEdits
             TempBasalEntity tempBasal => Of(tempBasal, TempBasalFields),
             BasalInjectionEntity injection => Of(injection, BasalInjectionFields),
             SensorGlucoseEntity reading => Of(reading, SensorGlucoseFields),
+            MeterGlucoseEntity reading => Of(reading, MeterGlucoseFields),
+            CalibrationEntity calibration => Of(calibration, CalibrationFields),
+            BolusCalculationEntity calculation => Of(calculation, BolusCalculationFields),
             StateSpanEntity span => Of(span, FieldsOf(span.EditedFields)),
+            BodyWeightEntity weight => Of(weight, BodyWeightFields),
+            HeartRateEntity heartRate => Of(heartRate, HeartRateFields),
+            StepCountEntity steps => Of(steps, StepCountFields),
+            FluidIntakeEntity fluid => Of(fluid, FluidIntakeFields),
+            SleepSessionEntity night => Of(night, SleepFieldsOf(night.EditedFields)),
             _ => new HashSet<string>(),
         };
 
@@ -496,12 +837,11 @@ public static class PersonEdits
 
     private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
         where T : IPersonEditedEntity, ISourcedEntity =>
-        Write(row, fields, row.DataSource, writer, write);
+        Write(row, fields, DataSources.IsConnector(row.DataSource), writer, write);
 
-    private static void Write<T>(T row, Field<T>[] fields, string? source, IAuditContext? writer, Action write)
+    private static void Write<T>(T row, Field<T>[] fields, bool ofConnector, IAuditContext? writer, Action write)
         where T : IPersonEditedEntity
     {
-        var ofConnector = DataSources.IsConnector(source);
         var edited = row.EditedFields ?? [];
         var held = fields.Select(field => (Field: field, Value: field.Hold(row))).ToList();
         write();
@@ -516,7 +856,12 @@ public static class PersonEdits
         if (!writer.IsPerson())
             edited = [.. edited.Except(changed)];
         else if (ofConnector)
+        {
+            foreach (var (field, value) in held)
+                if (changed.Contains(field.Name))
+                    value.Fill();
             edited = [.. edited.Union(changed).Order(StringComparer.Ordinal)];
+        }
 
         if (!edited.SequenceEqual(row.EditedFields ?? []))
             row.EditedFields = edited.Length == 0 ? null : edited;
@@ -655,6 +1000,10 @@ public static class PersonEdits
     private static bool UnlessLeftOut<TValue>(TValue before, TValue after) =>
         after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
 
+    /// <summary><see cref="UnlessLeftOut"/> for a number that reads as zero when it is left out.</summary>
+    private static bool UnlessZero<TNumber>(TNumber before, TNumber after) where TNumber : struct, INumber<TNumber> =>
+        !TNumber.IsZero(after) && before != after;
+
     private static bool IsAnotherText(string? before, string? after) => (before ?? "") != (after ?? "");
 
     private static bool IsAlgorithm((bool Automatic, string Kind) bolus) =>
@@ -685,13 +1034,17 @@ public static class PersonEdits
 
     private static Field<T> Of<T, TValue>(
         string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null,
-        Func<TValue, TValue, bool>? differs = null) =>
+        Func<TValue, TValue, bool>? differs = null, Func<TValue, TValue, TValue>? fill = null) =>
         new(name, row =>
         {
             var before = read(row);
             bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
-                edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
+                edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before), () =>
+                {
+                    if (fill is not null)
+                        write(row, fill(before, read(row)));
+                });
         }, (from, to) => write(to, read(from)));
 
     /// <summary>
@@ -710,5 +1063,9 @@ public static class PersonEdits
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>
     /// <param name="PutBack">Writes the held value onto the row again.</param>
-    private sealed record HeldValue(Func<bool> Edited, Func<bool> Differs, Action PutBack);
+    /// <param name="Fill">
+    /// Gives the parts of the value that an edit left out what they held before it. The field is the person's after
+    /// it, so no sync would fill them again.
+    /// </param>
+    private sealed record HeldValue(Func<bool> Edited, Func<bool> Differs, Action PutBack, Action Fill);
 }

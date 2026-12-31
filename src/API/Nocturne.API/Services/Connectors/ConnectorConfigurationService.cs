@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
@@ -228,6 +229,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var (configJson, encryptedAddressesJson) =
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried);
 
+        await StoreReadingAsync(canonicalName, configJson, ct);
         if (await save(canonicalName, configJson, encryptedAddressesJson) is not { } entity)
             return null;
 
@@ -249,10 +251,32 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var (configJson, encryptedAddressesJson) =
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried: null);
 
+        await StoreReadingAsync(canonicalName, configJson, ct);
         var entity = await _configurations.SaveConfigurationWithSecretsAsync(
             canonicalName, configJson, encryptedAddressesJson, EncryptedJson(secrets), modifiedBy, ct);
         _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
         await AnnounceSavedConfigurationAsync(entity, approvedOrigins: null, modifiedBy, ct);
+    }
+
+    /// <summary>
+    /// Stores how the connector reads its source under the settings that a save is about to replace with
+    /// <paramref name="configJson"/>, when that asks for another way and the syncs so far have not stored it
+    /// (<see cref="ConnectorVendorStateKeys.ReadMode"/>). Settings that no sync used say nothing about the records: the
+    /// first sync judges those.
+    /// </summary>
+    private async Task StoreReadingAsync(string connectorName, string configJson, CancellationToken ct)
+    {
+        if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is not { } configType
+            || Activator.CreateInstance(configType) is not BaseConnectorConfiguration settings || settings.AskedReading() is null
+            || await _configurations.FindAsync(connectorName, ct) is not { } stored
+            || stored is { LastSyncAttempt: null, LastSuccessfulSync: null, ResumeStateJson: null }
+            || await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, ct) is not null
+            || (await BindStoredAsync(stored, configType, connectorName, ct))?.AskedReading() is not { } reading)
+            return;
+
+        var next = await BindStoredAsync(stored with { ConfigurationJson = configJson }, configType, connectorName, ct);
+        if (!JsonNode.DeepEquals(reading, next?.AskedReading()))
+            await _configurations.SetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, reading, ct);
     }
 
     private async Task<StoredConnectorConfiguration> AnnounceSavedConfigurationAsync(
@@ -616,13 +640,22 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <summary>
-    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers. A connector's own write
+    /// Ends the <see cref="ConnectorSignInHold"/> a person's write answers, and marks the notice about it as
+    /// answered (<see cref="ConnectorSignInNotices"/>). A connector's own write
     /// during a run (<see cref="SaveRuntimeSecretsAsync"/>) does not come here.
     /// </summary>
     private async Task EndSignInHoldAsync(ConnectorConfigurationRecord written, CancellationToken ct)
     {
         if (written.VendorStateJson?.Contains(ConnectorVendorStateKeys.SignInHold, StringComparison.Ordinal) == true)
             await _configurations.RemoveVendorStateAsync(written.ConnectorName, ConnectorVendorStateKeys.SignInHold, ct);
+        try
+        {
+            await ConnectorSignInNotices.AnsweredAsync(_configurations, written, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "Could not mark the sign-in notice of {ConnectorName} as answered", written.ConnectorName);
+        }
     }
 
     /// <summary>
@@ -744,7 +777,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var entity = await _configurations.FindAsync(connectorName, ct);
-        return entity is null ? null : await BindStoredAsync(entity, configType, connectorName, ct);
+        if (entity is null || await BindStoredAsync(entity, configType, connectorName, ct) is not { } config)
+            return null;
+
+        config.GoOnReading(entity.VendorStateJson is { } state ? JsonNode.Parse(state)?[ConnectorVendorStateKeys.ReadMode] : null);
+        return config;
     }
 
     private async Task<BaseConnectorConfiguration?> BindStoredAsync(
@@ -764,7 +801,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// A new <paramref name="configType"/> bound over the instance's own settings
-    /// (<c>CONNECT_{NAME}_*</c>), which the connector of the server's only site starts from. With
+    /// (<c>CONNECT_{PREFIX}_*</c>), which the connector of the server's only site starts from. With
     /// <see cref="LeavesOutInstanceSettingsAsync"/> only their on/off switch counts. Null when the type cannot be created.
     /// </summary>
     private async Task<BaseConnectorConfiguration?> InstanceBaselineAsync(Type configType, string connectorName, CancellationToken ct)
@@ -843,6 +880,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 if (connectorPropAttr.Hidden)
                 {
                     secretSchema["x-hidden"] = true;
+                }
+
+                if (ConnectorSignInHold.SignInKeys.Contains(connectorPropAttr.Key))
+                {
+                    secretSchema["x-signsIn"] = true;
                 }
 
                 if (!string.IsNullOrEmpty(envPrefix))
@@ -1055,6 +1097,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
         {
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
+        }
+
+        if (ConnectorSignInHold.SignInKeys.Contains(connectorAttr.Key))
+        {
+            schema["x-signsIn"] = true;
+        }
+
+        if (connectorAttr.ListsPeople)
+        {
+            schema["x-listsPeople"] = true;
         }
 
         return schema;

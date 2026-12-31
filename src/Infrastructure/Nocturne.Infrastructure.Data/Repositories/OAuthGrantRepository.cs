@@ -351,11 +351,40 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<bool> HasRedeemableGuestCodeAsync(DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.OAuthGrants.AnyAsync(
-            g => g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
+        var db = lease.Context;
+        return await RedeemableGuests(db, now).AnyAsync(ct);
+    }
+
+    /// <summary>The guest links nobody has redeemed that are unrevoked and unexpired at <paramref name="now"/>, whoever made them.</summary>
+    private static IQueryable<OAuthGrantEntity> UnusedGuestCodes(IQueryable<OAuthGrantEntity> grants, DateTime now) =>
+        grants.Where(g => g.GrantType == OAuthGrantTypes.Guest
+                          && g.RevokedAt == null
+                          && g.ActivatedAt == null
+                          && g.ExpiresAt > now);
+
+    private static IQueryable<OAuthGrantEntity> RedeemableGuests(NocturneDbContext db, DateTime now) =>
+        UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(db.NotMadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId));
+
+    private static Expression<Func<OAuthGrantEntity, bool>> MadeByPausedMember(NocturneDbContext db) =>
+        db.MadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId);
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(g => g.TokenHash == codeHash)
+            .AnyAsync(MadeByPausedMember(db), ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsMadeByPausedMemberAsync(Guid grantId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await db.OAuthGrants.Where(g => g.Id == grantId).AnyAsync(MadeByPausedMember(db), ct);
     }
 
     /// <inheritdoc/>
@@ -563,11 +592,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     private static IQueryable<OAuthGrantEntity> RedeemableGuests(NocturneDbContext db, string codeHash, DateTime now) =>
-        db.OAuthGrants.Where(g => g.TokenHash == codeHash
-            && g.GrantType == OAuthGrantTypes.Guest
-            && g.RevokedAt == null
-            && g.ActivatedAt == null
-            && g.ExpiresAt > now);
+        RedeemableGuests(db, now).Where(g => g.TokenHash == codeHash);
 
     /// <inheritdoc/>
     public virtual async Task<OAuthGrantRecord?> ActivateGuestAsync(
