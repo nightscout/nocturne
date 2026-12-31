@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -31,6 +32,8 @@ public class GlookoRegionLookupWiringTests
         var services = new ServiceCollection();
         new GlookoConnectorInstaller().Install(services, EnabledConfiguration());
         services.AddLogging();
+        services.AddSingleton(new CachedAddressResolver(
+            (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("203.0.113.1")]), TimeProvider.System));
         services.AddSingleton<ITenantAccessor>(ResolvedTenant.Accessor());
         services.AddSingleton(Mock.Of<IRetryDelayStrategy>());
         services.AddHttpClient(nameof(GlookoAuthTokenProvider)).ConfigurePrimaryHttpMessageHandler(() => signIn);
