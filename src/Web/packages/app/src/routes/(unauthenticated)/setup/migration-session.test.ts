@@ -12,10 +12,15 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
   startFromConnector: (connectorName: string) => startSpy(connectorName),
 }));
 
-import { lastMigration, startOrResumeMigration } from "./migration-session";
+import { lastMigration, resumeMigration, startOrResumeMigration } from "./migration-session";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
 const run = (id: string, state: MigrationJobState): MigrationJobInfo => ({ id, state });
+const copiedNothing = (id: string): MigrationJobInfo => ({
+  ...run(id, MigrationJobState.Completed),
+  hasFailures: true,
+  documentsMigrated: 0,
+});
 
 describe("startOrResumeMigration", () => {
   beforeEach(() => {
@@ -47,6 +52,7 @@ describe("startOrResumeMigration", () => {
     ["the last one failed", [run("first", MigrationJobState.Failed)]],
     ["the last one was canceled", [run("first", MigrationJobState.Cancelled)]],
     ["the last one was interrupted", [run("first", MigrationJobState.Interrupted)]],
+    ["the last one copied nothing", [copiedNothing("first")]],
   ])("starts an import when %s", async (_, runs) => {
     history = runs;
     startSpy.mockResolvedValue({ id: "new" });
@@ -62,6 +68,45 @@ describe("startOrResumeMigration", () => {
     });
 
     expect(await startOrResumeMigration("nightscout")).toBe("other-browser");
+  });
+
+  it.each([
+    [
+      "one that runs",
+      [run("kept", MigrationJobState.Running), copiedNothing("first")],
+    ],
+    [
+      "one that left something out",
+      [{ ...run("kept", MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 }],
+    ],
+    [
+      "one from a Nightscout that held nothing",
+      [{ ...run("kept", MigrationJobState.Completed), hasFailures: false, documentsMigrated: 0 }],
+    ],
+    [
+      "an older one that copied something",
+      [copiedNothing("second"), run("kept", MigrationJobState.Completed)],
+    ],
+  ])("starts none beside %s", async (_, runs) => {
+    history = runs;
+
+    expect(await startOrResumeMigration("nightscout")).toBe("kept");
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not show an import that copied nothing in place of why the new one could not start", async () => {
+    history = [copiedNothing("first")];
+    startSpy.mockRejectedValue(new Error("no address"));
+
+    await expect(startOrResumeMigration("nightscout")).rejects.toThrow("no address");
+    expect(await lastMigration()).toEqual({ id: "first", stopped: true });
+  });
+
+  it("starts nothing when setup only opens again after an import that copied nothing", async () => {
+    history = [copiedNothing("first")];
+
+    expect(await resumeMigration()).toBe("first");
+    expect(startSpy).not.toHaveBeenCalled();
   });
 
   it("passes on why an import could not start", async () => {

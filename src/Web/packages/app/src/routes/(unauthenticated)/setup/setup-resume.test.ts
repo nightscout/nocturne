@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MigrationJobState } from "#lib/api/index.js";
 import type { MigrationJobInfo } from "#lib/api/index.js";
 import { resumePoint, type SetupResume, type SiteFacts } from "./setup-resume";
@@ -13,6 +13,11 @@ const connector = (connectorName: string, saved: object = {}) => ({
 });
 const offered = { hasDatabaseConfig: false, isEnabled: false, hasSecrets: false };
 const run = (state: MigrationJobState, id = "job-1"): MigrationJobInfo => ({ id, state });
+const copiedNothing = (id: string): MigrationJobInfo => ({
+  ...run(MigrationJobState.Completed, id),
+  hasFailures: true,
+  documentsMigrated: 0,
+});
 const nightscout = [connector("nightscout"), connector("dexcom", offered)];
 const phoneApp = [{ sourceType: "xdrip", entriesLast24h: 12 }];
 const timezone = "Europe/Oslo";
@@ -44,11 +49,41 @@ describe("where setup opens for a browser that kept nothing", () => {
     [
       "an import that left something out",
       {
-        history: [run(MigrationJobState.Completed)],
+        history: [
+          { ...run(MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 },
+        ],
         connectors: nightscout,
-        outcome: { state: MigrationJobState.Completed, hasFailures: true },
       },
       { step: "finish", path: "migration", importResult: "partial", nightscout: true },
+    ],
+    [
+      "an import that copied nothing",
+      { history: [copiedNothing("job-1")], connectors: nightscout },
+      { step: "finish", path: "migration", importResult: "nothing", nightscout: true },
+    ],
+    [
+      "an import that failed after one that copied nothing",
+      {
+        history: [run(MigrationJobState.Failed, "second"), copiedNothing("first")],
+        connectors: nightscout,
+      },
+      { step: "import", jobId: "second", live: false, nightscout: true },
+    ],
+    [
+      "an import that copied nothing after one that copied something",
+      {
+        history: [copiedNothing("second"), run(MigrationJobState.Completed, "first")],
+        connectors: nightscout,
+      },
+      { step: "finish", path: "migration", importResult: "complete", nightscout: true },
+    ],
+    [
+      "an import that runs after one that copied nothing",
+      {
+        history: [run(MigrationJobState.Running, "second"), copiedNothing("first")],
+        connectors: nightscout,
+      },
+      { step: "import", jobId: "second", live: true, nightscout: true },
     ],
     [
       "an import that failed after another one",
@@ -117,34 +152,30 @@ describe("reading it from the site", () => {
   const refused = () => Promise.reject(new Error("refused"));
   const api = (answers: {
     history?: () => Promise<unknown>;
-    status?: () => Promise<unknown>;
     connectors?: () => Promise<unknown>;
     sources?: () => Promise<unknown>;
     units?: () => Promise<unknown>;
   }) => {
-    const getStatus = vi.fn(answers.status ?? refused);
     const calls = {
-      migration: { getHistory: answers.history ?? refused, getStatus },
+      migration: { getHistory: answers.history ?? refused },
       configuration: { getAllConnectorStatus: answers.connectors ?? refused },
       services: { getActiveDataSources: answers.sources ?? refused },
       tenantSettings: { getUnitsAndTimezone: answers.units ?? refused },
     };
-    return { calls: calls as unknown as Api, getStatus };
+    return calls as unknown as Api;
   };
 
-  it("asks how a finished import ended", async () => {
-    const { calls, getStatus } = api({
-      history: async () => [run(MigrationJobState.Completed)],
-      status: async () => ({ state: MigrationJobState.Completed, hasFailures: true }),
+  it("reads how a finished import ended", async () => {
+    const calls = api({
+      history: async () => [copiedNothing("job-1")],
       connectors: async () => nightscout,
     });
 
-    expect(await setupResumeFor(calls)).toMatchObject({ step: "finish", importResult: "partial" });
-    expect(getStatus).toHaveBeenCalledWith("job-1", expect.any(AbortSignal));
+    expect(await setupResumeFor(calls)).toMatchObject({ step: "finish", importResult: "nothing" });
   });
 
   it("reads the connected source", async () => {
-    const { calls, getStatus } = api({
+    const calls = api({
       history: async () => [],
       connectors: async () => [connector("dexcom")],
     });
@@ -153,11 +184,10 @@ describe("reading it from the site", () => {
       step: "finish",
       source: "connector-saved",
     });
-    expect(getStatus).not.toHaveBeenCalled();
   });
 
   it("reads the app that sends and the saved time zone", async () => {
-    const { calls } = api({
+    const calls = api({
       sources: async () => phoneApp,
       units: async () => ({ glucoseUnits: "mmol", timezone }),
     });
@@ -166,12 +196,12 @@ describe("reading it from the site", () => {
   });
 
   it("still finds the import when the list of sources cannot be read", async () => {
-    const { calls } = api({ history: async () => [run(MigrationJobState.Running)] });
+    const calls = api({ history: async () => [run(MigrationJobState.Running)] });
 
     expect(await setupResumeFor(calls)).toMatchObject({ step: "import", jobId: "job-1" });
   });
 
   it("starts at the first question when nothing can be read", async () => {
-    expect(await setupResumeFor(api({}).calls)).toBeNull();
+    expect(await setupResumeFor(api({}))).toBeNull();
   });
 });

@@ -1,10 +1,5 @@
 import { MigrationJobState } from "#lib/api/index.js";
-import type {
-  ConnectorStatusInfo,
-  DataSourceInfo,
-  MigrationJobInfo,
-  MigrationJobStatus,
-} from "#lib/api/index.js";
+import type { ConnectorStatusInfo, DataSourceInfo, MigrationJobInfo } from "#lib/api/index.js";
 import { completedImportResult } from "#lib/migration/migration-failure-copy.svelte.js";
 
 const LIVE_STATES: (MigrationJobState | undefined)[] = [
@@ -20,19 +15,32 @@ export function setupRuns(history: readonly MigrationJobInfo[] | undefined) {
   return history?.filter((run) => run.isFromSavedNightscout !== false);
 }
 
+const isCompleted = (run: MigrationJobInfo) => run.state === MigrationJobState.Completed;
+
 /**
- * The import that setup goes on with, out of the site's `history`: one still running, or one that
- * finished.
+ * The import that makes a second one needless, out of the site's `history`: one still running, or
+ * one that finished and copied something.
  *
  * Whoever started it, in whichever browser, it is the import of this setup: a site keeps its runs
  * for ever, but it also never opens setup again once setup is recorded as complete.
  */
-export function findSetupImport(history: readonly MigrationJobInfo[] | undefined) {
+export function findUsefulImport(history: readonly MigrationJobInfo[] | undefined) {
   const runs = setupRuns(history);
   return (
     runs?.find((run) => LIVE_STATES.includes(run.state)) ??
-    runs?.find((run) => run.state === MigrationJobState.Completed)
+    runs?.find((run) => isCompleted(run) && completedImportResult(run) !== "nothing")
   );
+}
+
+/**
+ * The import that setup shows: the useful one, or the newest one when that finished and copied
+ * nothing.
+ */
+export function findSetupImport(history: readonly MigrationJobInfo[] | undefined) {
+  const useful = findUsefulImport(history);
+  if (useful) return useful;
+  const newest = setupRuns(history)?.[0];
+  return newest && isCompleted(newest) ? newest : undefined;
 }
 
 /** Where setup opens for a browser that kept no place of its own. */
@@ -60,8 +68,6 @@ export interface SiteFacts {
   dataSources?: DataSourceInfo[];
   /** The time zone the units step saved. A step before it was answered or skipped by then. */
   timezone?: string;
-  /** How a finished import ended. */
-  outcome?: Pick<MigrationJobStatus, "state" | "hasFailures" | "collectionProgress">;
 }
 
 const savedConnectors = (site: SiteFacts) =>
@@ -97,7 +103,7 @@ export function resumePoint(site: SiteFacts): SetupResume | null {
     return {
       step: "finish",
       path: "migration",
-      importResult: site.outcome ? completedImportResult(site.outcome) : "complete",
+      importResult: completedImportResult(run),
       nightscout: !!nightscout,
     };
   }

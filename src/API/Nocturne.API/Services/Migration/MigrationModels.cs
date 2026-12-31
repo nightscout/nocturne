@@ -164,6 +164,9 @@ public record MigrationJobInfo
     /// </summary>
     public MigrationFailureCause? FailureCause { get; init; }
 
+    /// <summary>How many documents Nocturne took in, over all collections of the run.</summary>
+    public long DocumentsMigrated { get; init; }
+
     /// <summary>How many documents the run could not import, over all its collections.</summary>
     public long DocumentsFailed { get; init; }
 }
