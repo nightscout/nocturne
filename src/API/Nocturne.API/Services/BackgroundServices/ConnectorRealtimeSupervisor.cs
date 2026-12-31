@@ -28,8 +28,9 @@ public interface IConnectorRealtimeListeners
 /// </summary>
 /// <remarks>
 /// A listener is a connection this process holds, so supervising it is in-process work, not a job
-/// ledger row. The pollers run at the same time, in a pass and at shutdown, so a source that does not answer
-/// one of them holds up no other: the host gives everything that stops one limit together. The interval is coarse so a permanently unreachable upstream is not reconnected often.
+/// ledger row. The pollers start their listeners at the same time, and stop them at the same time once a pass
+/// under way has ended, so a source that does not answer one poller adds nothing to the time of another. The
+/// interval is coarse so a permanently unreachable upstream is not reconnected often.
 /// </remarks>
 public sealed class ConnectorRealtimeSupervisor(
     IEnumerable<IScheduledJob> jobs,
@@ -62,11 +63,11 @@ public sealed class ConnectorRealtimeSupervisor(
         }
         finally
         {
-            await Task.WhenAll(_pollers.Select(StopAsync));
+            await Task.WhenAll(_pollers.Select(StopListenersAsync));
         }
     }
 
-    private async Task StopAsync(IConnectorRealtimeListeners poller)
+    private async Task StopListenersAsync(IConnectorRealtimeListeners poller)
     {
         try
         {
@@ -79,9 +80,9 @@ public sealed class ConnectorRealtimeSupervisor(
     }
 
     internal Task SuperviseAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(_pollers.Select(poller => StartAsync(poller, stoppingToken)));
+        Task.WhenAll(_pollers.Select(poller => StartListenersAsync(poller, stoppingToken)));
 
-    private async Task StartAsync(IConnectorRealtimeListeners poller, CancellationToken stoppingToken)
+    private async Task StartListenersAsync(IConnectorRealtimeListeners poller, CancellationToken stoppingToken)
     {
         try
         {

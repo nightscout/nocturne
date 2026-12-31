@@ -434,14 +434,14 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// </summary>
     internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>How many tenants' listeners are started and stopped at once.</summary>
+    /// <summary>How many tenants' listeners one connector starts and stops at once.</summary>
     internal const int ConcurrentListeners = 8;
 
     /// <summary>
     /// Stops the listeners of the tenants that are not in <paramref name="active"/> and runs
     /// <paramref name="start"/> for each that is, on the terms of <see cref="ForEachListenerAsync"/>. The stops
-    /// come first, among the starts and not before them. A failure of one tenant is logged and does not reach the
-    /// others.
+    /// are queued ahead of the starts and share the limit with them. A failure of one tenant is logged and does not
+    /// reach the others.
     /// </summary>
     protected Task SuperviseListenersAsync<TClient>(
         ConcurrentDictionary<Guid, TClient> clients,
