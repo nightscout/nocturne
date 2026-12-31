@@ -79409,3 +79409,7 @@ msgstr ""
 #: src/lib/components/settings/DashboardWidgetConfigurator.svelte
 msgid "In the last place, Current glucose joins the chart."
 msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."
+msgstr ""

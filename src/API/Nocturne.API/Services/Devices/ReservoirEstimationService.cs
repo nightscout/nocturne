@@ -112,7 +112,7 @@ internal sealed class ReservoirEstimationService(
 
         PumpSnapshot? anchor = null;
         PumpSnapshot? newestBound = null;
-        foreach (var snapshot in snapshots.Where(s => s.Reservoir.OrUnknown(ValueLimits.InsulinUnits) is not null))
+        foreach (var snapshot in snapshots.Where(HoldsLevel))
         {
             if (ReservoirDisplayFormat.IsLowerBound(snapshot.ReservoirDisplay))
             {
@@ -121,6 +121,16 @@ internal sealed class ReservoirEstimationService(
             }
             anchor = snapshot;
             break;
+        }
+
+        if (anchor is null
+            && snapshots is [var newest, ..]
+            && CareLinkLevels.LeavesOut(newest, PumpLevel.Reservoir)
+            && await pumpSnapshots.GetLastWithLevelAsync(newest, PumpLevel.Reservoir, ct) is { } last
+            && last.Timestamp >= windowStart
+            && HoldsLevel(last))
+        {
+            anchor = last;
         }
 
         if (anchor is null)
@@ -160,6 +170,9 @@ internal sealed class ReservoirEstimationService(
                 ? Math.Max(0m, RoundToTenth(exact - rate * uncounted.TotalHours.ToDecimal(), Math.Floor))
                 : null);
     }
+
+    private static bool HoldsLevel(PumpSnapshot snapshot) =>
+        CareLinkLevels.ReservoirOf(snapshot).OrUnknown(ValueLimits.InsulinUnits) is not null;
 
     private static decimal RoundToTenth(decimal value, Func<decimal, decimal> toWhole) => toWhole(value * 10m) / 10m;
 

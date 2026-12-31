@@ -236,6 +236,10 @@
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
+    <p class="text-xs text-muted-foreground" data-testid="carelink-empty-level">
+      If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level
+      before it and the time of that level.
+    </p>
     {#if error}
       <p class="text-sm text-destructive" role="alert">{error}</p>
     {/if}

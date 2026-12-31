@@ -4,6 +4,7 @@ using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
@@ -685,7 +686,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         TenantOverviewTherapy? Therapy,
         OnBoardFigures? OnBoard,
         TenantOverviewDevices? Devices,
-        PumpSnapshot? Pump,
+        LastPumpLevels? Pump,
         GlucoseStatusBounds Bounds,
         IReadOnlyList<Goal>? Goals,
         DateOnly? Today,
@@ -790,14 +791,13 @@ public partial class TenantOverviewService : ITenantOverviewService
         }
 
         TenantOverviewDevices? devices = null;
-        PumpSnapshot? pump = null;
+        LastPumpLevels? pump = null;
         if (access.Devices)
         {
-            pump = await services.GetRequiredService<IPumpSnapshotRepository>()
-                .GetLatestAsync(asOf: null, ct);
+            pump = await LastPumpLevels.ReadAsync(services.GetRequiredService<IPumpSnapshotRepository>(), asOf: null, ct);
             devices = new TenantOverviewDevices(
-                pump?.Reservoir, pump?.BatteryPercent,
-                pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
+                pump?.Reservoir, pump?.ReservoirMills?.ToUtcDateTime(),
+                pump?.BatteryPercent, pump?.BatteryMills?.ToUtcDateTime());
         }
 
         var bounds = await _classifier.ResolveThresholdsAsync(
