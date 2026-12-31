@@ -482,6 +482,39 @@ public class AlertHistoryEndpointTests
     }
 
     [Fact]
+    public async Task GetAlertHistory_Timeline_LeavesOutASendThatADeviceOfThatKindMadeGoodLater()
+    {
+        var reached = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-2));
+        var other = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var instances = await db.AlertInstances.ToDictionaryAsync(i => i.AlertExcursionId, i => i.Id);
+            void Sent(Guid excursion, int minute, string kind, string status) =>
+                db.AlertDeliveries.Add(new AlertDeliveryEntity
+                {
+                    Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = instances[excursion],
+                    ChannelType = ChannelType.DeviceAction, Destination = kind, Status = status,
+                    LastError = status == "failed" ? DeviceActionProvider.NotConnected : null, CreatedAt = T0.AddMinutes(minute),
+                });
+            Sent(reached, 0, DeviceKinds.Companion, "failed");
+            Sent(reached, 5, DeviceKinds.Companion, "failed");
+            Sent(reached, 9, DeviceKinds.Companion, "delivered");
+            Sent(reached, 1, DeviceKinds.Tv, "failed");
+            Sent(reached, 2, DeviceKinds.Tv, "delivered");
+            Sent(reached, 3, DeviceKinds.Tv, "failed");
+            Sent(other, 0, DeviceKinds.Companion, "failed");
+            await db.SaveChangesAsync();
+        }
+
+        var items = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items;
+
+        items.Single(i => i.Id == reached).Timeline.Select(e => (e.At, e.UndeliveredTo)).Should().Equal(
+            (T0.AddMinutes(3), DeviceKinds.Tv));
+        items.Single(i => i.Id == other).Timeline.Select(e => (e.At, e.UndeliveredTo)).Should().Equal(
+            (T0, DeviceKinds.Companion));
+    }
+
+    [Fact]
     public async Task GetAlertHistory_Timeline_NamesTheRuleThatSilencedTheAlarm()
     {
         var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));

@@ -73,15 +73,19 @@ public static class AlertTimeline
     }
 
     /// <summary>
-    /// The first send of each excursion that reached no device, for each kind of device. A repeating alert has
-    /// one for every repeat, which would say the same.
+    /// The first send of each excursion that reached no device, for each kind of device, unless a device of that
+    /// kind took a later one. A repeating alert has one for every repeat, which would say the same.
     /// </summary>
     private static async Task<ILookup<Guid, AlertTimelineEntry>> UndeliveredAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
     {
         var rows = await db.AlertDeliveries.AsNoTracking()
             .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Status == "failed"
-                && excursionIds.Contains(d.AlertInstance!.AlertExcursionId))
+                && excursionIds.Contains(d.AlertInstance!.AlertExcursionId)
+                && !db.AlertDeliveries.Any(later => later.ChannelType == ChannelType.DeviceAction && later.Status == "delivered"
+                    && later.Destination == d.Destination
+                    && later.AlertInstance!.AlertExcursionId == d.AlertInstance!.AlertExcursionId
+                    && later.CreatedAt > d.CreatedAt))
             .OrderBy(d => d.CreatedAt)
             .Select(d => new { d.AlertInstance!.AlertExcursionId, d.Destination, d.LastError, d.CreatedAt })
             .ToListAsync(ct);
