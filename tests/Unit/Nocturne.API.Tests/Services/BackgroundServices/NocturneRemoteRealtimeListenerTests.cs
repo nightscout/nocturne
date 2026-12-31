@@ -625,7 +625,7 @@ public class NocturneRemoteRealtimeListenerTests
             Url = remote.Urls.Single(),
             AccessToken = "test-token",
         });
-        var clock = new FakeTimeProvider();
+        var clock = new TimerObservingClock();
         var sut = NewService(
             BuildServiceProvider(db, loader: loader), new ListLogger<NocturneRemoteConnectorBackgroundService>(), clock);
         await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
@@ -634,10 +634,14 @@ public class NocturneRemoteRealtimeListenerTests
         loader.Config.Enabled = false;
         seen.Clear();
         Volatile.Write(ref isSilent, true);
+        bool IsLimit(TimerSpec timer) => timer.DueTime == sut.ConnectTimeout;
+        var limitsBefore = clock.Created(IsLimit);
         var stopping = atShutdown
             ? InvokeStopRealtimeListenersAsync(sut)
             : InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         await Eventually.UntilAsync("the remote to be told of the end", () => seen.Any(r => r.Method != "GET"));
+        // The remote can hear of the end before the service has put its limit on the clock.
+        await clock.WaitForCreatedAsync(limitsBefore + 1, IsLimit, "the service to limit its wait for the end");
         stopping.IsCompleted.Should().BeFalse();
         clock.Advance(sut.ConnectTimeout);
 
