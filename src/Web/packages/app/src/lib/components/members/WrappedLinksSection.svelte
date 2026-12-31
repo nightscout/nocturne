@@ -13,7 +13,6 @@
   import { page } from "$app/state";
   import { deleteLink, getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -36,7 +35,6 @@
       satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
   const linksQuery = $derived(canManage && !signInRequired ? getLinks() : null);
-  retainQuery(() => linksQuery);
   const links = $derived(linksQuery?.current?.links ?? []);
   const failed = $derived(linksQuery?.current == null && !!linksQuery?.error);
 

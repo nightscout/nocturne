@@ -29,7 +29,6 @@
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import {
     describeSubmitError,
     errorCode,
@@ -57,7 +56,6 @@
   );
 
   const shareQuery = $derived(canManageSharing ? getShareLink() : null);
-  retainQuery(() => shareQuery);
   const share = $derived(shareQuery?.current ?? null);
 
   // Optimistic overrides held only while a mutation is in flight; null = use server truth.

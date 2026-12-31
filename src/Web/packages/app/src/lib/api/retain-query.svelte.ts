@@ -1,22 +1,15 @@
 /**
- * Keeps a remote query that was constructed inside a `$derived` usable for as long as the component
- * lives.
+ * Runs a `$derived` that makes a remote query again as soon as its condition or its argument
+ * changes, also while nothing on the page reads it, so that it lets the old query go.
  *
- * SvelteKit registers a query instance in its client-side query map from an `$effect.pre` created
- * wherever the query was constructed, and that registration is released by the effect's teardown.
- * Svelte runs the teardown of every effect a `$derived` owns the moment that derived loses its last
- * consumer (`remove_reaction` disconnects it and calls `freeze_derived_effects`), and re-reading it
- * does not unfreeze anything that would re-register: the entry is created in the query's
- * constructor, not in the effect body. So a query held as `$derived(cond ? someQuery() : null)`
- * leaves the map as soon as the markup reading it stops doing so — an optimistic override that
- * short-circuits the expression reading `.current`, or an `{#if}` block unmounting, is enough.
- * Reading the derived again does not bring it back: its own dependencies have not changed, so it
- * replays the cached, already-released instance. The next command's single-flight refresh then has
- * no instance to apply its payload to and is dropped silently — the command still resolves, so
- * nothing surfaces an error and the stale value survives until a full page load.
+ * Kit keeps a query and its answer while an object that a call of it returned is alive, and a
+ * `$derived` that nothing reads keeps the last one. So `$derived(id ? getX(id) : null)` that is
+ * hidden before `id` is cleared shows the old answer when the same `id` comes back. With this, the
+ * query is asked again, but only if the garbage collector ran in between: a page that needs a new
+ * answer refreshes the query.
  *
- * Reading the derived from a component-owned effect gives it a consumer that outlives every
- * conditional reader, so the registration lasts as long as the component does.
+ * A query that is only hidden does not need this. Its `$derived` holds it, and the refresh a command
+ * brings reaches it.
  */
 export function retainQuery(query: () => unknown): void {
   $effect(() => {

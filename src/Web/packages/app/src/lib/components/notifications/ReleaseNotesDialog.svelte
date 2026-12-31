@@ -4,7 +4,6 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { getReleaseStatus } from "#lib/api/generated/releases.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import {
     AutoUpdateMode,
     InAppNotificationType,
@@ -21,7 +20,6 @@
   let { open = $bindable(), notification }: Props = $props();
 
   const statusQuery = $derived(open ? getReleaseStatus() : null);
-  retainQuery(() => statusQuery);
   const status = $derived(statusQuery?.current ?? null);
 
   const isUpdate = $derived(notification?.type === InAppNotificationType.SystemUpdateAvailable);

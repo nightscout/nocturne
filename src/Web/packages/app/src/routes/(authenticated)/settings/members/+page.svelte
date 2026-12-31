@@ -54,7 +54,6 @@
   import LockedOutMembers from "#lib/components/members/LockedOutMembers.svelte";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
@@ -89,13 +88,6 @@
   const staffBlocksQuery = $derived(canListMembers ? getTeamStaffBlocks() : null);
   const pendingRequestsQuery = $derived(canReviewRequests ? getPendingRequests() : null);
   const shareQuery = $derived(canManageSharing ? getShareLink() : null);
-  retainQuery(() => membersQuery);
-  retainQuery(() => invitesQuery);
-  retainQuery(() => rolesQuery);
-  retainQuery(() => teamAccessQuery);
-  retainQuery(() => staffBlocksQuery);
-  retainQuery(() => pendingRequestsQuery);
-  retainQuery(() => shareQuery);
 
   // Data
   const allMembers = $derived(membersQuery?.current ?? []);

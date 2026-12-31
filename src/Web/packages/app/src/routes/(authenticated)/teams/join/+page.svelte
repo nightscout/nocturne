@@ -1,14 +1,12 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { acceptInvite, getInviteInfo } from "#lib/api/generated/teams.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { MANAGER_KIND } from "#lib/teams/member-kind.svelte.js";
   import TeamJoinCard from "#lib/components/teams/TeamJoinCard.svelte";
 
   const token = $derived(page.url.searchParams.get("token") ?? "");
   const refused = $derived(page.data.refusedAsDemoSubject === true);
   const inviteQuery = $derived(token && !refused ? getInviteInfo(token) : undefined);
-  retainQuery(() => inviteQuery);
 </script>
 
 <svelte:head>

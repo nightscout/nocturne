@@ -165,7 +165,6 @@
   retainQuery(() => dataSummaryQuery);
   retainQuery(() => capabilitiesQuery);
   const statusQuery = $derived(canSetUp ? getAllConnectorStatus() : null);
-  retainQuery(() => statusQuery);
 
   // --- Derived data from queries ---
   const servicesOverview = $derived(servicesOverviewQuery.current ?? null);
