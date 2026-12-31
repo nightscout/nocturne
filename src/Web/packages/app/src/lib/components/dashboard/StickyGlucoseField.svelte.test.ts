@@ -326,11 +326,19 @@ describe("the bar", () => {
     root.style.overflowAnchor = "none";
     const { rerender } = await mount({ sidebar: 256 });
     await scrollTo(190);
-    for (const chrome of [40, 0]) {
-      await rerender({ chrome });
+    const high = parts("value")[0]!.getBoundingClientRect().height;
+    for (const [chrome, notice] of [
+      [40, 0],
+      [40, 60],
+      [0, 0],
+    ] as const) {
+      await rerender({ chrome, notice });
       await painted();
       expect(scrollY).toBe(190);
       readable(STATES["in range"], chrome);
+      const now = parts("value")[0]!.getBoundingClientRect().height;
+      if (notice) expect(now, "the field is less far under the top").toBeGreaterThan(high + 5);
+      else expect(now).toBeCloseTo(high, 0);
     }
   });
 

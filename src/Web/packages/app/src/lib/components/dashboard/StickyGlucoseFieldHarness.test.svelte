@@ -14,12 +14,22 @@
     /** The space beside the page that a sidebar takes. */
     sidebar?: number;
     chrome?: number;
+    /** The height of a bar above the page that scrolls away, as an alarm. */
+    notice?: number;
     /** With the control that a phone has in the field. */
     menu?: boolean;
     rest?: number;
   }
 
-  const { text, columns = 3, sidebar = 0, chrome = 0, menu = false, rest = 1600 }: Props = $props();
+  const {
+    text,
+    columns = 3,
+    sidebar = 0,
+    chrome = 0,
+    notice = 0,
+    menu = false,
+    rest = 1600,
+  }: Props = $props();
 </script>
 
 {#snippet leading()}
@@ -33,6 +43,7 @@
   <div class="w-(--sidebar) shrink-0" style:--sidebar="{sidebar}px"></div>
   <div class="min-w-0 flex-1">
     <div class="sticky top-0 z-40 h-(--chrome) bg-primary"></div>
+    <div class="h-(--notice)" style:--notice="{notice}px"></div>
     <main class="overflow-x-clip">
       <div class="h-24"></div>
       <div
