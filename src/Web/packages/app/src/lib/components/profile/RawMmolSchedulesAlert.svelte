@@ -92,7 +92,10 @@
   }
 
   async function correct(
-    values: Pick<Parameters<typeof correctRawMmolSchedule>[0]["request"], "sensitivity" | "targetRange">
+    values: Pick<
+      Parameters<typeof correctRawMmolSchedule>[0]["request"],
+      "sensitivity" | "targetRange"
+    >
   ) {
     const { id, revision } = editing?.item ?? {};
     if (!editing || !id || !revision) return;
@@ -103,7 +106,7 @@
 </script>
 
 {#if canWrite}
-  <div bind:this={notice} tabindex="-1" class="outline-none empty:hidden">
+  <div bind:this={notice} tabindex="-1" class="outline-none empty:sr-only">
     {#if schedules.length > 0}
       <section aria-labelledby="raw-mmol-title" class={alertVariants({ variant: "warning" })}>
         <TriangleAlert class="h-4 w-4" aria-hidden="true" />
@@ -117,7 +120,7 @@
           </div>
           {#each schedules as item (item.id)}
             {@const labelId = `raw-mmol-${item.id}`}
-            <div class="space-y-1">
+            <div role="group" aria-labelledby={labelId} class="space-y-1">
               <h3 id={labelId} class="font-medium">{item.displayName}: {kindName(item)}</h3>
               <ul class="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
                 {#each item.entries ?? [] as entry (entry.time)}
@@ -134,7 +137,6 @@
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-describedby={labelId}
                   disabled={confirming !== null}
                   onclick={() => edit(item)}
                 >
@@ -143,7 +145,6 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-describedby={labelId}
                   disabled={confirming !== null}
                   onclick={() => confirm(item)}
                 >

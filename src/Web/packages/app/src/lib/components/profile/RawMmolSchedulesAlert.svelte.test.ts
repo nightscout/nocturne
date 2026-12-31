@@ -29,7 +29,7 @@ async function answer(kind: string, args: { id: string }) {
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getRawMmolSchedules: () => {
     server.reads++;
-    return (server.query = remoteQuery(() => server.schedules));
+    return (server.query = remoteQuery(() => server.schedules, { refresh: () => {} }));
   },
   confirmRawMmolSchedule: (args: { id: string }) => answer("confirm", args),
   correctRawMmolSchedule: (args: { id: string }) => answer("correct", args),
@@ -60,9 +60,7 @@ const isf: RawMmolSchedule = {
 
 const notice = () => page.getByRole("region", { name: "Check these profile values" });
 const button = (name: string, of: string) =>
-  notice()
-    .getByRole("button", { name })
-    .and(page.getByRole("button", { name, description: of }));
+  notice().getByRole("group", { name: of }).getByRole("button", { name });
 const field = (name: string) => page.getByRole("spinbutton", { name });
 
 async function type(name: string, value: string) {
@@ -120,7 +118,11 @@ describe("RawMmolSchedulesAlert", () => {
     await expect.element(notice().getByText("6.1 mg/dL", { exact: true })).toBeVisible();
     await expect.element(notice().getByText("5.5 to 7 mg/dL", { exact: true })).toBeVisible();
     await expect.element(notice().getByText("12 mg/dL", { exact: true })).toBeVisible();
-    expect(notice().getByText(/mmol\/L\)/).elements()).toHaveLength(0);
+    expect(
+      notice()
+        .getByText(/mmol\/L\)/)
+        .elements()
+    ).toHaveLength(0);
   });
 
   it("also shows a mmol/L reader what the values are in mmol/L", async () => {
@@ -253,7 +255,9 @@ describe("RawMmolSchedulesAlert", () => {
       status: 409,
       body: { message: "These settings changed after they were shown. Check them again." },
     });
-    server.schedules = [{ ...target, revision: "r3", entries: [{ time: "00:00", low: 6.5, high: 6.5 }] }];
+    server.schedules = [
+      { ...target, revision: "r3", entries: [{ time: "00:00", low: 6.5, high: 6.5 }] },
+    ];
 
     await button("These values are right", "Weekday: Target range").click();
 

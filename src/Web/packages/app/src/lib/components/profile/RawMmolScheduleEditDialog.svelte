@@ -67,7 +67,8 @@
           isTarget
             ? { targetRange: typed.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })) }
             : { sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })) }
-        )}
+        )
+      }
       cancel={() => (open = false)}
       saveErrorMessage="We could not save the new values."
     />
