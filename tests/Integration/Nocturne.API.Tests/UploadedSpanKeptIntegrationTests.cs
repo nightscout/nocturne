@@ -574,6 +574,50 @@ public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture,
         (await RejectedUploadsAsync()).Should().ContainSingle();
     }
 
+    /// <summary>A status with an override alone has no snapshot that holds its id, which can be longer than the one it is stored under.</summary>
+    [Theory]
+    [InlineData(StatusPath.V1Post, false)]
+    [InlineData(StatusPath.V1Post, true)]
+    [InlineData(StatusPath.V3Post, false)]
+    [InlineData(StatusPath.V3Post, true)]
+    [InlineData(StatusPath.V3Put, false)]
+    [InlineData(StatusPath.V3Put, true)]
+    [InlineData(StatusPath.V3Patch, false)]
+    [InlineData(StatusPath.V3Patch, true)]
+    public async Task A_data_exclusion_stays_when_an_app_sends_a_status_without_a_snapshot_again(StatusPath path, bool uuid)
+    {
+        var name = uuid ? Guid.NewGuid().ToString() : _id;
+        using var app = await UploaderAsync(Scope.DevicesReadWrite);
+        async Task SendAsync(int note)
+        {
+            var status = Status(Made.Override);
+            status.Remove("pump");
+            status.Remove("loop");
+            status.Remove("_id");
+            (status[path == StatusPath.V1Post ? "_id" : "identifier"], status["note"]) = (name, note);
+            var response = path switch
+            {
+                StatusPath.V1Post => await app.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(status)),
+                StatusPath.V3Put when note > 0 => await app.PutAsJsonAsync($"/api/v3/devicestatus/{name}", status),
+                StatusPath.V3Patch when note > 0 => await app.PatchAsJsonAsync(
+                    $"/api/v3/devicestatus/{name}", new JsonObject { ["override"] = status["override"]!.DeepClone() }),
+                _ => await app.PostAsJsonAsync("/api/v3/devicestatus", status),
+            };
+            response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        }
+
+        await SendAsync(0);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var id = await db.Set<StateSpanEntity>().Select(s => s.Id).SingleAsync();
+        await MoveToExclusionAsync(id);
+        var stored = await SpanAsync(id);
+
+        await SendAsync(1);
+
+        (await db.Set<StateSpanEntity>().AsNoTracking().ToListAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(stored);
+        (await RejectedUploadsAsync()).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_data_exclusion_stays_when_an_app_sends_the_v4_pump_snapshot_again()
     {

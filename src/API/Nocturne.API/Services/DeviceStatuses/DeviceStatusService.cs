@@ -192,6 +192,9 @@ internal sealed class DeviceStatusService(
             return null;
 
         await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
+        // A path can name the status by the whole id it was sent with, which the stored one is a short form of.
+        if (!MongoObjectId.IsObjectId(id) && id != stored.AnchorId?.ToString())
+            status.Id = id;
         if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken, stored.AnchorId) is not { } result)
             return null;
         await RecordKeptAsync(result, source: null);

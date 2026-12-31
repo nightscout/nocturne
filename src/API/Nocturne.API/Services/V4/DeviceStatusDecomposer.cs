@@ -112,6 +112,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return null;
 
         NormalizeMills(ds);
+        // A status with no snapshot is stored under a short form of its id, and its override under the id as sent. One read
+        // back to be edited names its row instead.
+        var overrideKey = StaysAlone(group, ds) && MongoObjectId.Coerce(ds.Id) == group.LegacyId
+            && !(Guid.TryParse(ds.Id, out var row) && row == group.Alone!.Id)
+                ? ds.Id : group.LegacyId;
         ds.Id = group.LegacyId;
         group = group with { OverrideRebuilt = await IsRebuiltOverrideAsync(group, ds.Override, ct) };
 
@@ -135,7 +140,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         // A section the edit adds has no fingerprint, which beside its siblings' would read as a change of the source.
         using var restated = OpenRestatedScope([group.LegacyId]);
-        BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
+        BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds)) { OverrideKey = overrideKey };
         var result = new DeviceStatusDecomposition { CorrelationId = status.CorrelationId };
         result.Begin([status.CorrelationId]);
         // An edit by id never claims, so it names no source.
@@ -1224,6 +1229,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private sealed record BatchStatus(DeviceStatus Status, string? LegacyId, Guid CorrelationId, DateTime Timestamp)
     {
         public long Mills => Timestamp.ToMills();
+
+        /// <summary>The id its override is stored under.</summary>
+        public string? OverrideKey { get; init; } = LegacyId;
     }
 
     /// <summary>The models one status builds, before any is written.</summary>
@@ -1733,7 +1741,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var stored = result.StoredRecords.OfType<V4Models.IV4Record>().ToLookup(r => r.CorrelationId);
 
         var deleted = await ReadDeletedOverridesAsync(observing, spans, ct);
-        var keys = observing.ToDictionary(s => s, s => s.LegacyId ?? GroupKey(stored[s.CorrelationId]));
+        var keys = observing.ToDictionary(s => s, s => s.OverrideKey ?? GroupKey(stored[s.CorrelationId]));
         var moved = await ReadMovedKeysAsync([.. observing.Where(s => s.Status.Override!.Active == true).Select(s => keys[s]).OfType<string>()], spans, ct);
 
         foreach (var status in observing)
