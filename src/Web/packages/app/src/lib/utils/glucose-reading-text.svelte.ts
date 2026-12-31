@@ -27,8 +27,12 @@ function rangeLabels(): Partial<Record<GlucoseStatus, string>> {
   };
 }
 
+/** The word for a server status that names a range. */
+export const rangeWord = (status: GlucoseStatus | undefined): string | undefined =>
+  status && rangeLabels()[status];
+
 /** The value as it is spoken: "HIGH" alone would read as the range that follows it. */
-function spokenValue(mgdl: number, side: SensorRangeSide | undefined, units: GlucoseUnits): string {
+export function spokenValue(mgdl: number, side: SensorRangeSide | undefined, units: GlucoseUnits): string {
   // @wc-include
   if (side === SensorRangeSide.Below) return "Below the range of the sensor";
   // @wc-include
@@ -52,7 +56,7 @@ function announcementOf(
 
 /**
  * What every surface of the live reading speaks, so they agree. The range is the server's status,
- * never derived from the value; it is spoken, not shown. A reading that is not current (none, stale
+ * never derived from the value. A reading that is not current (none, stale
  * or disconnected) is not spoken. A reading is spoken only once the server has classified it, so it
  * is spoken once, with its range; a failed summary refresh leaves it unspoken until the next
  * reading.
@@ -81,7 +85,7 @@ export function glucoseReadingText(
     announcement: announcementOf(
       spokenValue(glucose.value, glucose.outsideSensorRange, units),
       direction === null ? null : getDirectionInfo(direction).label,
-      rangeLabels()[glucose.status]
+      rangeWord(glucose.status)
     ),
   };
 }

@@ -1,0 +1,346 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import WifiOff from "@lucide/svelte/icons/wifi-off";
+  import type { GlucoseFieldText, GlucoseFieldTone } from "#lib/utils/glucose-field-text.svelte.js";
+
+  interface Props {
+    text: GlucoseFieldText;
+    /**
+     * What a screen reader speaks, politely, when it changes. Without the age, which would speak the
+     * reading again each minute.
+     */
+    announcement: string;
+    /** A control in the top corner below the `md` width, where the field has a row for it. */
+    leading?: Snippet;
+    class?: string;
+  }
+
+  const { text, announcement, leading, class: className }: Props = $props();
+
+  const tones: Record<GlucoseFieldTone, string> = {
+    "very-low": "bg-glucose-field-very-low text-glucose-field-very-low-foreground",
+    low: "bg-glucose-field-low text-glucose-field-low-foreground",
+    "in-range": "bg-glucose-field-in-range text-glucose-field-in-range-foreground",
+    high: "bg-glucose-field-high text-glucose-field-high-foreground",
+    "very-high": "bg-glucose-field-very-high text-glucose-field-very-high-foreground",
+    old: "bg-glucose-field-old text-glucose-field-old-foreground",
+    none: "bg-glucose-field-none text-glucose-field-none-foreground",
+    unset: "bg-glucose-field-unset text-glucose-field-unset-foreground",
+  };
+
+  /** Long enough to be spoken; after it the reading is on the page once, as the name of the field. */
+  const ANNOUNCED_MS = 10_000;
+  let announced = $state("");
+  $effect(() => {
+    announced = announcement;
+    const timer = setTimeout(() => (announced = ""), ANNOUNCED_MS);
+    return () => clearTimeout(timer);
+  });
+
+  /** Advance widths of Cabin's figures and of the letters of LOW and HIGH at weight 600, in em. */
+  const ADVANCES: Record<string, number> = {
+    "1": 0.325,
+    ".": 0.175,
+    ",": 0.175,
+    "–": 0.5,
+    L: 0.46,
+    O: 0.72,
+    W: 0.94,
+    H: 0.68,
+    I: 0.26,
+    G: 0.69,
+  };
+  const valueWidth = $derived(
+    [...text.value].reduce((sum, character) => sum + (ADVANCES[character] ?? 0.52), 0)
+  );
+  const grey = $derived(text.tone === "old" || text.tone === "none");
+</script>
+
+<div
+  data-slot="glucose-field"
+  data-tone={text.tone}
+  class="field {tones[text.tone]} {className}"
+  class:grey
+  style:--value-width={valueWidth}
+  style:--ring="var(--glucose-field-{text.tone}-foreground)"
+>
+  <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announced}</span>
+  {#if leading}
+    <div class="absolute top-1.5 left-1.5 z-10 md:hidden">{@render leading()}</div>
+  {/if}
+  <div role="img" aria-label={text.name} aria-busy={text.loading} class="face">
+    <div class="top" class:inset={leading}>
+      <span class="title">Current glucose</span>
+      {#if text.disconnected}
+        <span class="status" data-testid="field-connection">
+          <WifiOff class="size-[1em] shrink-0" />
+          No connection
+        </span>
+      {:else if text.battery}
+        {@const BatteryIcon = text.battery.icon}
+        <span class="status" data-testid="field-battery">
+          {#if text.battery.low}
+            <TriangleAlert class="size-[1em] shrink-0" data-testid="field-battery-low" />
+          {/if}
+          <BatteryIcon class="size-[1.2em] shrink-0" />
+          {text.battery.text}
+        </span>
+      {/if}
+    </div>
+
+    <div class="reading">
+      {#if text.loading}
+        <span class="placeholder value-placeholder"></span>
+      {:else}
+        <span class="value" data-testid="field-value">{text.value}</span>
+        <span class="beside">
+          {#if text.unit}
+            <span class="unit" data-testid="field-unit">{text.unit}</span>
+          {/if}
+          {#if text.direction !== null}
+            <span class="arrow" data-testid="field-arrow">
+              <TrendArrow
+                direction={text.direction}
+                size="var(--field-arrow)"
+                strokeWidth={4.25}
+              />
+            </span>
+          {/if}
+        </span>
+      {/if}
+    </div>
+
+    <p class="word" data-testid="field-word">
+      {#if text.loading}
+        <span class="placeholder w-24"></span>
+      {:else}
+        {text.word}
+      {/if}
+    </p>
+    <div class="line">
+      {#if text.loading}
+        <span class="placeholder w-32"></span>
+      {:else}
+        {#if text.detail}
+          <span class="detail" class:full={text.shortDetail} data-testid="field-detail">
+            {text.detail}
+          </span>
+        {/if}
+        {#if text.shortDetail}
+          <span class="detail short">{text.shortDetail}</span>
+        {/if}
+        {#if text.age}
+          <span class="age" data-testid="field-age">{text.age}</span>
+        {/if}
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  /* The number is sized to the width that is left beside the unit and the arrow, so three figures,
+     14.2 and HIGH all fit the narrowest field. The words take the reader's text size and wrap. */
+  .field {
+    --pad: 1rem;
+    --beside: 4.5rem;
+    --value-max: 148px;
+    --field-arrow: 64px;
+    container-type: inline-size;
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .face {
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--pad) 1.125rem;
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 0.25rem 0.75rem;
+    min-height: 4.125rem;
+    padding-block: 1rem;
+  }
+
+  .top.inset {
+    padding-left: 2.5rem;
+  }
+
+  .title {
+    display: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .reading {
+    display: flex;
+    gap: 0.875rem;
+    height: 0.71em;
+    font-size: min(
+      var(--value-max),
+      calc((100cqw - 2 * var(--pad) - var(--beside)) / var(--value-width))
+    );
+  }
+
+  .value {
+    font-weight: 600;
+    font-variant-numeric: lining-nums;
+    letter-spacing: -0.022em;
+    line-height: 0.71;
+    white-space: nowrap;
+    text-box: trim-both cap alphabetic;
+    /* The side bearing of a figure this large sets it visibly inside the words below it. */
+    margin-left: -0.03em;
+  }
+
+  .beside {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .unit {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    text-box: trim-both cap alphabetic;
+  }
+
+  /* The drawn arrow fills two thirds of the icon's box. */
+  .arrow {
+    display: flex;
+    margin: auto 0 calc(var(--field-arrow) * -0.17) calc(var(--field-arrow) * -0.17);
+    font-weight: 600;
+  }
+
+  .word {
+    margin-top: 1.5rem;
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+    text-box: trim-both cap alphabetic;
+  }
+
+  .grey .word,
+  .grey .title,
+  .grey .age {
+    color: var(--glucose-field-strong);
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.625rem 1rem;
+    margin-top: 0.9375rem;
+    min-height: 0.71rem;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .line > * {
+    text-box: trim-both cap alphabetic;
+  }
+
+  .detail {
+    font-weight: 500;
+  }
+
+  .detail::first-letter {
+    text-transform: uppercase;
+  }
+
+  .age {
+    font-weight: 600;
+  }
+
+  .detail.short {
+    display: none;
+  }
+
+  .placeholder {
+    display: inline-block;
+    height: 0.71em;
+    border-radius: 0.375rem;
+    background: color-mix(in oklab, currentColor 16%, transparent);
+  }
+
+  .value-placeholder {
+    width: 1.4em;
+    height: 100%;
+  }
+
+  @container (max-width: 259px) {
+    .detail.full {
+      display: none;
+    }
+
+    .detail.short {
+      display: block;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .field {
+      --pad: 1.25rem;
+      --beside: 4rem;
+      --value-max: 98px;
+      --field-arrow: 48px;
+    }
+
+    .face {
+      padding-bottom: 1.25rem;
+    }
+
+    .top,
+    .top.inset {
+      min-height: 3.375rem;
+      padding-left: 0;
+      justify-content: space-between;
+    }
+
+    .title {
+      display: block;
+    }
+
+    .reading {
+      gap: 0.75rem;
+    }
+
+    .unit {
+      font-size: 0.875rem;
+    }
+
+    .word {
+      margin-top: 1.375rem;
+      font-size: 1.125rem;
+    }
+
+    .line {
+      margin-top: 0.75rem;
+      min-height: 0.62rem;
+      font-size: 0.875rem;
+    }
+  }
+</style>
