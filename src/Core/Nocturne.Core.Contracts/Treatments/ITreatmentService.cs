@@ -343,6 +343,13 @@ public interface ITreatmentService
         Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record;
 
     /// <summary>
+    /// Sends what a connector changed in place onto the documents Nightscout holds of it, as
+    /// <see cref="ChangingByConnectorAsync"/> does. That one is for a change that takes the records out of their duplicate
+    /// groups, before which it reads what had stayed for them.
+    /// </summary>
+    Task SendChangedByConnectorAsync<T>(IReadOnlyCollection<T> changed) where T : class, IV4Record;
+
+    /// <summary>
     /// Runs <paramref name="delete"/>, in which a connector deletes stored records its source no longer has, and takes the
     /// documents write-back sent of them out of Nightscout, also when it fails part way: a retry does not find what it had
     /// deleted. A document stays while another source reports its record. A failed send is logged and not thrown.
