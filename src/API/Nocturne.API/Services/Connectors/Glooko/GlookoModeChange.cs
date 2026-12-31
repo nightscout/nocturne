@@ -118,7 +118,6 @@ internal sealed class GlookoModeChange(
     ISourceOwnedDataReader records,
     IConnectorFoodEntryRepository foodEntries,
     ICarbIntakeRepository carbIntakes,
-    ISystemEventRepository alarms,
     IWriteBackSentRecords sent,
     ITreatmentService treatments,
     IJobLedger ledger,
@@ -146,7 +145,7 @@ internal sealed class GlookoModeChange(
         var changes = await records.PersonChangesAsync(RecordSelector.ForSource(Registration.DataSourceId, change.Part), ct);
         return new GlookoModeStatus(
             waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0 || state?.DeleteStopped == true,
-            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf)], waiting.OnlyTurnedOn,
+            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf).Distinct()], waiting.OnlyTurnedOn,
             state?.DeleteStopped == true, state?.Importing == true,
             change.Part.From, changes.Edited, changes.Deleted,
             StoredTwice: waiting.Twice.Count > 0,
@@ -275,10 +274,7 @@ internal sealed class GlookoModeChange(
             : [];
         var change = whole
             ? GlookoModeKinds.Change(
-                configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct),
-                (await alarms.GetSystemEventsAsync(
-                        to: now.ToMills(), source: Registration.DataSourceId, count: 1, cancellationToken: ct))
-                    .FirstOrDefault())
+                configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct))
             : GlookoModeKinds.TurnOn(state!, turnedOn, now, staying);
         return new Waiting(asked, otherMode, turnedOn, !whole, twice, change);
     }

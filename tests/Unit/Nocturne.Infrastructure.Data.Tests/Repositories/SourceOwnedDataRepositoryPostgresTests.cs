@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -338,6 +339,86 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             foreach (var entity in new object[] { injections.Single(e => e.DataSource == Source), await db.PumpSnapshots.IgnoreQueryFilters().SingleAsync(), await db.UploaderSnapshots.IgnoreQueryFilters().SingleAsync() })
                 db.Entry(entity).Property("DeletedByUser").CurrentValue.Should().Be(false);
         }
+    }
+
+    private static readonly DateTime AlarmDay = new(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
+
+    private static SystemEvent Alarm(string id, string source = Source, int hour = 12, string code = "sent") => new()
+    {
+        EventType = SystemEventType.Alarm,
+        Category = SystemEventCategory.Pump,
+        Code = code,
+        Mills = new DateTimeOffset(AlarmDay.AddHours(hour)).ToUnixTimeMilliseconds(),
+        Source = source,
+        OriginalId = id,
+    };
+
+    /// <remarks>As a connector's sync writes them, with no person behind the write.</remarks>
+    private async Task SendAlarmsAsync(Guid tenant, params SystemEvent[] alarms) =>
+        await new SystemEventRepository(new SuppliedContextFactory(() => Context(tenant, new MutationAuditInterceptor())))
+            .BulkUpsertAsync(alarms);
+
+    private async Task<List<string>> AlarmsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.SystemEvents.OrderBy(e => e.OriginalId).Select(e => e.Source + " " + e.OriginalId + " " + e.Code).ToListAsync();
+    }
+
+    [Fact]
+    public async Task APurgeDeletesTheAlarmsOfItsSourceAndHoldsThemAgainstTheNextSync()
+    {
+        var tenant = await InsertTenantAsync();
+        var other = await InsertTenantAsync();
+        foreach (var each in new[] { tenant, other })
+            await SendAlarmsAsync(each, Alarm("loop_1"), Alarm("loop_2"), Alarm("other_1", OtherSource));
+        var selector = RecordSelector.ForSource(Source);
+
+        (await Repository(tenant).CountsBySourceAsync(Source, CancellationToken.None))
+            .Should().Equal(new Dictionary<string, long> { [SourceDataTypes.DeviceAlarms] = 2 });
+        (await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None)).DeletedCounts
+            .Should().Equal(new Dictionary<string, long> { [SourceDataTypes.DeviceAlarms] = 2 });
+        await SendAlarmsAsync(tenant, Alarm("loop_1", code: "again"), Alarm("loop_3"));
+
+        (await AlarmsAsync(tenant)).Should().Equal("loop-connector loop_3 sent", "other-connector other_1 sent");
+        (await AlarmsAsync(other)).Should().Equal(
+            "loop-connector loop_1 sent", "loop-connector loop_2 sent", "other-connector other_1 sent");
+        await using var db = Context(tenant);
+        (await db.MutationAuditLog.Where(a => a.Action == "bulk_delete").Select(a => a.EntityType).ToListAsync())
+            .Should().Equal("SystemEvent");
+        (await Repository(tenant).PersonChangesAsync(selector, CancellationToken.None)).Deleted.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AReleaseLetsTheNextSyncBringTheAlarmsOfItsSourceBack()
+    {
+        var tenant = await InsertTenantAsync();
+        await SendAlarmsAsync(tenant, Alarm("loop_1"), Alarm("other_1", OtherSource));
+        foreach (var source in new[] { Source, OtherSource })
+            await Repository(tenant).SoftDeleteAsync(RecordSelector.ForSource(source), CancellationToken.None);
+
+        await Repository(tenant).AllowReimportAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+        (await AlarmsAsync(tenant)).Should().BeEmpty();
+        await SendAlarmsAsync(tenant, Alarm("loop_1", code: "again"), Alarm("other_1", OtherSource, code: "again"));
+
+        (await AlarmsAsync(tenant)).Should().Equal("loop-connector loop_1 again");
+    }
+
+    [Fact]
+    public async Task APartOfASourceTakesTheAlarmsFromItsStartWithoutTheKeptIds()
+    {
+        var tenant = await InsertTenantAsync();
+        await SendAlarmsAsync(tenant,
+            Alarm("a_early", hour: 11), Alarm("a_at", hour: 12), Alarm("b_late", hour: 13), Alarm("c_late", hour: 13),
+            Alarm("a_next", hour: 30));
+        RecordSelector Part(KeptIds kept) => RecordSelector.ForSource(
+            Source, new SourcePart(AlarmDay.AddHours(12), new Dictionary<Type, KeptIds> { [typeof(SystemEvent)] = kept }));
+
+        (await Repository(tenant).DaysOfIdsAsync(Source, typeof(SystemEvent), "a_", CancellationToken.None))
+            .Should().BeEquivalentTo([AlarmDay, AlarmDay.AddDays(1)]);
+        (await Repository(tenant).HoldsAsync(Part(new() { Only = ["d_"] }), typeof(SystemEvent), CancellationToken.None)).Should().BeFalse();
+        await Repository(tenant).SoftDeleteAsync(Part(new() { Prefixes = ["b_"], Ids = ["c_late"] }), CancellationToken.None);
+
+        (await AlarmsAsync(tenant)).Select(row => row.Split(' ')[1]).Should().Equal("a_early", "b_late", "c_late");
     }
 
     /// <summary>

@@ -5,7 +5,6 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Glooko.Configurations;
@@ -20,7 +19,6 @@ public sealed class GlookoConfigurationLoader(
     IConnectorConfigurationRepository configurations,
     ISourceOwnedDataReader records,
     IConnectorFoodEntryRepository foodEntries,
-    ISystemEventRepository alarms,
     TimeProvider clock,
     ILogger<GlookoConfigurationLoader> logger)
     : IConnectorConfigurationLoader<GlookoConnectorConfiguration>
@@ -42,10 +40,7 @@ public sealed class GlookoConfigurationLoader(
             var mode = state is not null ? asked : await GlookoModeKinds.OfNewestDayAsync(
                 configuration, await records.LatestTreatmentTimestampAsync(DataSources.GlookoConnector, ct),
                 (kind, prefix) => records.DaysOfIdsAsync(DataSources.GlookoConnector, kind, prefix, ct));
-            var alarm = (await alarms.GetSystemEventsAsync(
-                to: clock.GetUtcNow().ToUnixTimeMilliseconds(), source: DataSources.GlookoConnector, count: 1,
-                cancellationToken: ct)).FirstOrDefault();
-            state = new GlookoReadState(mode, NotBefore: GlookoModeKinds.AlarmsNotBefore(mode, alarm, state));
+            state = new GlookoReadState(mode);
             await configurations.SetVendorStateAsync(ConnectorName, ConnectorVendorStateKeys.ReadMode, state.ToJson(), ct);
         }
 

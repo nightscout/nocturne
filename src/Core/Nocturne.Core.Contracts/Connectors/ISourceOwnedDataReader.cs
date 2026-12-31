@@ -83,7 +83,7 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, DateTime since, CancellationToken ct);
 
     /// <summary>
-    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
+    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> stored under an id that starts with
     /// <paramref name="idPrefix"/>.
     /// </summary>
     Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(string source, Type model, string idPrefix, CancellationToken ct);
