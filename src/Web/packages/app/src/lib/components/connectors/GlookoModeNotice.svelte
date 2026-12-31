@@ -15,6 +15,7 @@
     GlookoModeChangeOutcome,
     GlookoReadMode,
     type GlookoModeStatus,
+    type SyncDataType,
   } from "@nocturne/api-client";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Clock from "@lucide/svelte/icons/clock";
@@ -45,7 +46,8 @@
     return mode === GlookoReadMode.V2 ? "V2 API" : "V3 API";
   }
 
-  const typeNames = (of: GlookoModeStatus) => formatList((of.turnedOn ?? []).map(dataTypeLabel));
+  const typeNames = (types: SyncDataType[] | undefined) =>
+    formatList((types ?? []).map(dataTypeLabel));
   const otherMode = (of: GlookoModeStatus) => of.asked !== of.inUse;
 
   function ask(about: GlookoModeStatus): Promise<boolean> {
@@ -209,7 +211,7 @@
     <Alert.Title>Some older records are from another sync mode</Alert.Title>
     <Alert.Description>
       <p>
-        These types were off when the sync mode changed: {typeNames(status)}. Nocturne adds only
+        These types were off when the sync mode changed: {typeNames(status.turnedOn)}. Nocturne adds only
         their newer records until a person confirms the import of the older ones.
       </p>
       {@render reviewAction("Review the import")}
@@ -226,16 +228,25 @@
         Two sync modes stored Glooko records for the same days. Insulin and carbs of those days can
         count twice.
       </p>
-      {#if !status.repairsStoredTwice}
+      {#if (status.notImportedTwice?.length ?? 0) > 0}
+        <p>
+          Records of these types stay stored twice, because the settings of this connector do not
+          import them: {typeNames(status.notImportedTwice)}.
+        </p>
+      {/if}
+      {#if status.twiceBeforeImport}
         <p>
           Some of those days are too old to import again. To repair them, select "Delete data" on
           this page, and then select "Allow re-import". After that, select the start of your history
           in "Fill in missing history".
         </p>
-      {:else if !status.needsConfirmation}
-        {@render reviewAction("Review the repair")}
-      {:else}
-        <p>The change above repairs them.</p>
+      {/if}
+      {#if status.repairsStoredTwice}
+        {#if status.needsConfirmation}
+          <p>The change above repairs them.</p>
+        {:else}
+          {@render reviewAction("Review the repair")}
+        {/if}
       {/if}
     </Alert.Description>
   </Alert.Root>
@@ -268,7 +279,7 @@
   {#if question}
     <div class="space-y-3 text-sm" data-testid="glooko-mode-question">
       {#if question.onlyTurnedOn}
-        <p>This change is only for these types: {typeNames(question)}.</p>
+        <p>This change is only for these types: {typeNames(question.turnedOn)}.</p>
       {:else}
         <p>Records that this sync mode does not import stay.</p>
       {/if}

@@ -273,12 +273,22 @@ describe("the sync mode of Glooko", () => {
   });
 
   it("names the full delete when the doubled days are older than the mode imports", async () => {
-    server.stored = { ...inV3, storedTwice: true };
+    server.stored = { ...inV3, storedTwice: true, twiceBeforeImport: true };
     await open();
 
     await expect
       .element(page.getByTestId("glooko-mode-twice"))
       .toMatchTextContent(/"Delete data" .* "Allow re-import"/);
+    await expect.element(page.getByTestId("glooko-mode-review")).not.toBeInTheDocument();
+  });
+
+  it("says which doubled types stay and offers no repair that leaves them", async () => {
+    server.stored = { ...inV3, storedTwice: true, notImportedTwice: [SyncDataType.ManualBG] };
+    await open();
+
+    const notice = page.getByTestId("glooko-mode-twice");
+    await expect.element(notice).toMatchTextContent(/stay stored twice, because .*: Manual BG\./);
+    await expect.element(notice).not.toMatchTextContent(/Delete data/);
     await expect.element(page.getByTestId("glooko-mode-review")).not.toBeInTheDocument();
   });
 
