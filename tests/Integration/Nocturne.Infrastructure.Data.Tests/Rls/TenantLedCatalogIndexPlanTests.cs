@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -27,14 +26,13 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
     public sealed class Seeded() : MigratedDatabase("tenant_led_catalog_indexes")
     {
         private const int Rows = 5_000;
-        public const int UserDeletedRows = Rows / 100;
 
         public Guid Tenant { get; } = Guid.NewGuid();
 
         public static readonly IReadOnlyDictionary<string, (string Columns, string Values)> KeptDeletedTables =
             new Dictionary<string, (string, string)>
             {
-                ["aps_snapshots"] = ("aid_algorithm, enacted", "'OpenAps', false"),
+                ["aps_snapshots"] = ("aps_system, enacted", "'OpenAps', false"),
                 ["pump_snapshots"] = ("reservoir", "100"),
                 ["uploader_snapshots"] = ("battery", "50"),
                 ["device_status_extras"] = ("correlation_id", "gen_random_uuid()"),
@@ -114,21 +112,18 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
         });
 
         var plan = plans.Should().ContainSingle(p => p.Descendants("Relation Name").Contains("connector_food_entries")).Subject;
-        plan.Descendants("Index Name").Should().Contain("ix_connector_food_entries_tenant_consumed_at", plan.ToString());
-        plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
+        plan.Descendants("Index Name").Where(name => name.StartsWith("ix_connector_food_entries_", StringComparison.Ordinal))
+            .Should().Equal(["ix_connector_food_entries_tenant_consumed_at"], plan.ToString());
     }
 
-    /// <summary>Every table is asserted in one run, because a release writes the rows it reads.</summary>
     [Fact]
     public async Task A_release_of_a_source_reads_its_deletes_off_the_index_of_deleted_rows()
     {
         await using var conn = await OpenAppAsync();
         var capture = new QueryPlans.NonQueryCapture();
         await using var ctx = TestContexts.ContextOver(conn, db.Tenant, capture);
-        await using var held = await ctx.Database.BeginTransactionAsync();
 
         await Sources(new TestNocturneDbContextFactory(ctx)).AllowReimportAsync(RecordSelector.ForSource(Source), default);
-        await held.RollbackAsync();
 
         foreach (var table in Seeded.KeptDeletedTables.Keys)
         {
@@ -153,16 +148,33 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
         plan.Descendants("Index Name").Should().Equal(["ix_therapy_settings_tenant_deleted_at"], plan.ToString());
     }
 
-    /// <summary>The model cannot say this: the baseline built such indexes beside it.</summary>
+    /// <summary>
+    /// The rule on the model (<c>ModelConventionTests.NoIndexOfARecordTable_LeavesOutTheTenant</c>) sees no index that
+    /// only a migration knows of.
+    /// </summary>
     [Fact]
-    public async Task No_table_that_no_purge_reaches_has_an_index_on_the_time_of_the_delete_alone()
+    public async Task No_index_of_these_tables_leaves_out_the_tenant_unknown_to_the_model()
     {
         await using var conn = await db.OpenMigratorConnectionAsync();
         await using var ctx = TestContexts.ContextOver(conn, db.Tenant);
-        await using var read = new NpgsqlCommand(
-            "SELECT indexname FROM pg_indexes WHERE tablename = ANY(@tables) AND indexdef LIKE '%(deleted_at%'", conn);
-        read.Parameters.AddWithValue("tables", V3CollectionTables.TableNames(ctx.Model).ToArray());
-        (await read.ExecuteScalarAsync()).Should().BeNull();
+        var tables = V3CollectionTables.TableNames(ctx.Model).Append("connector_food_entries").ToArray();
+        var modelled = ctx.Model.GetEntityTypes().Where(e => tables.Contains(e.GetTableName()))
+            .SelectMany(e => e.GetIndexes().Select(i => i.GetDatabaseName()).Concat(e.GetKeys().Select(k => k.GetName())))
+            .ToHashSet();
+
+        await using var read = new NpgsqlCommand("""
+            SELECT indexname FROM pg_indexes
+            WHERE schemaname = 'public' AND tablename = ANY(@tables) AND indexdef NOT LIKE '% USING btree (tenant_id%'
+            """, conn);
+        read.Parameters.AddWithValue("tables", tables);
+        var stored = new List<string>();
+        await using (var reader = await read.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+                stored.Add(reader.GetString(0));
+        }
+
+        stored.Should().Contain("ix_aps_snapshots_correlation_id").And.OnlyContain(name => modelled.Contains(name));
     }
 
     private static SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
