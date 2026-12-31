@@ -39,10 +39,10 @@ public interface IRawMmolProfileDetector
 
     /// <summary>
     /// Records that the values of a listed schedule are right, or writes <paramref name="correction"/> in their place.
-    /// They are not listed again, unless a correction left a value in doubt as it was.
+    /// Either way they are not listed again.
     /// </summary>
     /// <exception cref="ConflictRefusedException">The schedule is not listed with these values.</exception>
-    /// <exception cref="InputRefusedException">The correction is empty, incomplete or malformed.</exception>
+    /// <exception cref="InputRefusedException">The correction is empty, incomplete or malformed, or leaves a value in doubt.</exception>
     Task AnswerAsync(Guid id, string revision, RawMmolCorrection? correction, CancellationToken ct = default);
 }
 
@@ -107,8 +107,8 @@ internal sealed class RawMmolProfileDetector(
                 {
                     var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
                     schedule.Entries = ScheduleInput.CorrectedTargets(correction!.TargetRange, shown, correction.GlucoseUnits);
-                    return schedule.Entries.Any(e => shown.Any(s => s.Time == e.Time
-                        && (IsLeft(s.Low, e.Low) || IsLeft(s.High, e.High))));
+                    if (InBand(schedule))
+                        throw StillInDoubt();
                 }, correction, ct)
             : await WriteAsync<SensitivityScheduleEntity, SensitivitySchedule, ScheduleEntry>(
                 listed, "sensitivity_schedules", SensitivityScheduleMapper.ToDomainModel, SensitivityScheduleMapper.UpdateEntity,
@@ -117,7 +117,8 @@ internal sealed class RawMmolProfileDetector(
                 {
                     var shown = ScheduleEntryTime.DayFromMidnight(schedule.Entries);
                     schedule.Entries = ScheduleInput.CorrectedSensitivity(correction!.Sensitivity, shown, correction.GlucoseUnits);
-                    return schedule.Entries.Any(e => shown.Any(s => s.Time == e.Time && IsLeft(s.Value, e.Value)));
+                    if (schedule.Entries.Any(e => MmolTherapyBand.Holds(e.Value) && IsAsShown(e, shown, correction.GlucoseUnits)))
+                        throw StillInDoubt();
                 }, correction, ct);
         if (changes is not null)
             await changes.PublishAsync(new RecordsChanged([written]), CancellationToken.None);
@@ -135,17 +136,17 @@ internal sealed class RawMmolProfileDetector(
     /// <param name="read">Maps the row to its record.</param>
     /// <param name="write">Maps the record back onto the row.</param>
     /// <param name="entriesOf">The time blocks of the record.</param>
-    /// <param name="correct">Puts the typed values in, and says whether a value in doubt was left as it was.</param>
+    /// <param name="correct">Puts the typed values in.</param>
     /// <param name="correction">What was typed; null when the values are right.</param>
     /// <param name="ct">Cancels the write.</param>
     private async Task<RecordTypeChange> WriteAsync<TEntity, TRecord, TEntry>(
         RawMmolSchedule listed, string table, Func<TEntity, TRecord> read, Action<TEntity, TRecord> write,
-        Func<TRecord, List<TEntry>> entriesOf, Func<TRecord, bool> correct, RawMmolCorrection? correction, CancellationToken ct)
+        Func<TRecord, List<TEntry>> entriesOf, Action<TRecord> correct, RawMmolCorrection? correction, CancellationToken ct)
         where TEntity : V4TimeSeriesEntityBase
         where TRecord : V4RecordBase
     {
         await using var db = await contexts.CreateAsync(ct);
-        return await db.ExecuteInTransactionAsync(async token =>
+        return await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             db.ChangeTracker.Clear();
             await db.Database.ExecuteSqlRawAsync(
@@ -155,19 +156,28 @@ internal sealed class RawMmolProfileDetector(
             if (schedule is null || CheckedTherapyValues.Holds(schedule) || RevisionOf(entriesOf(schedule)) != listed.Revision)
                 throw Changed();
 
-            if (correction is null || !correct(schedule))
-                CheckedTherapyValues.Mark(schedule);
+            if (correction is not null)
+                correct(schedule);
+            CheckedTherapyValues.Mark(schedule);
             write(row!, schedule);
             await db.SaveChangesAsync(token);
             return new RecordTypeChange(typeof(TRecord), WriteOrigin.Live, [], [read(row!)], []);
-        }, ct: ct);
+        }, standsWithoutCheck: _ => false, ct: ct);
     }
 
     private static ConflictRefusedException Changed() =>
         new("These settings changed after they were shown. Check them again.");
 
-    /// <summary>A block in doubt that a correction did not change, so it is still to be answered for.</summary>
-    private static bool IsLeft(double shown, double written) => MmolTherapyBand.Holds(shown) && written.Equals(shown);
+    private static InputRefusedException StillInDoubt() =>
+        new("Some values still look like mmol/L. Correct each time block. If all values are right, cancel and say that they are right.");
+
+    /// <summary>
+    /// Whether a typed block holds what was shown for its time, so nobody corrected it. A correction of only some blocks
+    /// would look like an answer for all of them.
+    /// </summary>
+    private static bool IsAsShown(ScheduleEntry typed, List<ScheduleEntry> shown, string units) =>
+        ScheduleEntryTime.TryEntryAt(shown, typed.TimeAsSeconds!.Value, e => e.TimeAsSeconds!.Value, out var before)
+        && ProfileDecomposer.FromMgdl(before.Value, units).Equals(ProfileDecomposer.FromMgdl(typed.Value, units));
 
     /// <summary>Takes the notice of <see cref="RawMmolProfileNotifier"/> out of the owner's bell once nothing is in doubt.</summary>
     private async Task ClearNoticeAsync(CancellationToken ct)

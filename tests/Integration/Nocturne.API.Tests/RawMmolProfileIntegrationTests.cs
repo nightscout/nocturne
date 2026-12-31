@@ -121,21 +121,32 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Theory]
-    [InlineData("mg/dl", 110, 6.1)]
-    [InlineData("mmol", 6.1, 0.3)]
-    public async Task ACorrectionThatLeavesABlockAsItWas_StillAsksAboutIt(string units, double corrected, double left)
+    [InlineData("6.1-6.1 6.1-6.1", "50", "mg/dl", 110, 6.1, "06:00")]
+    [InlineData("6.1-6.1 6.1-6.1", "50", "mg/dl", 110, 6.1, "07:00")]
+    [InlineData("6.1-6.1 6.1-6.1", "50", "mmol", 6.1, 0.3, "07:00")]
+    [InlineData("110-110", "3.5 12", "mg/dl", 63, 12, "06:00")]
+    [InlineData("110-110", "3.5 12", "mg/dl", 63, 12, "07:00")]
+    [InlineData("110-110", "3.5 12", "mmol", 3.5, 0.7, "07:00")]
+    public async Task ACorrectionThatLeavesAValueInDoubt_IsRefused_AndWritesNothing(
+        string target, string sensitivity, string units, double corrected, double left, string leftAt)
     {
-        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1 6.1-6.1", "50"));
+        await SyncAsync("a", 5, Mgdl, ("Day", target, sensitivity));
         var item = (await ItemsAsync()).Single();
+        var before = await StoredAsync();
+        var isTarget = (string)item["kind"]! == "TargetRange";
 
-        (await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
+        var response = await _owner.PostAsJsonAsync($"{List}/{item["id"]}/correct", new
         {
             revision = (string)item["revision"]!,
             glucoseUnits = units,
-            targetRange = new[] { new { time = "00:00", low = corrected, high = corrected }, new { time = "06:00", low = left, high = left } },
-        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            targetRange = !isTarget ? null : new[] { new { time = "00:00", low = corrected, high = corrected }, new { time = leftAt, low = left, high = left } },
+            sensitivity = isTarget ? null : new[] { new { time = "00:00", value = corrected }, new { time = leftAt, value = left } },
+        });
 
-        (await ListedAsync()).Should().Be("Day target 110-110 6.1-6.1");
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("still look like mmol/L");
+        (await StoredAsync()).Should().Be(before);
+        (await ItemsAsync()).Should().ContainSingle();
     }
 
     [Fact]
@@ -174,6 +185,27 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         (await confirming).StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await StoredAsync()).Should().StartWith("Day target 110-110;");
+    }
+
+    [Fact]
+    public async Task AnAnswerWhoseCommitLandsButReportsAFailure_IsSaved()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "50"));
+        var item = (await ItemsAsync()).Single();
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var options = TestContexts.Options(
+            Fixture.AppConnectionString, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)));
+
+        await WithTenantScopeAsync(async services =>
+        {
+            await ActivatorUtilities.CreateInstance<RawMmolProfileDetector>(
+                    services, TestDbContextFactory.ForOptions(options, Fixture.TenantId))
+                .AnswerAsync((Guid)item["id"]!, (string)item["revision"]!, null);
+            return true;
+        });
+
+        fault.Fired.Should().BeTrue();
+        (await ListedAsync()).Should().BeEmpty();
     }
 
     [Theory]
