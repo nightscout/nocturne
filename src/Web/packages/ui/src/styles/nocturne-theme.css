@@ -102,6 +102,27 @@
   --glucose-high-text: oklch(from var(--glucose-high) min(l, 0.52) c h);
   --glucose-very-high-text: oklch(from var(--glucose-very-high) min(l, 0.46) c h);
 
+  /* The solid field behind the current glucose reading, and the text on it. A range field is the range
+     colour itself; the dark scheme darkens it below, since a large area of it is too bright there.
+     Old, none (no reading) and unset (no range set) say nothing about the range, so no theme or
+     range palette changes them. */
+  --glucose-field-very-low: var(--glucose-very-low);
+  --glucose-field-low: var(--glucose-low);
+  --glucose-field-in-range: var(--glucose-in-range);
+  --glucose-field-high: var(--glucose-high);
+  --glucose-field-very-high: var(--glucose-very-high);
+  --glucose-field-old: oklch(0.9 0.008 264);
+  --glucose-field-none: oklch(0.955 0.006 264);
+  --glucose-field-unset: oklch(0.27 0.06 266);
+  --glucose-field-very-low-foreground: var(--glucose-very-low-foreground);
+  --glucose-field-low-foreground: var(--glucose-low-foreground);
+  --glucose-field-in-range-foreground: var(--glucose-in-range-foreground);
+  --glucose-field-high-foreground: var(--glucose-high-foreground);
+  --glucose-field-very-high-foreground: var(--glucose-very-high-foreground);
+  --glucose-field-old-foreground: oklch(0.44 0.025 264);
+  --glucose-field-none-foreground: oklch(0.44 0.025 264);
+  --glucose-field-unset-foreground: oklch(0.97 0.008 264);
+
   /* Synthetic demo data, kept apart from every clinical and outcome hue so it is never
      mistaken for a real reading or a real sync state. */
   --demo: oklch(0.558 0.288 302.321);
@@ -163,6 +184,26 @@
     --report-lifestyle: oklch(0.845 0.143 164.978);
     --report-treatment: oklch(0.879 0.169 91.605);
   }
+
+  /* The Nightscout theme is dark in both schemes, and has no .dark in the light one. */
+  .dark,
+  .nightscout-theme {
+    --glucose-field-very-low: oklch(from var(--glucose-very-low) 0.42 calc(c * 0.67) h);
+    --glucose-field-low: oklch(from var(--glucose-low) 0.46 calc(c * 0.68) h);
+    --glucose-field-in-range: oklch(from var(--glucose-in-range) 0.4 calc(c * 0.68) h);
+    --glucose-field-high: oklch(from var(--glucose-high) 0.42 calc(c * 0.92) h);
+    --glucose-field-very-high: oklch(from var(--glucose-very-high) 0.41 calc(c * 0.66) h);
+    --glucose-field-old: oklch(0.33 0.024 262);
+    --glucose-field-none: oklch(0.265 0.026 262);
+    --glucose-field-unset: oklch(0.32 0.065 266);
+    --glucose-field-very-low-foreground: oklch(0.97 0.01 200);
+    --glucose-field-low-foreground: oklch(0.97 0.01 200);
+    --glucose-field-in-range-foreground: oklch(0.97 0.01 200);
+    --glucose-field-high-foreground: oklch(0.97 0.01 200);
+    --glucose-field-very-high-foreground: oklch(0.97 0.01 200);
+    --glucose-field-old-foreground: oklch(0.8 0.015 264);
+    --glucose-field-none-foreground: oklch(0.8 0.015 264);
+  }
 }
 
 /* Tailwind theme integration */
@@ -209,6 +250,24 @@
   --color-glucose-in-range-text: var(--glucose-in-range-text);
   --color-glucose-high-text: var(--glucose-high-text);
   --color-glucose-very-high-text: var(--glucose-very-high-text);
+
+  /* The field of the current glucose */
+  --color-glucose-field-very-low: var(--glucose-field-very-low);
+  --color-glucose-field-very-low-foreground: var(--glucose-field-very-low-foreground);
+  --color-glucose-field-low: var(--glucose-field-low);
+  --color-glucose-field-low-foreground: var(--glucose-field-low-foreground);
+  --color-glucose-field-in-range: var(--glucose-field-in-range);
+  --color-glucose-field-in-range-foreground: var(--glucose-field-in-range-foreground);
+  --color-glucose-field-high: var(--glucose-field-high);
+  --color-glucose-field-high-foreground: var(--glucose-field-high-foreground);
+  --color-glucose-field-very-high: var(--glucose-field-very-high);
+  --color-glucose-field-very-high-foreground: var(--glucose-field-very-high-foreground);
+  --color-glucose-field-old: var(--glucose-field-old);
+  --color-glucose-field-old-foreground: var(--glucose-field-old-foreground);
+  --color-glucose-field-none: var(--glucose-field-none);
+  --color-glucose-field-none-foreground: var(--glucose-field-none-foreground);
+  --color-glucose-field-unset: var(--glucose-field-unset);
+  --color-glucose-field-unset-foreground: var(--glucose-field-unset-foreground);
 
   --color-demo: var(--demo);
   --color-favorite: var(--favorite);

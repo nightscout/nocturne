@@ -30,6 +30,8 @@
   } from "#lib/api/generated/roles.generated.remote.js";
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
 
   // Query
   const rolesQuery = getRoles();
@@ -234,6 +236,7 @@
       {@const reachReasonId = `role-reach-${role.id}`}
       {@const teamReasonId = `role-team-${role.id}`}
       {@const aboveReasonId = `role-above-${role.id}`}
+      {@const summary = roleSummary(role)}
       {@const showsAboveReason = role.aboveCaller && !role.isSystem && !reach}
       <div
         class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-background p-3.5"
@@ -272,6 +275,9 @@
               {plural(role.memberCount ?? 0, ["# member", "# members"])}
             </Badge>
           </div>
+          {#if summary}
+            <RoleSummary {summary} class="mt-1.5" />
+          {/if}
           {#if reach}
             <p id={reachReasonId} class="mt-1.5 text-xs text-muted-foreground">
               {@render beyondReachReason(reach)}

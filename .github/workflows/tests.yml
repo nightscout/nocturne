@@ -238,7 +238,7 @@ jobs:
               - 'src/Web/packages/app/vite.report-image-worker.config.ts'
               - 'src/Web/packages/app/src/lib/server/report-image/**'
               - 'src/API/Nocturne.API/Nocturne.API.csproj'
-            # The gateway and the demo service, and every project they reference.
+            # The gateway, the demo service and the push service, and every project they reference.
             imageDigests:
               - *shared
               - 'src/*.props'
@@ -246,6 +246,9 @@ jobs:
               - 'src/Gateway/**'
               - 'src/Services/Nocturne.Services.Demo/**'
               - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Services/Nocturne.Services.Push/**'
+              - 'src/Services/Nocturne.Services.Push.Contracts/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Apns/**'
               - 'src/Core/Nocturne.Core.Clinical/**'
               - 'src/Core/Nocturne.Core.Constants/**'
               - 'src/Core/Nocturne.Core.Contracts/**'
@@ -1180,7 +1183,7 @@ jobs:
           bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
           --tag nocturne-home-assistant-amd64:pr
 
-  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # The digest rule (docker-publish.yml): the gateway, the demo service and the push service build to the same digest
   # at any commit. It builds its own images, so it does not wait for `images`.
   image-digests:
     needs: changes
@@ -1192,7 +1195,7 @@ jobs:
       - uses: ./.github/actions/setup-dotnet
         with:
           nuget-cache: restore
-      - name: Build both images at two commits and compare their digests
+      - name: Build the images at two commits and compare their digests
         run: bash .github/scripts/check-image-digests.sh
 
   # The suites run through Node's type stripping, vitest and Playwright, none of which checks types.

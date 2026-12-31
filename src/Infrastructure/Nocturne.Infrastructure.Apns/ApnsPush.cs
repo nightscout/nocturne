@@ -72,5 +72,11 @@ public sealed class ApnsKey(string teamId, string keyId, ReadOnlyMemory<byte> pr
 
     internal ReadOnlyMemory<byte> PrivateKey { get; } = privateKey;
 
+    /// <summary>
+    /// Whether this is a key that signs pushes, so that a service can say at its start what it would else say with
+    /// each push (<see cref="ApnsOutcome.UnreadableKey"/>). Whether Apple knows the key shows only when it is used.
+    /// </summary>
+    public bool CanSign() => ProviderTokens.CanRead(PrivateKey.Span);
+
     public override string ToString() => $"team {TeamId}, key {KeyId}";
 }
