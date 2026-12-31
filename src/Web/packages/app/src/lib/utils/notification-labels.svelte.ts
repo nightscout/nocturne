@@ -165,12 +165,22 @@ function mealMatchText({ metadata, format }: LabelValues): string | undefined {
   return `Confirm you ate "${food}" on ${date} at ${at}`;
 }
 
-const refusedKeyTexts = (): Record<RefusedKeyKind, string> => ({
+const refusedKeyTexts = (label: string | undefined): Record<RefusedKeyKind, string> => ({
   [RefusedKeyKind.UnknownKey]: "unknown key",
-  [RefusedKeyKind.RevokedKey]: "revoked key",
-  [RefusedKeyKind.ExpiredKey]: "expired key",
-  [RefusedKeyKind.RevokedAppConnection]: "revoked app connection",
-  [RefusedKeyKind.ExpiredAppConnection]: "expired app connection",
+  [RefusedKeyKind.RevokedKey]: label ? `revoked key ${label}` : "revoked key",
+  [RefusedKeyKind.ExpiredKey]: label ? `expired key ${label}` : "expired key",
+  [RefusedKeyKind.RevokedAppConnection]: label
+    ? `revoked app connection ${label}`
+    : "revoked app connection",
+  [RefusedKeyKind.ExpiredAppConnection]: label
+    ? `expired app connection ${label}`
+    : "expired app connection",
+  [RefusedKeyKind.PausedMemberKey]: label
+    ? `key ${label} of a paused member`
+    : "key of a paused member",
+  [RefusedKeyKind.PausedMemberAppConnection]: label
+    ? `app connection ${label} of a paused member`
+    : "app connection of a paused member",
 });
 
 function refusedKeyLine(line: Metadata, locale: string | undefined): string | undefined {
@@ -178,7 +188,7 @@ function refusedKeyLine(line: Metadata, locale: string | undefined): string | un
   const count = metadataNumber(line, "count");
   const kind = metadataText(line, "key");
   if (count === undefined || !isStringEnumMember(RefusedKeyKind, kind)) return undefined;
-  const key = [refusedKeyTexts()[kind], metadataText(line, "label")].filter(Boolean).join(" ");
+  const key = refusedKeyTexts(metadataText(line, "label"))[kind];
   const sender = [metadataText(line, "address"), metadataText(line, "app"), key]
     .filter(Boolean)
     .join(", ");
@@ -192,10 +202,21 @@ function refusedKeysText({ metadata, format }: LabelValues): string | undefined 
   const count = metadataNumber(metadata, "refusedCount");
   const lines = metadata?.["refusedKeys"];
   if (count === undefined || !Array.isArray(lines)) return undefined;
-  const total = plural(count, [
-    "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
-    "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
-  ]);
+  const total =
+    metadata?.["refusedOnlyPausedMembers"] === true
+      ? plural(count, [
+          "Nocturne refused # request with the key of a paused member. A new key does not help.",
+          "Nocturne refused # requests with the key of a paused member. A new key does not help.",
+        ])
+      : metadata?.["refusedPausedMember"] === true
+        ? plural(count, [
+            "Nocturne refused # request, because the key was wrong, revoked or expired, or the member is paused. Set a correct key in the app. A new key does not help a paused member.",
+            "Nocturne refused # requests, because the key was wrong, revoked or expired, or the member is paused. Set a correct key in the app. A new key does not help a paused member.",
+          ])
+        : plural(count, [
+            "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
+            "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
+          ]);
   return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))]
     .filter(Boolean)
     .join("\n");

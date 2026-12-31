@@ -47,7 +47,8 @@ internal static class RefusedKeyText
     };
 
     /// <remarks>
-    /// NIGHTSCOUT-COMPAT: the first two sentences are Nightscout's (<c>lib/authorization/index.js</c>).
+    /// NIGHTSCOUT-COMPAT: the first two sentences are Nightscout's (<c>lib/authorization/index.js</c>), except
+    /// when only paused members were refused: Nightscout has no pause, and its question sends the owner to the key.
     /// Its page renders the message as HTML, so nothing a sender chose may hold markup.
     /// </remarks>
     private static string LegacyMessage(RefusedKeyNotice notice)
@@ -55,10 +56,14 @@ internal static class RefusedKeyText
         var address = notice.Lines.Select(line => line.Source.Address).FirstOrDefault() ?? "unknown";
         var sentences = new List<string>
         {
-            $"A device at IP address {address} attempted authenticating with Nightscout with wrong credentials. "
-            + "Check if you have an uploader setup with wrong API_SECRET or token?",
+            $"A device at IP address {address} attempted authenticating with Nightscout with "
+            + (notice.IsOnlyOfPausedMembers
+                ? "the key of a paused member. A new key does not help."
+                : "wrong credentials. Check if you have an uploader setup with wrong API_SECRET or token?"),
             $"Refused requests: {notice.Count.ToString(CultureInfo.InvariantCulture)}.",
         };
+        if (notice is { NamesPausedMember: true, IsOnlyOfPausedMembers: false })
+            sentences.Add("A new key does not help a paused member.");
         sentences.AddRange(notice.Lines.Select(LineText));
         return string.Concat(string.Join(' ', sentences).Where(c => c is not ('<' or '>' or '&')));
     }
@@ -66,18 +71,20 @@ internal static class RefusedKeyText
     private static string LineText(RefusedKeyLine line)
     {
         var times = line.Count == 1 ? "1 time" : $"{line.Count.ToString(CultureInfo.InvariantCulture)} times";
-        var key = KeyText(line.Source.Kind) + (line.Source.Label is { } label ? $" {label}" : "");
+        var key = KeyText(line.Source.Kind, line.Source.Label is { } label ? $" {label}" : "");
         string?[] parts = [line.Source.Address, line.Source.App, key];
         return $"Refused {times}: {string.Join(", ", parts.Where(part => part is not null))}.";
     }
 
-    private static string KeyText(RefusedKeyKind kind) => kind switch
+    private static string KeyText(RefusedKeyKind kind, string label) => kind switch
     {
-        RefusedKeyKind.UnknownKey => "unknown key",
-        RefusedKeyKind.RevokedKey => "revoked key",
-        RefusedKeyKind.ExpiredKey => "expired key",
-        RefusedKeyKind.RevokedAppConnection => "revoked app connection",
-        RefusedKeyKind.ExpiredAppConnection => "expired app connection",
+        RefusedKeyKind.UnknownKey => $"unknown key{label}",
+        RefusedKeyKind.RevokedKey => $"revoked key{label}",
+        RefusedKeyKind.ExpiredKey => $"expired key{label}",
+        RefusedKeyKind.RevokedAppConnection => $"revoked app connection{label}",
+        RefusedKeyKind.ExpiredAppConnection => $"expired app connection{label}",
+        RefusedKeyKind.PausedMemberKey => $"key{label} of a paused member",
+        RefusedKeyKind.PausedMemberAppConnection => $"app connection{label} of a paused member",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

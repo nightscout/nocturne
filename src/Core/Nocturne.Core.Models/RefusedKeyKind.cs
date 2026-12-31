@@ -23,4 +23,12 @@ public enum RefusedKeyKind
 
     [EnumMember(Value = "expired_app_connection"), JsonStringEnumMemberName("expired_app_connection")]
     ExpiredAppConnection,
+
+    /// <summary>A key in any state whose holder's access to the site is paused, so that no other key helps them either.</summary>
+    [EnumMember(Value = "paused_member_key"), JsonStringEnumMemberName("paused_member_key")]
+    PausedMemberKey,
+
+    /// <summary>As <see cref="PausedMemberKey"/>, for an app connection.</summary>
+    [EnumMember(Value = "paused_member_app_connection"), JsonStringEnumMemberName("paused_member_app_connection")]
+    PausedMemberAppConnection,
 }

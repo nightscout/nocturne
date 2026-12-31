@@ -69,6 +69,7 @@ public class RefusedKeyReporterTests
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.AddScoped(_ => Mock.Of<ICategoryReadContext>());
         services.AddScoped(_ => _grants.Object);
+        services.AddScoped(_ => Mock.Of<ITenantMembershipRepository>());
         services.AddScoped<RefusedKeyNotifier>(_ => _notifier);
         var lifetime = new Mock<IHostApplicationLifetime>();
         return new RefusedKeyReporter(

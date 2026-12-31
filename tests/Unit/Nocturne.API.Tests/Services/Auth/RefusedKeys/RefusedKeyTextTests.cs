@@ -33,8 +33,41 @@ public class RefusedKeyTextTests
     [InlineData(RefusedKeyKind.ExpiredKey, "expired key")]
     [InlineData(RefusedKeyKind.RevokedAppConnection, "revoked app connection")]
     [InlineData(RefusedKeyKind.ExpiredAppConnection, "expired app connection")]
+    [InlineData(RefusedKeyKind.PausedMemberKey, "key of a paused member")]
+    [InlineData(RefusedKeyKind.PausedMemberAppConnection, "app connection of a paused member")]
     public void Each_kind_has_its_words(RefusedKeyKind kind, string words) =>
         Message(3, new RefusedKeyLine(new("203.0.113.7", null, kind, null, null), 3)).Should().EndWith($"203.0.113.7, {words}.");
+
+    private static RefusedKeyLine Paused(int count, RefusedKeyKind kind = RefusedKeyKind.PausedMemberKey) =>
+        new(new("203.0.113.7", "xDrip+", kind, Guid.CreateVersion7(), "Kitchen tablet"), count);
+
+    [Fact]
+    public void The_v1_message_about_paused_members_alone_does_not_send_the_owner_to_the_key()
+    {
+        Message(3, Paused(2), Paused(1, RefusedKeyKind.PausedMemberAppConnection)).Should().Be(
+            "A device at IP address 203.0.113.7 attempted authenticating with Nightscout with the key of a paused member. "
+            + "A new key does not help. Refused requests: 3. "
+            + "Refused 2 times: 203.0.113.7, xDrip+, key Kitchen tablet of a paused member. "
+            + "Refused 1 time: 203.0.113.7, xDrip+, app connection Kitchen tablet of a paused member.");
+    }
+
+    [Fact]
+    public void The_v1_message_about_a_paused_member_among_others_says_whom_a_new_key_does_not_help()
+    {
+        Message(3, Paused(2), new RefusedKeyLine(new("203.0.113.8", null, RefusedKeyKind.UnknownKey, null, null), 1)).Should().Be(
+            "A device at IP address 203.0.113.7 attempted authenticating with Nightscout with wrong credentials. "
+            + "Check if you have an uploader setup with wrong API_SECRET or token? Refused requests: 3. "
+            + "A new key does not help a paused member. "
+            + "Refused 2 times: 203.0.113.7, xDrip+, key Kitchen tablet of a paused member. "
+            + "Refused 1 time: 203.0.113.8, unknown key.");
+    }
+
+    [Fact]
+    public void A_refusal_without_a_line_can_be_of_a_wrong_key()
+    {
+        new RefusedKeyNotice(4, At, [Paused(3)]).IsOnlyOfPausedMembers.Should().BeFalse();
+        new RefusedKeyNotice(4, At, []).IsOnlyOfPausedMembers.Should().BeFalse();
+    }
 
     [Fact]
     public void The_v1_message_holds_no_markup_and_is_not_cut()

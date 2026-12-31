@@ -174,6 +174,53 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("says that a member is paused, and tells nobody to set another key for them", () => {
+      const paused = [
+        {
+          count: 2,
+          address: "203.0.113.7",
+          app: "xDrip+",
+          key: "paused_member_key",
+          label: "Kitchen tablet",
+        },
+        { count: 1, address: "203.0.113.7", app: null, key: "paused_member_key", label: null },
+        { count: 1, address: null, app: "Trio", key: "paused_member_app_connection", label: "Trio" },
+        { count: 1, address: null, app: "Loop", key: "paused_member_app_connection", label: null },
+      ];
+      const lines = [
+        "Refused 2 times: 203.0.113.7, xDrip+, key Kitchen tablet of a paused member",
+        "Refused 1 time: 203.0.113.7, key of a paused member",
+        "Refused 1 time: Trio, app connection Trio of a paused member",
+        "Refused 1 time: Loop, app connection of a paused member",
+      ];
+      const words = (metadata: Record<string, unknown>) =>
+        text(NotificationLabel.KeyRefusedSubtitle, metadata)?.split("\n");
+
+      expect(
+        words({
+          refusedCount: 5,
+          refusedKeys: paused,
+          refusedPausedMember: true,
+          refusedOnlyPausedMembers: true,
+        })
+      ).toEqual([
+        "Nocturne refused 5 requests with the key of a paused member. A new key does not help.",
+        ...lines,
+      ]);
+      expect(
+        words({
+          refusedCount: 6,
+          refusedKeys: [...paused, { count: 1, app: "Trio", key: "unknown_key" }],
+          refusedPausedMember: true,
+          refusedOnlyPausedMembers: false,
+        })
+      ).toEqual([
+        "Nocturne refused 6 requests, because the key was wrong, revoked or expired, or the member is paused. Set a correct key in the app. A new key does not help a paused member.",
+        ...lines,
+        "Refused 1 time: Trio, unknown key",
+      ]);
+    });
+
     it("names the connector that needs a person to sign in", () => {
       expect(
         text(NotificationLabel.ConnectorSignInNeeded, { connectorName: "MiniMed CareLink" })

@@ -233,20 +233,48 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             .Match<RefusedKeySource>(s => s.Kind == RefusedKeyKind.RevokedKey && s.Label == "Their phone");
     }
 
-    [Fact]
-    public async Task A_key_of_a_paused_member_stays_refused_and_counts_as_revoked()
+    private async Task<Guid> SeedPausedMemberAsync(string? accessEndsAt = null)
     {
         var (paused, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(_conn, _tenant, "Paused");
         await _conn.PinTenantAsync(_tenant);
         await _conn.ExecuteAsync(
-            "UPDATE tenant_members SET paused_at = now() WHERE tenant_id = @tenant AND subject_id = @subject;",
-            ("tenant", _tenant), ("subject", paused));
-        await SeedKeyAsync("noc_paused-member", KeyState.Live, "Their phone", subject: paused);
+            "UPDATE tenant_members SET paused_at = now(), access_ends_at = now() + @ends::interval WHERE tenant_id = @tenant AND subject_id = @subject;",
+            ("tenant", _tenant), ("subject", paused), ("ends", (object?)accessEndsAt ?? DBNull.Value));
+        return paused;
+    }
+
+    [Theory]
+    [InlineData(null, RefusedKeyKind.PausedMemberKey)]
+    [InlineData("1 day", RefusedKeyKind.PausedMemberKey)]
+    [InlineData("-1 minute", RefusedKeyKind.RevokedKey)]
+    public async Task A_key_of_a_paused_member_is_refused_and_named_as_such_until_their_access_ends(
+        string? accessEndsAt, RefusedKeyKind kind)
+    {
+        await SeedKeyAsync("noc_paused-member", KeyState.Live, "Their phone", subject: await SeedPausedMemberAsync(accessEndsAt));
 
         await RefuseAsync(3, "bearer", "noc_paused-member");
 
         (await NoticeAsync(3)).Lines.Should().ContainSingle().Which.Source.Should()
-            .Match<RefusedKeySource>(s => s.Kind == RefusedKeyKind.RevokedKey && s.Label == "Their phone");
+            .Match<RefusedKeySource>(s => s.Kind == kind && s.Label == "Their phone");
+    }
+
+    [Fact]
+    public async Task Every_key_and_app_connection_of_a_paused_member_is_named_by_the_pause()
+    {
+        var paused = await SeedPausedMemberAsync();
+        await SeedKeyAsync("noc_paused-revoked", KeyState.Revoked, "Revoked", subject: paused);
+        await SeedKeyAsync("noc_paused-expired", KeyState.Expired, "Expired", subject: paused);
+
+        await RefuseAsync(1, "bearer", "noc_paused-revoked");
+        await RefuseAsync(1, "api-secret", "noc_paused-expired");
+        await RefuseAsync(1, "bearer", Jwt(await SeedAppConnectionAsync(revoked: true, "Their app", paused)));
+
+        var notice = await NoticeAsync(3);
+        notice.Lines.Select(l => (l.Source.Kind, l.Source.Label)).Should().Equal(
+            (RefusedKeyKind.PausedMemberAppConnection, "Their app"),
+            (RefusedKeyKind.PausedMemberKey, "Expired"),
+            (RefusedKeyKind.PausedMemberKey, "Revoked"));
+        notice.IsOnlyOfPausedMembers.Should().BeTrue();
     }
 
     private string Jwt(Guid grant)
@@ -257,7 +285,7 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             clientId: "app", tenantId: _tenant, lifetime: TimeSpan.FromHours(1), grantId: grant);
     }
 
-    private async Task<Guid> SeedAppConnectionAsync(bool revoked, string? label)
+    private async Task<Guid> SeedAppConnectionAsync(bool revoked, string? label, Guid? subject = null)
     {
         var (client, grant) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await _conn.ExecuteAsync(
@@ -272,7 +300,7 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             VALUES (@id, @tenant, @client, @subject, @type, ARRAY['glucose.read'], @label, now(),
                 CASE WHEN @revoked THEN now() END, CASE WHEN NOT @revoked THEN now() - interval '1 minute' END);
             """,
-            ("id", grant), ("tenant", _tenant), ("client", client), ("subject", _owner), ("type", OAuthGrantTypes.App),
+            ("id", grant), ("tenant", _tenant), ("client", client), ("subject", subject ?? _owner), ("type", OAuthGrantTypes.App),
             ("label", (object?)label ?? DBNull.Value), ("revoked", revoked));
         return grant;
     }

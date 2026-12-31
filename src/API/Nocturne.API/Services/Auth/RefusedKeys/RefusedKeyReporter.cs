@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Auth.RefusedKeys;
@@ -138,13 +139,14 @@ public sealed class RefusedKeyReporter(
     {
         await using var scope = TenantJobScope.Open(scopes, tenant, Actor);
         var grants = scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>();
+        var members = scope.ServiceProvider.GetRequiredService<ITenantMembershipRepository>();
 
         foreach (var key in refusal.Keys)
         {
             if (await FindAsync(grants, key) is { } grant
                 && (!key.CountsOnlyIfGrantEnded || grant.IsRevoked || grant.ExpiresAt <= refusal.At.UtcDateTime))
                 return new RefusedKeySource(
-                    refusal.Address, refusal.App, KindOf(grant, refusal.At.UtcDateTime), grant.Id,
+                    refusal.Address, refusal.App, await KindOfAsync(members, tenant.TenantId, grant, refusal.At.UtcDateTime), grant.Id,
                     RefusedKeyText.Plain(grant.Label)
                     ?? (grant.GrantType == OAuthGrantTypes.Direct ? null : RefusedKeyText.Plain(grant.Client?.DisplayName)));
         }
@@ -169,13 +171,20 @@ public sealed class RefusedKeyReporter(
     }
 
     /// <remarks>
-    /// A grant that is neither revoked nor expired was refused because its holder is inactive, paused or no
-    /// longer a member, which an owner knows as a revoked key.
+    /// A pause goes before what the grant itself is, because it refuses every key of the member. A grant that is
+    /// neither revoked nor expired was otherwise refused because its holder is inactive or no longer a member,
+    /// which an owner knows as a revoked key.
     /// </remarks>
-    private static RefusedKeyKind KindOf(OAuthGrantRecord grant, DateTime at)
+    private static async Task<RefusedKeyKind> KindOfAsync(
+        ITenantMembershipRepository members, Guid tenantId, OAuthGrantRecord grant, DateTime at)
     {
+        var isKey = grant.GrantType == OAuthGrantTypes.Direct;
+        if (await members.FindMemberAsync(tenantId, grant.SubjectId, CancellationToken.None) is { Pause: not null } holder
+            && !MembershipLiveness.HasEnded(holder.AccessEndsAt, at))
+            return isKey ? RefusedKeyKind.PausedMemberKey : RefusedKeyKind.PausedMemberAppConnection;
+
         var expired = !grant.IsRevoked && grant.ExpiresAt <= at;
-        return grant.GrantType == OAuthGrantTypes.Direct
+        return isKey
             ? expired ? RefusedKeyKind.ExpiredKey : RefusedKeyKind.RevokedKey
             : expired ? RefusedKeyKind.ExpiredAppConnection : RefusedKeyKind.RevokedAppConnection;
     }

@@ -180,6 +180,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Nocturne gets no data from the connector until you act.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
+            NotificationLabel.KeyRefusedSubtitle when Flag(metadata, NotificationParameters.RefusedOnlyPausedMembers) =>
+                "An app or a device sends the key of a paused member, so its data does not arrive.",
             NotificationLabel.KeyRefusedSubtitle =>
                 "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive.",
             _ => null,

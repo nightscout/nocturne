@@ -174,6 +174,10 @@ public static class DeviceNotices
         new(InAppNotificationType.ApiKeyRefused, NotificationLabel.KeyRefused.ToWireString(), NotificationLabel.KeyRefusedSubtitle.ToWireString(),
             "Nocturne refused a key",
             "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive. Open Nocturne."),
+        new(InAppNotificationType.ApiKeyRefused, NotificationLabel.KeyRefused.ToWireString(), NotificationLabel.KeyRefusedSubtitle.ToWireString(),
+            "Nocturne refused a key",
+            "An app or a device sends the key of a paused member, so its data does not arrive. Open Nocturne.",
+            new { refusedCount = 3, refusedPausedMember = true, refusedOnlyPausedMembers = true }),
     ];
 
     public static TheoryData<DeviceNotice> All => [.. Rows];

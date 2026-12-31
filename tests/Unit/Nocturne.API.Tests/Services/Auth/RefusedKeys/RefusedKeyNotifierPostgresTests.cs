@@ -49,7 +49,7 @@ public class RefusedKeyNotifierPostgresTests(RefusedKeyNotifierPostgresTests.Dat
     private NocturneDbContext Context() => new(database.Options) { TenantId = _tenant };
 
     /// <summary>A notifier of its own each time, as after a restart: nothing it knows is in memory.</summary>
-    private Task NotifyAsync(int count, DateTimeOffset lastRefusedAt)
+    private Task NotifyAsync(int count, DateTimeOffset lastRefusedAt, RefusedKeyKind kind = RefusedKeyKind.RevokedKey)
     {
         var repository = new InAppNotificationRepository(Context().AsFactory());
         var owners = new Mock<ITenantOwnerResolver>();
@@ -59,7 +59,7 @@ public class RefusedKeyNotifierPostgresTests(RefusedKeyNotifierPostgresTests.Dat
         var service = new InAppNotificationService(
             repository, _broadcast.Object, new NotificationTemplateRegistry().AddBuiltInTemplates(), bell.Object, DeviceText.New(),
             new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
-        var line = new RefusedKeyLine(new("203.0.113.7", "xDrip+", RefusedKeyKind.RevokedKey, null, "Kitchen tablet"), count);
+        var line = new RefusedKeyLine(new("203.0.113.7", "xDrip+", kind, null, "Kitchen tablet"), count);
 
         return new RefusedKeyNotifier(owners.Object, service, repository, NullLogger<RefusedKeyNotifier>.Instance)
             .NotifyAsync(_tenant, new RefusedKeyNotice(count, lastRefusedAt, [line]), CancellationToken.None);
@@ -102,6 +102,20 @@ public class RefusedKeyNotifierPostgresTests(RefusedKeyNotifierPostgresTests.Dat
         _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(It.IsAny<string>(), It.IsAny<InAppNotificationDto>()), Times.Exactly(2));
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(OwnerA, It.IsAny<InAppNotificationDto>()), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(OwnerB, It.IsAny<InAppNotificationDto>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(RefusedKeyKind.PausedMemberKey, "paused_member_key", true)]
+    [InlineData(RefusedKeyKind.PausedMemberAppConnection, "paused_member_app_connection", true)]
+    [InlineData(RefusedKeyKind.RevokedKey, "revoked_key", false)]
+    public async Task A_notice_says_whether_a_paused_member_is_all_it_is_about(RefusedKeyKind kind, string wire, bool paused)
+    {
+        await NotifyAsync(3, DateTimeOffset.UtcNow, kind);
+
+        var metadata = InAppNotificationMapperOf((await RowsAsync(OwnerA)).Single()).Metadata!;
+        metadata[NotificationParameters.RefusedKeys].ToString().Should().Contain(wire);
+        metadata[NotificationParameters.RefusedPausedMember].ToString().Should().BeEquivalentTo(paused.ToString());
+        metadata[NotificationParameters.RefusedOnlyPausedMembers].ToString().Should().BeEquivalentTo(paused.ToString());
     }
 
     private static InAppNotification InAppNotificationMapperOf(InAppNotificationEntity row) =>

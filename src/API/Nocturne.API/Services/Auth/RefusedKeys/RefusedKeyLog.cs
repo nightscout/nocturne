@@ -18,7 +18,18 @@ public sealed record RefusedKeyLine(RefusedKeySource Source, int Count);
 /// <param name="Count">Every request refused since the notice opened, those with no line included.</param>
 /// <param name="LastRefusedAt">The latest of them.</param>
 /// <param name="Lines">The latest first.</param>
-public sealed record RefusedKeyNotice(int Count, DateTimeOffset LastRefusedAt, IReadOnlyList<RefusedKeyLine> Lines);
+public sealed record RefusedKeyNotice(int Count, DateTimeOffset LastRefusedAt, IReadOnlyList<RefusedKeyLine> Lines)
+{
+    /// <summary>Whether a line is the key of a paused member, whom another key does not help.</summary>
+    public bool NamesPausedMember => Lines.Any(IsOfPausedMember);
+
+    /// <summary>Whether every refused request is known to have sent the key of a paused member.</summary>
+    public bool IsOnlyOfPausedMembers =>
+        Lines.Count > 0 && Lines.All(IsOfPausedMember) && Lines.Sum(line => line.Count) == Count;
+
+    private static bool IsOfPausedMember(RefusedKeyLine line) =>
+        line.Source.Kind is RefusedKeyKind.PausedMemberKey or RefusedKeyKind.PausedMemberAppConnection;
+}
 
 /// <summary>
 /// The refused keys of each site and the one rule of when they make a notice. It opens at the
