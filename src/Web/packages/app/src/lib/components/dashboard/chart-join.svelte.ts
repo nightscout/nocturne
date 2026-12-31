@@ -21,8 +21,12 @@ const NOTHING: ShownOnField = { tone: "none", mills: undefined };
  * one, and each side writes its own part.
  */
 export class ChartJoin {
-  /** The cell of the field. */
+  /** The field at its place in the page. */
   field = $state<HTMLElement>();
+  /** How far the bar covers the chart card from its top, in pixels. */
+  covered = $state(0);
+  /** How much wider than the field the bar is, to the left. */
+  grow = $state(0);
   shown = $state.raw(NOTHING);
   /** What the field showed for the reading before it. */
   private previous = $state.raw(NOTHING);
@@ -58,6 +62,7 @@ export class ChartJoin {
     this.field = element;
     return () => {
       this.field = undefined;
+      this.covered = this.grow = 0;
       this.shown = this.previous = NOTHING;
     };
   };

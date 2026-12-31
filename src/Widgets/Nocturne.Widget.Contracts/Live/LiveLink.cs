@@ -18,13 +18,25 @@ public sealed class LiveLink
 
     /// <summary>
     /// Makes the loop request of a card and keeps the answer as what that card shows. When <paramref name="read"/>
-    /// gives no answer the card shows an error, so its page is forgotten. Neither touches the page of a request
+    /// gives no answer, or is refused, which this throws on, the card shows that, so its page is forgotten. None touches the page of a request
     /// that was made later: requests of one card can overlap and end in any order.
     /// </summary>
     public async Task ReadLoopPageAsync(string cardId, Func<Task<PaginatedResponse<ApsSnapshot>?>> read)
     {
         var askedAt = _time.GetTimestamp();
-        var page = await read();
+        try
+        {
+            Keep(cardId, await read(), askedAt);
+        }
+        catch (Exception ex) when (AccessRefusal.Is(ex))
+        {
+            Keep(cardId, null, askedAt);
+            throw;
+        }
+    }
+
+    private void Keep(string cardId, PaginatedResponse<ApsSnapshot>? page, long askedAt)
+    {
         lock (_gate)
         {
             if (_loopPages.TryGetValue(cardId, out var kept) && kept.AskedAt > askedAt)

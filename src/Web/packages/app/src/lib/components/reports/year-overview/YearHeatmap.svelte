@@ -387,7 +387,10 @@
                                 {formatUnits(d.totalDailyDose)}
                               </span>
                             </div>
-                            <BasalScheduleNote hours={d.basalScheduleMissingHours} />
+                            <BasalScheduleNote
+                              hours={d.basalScheduleMissingHours}
+                              withheldHours={d.basalScheduleWithheldHours}
+                            />
                           {/if}
                           {#if d.totalCarbs != null}
                             <div

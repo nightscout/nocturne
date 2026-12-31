@@ -23,7 +23,8 @@ public class DeviceAgesResponse
 }
 
 /// <summary>
-/// The reads of the Nocturne API that <see cref="Live.LiveSummary"/> does not do.
+/// The reads of the Nocturne API that <see cref="Live.LiveSummary"/> does not do. Each throws when the server refuses
+/// the account (<see cref="AccessRefusal"/>), and gives null on every other failure.
 /// </summary>
 public interface INocturneApiClient
 {

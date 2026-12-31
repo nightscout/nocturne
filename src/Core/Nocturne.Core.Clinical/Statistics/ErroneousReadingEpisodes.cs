@@ -241,6 +241,7 @@ public static class ErroneousReadingEpisodes
 
         // Uncertain readings only frame the invalid ones; leading or trailing ones stay outside.
         var members = run.Where(i => i >= invalid[0] && i <= invalid[^1]).ToList();
+        var values = members.Select(i => sorted[i].Mgdl).Where(GlucoseStatistics.IsReading).ToList();
         return new ErroneousReadingEpisode
         {
             Kind = ErroneousEpisodeKind.Readings,
@@ -250,8 +251,8 @@ public static class ErroneousReadingEpisodes
             InvalidCount = invalid.Count,
             UncertainCount = members.Count - invalid.Count,
             ExcludedMinutes = ScaledRounding.Round(invalid.Sum(i => minutes[i]), 1),
-            MinMgdl = members.Min(i => sorted[i].Mgdl),
-            MaxMgdl = members.Max(i => sorted[i].Mgdl),
+            MinMgdl = values.Count > 0 ? values.Min() : null,
+            MaxMgdl = values.Count > 0 ? values.Max() : null,
             SensorStatuses = [.. members.Select(i => sorted[i].SensorStatus).OfType<string>().Distinct()],
         };
     }

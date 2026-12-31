@@ -528,6 +528,7 @@ describe("the line from the current glucose field to the newest reading", () => 
 
     await drag("left", 0.8);
     await expect.element(page.getByText("Zoomed view")).toBeVisible();
+    expect(page.getByRole("button", { name: "Reset zoom" }).elements()).toHaveLength(1);
     await settled();
     onTheReading();
 
@@ -536,7 +537,14 @@ describe("the line from the current glucose field to the newest reading", () => 
     await vi.waitFor(() => expect(getComputedStyle(layer()!).opacity).toBe("0"));
     expect(fieldCell()).not.toBeNull();
 
-    await page.getByRole("button", { name: "Reset zoom" }).first().click();
+    const reset = () => page.getByRole("button", { name: "Reset zoom" });
+    (reset().element() as HTMLElement).focus();
+    window.dispatchEvent(new Event("beforeprint"));
+    await vi.waitFor(() => expect(reset().elements()).toHaveLength(2));
+    window.dispatchEvent(new Event("afterprint"));
+    await vi.waitFor(() => expect(reset().elements()).toHaveLength(1));
+    await vi.waitFor(() => expect(document.activeElement).toBe(reset().element()));
+    await reset().click();
     await vi.waitFor(() => onTheReading());
   });
 
@@ -684,6 +692,134 @@ describe("the states of the joined dashboard", () => {
     layer()!.querySelector<SVGElement>(".point")!.style.pointerEvents = "auto";
     const { x, y } = strokeAt("end");
     expect(document.elementFromPoint(x, y)).toBe(cover);
+  });
+});
+
+describe("the bar that the field becomes on scroll", () => {
+  const field = () => fieldCell()!.querySelector<HTMLElement>("[data-slot=glucose-field]")!;
+  const isBar = () => field().hasAttribute("data-bar");
+  const lowerEdge = () => fieldCell()!.getBoundingClientRect().bottom;
+
+  async function scrollTo(y: number) {
+    window.scrollTo(0, y);
+    await painted();
+    await painted();
+  }
+  beforeEach(() => window.scrollTo(0, 0));
+  afterEach(() => window.scrollTo(0, 0));
+
+  it.each([1440, 1024, 768])(
+    "keeps the line from its lower edge to the reading until that is under it, %i px",
+    async (width) => {
+      await page.viewport(width, 700);
+      await joined();
+      const height = document.documentElement.scrollHeight;
+      const seam = card().getBoundingClientRect().top + scrollY;
+      let met = 0;
+      for (let y = 0; y <= seam + 500; y += 24) {
+        await scrollTo(y);
+        expect(document.documentElement.scrollHeight).toBe(height);
+        expect(card().getBoundingClientRect().top + scrollY).toBeCloseTo(seam, 0);
+        const reading = newestDrawn();
+        if (reading.y > lowerEdge() + 4) {
+          onTheReading();
+          expect(strokeAt("start").y).toBeGreaterThanOrEqual(lowerEdge() - 1);
+          met++;
+        } else if (reading.y < lowerEdge()) expect(shows()).toBe(false);
+      }
+      expect(met).toBeGreaterThan(8);
+      expect(isBar()).toBe(true);
+      expect(shows()).toBe(false);
+
+      await scrollTo(0);
+      expect(isBar()).toBe(false);
+      await vi.waitFor(() => onTheReading());
+    }
+  );
+
+  it("is above a tooltip of the chart", async () => {
+    await joined();
+    await scrollTo(card().getBoundingClientRect().top + scrollY + 100);
+    expect(isBar()).toBe(true);
+    const { left, top, width, height } = plot().getBoundingClientRect();
+    const at = { clientX: left + width * 0.75, clientY: lowerEdge() + 30, bubbles: true };
+    const under = document.elementFromPoint(at.clientX, at.clientY)!;
+    expect(at.clientY).toBeLessThan(top + height);
+    for (const type of ["pointerenter", "pointermove"])
+      under.dispatchEvent(new PointerEvent(type, at));
+    const tooltip = await vi.waitFor(() => {
+      const shown = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(shown).not.toBeNull();
+      return shown!;
+    });
+    tooltip.style.pointerEvents = "auto";
+    const value = fieldCell()!.querySelector("[data-testid=field-value]")!.getBoundingClientRect();
+    tooltip.style.position = "fixed";
+    Object.assign(tooltip.style, { left: `${value.left - 20}px`, top: "0px" });
+    await painted();
+    const over = document.elementFromPoint(value.left + 5, value.top + 5)!;
+    expect(field().contains(over)).toBe(true);
+    const below = document.elementFromPoint(value.left - 10, lowerEdge() + 5);
+    expect(tooltip.contains(below), "it is still above the chart").toBe(true);
+  });
+
+  it.each([
+    [844, 390, LAST],
+    [1024, 400, [WidgetId.BgDelta]],
+  ] as [number, number, TopWidgetId[]][])(
+    "leads down from the bar that a low screen starts with, %i x %i px",
+    async (width, height, widgets) => {
+      await page.viewport(width, height);
+      await joined({ widgets });
+      expect(isBar()).toBe(true);
+      expect(field().offsetHeight).toBe(44);
+      expect(strokeAt("start").x).toBeCloseTo(strokeAt("end").x, 0);
+      expect(strokeAt("start").y - lowerEdge()).toBeLessThan(36);
+    }
+  );
+
+  it("starts the line beside the bar where that is wider than its column", async () => {
+    await page.viewport(1024, 700);
+    predictionMinutes.current = 240;
+    await joined({ sidebar: 256 });
+    const { left } = fieldCell()!.getBoundingClientRect();
+    await scrollTo(card().getBoundingClientRect().top + scrollY - 30);
+    expect(isBar()).toBe(true);
+    onTheReading();
+    expect(strokeAt("start").x).toBeLessThan(left - 20);
+  });
+
+  it("keeps one value on the dashboard beside the tile of the sidebar, and one place that speaks", async () => {
+    await joined();
+    await scrollTo(600);
+    expect(isBar()).toBe(true);
+    expect(document.querySelectorAll("[data-testid=field-value]")).toHaveLength(1);
+    expect(tile()).toBeNull();
+    const reading = store.entries[0]!.sgv;
+    store.entries = [{ _id: "new", type: "sgv", mills: store.now, sgv: 118 }] as never;
+    summary.current = { mills: store.now, sgv: 118, status: GlucoseStatus.InRange, delta: 2 };
+    expect(reading).not.toBe(118);
+    await vi.waitFor(() => {
+      const spoken = [...document.querySelectorAll("[aria-live], [role=status]")].filter((el) =>
+        el.textContent!.includes("118")
+      );
+      expect(spoken).toHaveLength(1);
+      expect(fieldCell()!.contains(spoken[0]!)).toBe(true);
+    });
+  });
+
+  it.each([
+    ["the widget is in another place", 1440, [WidgetId.BgDelta, WidgetId.TirChart, WidgetId.Tdd]],
+    ["the widget is left out", 1440, [WidgetId.TirChart, WidgetId.Tdd]],
+    ["the window is a phone's", 767, LAST],
+  ] as [string, number, TopWidgetId[]][])("is not there while %s", async (_, width, widgets) => {
+    await page.viewport(width, 700);
+    await dashboard({ widgets });
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await scrollTo(500);
+    expect(document.querySelector("[data-slot=glucose-field]")).toBeNull();
+    expect(document.documentElement.style.getPropertyValue("--glucose-bar-height")).toBe("");
+    expect(document.documentElement.style.scrollPaddingTop).toBe("");
   });
 });
 

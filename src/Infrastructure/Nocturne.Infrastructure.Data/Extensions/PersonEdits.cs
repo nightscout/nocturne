@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -724,7 +725,8 @@ public static class PersonEdits
     /// <summary>
     /// Runs <paramref name="write"/> a second time, on a context of its own, when a person's edit committed between its
     /// read of a row and its save (<see cref="IPersonEditedEntity"/>). A row of <typeparamref name="TRow"/> is written
-    /// again for any other token of its own too.
+    /// again for any other token of its own too. A write that failed after its commit (<see cref="CommittedWrite"/>) is not:
+    /// the second would find nothing changed, and answer so.
     /// </summary>
     internal static async Task<TResult> AgainAsync<TRow, TResult>(Func<Task<TResult>> write)
     {
@@ -732,7 +734,8 @@ public static class PersonEdits
         {
             return await write();
         }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TRow or IPersonEditedEntity))
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TRow or IPersonEditedEntity)
+            && !CommittedWrite.TryGet<object>(ex, out _))
         {
             return await write();
         }

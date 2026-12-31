@@ -281,8 +281,8 @@ public class PeopleOrderTests
             },
             column switch
             {
-                PeopleSortColumn.Reservoir when value is { } units => new TenantOverviewDevices(units, null, Now),
-                PeopleSortColumn.PumpBattery when value is { } percent => new TenantOverviewDevices(null, (int)percent, Now),
+                PeopleSortColumn.Reservoir when value is { } units => new TenantOverviewDevices(units, Now, null, null),
+                PeopleSortColumn.PumpBattery when value is { } percent => new TenantOverviewDevices(null, null, (int)percent, Now),
                 _ => null,
             },
             null,

@@ -28,7 +28,9 @@ public interface IConnectorRealtimeListeners
 /// </summary>
 /// <remarks>
 /// A listener is a connection this process holds, so supervising it is in-process work, not a job
-/// ledger row. The interval is coarse so a permanently unreachable upstream is not reconnected often.
+/// ledger row. The pollers start their listeners at the same time, and stop them at the same time once a pass
+/// under way has ended, so a source that does not answer one poller adds nothing to the time of another. The
+/// interval is coarse so a permanently unreachable upstream is not reconnected often.
 /// </remarks>
 public sealed class ConnectorRealtimeSupervisor(
     IEnumerable<IScheduledJob> jobs,
@@ -61,35 +63,37 @@ public sealed class ConnectorRealtimeSupervisor(
         }
         finally
         {
-            foreach (var poller in _pollers)
-            {
-                try
-                {
-                    await poller.StopRealtimeListenersAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Failed to stop the real-time listeners of {Poller}", poller.GetType().Name);
-                }
-            }
+            await Task.WhenAll(_pollers.Select(StopListenersAsync));
         }
     }
 
-    internal async Task SuperviseAsync(CancellationToken stoppingToken)
+    private async Task StopListenersAsync(IConnectorRealtimeListeners poller)
     {
-        foreach (var poller in _pollers)
+        try
         {
-            try
-            {
-                await poller.StartRealtimeListenersAsync(stoppingToken);
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
-            {
-                logger.LogWarning(
-                    ex,
-                    "Failed to start the real-time listeners of {Poller}, falling back to polling",
-                    poller.GetType().Name);
-            }
+            await poller.StopRealtimeListenersAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to stop the real-time listeners of {Poller}", poller.GetType().Name);
+        }
+    }
+
+    internal Task SuperviseAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(_pollers.Select(poller => StartListenersAsync(poller, stoppingToken)));
+
+    private async Task StartListenersAsync(IConnectorRealtimeListeners poller, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await poller.StartRealtimeListenersAsync(stoppingToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
+        {
+            logger.LogWarning(
+                ex,
+                "Failed to start the real-time listeners of {Poller}, falling back to polling",
+                poller.GetType().Name);
         }
     }
 }

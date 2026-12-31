@@ -263,7 +263,7 @@
             <PumpValuePill
               value="{realtimeStore.currentReservoir.toFixed(1)}U"
               label="Pump"
-              atMills={realtimeStore.pumpValuesMills}
+              atMills={realtimeStore.reservoirMills}
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}

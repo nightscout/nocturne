@@ -85,16 +85,16 @@ public class ModelConventionTests
 
     /// <summary>
     /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
-    /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
+    /// to reach one tenant's. One that leads with another uuid is exempt: it is probed by a value that only one tenant's rows hold.
     /// </summary>
     [Fact]
     public void NoIndexOfARecordTable_LeavesOutTheTenant()
     {
         var model = Model();
-        V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
+        V4RecordTables.Attributed.Select(t => t.Entity)
+            .Concat([typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)])
             .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => Columns(i).First() is not nameof(ITenantScoped.TenantId))
-                .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
+                .Where(i => i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
                 .Select(i => i.GetDatabaseName()))
             .Should().BeEmpty();
     }
@@ -148,8 +148,17 @@ public class ModelConventionTests
                 && i.GetFilter() == $"{i.Properties[1].GetColumnName()} IS NOT NULL AND deleted_at IS NOT NULL");
 
     [Fact]
-    public void EveryDeletedListedTable_HasTheDeletedRowsIndex() =>
-        AssertDeletedRowsFamily(NocturneDbContext.DeletedListedEntities, "_tenant_deleted_at", "deleted_at IS NOT NULL");
+    public void EveryTableWhoseDeletedRowsAreReadWhole_HasTheDeletedRowsIndex()
+    {
+        NocturneDbContext.DeletedRowsReadEntities.Should().BeEquivalentTo(
+            [
+                typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity), typeof(DeviceStatusExtrasEntity),
+                typeof(TherapySettingsEntity), typeof(BasalScheduleEntity), typeof(CarbRatioScheduleEntity),
+                typeof(SensitivityScheduleEntity), typeof(TargetRangeScheduleEntity),
+            ]);
+        AssertDeletedRowsFamily(
+            [.. NocturneDbContext.DeletedListedEntities, .. NocturneDbContext.DeletedRowsReadEntities], "_tenant_deleted_at", "deleted_at IS NOT NULL");
+    }
 
     [Fact]
     public void EveryUserDeletedListedTable_HasTheUserDeletedRowsIndex() =>

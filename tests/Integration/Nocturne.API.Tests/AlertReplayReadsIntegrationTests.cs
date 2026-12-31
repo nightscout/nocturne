@@ -344,6 +344,37 @@ public class AlertReplayReadsIntegrationTests(ApiIntegrationTestFixture fixture,
         }
     }
 
+    /// <summary>A pump whose battery and reservoir CareLink leaves out for the whole window, but for one status and a typed reservoir.</summary>
+    [Fact]
+    public async Task The_last_levels_of_a_CareLink_pump_are_read_a_fixed_number_of_times_and_are_those_of_each_step()
+    {
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            for (var (at, i) = (Start.AddDays(-15), 0); at < End; at = at.AddMinutes(at < Start ? 60 : 5), i++)
+            {
+                var hasLevel = i < 40 || i == 500;
+                db.Add(At(new PumpSnapshotEntity { Device = "CareLink BLE", DataSource = "carelink-connector", BatteryPercent = hasLevel ? 15 + i % 3 : null, Reservoir = hasLevel ? 18 : null }, at));
+            }
+            db.Add(At(new PumpSnapshotEntity { Device = "typed", DataSource = "manual", Reservoir = 150 }, End.AddHours(-3)));
+            await db.SaveChangesAsync();
+        }
+        (AlertConditionType, string)[] conditions =
+            [(AlertConditionType.PumpBattery, """ "operator":"<=","value":20 """), (AlertConditionType.Reservoir, """ "operator":"<=","value":20 """)];
+
+        foreach (var condition in conditions)
+            (await ReadsAsync(condition, stepMinutes: 5)).Should().HaveCountLessThan(50, "{0} replays 360 steps", condition.Item1);
+
+        AlertRuleSnapshot[] rules = [.. conditions.Select(Rule)];
+        var steps = Steps();
+        var together = await WithTenantScopeAsync(async sp =>
+        {
+            using var window = HistoryReadWindow.Open(Start, End);
+            return await ContextsAsync(sp, rules, steps);
+        });
+        var apart = await WithTenantScopeAsync(sp => ContextsAsync(sp, rules, steps));
+        steps.Zip(together, apart).SelectMany(step => Differences(step.First, step.Second, step.Third)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(60)]
     [InlineData(5)]

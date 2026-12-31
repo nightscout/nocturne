@@ -30,7 +30,8 @@
     onTakeTour,
   }: {
     path: "fresh" | "migration";
-    source: SourceResult;
+    /** Undefined while it is not known whether the site has a source. */
+    source: SourceResult | undefined;
     importResult: ImportResult;
     voice: PatientVoice;
     /** The person uses a plan of the setup guide. It stays in this tab only. */
@@ -95,6 +96,8 @@
       {:else if source === "connector-saved"}
         Your data source is saved and switched on. Readings will appear on the dashboard after its
         first sync.
+      {:else if source === undefined}
+        You can connect a data source from Settings at any time.
       {:else}
         You have not connected a data source yet, so the dashboard will be empty until you do. You
         can connect one from Settings at any time.

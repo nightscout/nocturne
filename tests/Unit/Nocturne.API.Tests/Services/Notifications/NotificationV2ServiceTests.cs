@@ -169,6 +169,16 @@ public class NotificationV2ServiceTests
         return Sent();
     }
 
+    [Fact]
+    public async Task The_id_of_a_raise_is_not_taken_from_the_caller()
+    {
+        var announcement = new NotificationBase { Title = "Lunch", IsAnnouncement = true, RaiseId = Guid.NewGuid() };
+
+        await _service.ProcessNotificationAsync(announcement);
+
+        _mockSignalRBroadcastService.Verify(b => b.BroadcastAnnouncementAsync(It.Is<NotificationBase>(n => n.RaiseId == null)), Times.Once);
+    }
+
     [Theory]
     [InlineData(1, nameof(ISignalRBroadcastService.BroadcastAlarmAsync))]
     [InlineData(2, nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))]
