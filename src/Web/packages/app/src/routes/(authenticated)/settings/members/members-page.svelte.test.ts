@@ -1323,7 +1323,7 @@ describe("the roles while they are not read", () => {
     pendingRequests = [];
   });
 
-  const robin = () => browserPage.getByRole("button", { name: "Approve" });
+  const approve = () => browserPage.getByRole("button", { name: "Approve" });
   const viewerBox = () => browserPage.getByRole("checkbox", { name: "Viewer" });
 
   it("says nothing about the roles of a member, and offers them after a second read", async () => {
@@ -1337,6 +1337,16 @@ describe("the roles while they are not read", () => {
 
     await expect.element(viewerBox()).toBeChecked();
     await expect.element(viewerBox()).toBeEnabled();
+    expect(browserPage.getByText(unreadRoles).elements()).toHaveLength(0);
+  });
+
+  it("keeps them, and what the person chose, when a later read fails", async () => {
+    pendingRequests = [];
+    reads = { roles: remoteQuery(() => roles, { error: () => new Error("no answer") }) };
+    await expandMember();
+    await viewerBox().click();
+
+    await expect.element(viewerBox()).not.toBeChecked();
     expect(browserPage.getByText(unreadRoles).elements()).toHaveLength(0);
   });
 
@@ -1355,13 +1365,13 @@ describe("the roles while they are not read", () => {
     pendingRequests = [...pendingRequests, { id: "r2", subjectName: "Wren" }];
     await render(MembersPage);
     await expect.element(browserPage.getByText(unreadRoles)).toBeVisible();
-    await expect.element(robin().first()).toBeDisabled();
+    await expect.element(approve().first()).toBeDisabled();
     await expect.element(browserPage.getByRole("button", { name: "Deny" }).first()).toBeEnabled();
 
     await browserPage.getByRole("button", { name: "Try again" }).click();
 
     await expect.element(viewerBox().first()).toBeVisible();
-    await expect.element(robin().first()).toBeEnabled();
+    await expect.element(approve().first()).toBeEnabled();
   });
 
   it("says it in the card of a new invite, and offers them after a second read", async () => {
