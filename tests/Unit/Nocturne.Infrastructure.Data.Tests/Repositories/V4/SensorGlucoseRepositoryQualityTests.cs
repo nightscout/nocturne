@@ -96,6 +96,19 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
     }
 
     [Fact]
+    public async Task AReadForStatistics_LeavesOutReadingsWithoutAValueBeforeTheLimit()
+    {
+        await _repo.CreateAsync(Reading(0, 110, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(5, 0, null), WriteOrigin.Live);
+        await _repo.CreateAsync(Reading(10, 0, SensorGlucoseQuality.Valid), WriteOrigin.Live);
+
+        (await _repo.GetForAnalyticsAsync(null, null, null, null, limit: 1)).Single().Mgdl.Should().Be(110);
+        (await _repo.CountByPatientDeviceAsync(Start, Start.AddHours(1))).Single().Count.Should().Be(1);
+        (await _repo.GetUsableTimesAsync(Start, Start.AddHours(1))).Should().Equal(Start);
+        (await _repo.CountTrustedAsync(null, null)).Should().Be(3, "the list of the readings keeps them");
+    }
+
+    [Fact]
     public async Task ATrustedRead_LeavesOutInvalidReadingsBeforeTheLimit_AndKeepsTheWholeRecord()
     {
         await SeedEpisodeAsync();

@@ -58,7 +58,7 @@ internal static class ReportDataSources
         (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource BgChecks = new("bgChecks", [Scope.GlucoseRead],
-        (db, _, from, to, _, ct) => db.BGChecks.AnyAsync(e => e.Mgdl > 0 && e.Timestamp >= from && e.Timestamp < to, ct));
+        (db, _, from, to, _, ct) => db.BGChecks.AnyAsync(e => e.Glucose > 0 && e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource Boluses = new("boluses", [Scope.TreatmentsRead],
         (db, _, from, to, _, ct) => db.Boluses.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));

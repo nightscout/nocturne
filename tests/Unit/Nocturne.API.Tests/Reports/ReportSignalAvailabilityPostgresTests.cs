@@ -67,6 +67,19 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
     }
 
     [Fact]
+    public async Task Glucose_without_a_value_is_no_data_for_a_signal()
+    {
+        await using var context = new NocturneDbContext(database.Options) { TenantId = database.Valueless };
+        var factory = context.AsFactory();
+        var presence = await new ReportSignalAvailability(
+                ReportSpecValidatorTests.Registry, factory, Repositories(factory), TimeProvider.System, Clock(TimeZoneInfo.Utc),
+                Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>())
+            .ForRangeAsync(24, new HashSet<string>(Everything), false, CancellationToken.None);
+
+        presence.Signals.Where(s => s.State == ReportSignalAvailability.Data).Select(s => s.Signal).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_lookback_estimate_is_available_without_recent_source_rows_but_not_with_clamped_history()
     {
         await using var context = new NocturneDbContext(database.Options) { TenantId = database.Tenant };
@@ -105,6 +118,9 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         /// <summary>One reading at <see cref="At"/>, under a data exclusion span.</summary>
         public Guid Excluded { get; private set; }
 
+        /// <summary>A reading, a BG check and a finger stick at <see cref="At"/>, each without a value.</summary>
+        public Guid Valueless { get; private set; }
+
         /// <summary>The time of the edge readings, two hours ago at a whole second.</summary>
         public DateTime At { get; } = DateTime.UnixEpoch.AddSeconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeSeconds());
 
@@ -123,6 +139,14 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             Edges = await TenantAsync();
             Bare = await TenantAsync();
             Excluded = await TenantAsync();
+            Valueless = await TenantAsync();
+            await using (var valueless = new NocturneDbContext(Options) { TenantId = Valueless })
+            {
+                valueless.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = 0, TrendRate = 1, Noise = 1 });
+                valueless.BGChecks.Add(new BGCheckEntity { Id = Guid.CreateVersion7(), Timestamp = At, Glucose = 0 });
+                valueless.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = 0 });
+                await valueless.SaveChangesAsync();
+            }
             await ReadingAtAsync(Edges, trendRate: 1.5, noise: 1);
             await ReadingAtAsync(Bare, trendRate: null, noise: null);
             await ReadingAtAsync(Excluded, trendRate: 1.5, noise: 1);
