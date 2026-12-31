@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { matrix } from "./matrix.js";
-import { systemOptions } from "./plan.js";
+import { planProducts } from "./plan-link.js";
+import { planFor, systemOptions } from "./plan.js";
 import { PRODUCTS, onlyPhone } from "./products.js";
 import { DISPLAYS, PEOPLE, PLACE_IDS, answerElsewhere, question } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
@@ -85,6 +86,18 @@ describe("the plan of the answers", () => {
       "loopfollow",
       "clock",
     ]);
+  });
+
+  it.each<[string[], string[]]>([
+    [["school"], ["school-account"]],
+    [["family"], ["member-account"]],
+    [
+      ["family", "school"],
+      ["member-account", "school-account"],
+    ],
+  ])("says in the link to the setup which people get an account: %s", (people, ids) => {
+    const { selections } = readAnswers({ start: ["nocturne"], people });
+    expect(planProducts(planFor(selections), true)).toEqual(ids);
   });
 
   it("ignores what the guide does not offer, such as an answer of an older guide", () => {

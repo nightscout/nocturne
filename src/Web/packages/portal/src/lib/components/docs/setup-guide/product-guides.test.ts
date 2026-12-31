@@ -30,6 +30,8 @@ describe("the guides of the products", () => {
     expect(names(views)).toContain("LoopFollow");
     expect(names(alerts)).toContain("Discord");
     expect(all).toHaveLength(new Set(names(all)).size);
+    // The page about accounts is there one time, whoever gets the account.
+    expect(all.filter(({ href }) => href === "/docs/sharing/members")).toHaveLength(1);
   });
 
   it("leave out a product that only the quick start or a general page mentions", () => {

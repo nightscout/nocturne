@@ -33,7 +33,7 @@ function everyStep(): { step: PlanStep; chapter: ChapterId }[] {
   const base: Answers = {
     places: [...PLACE_IDS],
     displays: Object.values(DISPLAYS).flat(),
-    people: ["family", "clinic"],
+    people: ["family", "school", "clinic"],
     insulin: ["pump"],
   };
   const devices: Answers[] = [

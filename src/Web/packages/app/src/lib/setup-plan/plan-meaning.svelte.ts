@@ -64,6 +64,7 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   prelude: SOURCE,
 
   "member-account": audience("family"),
+  "school-account": audience("school"),
   "guest-link": audience("temporary"),
   "public-link": audience("public"),
   clock: LATER,
@@ -101,6 +102,8 @@ function ownName(id: PlanViewId | PlanAlertId): string {
   switch (id) {
     case "member-account":
       return "An account for another person";
+    case "school-account":
+      return "An account for a person at school";
     case "guest-link":
       return "A guest link";
     case "public-link":

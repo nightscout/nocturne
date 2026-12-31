@@ -101,6 +101,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
 
 import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
 import { writePlan } from "#lib/setup-plan/plan-storage.js";
+import { readPlanFragment, type PlanProductId } from "#lib/constants/setup-plan.js";
 import SharingPage from "./+page.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -510,9 +511,12 @@ describe("sharing guided page", () => {
 });
 
 describe("the plan of a setup guide link", () => {
-  const hold = (accepted: boolean) => {
+  const hold = (
+    accepted: boolean,
+    ids: PlanProductId[] = ["member-account", "public-link", "clock"]
+  ) => {
     writePlan({
-      ids: ["member-account", "public-link", "clock"],
+      ids,
       acceptedBy: accepted ? "subject-1" : undefined,
     });
     Object.assign(pageState.data, { tenantSlug: "dev", user: { subjectId: "subject-1" } });
@@ -547,6 +551,21 @@ describe("the plan of a setup guide link", () => {
     await card("public").click();
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
     await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it.each([
+    ["a school alone", "#plan=school-account", ["school"]],
+    ["a family and a school", "#plan=member-account.school-account", ["family", "school"]],
+    ["a member account, as each older link has it", "#plan=member-account", ["family"]],
+  ])("selects the card of each person: %s", async (_, link, cards) => {
+    hold(true, readPlanFragment(link)!);
+    await render(SharingPage);
+
+    for (const id of ["family", "school", "temporary", "public"]) {
+      const planned = cards.includes(id);
+      await expect.element(card(id)).toHaveAttribute("aria-pressed", `${planned}`);
+      expect(card(id).element().textContent?.includes("From your plan"), id).toBe(planned);
+    }
   });
 
   it("selects nothing before the owner says yes", async () => {

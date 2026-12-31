@@ -359,7 +359,18 @@ type NamedFacts = Facts &
 const VIEWS = [
   {
     id: "member-account",
-    searchTerms: ["invite", "caregiver", "parent", "partner", "nurse", "teacher"],
+    searchTerms: ["invite", "caregiver", "parent", "partner"],
+    platforms: [],
+    role: "view",
+    steps: ["invite-member"],
+    links: ["/docs/sharing/members"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
+    // The same account in Nocturne. The setup offers a school less access than a family.
+    id: "school-account",
+    searchTerms: ["invite", "school", "childcare", "nurse", "teacher"],
     platforms: [],
     role: "view",
     steps: ["invite-member"],
