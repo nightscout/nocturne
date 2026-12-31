@@ -729,6 +729,32 @@ describe("the bar that the field becomes on scroll", () => {
     }
   );
 
+  it("is above a tooltip of the chart", async () => {
+    await joined();
+    await scrollTo(card().getBoundingClientRect().top + scrollY + 100);
+    expect(isBar()).toBe(true);
+    const { left, top, width, height } = plot().getBoundingClientRect();
+    const at = { clientX: left + width * 0.75, clientY: lowerEdge() + 30, bubbles: true };
+    const under = document.elementFromPoint(at.clientX, at.clientY)!;
+    expect(at.clientY).toBeLessThan(top + height);
+    for (const type of ["pointerenter", "pointermove"])
+      under.dispatchEvent(new PointerEvent(type, at));
+    const tooltip = await vi.waitFor(() => {
+      const shown = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(shown).not.toBeNull();
+      return shown!;
+    });
+    tooltip.style.pointerEvents = "auto";
+    const value = fieldCell()!.querySelector("[data-testid=field-value]")!.getBoundingClientRect();
+    tooltip.style.position = "fixed";
+    Object.assign(tooltip.style, { left: `${value.left - 20}px`, top: "0px" });
+    await painted();
+    const over = document.elementFromPoint(value.left + 5, value.top + 5)!;
+    expect(field().contains(over)).toBe(true);
+    const below = document.elementFromPoint(value.left - 10, lowerEdge() + 5);
+    expect(tooltip.contains(below), "it is still above the chart").toBe(true);
+  });
+
   it.each([
     [844, 390, LAST],
     [1024, 400, [WidgetId.BgDelta]],

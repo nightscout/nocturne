@@ -98,4 +98,9 @@
     opacity: 1;
     pointer-events: auto;
   }
+
+  /* A chart's tooltip is at the end of the document, and one near the top would cover the value. */
+  :global(body:has([data-slot="glucose-bar"][data-stuck]) .lc-tooltip-root) {
+    z-index: 20;
+  }
 </style>
