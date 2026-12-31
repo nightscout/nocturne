@@ -96,7 +96,7 @@ public class NightscoutTreatmentWriteBackSink(
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item.StaysUnderItsId)
+        if (item.StaysUnderItsId || item.GoesUnderItsId)
             return held;
 
         // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted

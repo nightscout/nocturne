@@ -1090,15 +1090,20 @@ public class V4TreatmentWritesTests
 
     /// <summary>
     /// A meal went onto the document that had stayed for a pump's dose, and its app takes it back. The dose is written there
-    /// without the carbs, unless a report that has no document of its own still holds them there.
+    /// without the carbs, unless a report that has no document of its own still holds them there, or the document of
+    /// another copy has the dose.
     /// </summary>
     [Theory]
-    [InlineData(true, null, true)]
-    [InlineData(true, CopyHeldIn.NoOther, false)]
-    [InlineData(true, CopyHeldIn.ItsOwn, true)]
-    [InlineData(false, null, false)]
-    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, CopyHeldIn? carbsStillIn, bool written)
+    [InlineData(true, null, false, true)]
+    [InlineData(true, CopyHeldIn.NoOther, false, false)]
+    [InlineData(true, CopyHeldIn.ItsOwn, false, true)]
+    [InlineData(false, null, false, false)]
+    [InlineData(true, null, true, false)]
+    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, CopyHeldIn? carbsStillIn, bool inAnothers, bool written)
     {
+        var another = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-2" };
+        if (inAnothers)
+            _withADocument.Add(another.Id);
         var group = Guid.CreateVersion7();
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
         var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
@@ -1107,6 +1112,7 @@ public class V4TreatmentWritesTests
         var carbsStillReported = carbsStillIn is not null;
         Copies([
             new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
+            new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, another.Id, HadDocument: true, CopyHeldIn.ItsOwn),
             .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, HadDocument: true, carbsStillIn!.Value) } : []]);
         _sent.Setup(s => s.GetHeldCopyKeyAsync(pump.Id, It.IsAny<CancellationToken>())).ReturnsAsync(wasOnIt ? "app-1" : null);
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -1120,7 +1126,7 @@ public class V4TreatmentWritesTests
         foreach (var half in new IV4Record[] { bolus, carbs })
             changes.Deleted[half.Id] = V4TreatmentChanges.RowOf(half)!;
 
-        await SendAsync(changes, pump, pumpsCarbs);
+        await SendAsync(changes, pump, pumpsCarbs, another);
 
         _updates.Where(t => t.LegacyId == "pump-1").Select(t => (t.Insulin, t.Carbs)).Should().Equal(written ? [(2d, (double?)null)] : new (double?, double?)[] { });
     }

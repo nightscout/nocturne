@@ -327,10 +327,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     public async Task AChangeOfAHiddenMeal_ArrivesWithoutASecondDose_WhenItsDocumentIsGone(string behind, string change)
     {
         await HideTheNextMealAsync(behind);
-        var others = (await TreatmentsUpstreamAsync()).Select(d => d["_id"]!.ToString()).ToHashSet();
+        var others = await HeldAsync();
         await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
-        var own = (await TreatmentsUpstreamAsync()).Select(d => d["_id"]!.ToString()).Single(id => !others.Contains(id));
-        (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{own}")).EnsureSuccessStatusCode();
+        await DeleteUpstreamAsync(d => DoseOf(d).Carbs > 0);
+        (await HeldAsync()).Should().Equal(others);
 
         if (change == "edit")
         {
@@ -363,9 +363,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     public static IEnumerable<object[]> ChangesOfAMealWhoseDocumentIsGone() =>
         Cross(["pump", "app", "pulled and pump"], ["edit", "note", "v1 delete", "v4 delete"]);
 
-    /// <summary>The carbs have a pulled copy and the dose has none, so the carbs would be left to that copy.</summary>
-    [Fact]
-    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_GoesToTheDocumentOfTheMeal()
+    /// <summary>
+    /// The carbs have a pulled copy and the dose has none, so the carbs would be left to that copy. That holds also when
+    /// somebody deleted the document of the meal in Nightscout.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_GoesToTheDocumentOfTheMeal(bool isThere)
     {
         await WriteUpstreamAsync(Treatments, And(Uploaded(2, 30), d =>
         {
@@ -376,12 +381,54 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await ReportFromPumpAsync(2);
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
         (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 30d)]);
+        if (!isThere)
+            await DeleteUpstreamAsync(d => DoseOf(d) == (2, 30));
 
         foreach (var grams in new[] { 40, 50 })
         {
             await EditCarbsAsync(await OneV4Async(Carbs), grams);
             (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, (double)grams)]);
+            await SyncAsync();
         }
+    }
+
+    /// <summary>Two apps report the meal, and what the one that takes it back had sent leaves Nightscout.</summary>
+    [Theory]
+    [InlineData("pump")]
+    [InlineData("pulled and pump")]
+    public async Task AMealTakenBack_ThatAnotherAppReportsToo_LeavesTheOthersWhole(string behind)
+    {
+        await HideTheNextMealAsync(behind);
+        var first = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", FromAnotherApp(null));
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+
+        await TakeBackAsync("v1 POST", FromAnotherApp(false));
+        await AssertHeldAsync(30);
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
+        await AssertHeldAsync(40);
+
+        JsonObject FromAnotherApp(bool? isValid) => And(MealOfALoop(first, isValid), d =>
+        {
+            var at = _at.AddSeconds(3);
+            (d["created_at"], d["date"], d["data_source"]) = (Iso(at), at.ToUnixTimeMilliseconds(), DataSources.AndroidAps);
+        });
+
+        async Task AssertHeldAsync(double carbs)
+        {
+            (double, double)[] expected = behind == "pump" ? [(2, carbs)] : [(2, 0), (2, carbs)];
+            (await HeldAsync()).Should().BeEquivalentTo(expected);
+        }
+    }
+
+    /// <summary>
+    /// Somebody deletes the one document that <paramref name="which"/> picks in Nightscout. Up to 15.0.6 it does not find a
+    /// document by the string _id that write-back gave it.
+    /// </summary>
+    private async Task DeleteUpstreamAsync(Func<JsonObject, bool> which)
+    {
+        var identifier = (string)(await TreatmentsUpstreamAsync()).Single(which)["identifier"]!;
+        (await Nightscout.Client.DeleteAsync($"/api/v1/treatments?find[identifier][$in][]={identifier}&{AnyCreatedAt}")).EnsureSuccessStatusCode();
     }
 
     /// <summary>The meal goes whole, as Nightscout got it, also when another app's document has the same dose.</summary>

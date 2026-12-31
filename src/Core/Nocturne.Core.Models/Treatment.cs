@@ -1084,6 +1084,13 @@ public class Treatment : ProcessableDocumentBase
     public bool StaysUnderItsId { get; set; }
 
     /// <summary>
+    /// Whether it goes whole to the document of its own legacy id, a new one if upstream has none, also when another app's
+    /// document holds its dose or its carbs.
+    /// </summary>
+    [JsonIgnore]
+    public bool GoesUnderItsId { get; set; }
+
+    /// <summary>
     /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
     /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
     /// </summary>

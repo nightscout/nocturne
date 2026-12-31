@@ -255,7 +255,7 @@ internal sealed class V4TreatmentWrites(
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
                 [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
-            document.Treatment.StaysUnderItsId = document.Rows.Any(r => changes.OnItsOwnDocument.ContainsKey(r.Id));
+            document.Treatment.GoesUnderItsId = document.Rows.Any(r => changes.OnItsOwnDocument.ContainsKey(r.Id));
             document.Treatment.IsHalfOfItsId =
                 rows.Any(r => (connectors.Contains(r.Id) || hidden.Contains(r.Id)) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
         }
@@ -402,7 +402,12 @@ internal sealed class V4TreatmentWrites(
                 .SelectMany(half => copies[half.Id]).Select(copy => copy.Row).Distinct(),
         ];
         var stayed = await sentRecords.GetStayedDocumentsAsync(reports, ct);
-        foreach (var row in await StoredAsync(reports, ct))
+        // The copy whose own document has the dose takes the place of the one that stayed, and would leave that to be made
+        // again for a copy without one.
+        var inTheirOwn = await sentRecords.GetRowsInTheirDocumentAsync(reports, ct);
+        var heldByThose = halves.Select(half => copies[half.Id].Select(copy => copy.Row).ToList())
+            .Where(rows => rows.Exists(inTheirOwn.Contains)).SelectMany(rows => rows).Except(inTheirOwn).ToHashSet();
+        foreach (var row in (await StoredAsync(reports, ct)).Where(row => !heldByThose.Contains(row.Id)))
         {
             if (!stayed.ContainsKey(row.Id) && await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is null)
                 continue;
@@ -947,6 +952,7 @@ internal sealed class V4TreatmentWrites(
         for (var i = 0; i < rows.Count; i++)
         {
             var bolus = rows[i];
+            changes.OnItsOwnDocument.TryRemove(bolus.Id, out _);
             if (bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id)
                 || (whole[i] is { } read && !(rows.Any(IsCarbsOfItsId) && rows.Any(row => row.Id == read.CarbsRecordId && !IsCarbsOfItsId(row)))))
                 continue;
@@ -967,7 +973,6 @@ internal sealed class V4TreatmentWrites(
                 if (meal.Count < 2 && !hasLostAHalf && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
                     continue;
 
-                changes.OnItsOwnDocument.TryRemove(bolus.Id, out _);
                 if (!await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
                     && (await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
                     && await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null)
@@ -1016,14 +1021,10 @@ internal sealed class V4TreatmentWrites(
                     return false;
             }
 
-            var isBesideACopy = held is not null || ofCarbs is not null;
-            if (isNowhereElse && !isBesideACopy)
-                return true;
             // Somebody can have deleted it there, to leave the dose once.
-            if (await to.HoldsAsync(bolus.Key, ct) == false)
-                return isNowhereElse;
-            if (isBesideACopy)
-                changes.OnItsOwnDocument[bolus.Id] = 0;
+            if (!isNowhereElse && await to.HoldsAsync(bolus.Key, ct) == false)
+                return false;
+            changes.OnItsOwnDocument[bolus.Id] = 0;
             return true;
         }
 
