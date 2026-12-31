@@ -715,7 +715,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         var members = new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off);
         var providers = new OidcProviderRepository(readingAsNoOne);
         Task StoreAsync(byte[] secret) => providers.UpdateAsync(provider, new OidcProviderEdit(
-            "Keycloak", "oidc", null, Issuer(provider), $"c-{provider:N}", secret, ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "Keycloak", "oidc", null, Issuer(provider), $"c-{provider:N}", secret, ["openid"], [], true, 0), CancellationToken.None);
         await StoreAsync([1, 2, 3]);
         (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))!.RecoveryMode.Should().BeFalse();
 

@@ -16,7 +16,7 @@ namespace Nocturne.Connectors.Dexcom.Configurations;
     DataSources.DexcomConnector,
     "dexcom",
     ConnectorCategory.Cgm,
-    "Connect to Dexcom Share or Clarity",
+    "Connect to Dexcom Share",
     "Dexcom",
     Manufacturer = "dexcom", Relay = false,
     SupportsHistoricalSync = true,

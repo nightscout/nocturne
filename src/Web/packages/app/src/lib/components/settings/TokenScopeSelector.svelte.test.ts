@@ -33,19 +33,8 @@ const requestable = [
   "*",
 ];
 
-const coverage = [
-  { scope: "health.read", covers: healthReads },
-  {
-    scope: "health.readwrite",
-    covers: [...healthReads, ...healthWrites, "health.read"],
-  },
-  { scope: "glucose.readwrite", covers: ["glucose.read"] },
-  { scope: "*", covers: requestable.filter((scope) => scope !== "*") },
-];
-
 const owner: DirectGrantScopeOptions = {
   delegableScopes: requestable,
-  coverage,
 };
 const caretaker: DirectGrantScopeOptions = {
   delegableScopes: [
@@ -55,7 +44,6 @@ const caretaker: DirectGrantScopeOptions = {
     "treatments.read",
     "treatments.readwrite",
   ],
-  coverage,
 };
 
 const onlyRead = /^\s*Read\s*$/;
@@ -67,6 +55,13 @@ async function choose(row: string, option: string) {
 }
 
 describe("TokenScopeSelector", () => {
+  it("has All permissions as the last row, where the setup guide says it is", async () => {
+    await render(TokenScopeSelector, { selected: [], options: owner });
+
+    await expect.element(level("All permissions")).toBeVisible();
+    expect(page.getByRole("button").elements().at(-1)).toBe(level("All permissions").element());
+  });
+
   it("offers the shared category labels, data sources among them", async () => {
     await render(TokenScopeSelector, { selected: [], options: owner });
 

@@ -102,6 +102,16 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentifie
     /// <summary>A connector's upstream key; see the remarks.</summary>
     public string? SyncIdentifier { get; set; }
 
+    /// <summary>
+    /// Whether the reader may not know <see cref="V4RecordBase.DataSource"/>. It is held all the same, since the source
+    /// decides which activation applies, and is served as <see cref="ServedDataSource"/>.
+    /// </summary>
+    public bool SourceWithheld { get; set; }
+
+    /// <summary>The source as the reader is told it.</summary>
+    [JsonIgnore]
+    public string? ServedDataSource => SourceWithheld ? null : DataSource;
+
     public Guid? DeviceId { get; set; }
 
     public Guid? PatientDeviceId { get; set; }

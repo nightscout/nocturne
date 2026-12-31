@@ -124,7 +124,7 @@ public interface ISleepSessionRepository
     /// <summary>
     /// Soft-deletes the live sessions of <paramref name="ids"/> that <paramref name="sourceApp"/>
     /// recorded through <paramref name="source"/>, as a system delete that a later sync may re-create.
-    /// Returns the number deleted.
+    /// One a person changed stays, as <see cref="IHealthSeriesRepository{T}.RetireAsync"/> says. Returns the number deleted.
     /// </summary>
     Task<int> RetireAsync(
         SleepSource source, string sourceApp, IReadOnlyCollection<Guid> ids, DateTime deletedAt,

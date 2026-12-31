@@ -89,7 +89,7 @@ public static class WrappedGlucoseYear
             Summary: GlucosePeriodFacts.Summary(grid, nights, nightsInRange, calmestHour),
             HourSpreadMgdl: hourSpread,
             FavouriteHistogram: GlucoseNumberFacts.Histogram(counts, unit, GlucoseNumberFacts.FavouriteKeys(counts, unit)),
-            RepeatedDigitsHistogram: GlucoseNumberFacts.Histogram(counts, unit, GlucoseNumberFacts.RepeatedDigitsKeys(unit)),
+            RepeatedDigitsHistogram: GlucoseNumberFacts.Histogram(counts, unit, GlucoseNumberFacts.RepeatedDigitsKeys(counts, unit)),
             InRangeHistogram: GlucoseNumberFacts.Histogram(counts, unit, DisplayedGlucose.InRangeKeys(unit)));
     }
 

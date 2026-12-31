@@ -5,6 +5,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Foods;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -75,17 +76,20 @@ public class FoodsController : ControllerBase, IWriteScopedController
     private readonly IUserFoodFavoriteService _favoriteService;
     private readonly ITreatmentFoodService _treatmentFoodService;
     private readonly IFoodService _foodService;
+    private readonly ServedFoodNames? _foodNames;
 
     public FoodsController(
         IFoodRepository foods,
         IUserFoodFavoriteService favoriteService,
         ITreatmentFoodService treatmentFoodService,
-        IFoodService foodService)
+        IFoodService foodService,
+        ServedFoodNames? foodNames = null)
     {
         _foods = foods ?? throw new ArgumentNullException(nameof(foods));
         _favoriteService = favoriteService;
         _treatmentFoodService = treatmentFoodService;
         _foodService = foodService;
+        _foodNames = foodNames;
     }
 
     #region Food Catalog (V4, non-legacy)
@@ -349,20 +353,10 @@ public class FoodsController : ControllerBase, IWriteScopedController
         }
 
         // Handle attributions before deleting the food
-        if (attributionMode == "remove")
-        {
-            await _treatmentFoodService.DeleteByFoodIdAsync(
-                key,
-                HttpContext.RequestAborted
-            );
-        }
-        else
-        {
-            await _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(
-                key,
-                HttpContext.RequestAborted
-            );
-        }
+        Task<int> LeaveCarbsAsync() => attributionMode == "remove"
+            ? _treatmentFoodService.DeleteByFoodIdAsync(key, HttpContext.RequestAborted)
+            : _treatmentFoodService.ClearFoodReferencesByFoodIdAsync(key, HttpContext.RequestAborted);
+        await (_foodNames?.AnnouncingFoodsAsync(LeaveCarbsAsync, HttpContext.RequestAborted) ?? LeaveCarbsAsync());
 
         // Delete the food itself
         await _foodService.DeleteFoodAsync(key.ToString(), HttpContext.RequestAborted);

@@ -132,7 +132,7 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
             .Should().BeEquivalentTo([("5b00000000000000000000a1", "Overnight"), ("5b00000000000000000000a2", "Nap")]);
         rows["state_spans"].Should().BeEmpty();
         rows["heart_rates"].Should().ContainSingle();
-        decomposition.IsDeletedByUser(1).Should().BeTrue();
+        decomposition.IsLeftOut(1).Should().BeTrue();
         decomposition.Wrote.Should().Equal(true, false, true, true);
         decomposition.SkippedDeleted.Should().Be(1);
     }

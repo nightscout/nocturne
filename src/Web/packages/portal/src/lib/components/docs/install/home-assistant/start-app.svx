@@ -1,0 +1,9 @@
+Select **Start**, then open the **Log** tab. The first start takes a few minutes,
+because Nocturne makes its database. The log tells you the next step. If an option is
+wrong, the app stops, and the log tells you which option to change.
+
+The app writes your **instance key** to the file `instance-key.txt`, in the folder
+`addon_configs` of Home Assistant, in the folder of this app. The File editor app and
+the Samba app can open this folder. The instance key is the master credential for
+this installation. You use it for administrative API access and to recover an
+account. Save it in a password manager.

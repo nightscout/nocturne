@@ -58,7 +58,7 @@ public interface IActiveProfileResolver
 public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivation? Active);
 
 /// <summary>
-/// A percentage and timeshift to apply to a profile's schedules.
+/// A percentage and timeshift to apply to a profile's schedules, as <see cref="ScheduleShift"/> applies them.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -68,9 +68,9 @@ public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivati
 /// </para>
 /// <para>
 /// NIGHTSCOUT-COMPAT: v1, v2 and v3 output reads the same rule. Nightscout 15.0.9 agrees for a
-/// switch that is not a <c>CircadianPercentageProfile</c>, whose percentage it ignores. For a
-/// <c>CircadianPercentageProfile</c> switch it multiplies the basal by the percentage and divides the
-/// sensitivity and carb ratio by it, so 0 gives a basal of 0 and an infinite sensitivity and carb
+/// switch with neither the <c>CircadianPercentageProfile</c> flag nor a <c>profileJson</c>, whose
+/// percentage it ignores. For a switch with either it multiplies the basal by the percentage and divides
+/// the sensitivity and carb ratio by it, so 0 gives a basal of 0 and an infinite sensitivity and carb
 /// ratio. Nocturne's <c>/api/v1/properties</c>, Pebble, bolus wizard preview and the stored rate of a
 /// percent temp basal read these resolvers, System.Text.Json cannot write an infinite value, a basal
 /// of 0 from a stored 0 is not what the pump runs, and Trio's onboarding import of

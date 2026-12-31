@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { deltaColorClass } from "@nocturne/ui/glucose";
   import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
@@ -24,9 +24,7 @@
   let isVisible = $state(true);
   let scrollThreshold = 10; // Minimum scroll amount to trigger hide/show
 
-  // Get direction info for arrow display
   const glucose = displayedGlucose(realtimeStore);
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
@@ -38,6 +36,7 @@
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const trend = $derived(shownTrend(glucose, isStale));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const readingText = $derived(
@@ -115,18 +114,16 @@
         size="xs"
       />
 
-      <!-- Direction arrow and delta. Hidden while stale: the trend describes a
-           reading that is no longer current. -->
-      {#if value !== null && !isStale}
+      {#if trend}
         <div class="flex flex-col items-center text-xs">
-          <span class={deltaColorClass(direction)}>
-            {#if direction !== null}
-              {@const Icon = getDirectionInfo(direction).icon}
+          <span class={deltaColorClass(trend.direction)}>
+            {#if trend.direction !== null}
+              {@const Icon = getDirectionInfo(trend.direction).icon}
               <Icon class="w-4 h-4" />
             {/if}
           </span>
           <span class="text-muted-foreground">
-            {formatGlucoseDelta(glucose.bgDelta, units)}
+            {formatGlucoseDelta(trend.change, units)}
           </span>
         </div>
       {/if}

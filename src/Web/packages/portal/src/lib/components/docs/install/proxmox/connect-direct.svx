@@ -1,0 +1,26 @@
+<script>
+  import StepRef from '../StepRef.svelte';
+</script>
+
+At the end, the installer shows the IP address of the container. Give the container
+a fixed address. To do this, make a DHCP reservation for it on your router. You can
+also enter a static address in the container settings in <StepRef to="step-1-run-the-installer" number={1} plain />. If the address
+changes, the steps below stop working.
+
+### If Nocturne serves HTTPS
+
+1. On your router, forward ports **80** and **443** to the IP address of the
+   container.
+2. For a domain under `duckdns.org`, the installer sets the record if you entered
+   your DuckDNS token. If you did not, set the record at duckdns.org to your public
+   address, and let your router keep it current.
+3. For any other domain, create two **A** records at your domain provider. Both
+   point at the public IP address of your home network:
+
+   ```text
+   nocturne.example.com      A   <your public IP address>
+   *.nocturne.example.com    A   <your public IP address>
+   ```
+
+The installer waits for the DNS records. If they are not ready, the container
+continues to wait by itself, and Nocturne starts when the records resolve.

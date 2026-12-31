@@ -21,6 +21,11 @@
   display: none;
 }
 
+/* PlanQuestion.svelte takes the attribute off once it knows what to show for the plan. */
+:root[data-plan-held] [data-plan-rest] {
+  visibility: hidden;
+}
+
 /* See ServedAtGuard.svelte. */
 :root[data-old-document] .first-reading {
   visibility: hidden;
@@ -157,6 +162,8 @@
   --text-wrapped-unit: 22px;
   --text-wrapped-unit--letter-spacing: 0;
   --font-weight-wrapped-lead: 220;
+  /* The ground of a panel on the sunrise, which is too light behind white text. */
+  --color-wrapped-panel: #0e1534;
 }
 
 /* Entrances play only where the reader allows motion. `--d` delays one. */

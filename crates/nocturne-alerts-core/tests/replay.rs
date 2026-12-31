@@ -54,6 +54,7 @@ fn rule(n: u128, kind: ConditionKind, params: Value) -> Rule {
         supersedes: Vec::new(),
         severity: None,
         renotify: None,
+        temp_basal_unknown: None,
     }
 }
 

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
@@ -45,10 +44,8 @@ internal static class DeviceStatusDecomposerDoubles
             devices ?? new UnresolvedDevices(),
             audit ?? new AuditContext(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
-            new AidConfigurationRecorder(
-                configurations ?? Mock.Of<IAidConfigurationRepository>(), time ?? TimeProvider.System,
-                NullLogger<AidConfigurationRecorder>.Instance),
-            new PumpModeFolder(pump, stateSpans, deviceEvents ?? Mock.Of<IDeviceEventRepository>()),
+            AidConfigurationDoubles.Recorder(configurations, time),
+            new PumpModeFolder(pump, stateSpans, deviceEvents ?? NoDeviceEvents()),
             treatments ?? Mock.Of<ITreatmentService>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);
@@ -62,8 +59,22 @@ internal static class DeviceStatusDecomposerDoubles
         return spans.Object;
     }
 
+    private static IDeviceEventRepository NoDeviceEvents()
+    {
+        var events = new Mock<IDeviceEventRepository>();
+        events.Setup(e => e.GetKeyedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        events.Setup(e => e.GetFirstKeyedAfterAsync(
+                It.IsAny<DeviceEventType>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        return events.Object;
+    }
+
     /// <summary>
-    /// A decomposer over the real snapshot and extras repositories of <paramref name="contexts"/>, and
+    /// A decomposer over the real snapshot, device event and extras repositories of <paramref name="contexts"/>, and
     /// <paramref name="pump"/> in place of the real pump snapshot repository when given.
     /// </summary>
     public static DeviceStatusDecomposer Stored(
@@ -83,7 +94,9 @@ internal static class DeviceStatusDecomposerDoubles
             stateSpans: stateSpans,
             audit: audit,
             time: time,
-            configurations: configurations);
+            configurations: configurations,
+            deviceEvents: new DeviceEventRepository(
+                contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<DeviceEventRepository>.Instance));
 
     /// <summary>Uploads device statuses live through <see cref="Stored"/>, each call one upload.</summary>
     public static Func<IReadOnlyList<DeviceStatus>, Task> StoredUploads(

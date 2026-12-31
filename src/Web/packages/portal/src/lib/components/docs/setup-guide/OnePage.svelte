@@ -1,0 +1,148 @@
+<script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Check from "@lucide/svelte/icons/check";
+  import Printer from "@lucide/svelte/icons/printer";
+  import { formatList } from "@nocturne/app/utils/formatting";
+  import { Button } from "@nocturne/ui/ui/button";
+  import { Label } from "@nocturne/ui/ui/label";
+  import { Switch } from "@nocturne/ui/ui/switch";
+  import { guide } from "./guide.svelte.js";
+  import GuideHeading from "./GuideHeading.svelte";
+  import { open } from "./open.js";
+  import { isExtra } from "./progress.js";
+  import {
+    alarmSources,
+    chapterLimits,
+    chapterReason,
+    chapterResult,
+    placeText,
+    stepText,
+    type StepReader,
+  } from "./steps.svelte.js";
+  import { chapterTitle, phoneText } from "./text.svelte.js";
+
+  let named = $state(true);
+  let sited = $state(false);
+  const asker = $derived(guide.reading.asker);
+  const reader = $derived<StepReader>({
+    ...guide.stepReader,
+    asker: { self: asker.self, name: named ? asker.name : "" },
+    site: sited ? guide.site : undefined,
+  });
+  const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
+</script>
+
+<div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
+  <div class="mb-8 flex flex-wrap items-center gap-x-6 gap-y-3 print:hidden">
+    <Button variant="ghost-muted" onclick={() => open({ kind: "map" })}>
+      <ArrowLeft aria-hidden="true" />
+      My plan
+    </Button>
+    <Button onclick={() => window.print()}>
+      <Printer aria-hidden="true" />
+      Print
+    </Button>
+    {#if !asker.self && asker.name}
+      <span class="flex items-center gap-2">
+        <Switch id="print-name" bind:checked={named} />
+        <Label for="print-name">Show the name</Label>
+      </span>
+    {/if}
+    {#if guide.site}
+      <span class="flex items-center gap-2">
+        <Switch id="print-site" bind:checked={sited} />
+        <Label for="print-site">Show the address of the site</Label>
+      </span>
+    {/if}
+  </div>
+
+  <GuideHeading>
+    {#if !asker.self && reader.asker.name}
+      Nocturne setup for {reader.asker.name}
+    {:else}
+      Nocturne setup
+    {/if}
+  </GuideHeading>
+  {#if reader.site}<p class="mt-2 wrap-anywhere">{reader.site}</p>{/if}
+  <p class="mt-2 text-sm text-muted-foreground">
+    Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
+  </p>
+
+  {#if guide.unreadable || guide.asksForApp}
+    <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
+  {/if}
+
+  <!-- Two columns, so that most plans are on one sheet. -->
+  <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:columns-2 print:gap-8 print:space-y-3">
+    {#each chapters as chapter (chapter.id)}
+      {@const reason = chapterReason(chapter, reader)}
+      <li>
+        <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+          {chapterTitle(chapter.id, guide.moves)}
+          {#if isExtra(chapter)}
+            <span class="font-normal text-muted-foreground">(optional)</span>
+          {/if}
+        </h2>
+        {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
+          <p class="break-after-avoid mt-1 text-sm print:text-xs">You left this part for later.</p>
+        {/if}
+        {#if reason}<p class="break-after-avoid mt-1 text-sm print:text-xs">{reason}</p>{/if}
+        {#each chapterLimits(chapter) as limit (limit)}
+          <p class="break-after-avoid mt-1 text-sm font-medium print:text-xs">{limit}</p>
+        {/each}
+        <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
+          {#each chapter.steps as step (step.id)}
+            {@const done = guide.isDone(step)}
+            {@const text = stepText(step, chapter.id, reader)}
+            <li class="flex break-inside-avoid gap-3">
+              <span
+                class="mt-1 flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/60 text-xs"
+                role="img"
+                aria-label={done ? "Done" : "Not done"}
+              >
+                <!-- A browser leaves out backgrounds when it prints, so the mark is a line. -->
+                {#if done}<Check class="size-3.5" strokeWidth={4} aria-hidden="true" />{/if}
+              </span>
+              <span class="min-w-0">
+                <span class="block print:text-sm">{text.title}</span>
+                <span class="block text-sm text-muted-foreground print:text-xs">
+                  {text.device === "here"
+                    ? "On a phone or a computer"
+                    : placeText(step, chapter.id, reader)}. You see:
+                  {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
+                </span>
+                {#if step.kind === "check-nobody-uses-nightscout"}
+                  <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
+                {/if}
+                {#if text.access}
+                  <span class="block text-sm print:text-xs">
+                    Permissions of the token:
+                    {formatList(
+                      text.access.rows.map(({ permission, level }) => `${permission} (${level})`)
+                    )}. No other permission.
+                  </span>
+                {/if}
+                {#if text.asked}
+                  <span class="mt-1 block text-sm print:text-xs">
+                    {#each text.asked as { asks, answer, permanent } (asks)}
+                      <span class="block">
+                        <span class="text-muted-foreground">{asks}</span>
+                        {answer}
+                        {#if permanent}<strong>{permanent}</strong>{/if}
+                      </span>
+                    {/each}
+                  </span>
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ol>
+        {#if chapter.id === "first-reading"}
+          <p class="mt-2 text-sm font-medium print:text-xs">
+            {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
+          </p>
+        {/if}
+      </li>
+    {/each}
+  </ol>
+</div>

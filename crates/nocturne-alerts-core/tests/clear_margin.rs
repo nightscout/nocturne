@@ -111,6 +111,7 @@ fn tracker(kind: TrackerStateKind, excursion: Option<u32>) -> TrackerState {
         awaiting_rearm: false,
         held_since: None,
         lifecycle: Default::default(),
+        through_doubt: None,
     }
 }
 

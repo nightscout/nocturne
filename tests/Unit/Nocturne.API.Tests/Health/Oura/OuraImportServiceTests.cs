@@ -124,14 +124,14 @@ public class OuraImportServiceTests
             .ReturnsAsync(7);
         IConnectorDataPurge purge = Service();
 
-        var kept = await purge.PurgeAsync(allowReimport: false, audit, CancellationToken.None);
+        var kept = await purge.PurgeAsync(allowReimport: false, audit, null, CancellationToken.None);
 
         kept.Should().Equal(new Dictionary<string, long> { ["Sleep"] = 7 });
         _sleepSessions.Verify(r => r.AllowSourceAppReimportAsync(
             It.IsAny<SleepSource>(), It.IsAny<string>(), It.IsAny<IAuditContext>(), It.IsAny<string>(),
             It.IsAny<CancellationToken>()), Times.Never);
 
-        await purge.PurgeAsync(allowReimport: true, audit, CancellationToken.None);
+        await purge.PurgeAsync(allowReimport: true, audit, null, CancellationToken.None);
 
         _sleepSessions.Verify(r => r.AllowSourceAppReimportAsync(
             SleepSource.Oura, "Oura", audit, "data_source=oura-connector", It.IsAny<CancellationToken>()), Times.Once);

@@ -250,7 +250,8 @@ for light surfaces and `<palette>_dark` is the same palette composited in
 luminous mode for dark ones. Baked icons live under `assets/lucide-<name>/...`
 (the twelve baked sets are 96 files of the total).
 
-**Palette fallback rule.** Only the default palette per artwork is baked. A
+**Palette fallback rule.** Only the default palette per artwork is baked, and
+for `tab-underline` and `wash` also water. A
 request for a palette that is not bundled falls back to the default palette's
 assets for that artwork (same surface): `assets.ts` resolves a missing
 `<palette>[_dark]` directory to `DEFAULT_PALETTE[artwork][_dark]`. The table in
@@ -258,12 +259,13 @@ assets for that artwork (same surface): `assets.ts` resolves a missing
 a test asserts they stay in sync) is the source of truth. Icons resolve through
 the same rule: `iconAssetKey(name)` produces the `lucide-<name>` key and a
 missing palette falls back to the icon's default. The fallback applies to the
-bundled set only - an `assetBaseUrl` is served exactly as requested.
+bundled set only - an `assetBaseUrl` is served exactly as requested. `mode: 'auto'`
+prefers live to a still that is such a fallback, reduced motion included.
 
 An artwork's first manifest entry sets its default palette. A later entry for
 the same id bakes an extra palette, served when a host asks for that palette by
 name. `tab-underline` also ships in water, which is the palette a host paints
-navigation in.
+navigation in, and `wash` in water, which a host fills a selected card with.
 
 | Artwork | Default palette |
 |---|---|
@@ -271,7 +273,7 @@ navigation in.
 | `magnifying-glass`, `connected-shores`, `avatar-wash`, `selection-edge` | `water` |
 | `overlapping-shapes`, `linked-rings`, `hub-dawn-ridges` | `dusk` |
 | `confirmation-mark`, `confirmation-background` | `moss` |
-| `report-pages`, `distant-mountains` | `slate` |
+| `report-pages`, `distant-mountains`, `wash` | `slate` |
 | `tab-underline` | `ember` |
 
 The baked icons (the twelve wishlist subjects, from the same manifest):

@@ -169,6 +169,97 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().Equal((3, 0));
     }
 
+    public static IEnumerable<object[]> AnEditOfAPulledTreatmentThatADeleteOvertakes_Cases => Cross(
+        ["v1", "v4"],
+        ["v1", "v3", "v4", "bulk", "bulk by time"],
+        [true, false]);
+
+    /// <summary>A bulk delete is not sent, so what another app stored stays, as it does when the delete comes after the edit.</summary>
+    [Theory]
+    [MemberData(nameof(AnEditOfAPulledTreatmentThatADeleteOvertakes_Cases))]
+    public async Task AnEditOfAPulledTreatmentThatADeleteOvertakes_LeavesTheOriginalOnlyWhenThatDeleteIsLocal(
+        string edit, string deletedBy, bool meal)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["eventType"] = meal ? "Meal Bolus" : "Correction Bolus";
+            d["insulin"] = 2;
+            if (meal)
+                d["carbs"] = 30;
+        }));
+        await SyncAsync();
+        var bolus = await OneV4Async(Boluses);
+        var delete = Task.CompletedTask;
+        WhileFirstWriting(async () =>
+        {
+            delete = DeleteAsThatAsync();
+            // The removal of a V4 delete waits for the send of a V4 edit.
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            while (!delete.IsCompleted && await db.Boluses.AnyAsync())
+                await Task.Delay(20);
+        });
+
+        if (edit == "v1")
+            await EditAsync(Treatments, 3);
+        else
+            await V4Async(HttpMethod.Put, $"{Boluses}/{(string)bolus["id"]!}", BolusOf(3, (Guid?)bolus["correlationId"]));
+        await delete;
+
+        var left = await StoredAsync(Treatments);
+        if (deletedBy == "v4" && meal)
+        {
+            DoseOf(left.Should().ContainSingle().Subject).Should().Be((0, 30));
+            (await HeldAsync()).Should().Equal((0, 30));
+            return;
+        }
+
+        left.Should().BeEmpty();
+        (await HeldAsync()).Should().Equal(deletedBy.StartsWith("bulk", StringComparison.Ordinal) ? [(3d, meal ? 30d : 0d)] : []);
+
+        Task DeleteAsThatAsync() => deletedBy switch
+        {
+            "v4" => DeleteAsync($"/api/v4/{Boluses}/{(string)bolus["id"]!}"),
+            "bulk" => DeleteAsync($"/api/v1/treatments?find[eventType]={(meal ? "Meal" : "Correction")}%20Bolus&find[created_at][$gte]={Iso(_at.AddHours(-1))}"),
+            "bulk by time" => DeleteAsync($"/api/v1/treatments?find[created_at][$gte]={Iso(_at.AddHours(-1))}"),
+            _ => DeleteTheOneStoredAsync(Treatments, deletedBy),
+        };
+    }
+
+    /// <summary>The first edit reaches Nightscout last, and brings the meal back there.</summary>
+    [Theory]
+    [InlineData("v1", "PUT")]
+    [InlineData("v1", "POST")]
+    [InlineData("v4", "PUT")]
+    public async Task AnEditOfAPulledMeal_ThatLosesItsCarbsAndIsThenDeletedMeanwhile_LeavesNothingInNightscout(string edit, string carbsTakenOutBy)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 30;
+        }));
+        await SyncAsync();
+        await EditAsync(Treatments, 2.5);
+        var bolus = await OneV4Async(Boluses);
+        WhileFirstWriting(async () =>
+        {
+            var withoutCarbs = (await StoredAsync(Treatments)).Single();
+            withoutCarbs["carbs"] = null;
+            withoutCarbs["eventType"] = "Correction Bolus";
+            await SendAsync(AuthenticatedClient, new HttpMethod(carbsTakenOutBy), "/api/v1/treatments", withoutCarbs);
+            DoseOf((await StoredAsync(Treatments)).Single()).Should().Be((3, 0));
+            await DeleteTheOneStoredAsync(Treatments);
+        });
+
+        if (edit == "v1")
+            await EditAsync(Treatments, 3);
+        else
+            await V4Async(HttpMethod.Put, $"{Boluses}/{(string)bolus["id"]!}", BolusOf(3, (Guid?)bolus["correlationId"]));
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task TheCarbsOfAnEditedPulledMeal_DeletedAlone_LeaveItsBolusInNightscout()
     {

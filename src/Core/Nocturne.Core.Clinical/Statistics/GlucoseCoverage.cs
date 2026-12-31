@@ -10,27 +10,80 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// </summary>
 internal static class GlucoseCoverage
 {
-    /// <summary>
-    /// The time each reading covers, which may run into the next reading's: a reading left out of a figure takes
-    /// nothing from the one before it. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the
-    /// registered devices that have one.
-    /// </summary>
-    internal static List<(SensorGlucose Reading, DateTime Start, DateTime End)> Credit(
-        IReadOnlyCollection<SensorGlucose> readings, IReadOnlyDictionary<Guid, double> cadences)
-    {
-        var credited = new List<(SensorGlucose, DateTime, DateTime)>(readings.Count);
-        foreach (var stream in readings.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
-        {
-            var ordered = stream.OrderBy(reading => reading.Mills).ToList();
-            var cadence = TimeSpan.FromMinutes(
-                ordered[0].PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered)
-                    ? registered
-                    : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
+    private static readonly Dictionary<Guid, double> NoneRegistered = [];
 
-            credited.AddRange(ordered.Select(reading => (reading, reading.Timestamp, reading.Timestamp + cadence)));
+    /// <summary>
+    /// The time each reading covers (<see cref="IntervalMinutes"/>), which may run into the next reading's: a reading left
+    /// out of a figure takes nothing from the one before it.
+    /// </summary>
+    internal static IEnumerable<(SensorGlucose Reading, DateTime Start, DateTime End)> Credit(
+        IReadOnlyList<SensorGlucose> readings, IReadOnlyDictionary<Guid, double>? cadences = null) =>
+        IntervalMinutes(readings, cadences).Select((minutes, i) =>
+            (readings[i], readings[i].Timestamp, readings[i].Timestamp + TimeSpan.FromMinutes(minutes)));
+
+    /// <summary>
+    /// The minutes after which the source of each reading usually sends the next, in the order of
+    /// <paramref name="readings"/>. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the registered
+    /// devices, and the readings of any other show it. A source that passes on fewer readings than the sensor takes
+    /// (<see cref="GlucoseCadence.SourceIntervalMinutes"/>) has each of them stand for its own interval.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The interval is read a day at a time: a day at one minute holds as many readings as five days at five minutes, and
+    /// would speak for them. A change within a day is found by <see cref="GlucoseCadence.RaiseSlowerRuns"/>.
+    /// </para>
+    /// <para>
+    /// A steady day shows its cadence (<see cref="GlucoseCadence.SteadyCadenceMinutes"/>). Any other day has that of the
+    /// steady day whose cadence fits it (<see cref="GlucoseCadence.CanSplit"/>) and is nearest to its shortest intervals, or
+    /// of the nearest date when it has too few readings to tell. Without one it has that of the whole series.
+    /// </para>
+    /// </remarks>
+    internal static double[] IntervalMinutes(
+        IReadOnlyList<SensorGlucose> readings, IReadOnlyDictionary<Guid, double>? cadences = null)
+    {
+        cadences ??= NoneRegistered;
+        var minutes = new double[readings.Count];
+        foreach (var source in readings.Select((reading, i) => (Reading: reading, Index: i))
+                     .GroupBy(r => (CanonicalGlucoseStream.StreamKey(r.Reading), r.Reading.DataSource, r.Reading.Device)))
+        {
+            var ordered = source.OrderBy(r => r.Reading.Mills).ToList();
+            var intervals = GlucoseCadence.ReadingIntervals(ordered.ConvertAll(r => r.Reading));
+            double? registered = ordered[0].Reading.PatientDeviceId is { } id && cadences.TryGetValue(id, out var cadence)
+                ? cadence
+                : null;
+            var days = ordered.GroupBy(r => r.Reading.Timestamp.Date).Select(day =>
+            {
+                var ofDay = GlucoseCadence.ReadingIntervals([.. day.Select(r => r.Reading)]);
+                return (Date: day.Key, Count: day.Count(), Intervals: ofDay, Steady: registered ?? GlucoseCadence.SteadyCadenceMinutes(ofDay));
+            }).ToList();
+            var steady = days.Where(day => day.Steady is not null).Select(day => (day.Date, Cadence: day.Steady!.Value)).ToList();
+
+            var sent = days.SelectMany(day =>
+            {
+                var sensor = day.Steady ?? Nearest(day.Date, day.Intervals);
+                var ofSource = GlucoseCadence.SourceIntervalMinutes(day.Intervals, sensor)
+                    ?? GlucoseCadence.SourceIntervalMinutes(intervals, sensor)
+                    ?? 0;
+                return Enumerable.Repeat(Math.Max(sensor, ofSource), day.Count);
+            }).ToArray();
+            GlucoseCadence.RaiseSlowerRuns(intervals, sent);
+            for (var i = 0; i < ordered.Count; i++)
+                minutes[ordered[i].Index] = sent[i];
+
+            double Nearest(DateTime date, double[] ofDay)
+            {
+                if (GlucoseCadence.ShortestQuarterMinutes(ofDay) is not { } shortest)
+                    return OrOfSeries(steady.OrderBy(day => (day.Date - date).Duration()));
+
+                return OrOfSeries(steady.Where(day => GlucoseCadence.CanSplit(day.Cadence, ofDay))
+                    .OrderBy(day => Math.Abs(Math.Log(day.Cadence / shortest))));
+            }
+
+            double OrOfSeries(IEnumerable<(DateTime Date, double Cadence)> nearest) =>
+                nearest.Select(day => (double?)day.Cadence).FirstOrDefault() ?? GlucoseCadence.SeriesCadenceMinutes(intervals);
         }
 
-        return credited;
+        return minutes;
     }
 
     /// <summary>

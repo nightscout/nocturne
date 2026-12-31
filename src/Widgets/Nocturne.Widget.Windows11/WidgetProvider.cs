@@ -803,10 +803,6 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var glucose = current is not null
             ? GlucoseFormatHelper.FormatReading(current, unit)
             : "---";
-        var direction = current is null
-            ? DirectionHelper.UnknownArrow
-            : DirectionHelper.ShownDirection(current) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
-        var delta = GlucoseFormatHelper.FormatDelta(current?.Delta, unit);
 
         // Calculate staleness and relative time
         var stale = false;
@@ -818,6 +814,11 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             lastUpdate = TimeAgoHelper.FormatMilliseconds(ageMs);
         }
 
+        var direction = current is null
+            ? DirectionHelper.UnknownArrow
+            : DirectionHelper.ShownDirection(current, stale) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
+        var delta = GlucoseFormatHelper.FormatDelta(
+            current is null ? null : DirectionHelper.ShownDelta(current, stale), unit);
         var rate = current?.TrendRate;
         var data = new JsonObject
         {

@@ -830,6 +830,23 @@ public class LoopHealthCalculatorTests
         result.AutomaticBoluses.PerDay.Overall!.Mean.Should().Be(1);
     }
 
+    /// <summary>The source sends every five minutes, and every minute from local noon of the eleventh day.</summary>
+    [Fact]
+    public void Activity_WhenTheIntervalOfTheSourceChanges_CountsTheCgmActiveInEveryHourWithoutAGap()
+    {
+        var change = Day0 + 10 * 24 * Hour + 12 * Hour;
+        var end = Day0 + 14 * 24 * Hour;
+        IEnumerable<SensorGlucose> Every(int minutes, long from, long to) =>
+            Enumerable.Range(0, (int)((to - from) / (minutes * Minute))).Select(i => from + i * minutes * Minute)
+                .Select(at => new SensorGlucose { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime, Mgdl = 120 });
+        var readings = Every(5, Day0, change).Concat(Every(1, change, end)).ToList();
+
+        Calculate(Day0, end, glucose: readings).Activity.Cgm!.Hours.Should().OnlyContain(h => h.Percent == 100);
+
+        var hourLost = readings.Where(g => g.Mills <= Day0 + 3 * Hour || g.Mills >= Day0 + 4 * Hour);
+        Calculate(Day0, end, glucose: hourLost).Activity.Cgm!.Hours[3].Percent.Should().BeApproximately(100 - 100.0 * 55 / (14 * 60), 0.1);
+    }
+
     [Fact]
     public void AMaskedHour_IsLeftOutOfEveryFigure()
     {

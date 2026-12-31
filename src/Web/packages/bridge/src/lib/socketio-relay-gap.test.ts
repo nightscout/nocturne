@@ -91,7 +91,7 @@ describe("a tenant's relay that is lost and comes back", () => {
   }
 
   const kinds = {
-    browser: (slug = "rhys") => {
+    browser: (slug = "rhys", listen: (client: ClientSocket) => void = () => {}) => {
       const client = open(
         "",
         slug,
@@ -102,6 +102,7 @@ describe("a tenant's relay that is lost and comes back", () => {
           mayAck: false,
         })
       );
+      listen(client);
       return follow(client, async () => {});
     },
     storage: (slug = "rhys") => {
@@ -165,6 +166,30 @@ describe("a tenant's relay that is lost and comes back", () => {
       await hearsWithoutReading(follower, 1);
     });
 
+    it("makes one read again that waited long for the tenant's first relay", async () => {
+      const waited = await kinds[kind]();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+      stored.set("new", 3);
+
+      relay.handleRelayState(true);
+
+      await vi.waitFor(() => expect(waited.held.get("new")).toBe(3));
+      expect(waited.reads).toBe(2);
+      vi.mocked(Date.now).mockRestore();
+      await hearsWithoutReading(waited, 2);
+    });
+
+    it("leaves it open, however old, when the relay reports again without a loss", async () => {
+      relay.handleRelayState(true);
+      const follower = await kinds[kind]();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+
+      relay.handleRelayState(true);
+
+      vi.mocked(Date.now).mockRestore();
+      await hearsWithoutReading(follower, 1);
+    });
+
     it("leaves it open when the relay reports again without a loss", async () => {
       relay.handleRelayState(true);
       relay.handleRelayState(false);
@@ -212,6 +237,90 @@ describe("a tenant's relay that is lost and comes back", () => {
 
     await heard;
     expect(client.id).toBe(id);
+  });
+
+  describe("whose alarm was cleared meanwhile", () => {
+    /** The all-clears a page hears; `probe` waits until everything sent before it arrived. */
+    async function listen() {
+      const heard: string[] = [];
+      const { client } = await kinds.browser("rhys", (opened) => {
+        for (const event of ["clear_alarm", "alarm", "urgent_alarm"])
+          opened.on(event, () => heard.push(event));
+      });
+      const probe = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const last = socketEvent(client, "create");
+        relay.handleStorageCreate({ colName: "treatments", doc: { _id: "probe", insulin: 9 } });
+        await last;
+      };
+      return { client, heard, probe };
+    }
+
+    it("tells a page that connects, and that page alone", async () => {
+      relay.handleRelayState(true);
+      const first = await listen();
+      server.overlayAlarmCleared = async (slug) => slug === "rhys";
+
+      const second = await listen();
+
+      await vi.waitFor(() => expect(second.heard).toEqual(["clear_alarm"]));
+      await first.probe();
+      expect(first.heard).toEqual([]);
+    });
+
+    it.each(["the first relay", "the relay's return"])("tells every page at %s", async (when) => {
+      if (when !== "the first relay") {
+        relay.handleRelayState(true);
+        relay.handleRelayState(false);
+      }
+      const { heard } = await listen();
+      server.overlayAlarmCleared = async () => true;
+
+      relay.handleRelayState(true);
+
+      await vi.waitFor(() => expect(heard).toEqual(["clear_alarm"]));
+    });
+
+    it("tells nobody while the API says it sounds, does not know, or cannot be asked", async () => {
+      relay.handleRelayState(true);
+      const { heard, probe } = await listen();
+
+      for (const answer of [async () => false, async () => Promise.reject(new Error("gone"))]) {
+        server.overlayAlarmCleared = answer;
+        relay.handleRelayState(false);
+        relay.handleRelayState(true);
+        await probe();
+      }
+
+      expect(heard).toEqual([]);
+    });
+
+    it("does not clear an alarm that was raised while the API was asked", async () => {
+      relay.handleRelayState(true);
+      const { heard, probe } = await listen();
+      let answer!: (cleared: boolean) => void;
+      server.overlayAlarmCleared = () => new Promise((resolve) => (answer = resolve));
+
+      relay.handleRelayState(true);
+      relay.handleAlarm("urgent_alarm", { level: 2, title: "Urgent Low" });
+      answer(true);
+      await probe();
+
+      expect(heard).toEqual(["urgent_alarm"]);
+    });
+
+    it("clears it although another tenant's alarm was raised meanwhile", async () => {
+      relay.handleRelayState(true);
+      const { heard } = await listen();
+      let answer!: (cleared: boolean) => void;
+      server.overlayAlarmCleared = () => new Promise((resolve) => (answer = resolve));
+
+      relay.handleRelayState(true);
+      new MessageTranslator(server, "sam", OTHER_TENANT_ID).handleAlarm("alarm", { level: 1 });
+      answer(true);
+
+      await vi.waitFor(() => expect(heard).toEqual(["clear_alarm"]));
+    });
   });
 
   it("pings the overview once when it comes back, and not when it first comes or is lost", async () => {

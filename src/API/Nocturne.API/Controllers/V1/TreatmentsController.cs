@@ -379,14 +379,16 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Bulk delete treatments using query parameters
+    /// Delete a Trio override by start time and type, or bulk delete with full access.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Number of treatments deleted</returns>
     [HttpDelete]
     [LegacyQuery("treatments")]
     [Authorize]
-    [RequireScope(Scope.FullAccess)]
+    [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(TreatmentsController), nameof(TrioOverrideStart))]
+    [ProducesResponseType(403)]
     [NightscoutEndpoint("/api/v1/treatments")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(400)]
@@ -395,7 +397,16 @@ public class TreatmentsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var find = LegacyFindQueryString.Resolve(HttpContext?.Request, boundFind: null);
+        if (!HttpContext.HasScope(Scope.FullAccess))
+        {
+            if (TrioOverrideStart(Request.Query) is not { } start)
+                return Forbid();
+
+            var deleted = await _treatmentService.DeleteTrioOverrideAsync(start, cancellationToken);
+            return deleted is { } count ? Ok(LegacyDeleteStatus.For(count)) : Forbid();
+        }
+
+        var find = LegacyFindQueryString.Resolve(Request, boundFind: null);
 
         if (!LegacyFindQueryString.HasConditions(find))
         {
@@ -413,6 +424,17 @@ public class TreatmentsController : ControllerBase
         _logger.LogDebug("Successfully deleted {Count} treatments", deletedCount);
 
         return Ok(LegacyDeleteStatus.For(deletedCount));
+    }
+
+    private static long? TrioOverrideStart(IQueryCollection query)
+    {
+        if (!LegacyFindQueryString.HasTwoFilters(query)
+            || query["find[eventType][$eq]"] is not [TreatmentTypes.Exercise]
+            || query["find[created_at][$eq]"] is not [string at]
+            || !IsoTimestamp.TryParse(at, out var start))
+            return null;
+
+        return start.ToUnixTimeMilliseconds();
     }
 
     /// <summary>
@@ -469,7 +491,10 @@ public class TreatmentsController : ControllerBase
         }
 
         if (string.IsNullOrWhiteSpace(prepared.Id)
-            && await ReplaceSameEventAsync(prepared, upload: false, cancellationToken) is { } replaced)
+            && MayReplace(prepared)
+            && await ReplaceSameEventAsync(
+                prepared, await _treatmentService.FindSameEventIdAsync(prepared, upload: false, cancellationToken),
+                upload: false, cancellationToken) is { } replaced)
             return Ok(replaced);
 
         foreach (var key in keys)
@@ -495,11 +520,13 @@ public class TreatmentsController : ControllerBase
     /// matches when it carries no identity, as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
-    /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
-    /// document of the same request looks for it. A run ends before a document that names one of it by its
-    /// <c>syncIdentifier</c> alone: the two are one treatment, and a refusal of the second keeps the first. A
-    /// replacement the store refuses is answered as a refused create is (<see cref="TreatmentEcho"/>), and the
-    /// documents after it are stored. Those <paramref name="refused"/> are not stored and are answered the same way.
+    /// Documents are taken in runs that all have an identity, or that have none and share no time
+    /// (<see cref="PreBolusSplit.TimesOf"/>), so no document of a run could match what another stores.
+    /// The new ones of a run are written together, up to one that may replace a stored treatment. A run also
+    /// ends before a document that names one of it by its <c>syncIdentifier</c> alone: the two are one treatment,
+    /// and a refusal of the second keeps the first. A replacement the store refuses is answered as a refused
+    /// create is (<see cref="TreatmentEcho"/>), and the documents after it are stored.
+    /// Those <paramref name="refused"/> are not stored and are answered the same way, each after the run before it.
     /// </remarks>
     private async Task<Treatment[]> CreateOrReplaceAsync(
         List<Treatment> treatments,
@@ -508,83 +535,122 @@ public class TreatmentsController : ControllerBase
     )
     {
         var results = new List<Treatment>(treatments.Count);
-        var withIdentity = new List<Treatment>();
-
-        async Task FlushAsync()
-        {
-            if (withIdentity.Count == 0)
-                return;
-
-            results.AddRange(TreatmentEcho.InSubmittedOrder(
-                await _treatmentService.CreateV1TreatmentsAsync(withIdentity, cancellationToken: cancellationToken)));
-            withIdentity.Clear();
-        }
+        var run = new List<Treatment>();
+        var runHasIdentity = false;
+        var times = new HashSet<long>();
 
         await RefusedSwitches.KeepAsync(_rejected, _logger, treatments, refused);
         foreach (var treatment in treatments)
         {
             if (refused.Contains(treatment))
             {
-                await FlushAsync();
+                await WriteRunAsync();
                 results.Add(TreatmentEcho.Refused(treatment, ProfileSwitchWriteScopeGuard.RefusalReason));
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier))
-            {
-                if (string.IsNullOrWhiteSpace(treatment.Id)
-                    && withIdentity.Exists(t => !string.IsNullOrWhiteSpace(t.Id) && t.SyncIdentifier == treatment.SyncIdentifier))
-                    await FlushAsync();
-                withIdentity.Add(treatment);
-                continue;
-            }
+            var hasIdentity = !string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier);
+            IReadOnlyList<long> own = hasIdentity ? [] : PreBolusSplit.TimesOf(treatment);
+            var namesOneOfTheRun = hasIdentity && string.IsNullOrWhiteSpace(treatment.Id)
+                && run.Exists(t => !string.IsNullOrWhiteSpace(t.Id) && t.SyncIdentifier == treatment.SyncIdentifier);
+            if (run.Count > 0 && (hasIdentity != runHasIdentity || namesOneOfTheRun || times.Overlaps(own)))
+                await WriteRunAsync();
 
-            await FlushAsync();
-
-            try
-            {
-                if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
-                {
-                    results.Add(replaced);
-                    continue;
-                }
-            }
-            catch (TreatmentRefusedException ex)
-            {
-                results.Add(TreatmentEcho.Refused(treatment, ex.Message));
-                continue;
-            }
-
-            results.AddRange(TreatmentEcho.InSubmittedOrder(
-                await _treatmentService.CreateV1TreatmentsAsync([treatment], cancellationToken: cancellationToken)));
+            run.Add(treatment);
+            runHasIdentity = hasIdentity;
+            times.UnionWith(own);
         }
 
-        await FlushAsync();
+        await WriteRunAsync();
         return results.ToArray();
+
+        async Task WriteRunAsync()
+        {
+            if (runHasIdentity)
+                await CreateAsync(run);
+            else
+                await ReplaceOrCreateAsync(run);
+            run.Clear();
+            times.Clear();
+        }
+
+        async Task ReplaceOrCreateAsync(List<Treatment> unnamed)
+        {
+            var matches = await _treatmentService.FindSameEventIdsAsync([.. unnamed.Where(MayReplace)], upload: true, cancellationToken);
+            var unmatched = new List<Treatment>();
+            var written = false;
+            foreach (var treatment in unnamed)
+            {
+                // Documents before one that may replace are stored first, so the answers keep the order sent.
+                // Storing one can move the match to another time: the carbs split off a meal, or a treatment
+                // whose time was edited and that the document names by its content.
+                var matched = matches.TryGetValue(treatment, out var storedId);
+                if (matched || _treatmentService.MayRepeatHidden(treatment))
+                    await CreateUnmatchedAsync();
+                if (matched && written)
+                    storedId = await _treatmentService.FindSameEventIdAsync(treatment, upload: true, cancellationToken);
+
+                try
+                {
+                    if (await ReplaceSameEventAsync(treatment, storedId, upload: true, cancellationToken) is not { } replaced)
+                    {
+                        unmatched.Add(treatment);
+                        continue;
+                    }
+
+                    results.Add(replaced);
+                    written = true;
+                }
+                catch (TreatmentRefusedException ex)
+                {
+                    results.Add(TreatmentEcho.Refused(treatment, ex.Message));
+                }
+            }
+
+            await CreateUnmatchedAsync();
+
+            async Task CreateUnmatchedAsync()
+            {
+                written |= unmatched.Count > 0;
+                await CreateAsync(unmatched);
+                unmatched.Clear();
+            }
+        }
+
+        async Task CreateAsync(List<Treatment> created)
+        {
+            if (created.Count > 0)
+                results.AddRange(TreatmentEcho.InSubmittedOrder(
+                    await _treatmentService.CreateV1TreatmentsAsync([.. created], cancellationToken: cancellationToken)));
+        }
     }
+
+    // NIGHTSCOUT-COMPAT: Nightscout replaces the document a sent one matches with one sent with
+    // isValid: false, which deletes it. A time and an event type do not name a treatment, and a dose
+    // deleted by another record's upload leaves IOB and COB, so such a document replaces nothing. One with a
+    // syncIdentifier does name a treatment, which the create path deletes.
+    private static bool MayReplace(Treatment treatment) => treatment.IsValid != false;
 
     /// <summary>
     /// Replaces the stored treatment a document without an identity matches by its
-    /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches, and answers what the replace
-    /// served; null when none is replaced. A meal the writer's history clamp hides is matched too
-    /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
+    /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches and <paramref name="storedId"/>
+    /// names, and answers what the replace served; null when none is replaced. A treatment the writer's
+    /// history clamp hides is matched too (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
     /// claims a stored treatment that names no source or an import label; a PUT's is an edit and never does.
     /// </summary>
     private async Task<Treatment?> ReplaceSameEventAsync(
-        Treatment treatment, bool upload, CancellationToken cancellationToken)
+        Treatment treatment, string? storedId, bool upload, CancellationToken cancellationToken)
     {
-        // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
-        // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
-        // another record's upload leaves IOB and COB, so such a document replaces nothing here. One with a
-        // syncIdentifier does name a treatment, which the create path deletes.
-        if (treatment.IsValid == false)
+        if (!MayReplace(treatment))
             return null;
 
-        return await _treatmentService.FindSameEventIdAsync(treatment, upload, cancellationToken) is { } id
-            ? await (upload
-                ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
-                : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))
-            : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
+        if (storedId is not { } id)
+            return await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
+
+        treatment.LeavesCarbs = TreatmentFallbackKey.LeavesCarbs(treatment);
+        return await (upload
+            ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
+            : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken));
     }
 
     private Task<string?> MissingScopeAsync(

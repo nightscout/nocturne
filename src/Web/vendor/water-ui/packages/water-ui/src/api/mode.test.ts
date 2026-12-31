@@ -11,7 +11,7 @@ const resolve = (
   requested: ArtworkMode,
   capabilities: typeof gpu,
   assets: { baked: boolean; static: boolean },
-  extra: { motion?: ArtworkMotion; capReached?: boolean; releaseAfterFinish?: boolean; customised?: boolean; still?: boolean; liveStill?: boolean; engineReady?: boolean } = {},
+  extra: { motion?: ArtworkMotion; capReached?: boolean; releaseAfterFinish?: boolean; customised?: boolean; still?: boolean; liveStill?: boolean; engineReady?: boolean; stillOfOtherPalette?: boolean } = {},
 ) =>
   resolveMode({
     requested,
@@ -25,6 +25,7 @@ const resolve = (
     still: extra.still,
     liveStill: extra.liveStill,
     engineReady: extra.engineReady,
+    stillOfOtherPalette: extra.stillOfOtherPalette,
   });
 
 const all = { baked: true, static: true };
@@ -100,6 +101,24 @@ describe('resolveMode', () => {
     expect(resolve('auto', gpu, none, cold)).toBe('live');
     expect(resolve('auto', gpu, all, { engineReady: true })).toBe('live');
     expect(resolve('auto', noGpu, all, cold)).toBe('static');
+  });
+
+  it('auto with a still of another palette: live where there is a GPU, that still where there is none', () => {
+    const other = { stillOfOtherPalette: true };
+    const cold = { ...other, engineReady: false };
+    expect(resolve('auto', reduced, all, other)).toBe('live');
+    expect(resolve('auto', reduced, all, cold)).toBe('live');
+    expect(resolve('auto', gpu, all, cold)).toBe('live');
+    expect(resolve('auto', { ...noGpu, reducedMotion: true }, all, other)).toBe('static');
+    expect(resolve('auto', { ...noGpu, reducedMotion: true }, all, cold)).toBe('static');
+    expect(resolve('auto', noGpu, all, cold)).toBe('static');
+    expect(resolve('auto', reduced, all, { ...other, capReached: true })).toBe('static');
+  });
+
+  it('a still of another palette is still the answer for mode static and the still presentation', () => {
+    const other = { stillOfOtherPalette: true };
+    expect(resolve('static', gpu, all, other)).toBe('static');
+    expect(resolve('auto', gpu, all, { ...other, still: true })).toBe('static');
   });
 
   it('an explicit mode ignores whether the engine is ready', () => {

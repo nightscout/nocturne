@@ -144,6 +144,10 @@ jobs:
               - 'src/Web/**'
               - 'src/API/**'
               - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              - 'src/Core/Nocturne.Core.Models/Authorization/Scope.cs'
+              # The setup guide has an entry for each connector and uploader app, by name.
+              - 'src/Connectors/**/Configurations/*Configuration.cs'
+              - 'src/Core/Nocturne.Core.Constants/DataSource*.cs'
               # The agent skills, which the portal's tests check against the specification.
               - 'skills/**'
               - '.vale.ini'
@@ -234,7 +238,7 @@ jobs:
               - 'src/Web/packages/app/vite.report-image-worker.config.ts'
               - 'src/Web/packages/app/src/lib/server/report-image/**'
               - 'src/API/Nocturne.API/Nocturne.API.csproj'
-            # The gateway and the demo service, and every project they reference.
+            # The gateway, the demo service and the push service, and every project they reference.
             imageDigests:
               - *shared
               - 'src/*.props'
@@ -242,6 +246,9 @@ jobs:
               - 'src/Gateway/**'
               - 'src/Services/Nocturne.Services.Demo/**'
               - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Services/Nocturne.Services.Push/**'
+              - 'src/Services/Nocturne.Services.Push.Contracts/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Apns/**'
               - 'src/Core/Nocturne.Core.Clinical/**'
               - 'src/Core/Nocturne.Core.Constants/**'
               - 'src/Core/Nocturne.Core.Contracts/**'
@@ -1176,7 +1183,7 @@ jobs:
           bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
           --tag nocturne-home-assistant-amd64:pr
 
-  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # The digest rule (docker-publish.yml): the gateway, the demo service and the push service build to the same digest
   # at any commit. It builds its own images, so it does not wait for `images`.
   image-digests:
     needs: changes
@@ -1188,7 +1195,7 @@ jobs:
       - uses: ./.github/actions/setup-dotnet
         with:
           nuget-cache: restore
-      - name: Build both images at two commits and compare their digests
+      - name: Build the images at two commits and compare their digests
         run: bash .github/scripts/check-image-digests.sh
 
   # The suites run through Node's type stripping, vitest and Playwright, none of which checks types.
@@ -1599,7 +1606,8 @@ jobs:
   # Generates the Java SDK from the filtered spec of the API build and fails when a model rejects
   # an unknown response field or enum value, or gets its own type adapter instead of the shared one
   # (sdk/java/templates/README.md). Only sdk/** (filter, config, templates) or a generator bump can
-  # bring either back: the filter strips the setting from every schema the API emits.
+  # bring either back: the filter strips the setting from every schema the API emits, and the
+  # templates treat every model with extension data alike.
   sdk-tolerant-models:
     needs: [changes, build]
     if: needs.changes.outputs.sdk == 'true'
@@ -1616,6 +1624,8 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh java
       - name: Name integer enum members in Java style
         run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
       - name: Generate Java SDK
@@ -1635,10 +1645,6 @@ jobs:
         run: |
           sudo chown -R "$USER:$USER" sdk/java/out
           chmod +x sdk/java/out/gradlew
-      - name: Add the shared model adapter test
-        run: |
-          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
-          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -1647,6 +1653,55 @@ jobs:
       - name: Compile against the OkHttp 3.12 floor and run the SDK tests
         working-directory: sdk/java/out
         run: ./gradlew compileOkhttp3Floor test
+
+  # Generates the Kotlin SDK from the filtered spec of the API build, as the publish-kotlin job of
+  # sdk-publish.yml generates it, and runs its tests. The generator turns some valid shapes into classes
+  # that Gson leaves empty (sdk/kotlin/named-properties-only.js). The spec is generated, not tracked,
+  # so any .NET change may add such a model.
+  sdk-kotlin:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: Filter spec to SDK endpoints (V4 + OAuth)
+        run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh kotlin
+      - name: Leave the models their named properties only
+        run: node sdk/kotlin/named-properties-only.js sdk/openapi-v4.json
+      - name: Generate Kotlin SDK
+        uses: docker://openapitools/openapi-generator-cli:v7.21.0
+        with:
+          args: >-
+            generate
+            -i sdk/openapi-v4.json
+            -c sdk/kotlin/config.yaml
+            -o sdk/kotlin/out
+            --ignore-file-override sdk/kotlin/.openapi-generator-ignore
+      - name: Fix file permissions
+        run: |
+          sudo chown -R "$USER:$USER" sdk/kotlin/out
+          chmod +x sdk/kotlin/out/gradlew
+      - name: Verify no model is a map with named fields
+        run: bash sdk/verify-kotlin-models.sh sdk/kotlin/out
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the SDK and run its tests
+        working-directory: sdk/kotlin/out
+        # The generated sources outgrew the default Gradle and Kotlin daemon heaps.
+        run: ./gradlew test -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.daemon.jvmargs=-Xmx4g
 
   # Generates the Rust SDK from the filtered spec of the API build and type-checks it, as the
   # publish-rust job of sdk-publish.yml builds it. The stock Rust templates fail to compile some
@@ -1766,6 +1821,7 @@ jobs:
       - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
+      - sdk-kotlin
       - sdk-rust
       - slots
       - setup-script

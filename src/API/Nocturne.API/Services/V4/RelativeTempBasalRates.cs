@@ -1,3 +1,4 @@
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.V4;
 
@@ -14,9 +15,10 @@ namespace Nocturne.API.Services.V4;
 /// percentage included, and may upload the temp before the switch that set it. Where no schedule is
 /// in force the rate stays null rather than taking the basal resolver's hardcoded default; readers
 /// leave such a temp out of delivery rather than read it as a suspension. A rate taken from the
-/// schedule follows later writes to it (<see cref="TempBasalRateReresolver"/>).
+/// schedule follows later writes to it (<see cref="TempBasalRateReresolver"/>). It is read as v4 reads the
+/// basal (<see cref="ScheduleReading.Aaps"/>), whichever API version the temp arrives through.
 /// </remarks>
-public sealed class RelativeTempBasalRates(IBasalRateResolver basalRates)
+public sealed class RelativeTempBasalRates(IBasalRateResolver basalRates, ScheduleConvention convention)
 {
     public async Task ResolveAsync(IEnumerable<TempBasal> relative, CancellationToken ct)
     {
@@ -41,7 +43,8 @@ public sealed class RelativeTempBasalRates(IBasalRateResolver basalRates)
         if (tempBasals.Count == 0)
             return [];
 
-        var scheduled = await basalRates.FindBasalRatesAsync([.. tempBasals.Select(t => t.StartMills)], ct);
+        var scheduled = await convention.UnderAsync(
+            ScheduleReading.Aaps, () => basalRates.FindBasalRatesAsync([.. tempBasals.Select(t => t.StartMills)], ct));
         return [.. tempBasals.Zip(scheduled, (tempBasal, rate) =>
             tempBasal.ExtendedBolusRate is { } extended ? ((rate ?? 0) + extended, rate)
             : rate is { } value

@@ -23,7 +23,7 @@
     rel="external noopener noreferrer"
     class="inline-flex items-baseline gap-1 font-medium text-primary hover:underline wrap-anywhere"
   >
-    https://{docsSite.host}{path}<ExternalLink class="size-3 self-center" aria-hidden="true" />
+    https://{docsSite.address}{path}<ExternalLink class="size-3 self-center" aria-hidden="true" />
   </a>
 {:else}
   <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">https://your-domain{path}</code>
