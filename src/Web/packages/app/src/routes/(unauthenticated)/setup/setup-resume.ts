@@ -28,7 +28,7 @@ export function findUsefulImport(history: readonly MigrationJobInfo[] | undefine
   const runs = setupRuns(history);
   return (
     runs?.find((run) => LIVE_STATES.includes(run.state)) ??
-    runs?.find((run) => isCompleted(run) && completedImportResult(run) !== "nothing")
+    runs?.find((run) => isCompleted(run) && run.documentsMigrated !== 0)
   );
 }
 

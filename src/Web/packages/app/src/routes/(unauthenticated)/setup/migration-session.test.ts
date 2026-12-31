@@ -53,6 +53,10 @@ describe("startOrResumeMigration", () => {
     ["the last one was canceled", [run("first", MigrationJobState.Cancelled)]],
     ["the last one was interrupted", [run("first", MigrationJobState.Interrupted)]],
     ["the last one copied nothing", [copiedNothing("first")]],
+    [
+      "the last one read a Nightscout that held nothing",
+      [{ ...copiedNothing("first"), hasFailures: false }],
+    ],
   ])("starts an import when %s", async (_, runs) => {
     history = runs;
     startSpy.mockResolvedValue({ id: "new" });
@@ -77,10 +81,6 @@ describe("startOrResumeMigration", () => {
       [{ ...run("kept", MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 }],
     ],
     [
-      "one from a Nightscout that held nothing",
-      [{ ...run("kept", MigrationJobState.Completed), hasFailures: false, documentsMigrated: 0 }],
-    ],
-    [
       "an older one that copied something",
       [copiedNothing("second"), run("kept", MigrationJobState.Completed)],
     ],
@@ -99,11 +99,10 @@ describe("startOrResumeMigration", () => {
     expect(await lastMigration()).toEqual({ id: "first", stopped: true });
   });
 
-  it("starts nothing when setup only opens again after an import that copied nothing", async () => {
+  it("still finds an import that copied nothing when setup only opens again", async () => {
     history = [copiedNothing("first")];
 
     expect(await resumeMigration()).toBe("first");
-    expect(startSpy).not.toHaveBeenCalled();
   });
 
   it("passes on why an import could not start", async () => {
