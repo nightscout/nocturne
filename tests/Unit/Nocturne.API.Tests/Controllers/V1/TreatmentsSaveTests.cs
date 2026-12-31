@@ -243,6 +243,44 @@ public class TreatmentsSaveTests
     }
 
     [Fact]
+    public async Task Post_OfDocumentsWithoutAnIdAtTimesOfTheirOwn_IsOneWrite()
+    {
+        _service
+            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Treatment, string>());
+
+        await _controller.CreateTreatments(Body(Enumerable.Range(10, 5).Select(minute =>
+            new { eventType = "Note", notes = $"{minute}", created_at = $"2026-09-30T01:{minute}:00.000Z" }).ToArray()));
+
+        _service.Verify(s => s.CreateV1TreatmentsAsync(
+            It.Is<IEnumerable<Treatment>>(t => t.Count() == 5), It.IsAny<WriteOrigin>(), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Post_WithAReplaceTheStoreRefuses_HasStoredTheNewDocumentBeforeIt()
+    {
+        _service
+            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Treatment> sent, bool _, CancellationToken _) =>
+                new Dictionary<Treatment, string> { [sent.Last()] = "stored" });
+        _service
+            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("stored");
+        _service
+            .Setup(s => s.ReplaceV1TreatmentAsync("stored", It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));
+
+        await _controller.CreateTreatments(Body(new[]
+        {
+            new { eventType = "Note", notes = "new", created_at = "2026-09-30T01:00:00.000Z" },
+            new { eventType = "Note", notes = "refused", created_at = "2026-09-30T01:05:00.000Z" },
+        }));
+
+        _service.Verify(s => s.CreateV1TreatmentsAsync(
+            It.Is<IEnumerable<Treatment>>(t => t.Single().Notes == "new"), It.IsAny<WriteOrigin>(), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Put_WithoutAnId_CreatesWhenNothingIsStoredAtThatTimeWithThatEventType()
     {
         _service

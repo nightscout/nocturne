@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-another-unknown-under-met-sounds",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "insulin",
+            "reason": "absent"
+          }
+        ],
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "timer_ops": [
+          {
+            "op": "set",
+            "path": "composite[1].sustained",
+            "at": "2026-01-05T12:00:00Z"
+          }
+        ],
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "hysteresis_started",
+        "tracker": {
+          "state": "hysteresis",
+          "excursion": 1,
+          "hysteresis_started_at": "2026-01-05T12:05:00Z",
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:05:00Z"
+        },
+        "timer_ops": [
+          {
+            "op": "clear",
+            "path": "composite[1].sustained",
+            "at": "2026-01-05T12:05:00Z"
+          }
+        ],
+        "next_change_at": "2026-01-05T12:05:00.000000100Z"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "insulin",
+            "reason": "absent"
+          }
+        ],
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 2
+        },
+        "timer_ops": [
+          {
+            "op": "set",
+            "path": "composite[1].sustained",
+            "at": "2026-01-05T12:10:00Z"
+          }
+        ],
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

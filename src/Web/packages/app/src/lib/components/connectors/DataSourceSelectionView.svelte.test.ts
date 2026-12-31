@@ -104,4 +104,59 @@ describe("DataSourceSelectionView", () => {
     expect(page.getByRole("button", { name: "Android", exact: true }).elements()).toHaveLength(0);
     expect(props.onSelectUploader).not.toHaveBeenCalled();
   });
+
+  it("puts what the person planned first, below its own heading, and selects none of it", async () => {
+    const loop: UploaderApp = { ...xdrip, id: "loop", name: "Loop" };
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [
+        { id: "dexcom", name: "Dexcom", available: true },
+        { id: "glooko", name: "Glooko", available: true },
+      ],
+      uploaderApps: [xdrip, loop],
+      planned: new Set(["glooko", "loop"]),
+    });
+
+    const names = page
+      .getByRole("button", { name: /Dexcom|Glooko|xDrip|Loop/ })
+      .elements()
+      .map((button) => button.textContent ?? "");
+    expect(names.map((name) => name.match(/Dexcom|Glooko|xDrip|Loop/)?.[0])).toEqual([
+      "Glooko",
+      "Loop",
+      "Dexcom",
+      "xDrip",
+    ]);
+    const planned = page.getByRole("region", { name: "From your plan" });
+    expect(planned.getByRole("button").elements()).toHaveLength(2);
+    // An app of the plan does not go away with a filter for another phone.
+    await page.getByRole("button", { name: "Android", exact: true }).click();
+    await expect.element(planned.getByRole("button", { name: /Loop/ })).toBeVisible();
+    expect(props.onSelectConnector).not.toHaveBeenCalled();
+    expect(props.onSelectUploader).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a plan to a person who has none", async () => {
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
+      uploaderApps: [xdrip],
+    });
+    await expect.element(page.getByRole("button", { name: /Dexcom/ })).toBeVisible();
+    expect(page.getByText("From your plan").elements()).toHaveLength(0);
+    expect(page.getByRole("region").elements()).toHaveLength(0);
+  });
+
+  it("does not call a planned app connected when a connector copied its readings", async () => {
+    const copied = { sourceType: "xdrip", connectorId: "nightscout" };
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [],
+      uploaderApps: [xdrip],
+      dataSources: [copied],
+      planned: new Set(["xdrip"]),
+    });
+    await expect.element(page.getByRole("button", { name: /xDrip/ })).toBeVisible();
+    expect(page.getByText("Connected", { exact: true }).elements()).toHaveLength(0);
+  });
 });

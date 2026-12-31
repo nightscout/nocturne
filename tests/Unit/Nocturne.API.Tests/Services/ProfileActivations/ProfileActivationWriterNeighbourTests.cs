@@ -32,7 +32,7 @@ public sealed class ProfileActivationWriterNeighbourTests : IDisposable
     {
         _context.TenantId = TestTenantCache.DefaultTenantId;
         _repository = ProfileActivationTestDeps.Repository(_context);
-        _writer = new ProfileActivationWriter(_repository, _rates.Object);
+        _writer = ProfileActivationTestDeps.Writer(_repository, _rates.Object);
     }
 
     public void Dispose() => _context.Dispose();

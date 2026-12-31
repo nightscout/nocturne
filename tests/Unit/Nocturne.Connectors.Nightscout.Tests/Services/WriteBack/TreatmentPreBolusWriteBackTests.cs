@@ -38,7 +38,7 @@ public class TreatmentPreBolusWriteBackTests
         WriteBackBatchSize = 50,
     };
 
-    private NightscoutTreatmentWriteBackSink Sink(PreBolusSplittingNightscout upstream)
+    private NightscoutTreatmentWriteBackSink Sink(PreBolusSplittingNightscout upstream, IWriteBackSentRecords? records = null)
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(_config);
@@ -47,7 +47,7 @@ public class TreatmentPreBolusWriteBackTests
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture))),
             Mock.Of<ITenantAccessor>(),
-            SentRecords.None,
+            records ?? SentRecords.None,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 
@@ -265,6 +265,25 @@ public class TreatmentPreBolusWriteBackTests
             await Sink(upstream).OnUpdatedAsync(treatment);
         else
             await Sink(upstream).OnCreatedAsync([treatment]);
+
+        ShouldHoldTheMealSplit(upstream, v15_0_8, carbs: 35);
+    }
+
+    /// <summary>The split-off copy was pulled and is held as the copy of the meal's own carbs, and this write removes it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Writing_again_a_treatment_whose_split_off_carbs_were_pulled_keeps_its_carbs(bool v15_0_8)
+    {
+        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        upstream.Post(SentWithPreBolus(carbs: 30, preBolus: 15));
+        var treatment = MealBolus(carbs: 35, preBolus: 15);
+        treatment.CarbsRecordId = Guid.NewGuid();
+        var records = SentRecords.Of<IWriteBackSentRecords>();
+        records.Setup(r => r.GetHeldCopyKeyAsync(treatment.CarbsRecordId.Value, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Str(upstream.Documents.Single(d => d["insulin"] is null), "_id"));
+
+        await Sink(upstream, records.Object).OnUpdatedAsync(treatment);
 
         ShouldHoldTheMealSplit(upstream, v15_0_8, carbs: 35);
     }

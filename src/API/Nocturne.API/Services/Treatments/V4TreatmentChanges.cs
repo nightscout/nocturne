@@ -13,7 +13,8 @@ namespace Nocturne.API.Services.Treatments;
 /// <summary>
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
 /// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
-/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>), and the carbs whose food changed
+/// outside an action (<see cref="SendFoodsAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -41,6 +42,9 @@ internal sealed class V4TreatmentChanges(
 
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
+
+    /// <summary>The device events whose site was written, which gives the treatment they are served as its location and arrow.</summary>
+    public ConcurrentDictionary<Guid, byte> EventsWithSites { get; } = new();
 
     /// <summary>
     /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
@@ -79,7 +83,7 @@ internal sealed class V4TreatmentChanges(
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
-    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty && EventsWithSites.IsEmpty;
 
     public void Begin() => _collecting = true;
 
@@ -139,6 +143,20 @@ internal sealed class V4TreatmentChanges(
     }
 
     /// <summary>
+    /// Sends the treatments of <paramref name="carbIntakes"/>, whose food changed and not their carbs, but for those this
+    /// action sends itself (<see cref="FoodsWritten"/>). Only a document upstream accepted from here is written
+    /// (<see cref="OnlySent"/>).
+    /// </summary>
+    /// <remarks>A food that a pull of Nightscout renamed is sent too: Nightscout keeps the name in its treatments.</remarks>
+    public Task SendFoodsAsync(IEnumerable<Guid> carbIntakes)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        foreach (var id in carbIntakes.Where(id => !CarbsWithFoods.ContainsKey(id)))
+            changes.CarbsWithFoods[id] = 0;
+        return changes.IsEmpty ? Task.CompletedTask : DetachedUpstreamSend.BeforeAnswerAsync(changes.SendApartAsync());
+    }
+
+    /// <summary>
     /// Sends that a connector deleted <paramref name="rows"/>, which takes back what its source reported, as
     /// <see cref="SendTakenBackAsync"/> does for an app.
     /// </summary>
@@ -171,6 +189,12 @@ internal sealed class V4TreatmentChanges(
     {
         if (_collecting)
             CarbsWithFoods[carbIntakeId] = 0;
+    }
+
+    public void SiteWritten(Guid deviceEventId)
+    {
+        if (_collecting)
+            EventsWithSites[deviceEventId] = 0;
     }
 
     public RecordChangeStage Stage => RecordChangeStage.HandOff;

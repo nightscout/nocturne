@@ -36,6 +36,7 @@ const DEVICE_SCALE_FACTOR = 2;
 const VIEWPORTS: Record<Viewport, { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   "desktop-tall": { width: 1440, height: 1300 },
+  "desktop-full": { width: 1440, height: 1800 },
   mobile: { width: 390, height: 844 },
 };
 
@@ -257,7 +258,7 @@ function arrangeContext(definition: ScreenshotDefinition, tenant: DevTenant): Ar
           `${definition.id}: ${request.method ?? "GET"} ${path} returned ${response.status} ${await response.text()}`
         );
       }
-      return await response.json();
+      return response.status === 204 ? undefined : await response.json();
     },
   };
 }

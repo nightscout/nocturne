@@ -15,6 +15,8 @@ const CREDENTIAL_ROUTES_PATH = path.join(
   here,
   "../../packages/api-client/src/credential-routes.ts"
 );
+const SCOPE_RULES_PATH = path.join(here, "../../packages/api-client/src/scope-rules.ts");
+const DATA_SOURCES_PATH = path.join(here, "../../packages/api-client/src/data-sources.ts");
 
 interface Client {
   softwareId: string;
@@ -26,6 +28,16 @@ interface Credentials {
   routes: { path: string; except: string[] }[];
   queryParameters: string[];
   returnAddressParameters: string[];
+}
+
+interface ScopeRules {
+  coverage: { scope: string; covers: string[] }[];
+  chartScopes: string[];
+}
+
+interface DataSources {
+  connectors: { id: string; name: string; dataTypes: string[]; activeThresholdMinutes: number }[];
+  uploaders: { id: string; name: string; platform: string; category: string }[];
 }
 
 const document = JSON.parse(fs.readFileSync(OPENAPI_PATH, "utf8")) as Record<string, unknown>;
@@ -93,5 +105,56 @@ export const CREDENTIAL_QUERY_PARAMETERS: readonly string[] = ${constant(
 export const RETURN_ADDRESS_PARAMETERS: readonly string[] = ${constant(
     filled(credentials?.returnAddressParameters, "x-credential-routes")
   )};
+`
+);
+
+const rules = document["x-scope-rules"] as ScopeRules | undefined;
+
+write(
+  SCOPE_RULES_PATH,
+  "x-scope-rules",
+  `/** Each scope that gives other scopes, with those scopes. */
+export const SCOPE_COVERAGE: readonly {
+  readonly scope: string;
+  readonly covers: readonly string[];
+}[] = ${constant(
+    filled(rules?.coverage, "x-scope-rules").map(({ scope, covers }) => ({ scope, covers }))
+  )};
+
+/** Any one of these scopes opens the dashboard chart. */
+export const CHART_SCOPES: readonly string[] = ${constant(filled(rules?.chartScopes, "x-scope-rules"))};
+`
+);
+
+const sources = document["x-data-sources"] as DataSources | undefined;
+
+write(
+  DATA_SOURCES_PATH,
+  "x-data-sources",
+  `export interface ConnectorSource {
+  readonly id: string;
+  readonly name: string;
+  readonly dataTypes: readonly string[];
+  /** How long the connector can be quiet and still count as active. A batch connector has 180. */
+  readonly activeThresholdMinutes: number;
+}
+
+export interface UploaderSource {
+  readonly id: string;
+  readonly name: string;
+  readonly platform: "Android" | "iOS" | "Desktop" | "Web" | "Mobile";
+  readonly category: "Cgm" | "AidSystem" | "Uploader";
+}
+
+export const CONNECTOR_SOURCES = ${constant(
+    filled(sources?.connectors, "x-data-sources")
+  )} as const satisfies readonly ConnectorSource[];
+
+export const UPLOADER_SOURCES = ${constant(
+    filled(sources?.uploaders, "x-data-sources")
+  )} as const satisfies readonly UploaderSource[];
+
+export type ConnectorId = (typeof CONNECTOR_SOURCES)[number]["id"];
+export type UploaderId = (typeof UPLOADER_SOURCES)[number]["id"];
 `
 );

@@ -34,6 +34,8 @@
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
   import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -257,18 +259,25 @@
             <Label>Roles</Label>
             <div class="grid gap-2 @sm:grid-cols-2">
               {#each grantableRoles as role (role.id)}
-                <div class="flex items-center gap-2">
-                  <Checkbox
-                    id="invite-role-{role.id}"
-                    checked={inviteRoleIds.includes(role.id ?? "")}
-                    onCheckedChange={() => toggleInviteRole(role.id ?? "")}
-                  />
-                  <label
-                    for="invite-role-{role.id}"
-                    class="text-sm text-foreground cursor-pointer select-none"
-                  >
-                    {role.name}
-                  </label>
+                {@const summary = roleSummary(role)}
+                <div>
+                  <div class="flex items-center gap-2">
+                    <Checkbox
+                      id="invite-role-{role.id}"
+                      checked={inviteRoleIds.includes(role.id ?? "")}
+                      aria-describedby={summary ? `invite-role-summary-${role.id}` : undefined}
+                      onCheckedChange={() => toggleInviteRole(role.id ?? "")}
+                    />
+                    <label
+                      for="invite-role-{role.id}"
+                      class="text-sm text-foreground cursor-pointer select-none"
+                    >
+                      {role.name}
+                    </label>
+                  </div>
+                  {#if summary}
+                    <RoleSummary {summary} id="invite-role-summary-{role.id}" class="pl-6" />
+                  {/if}
                 </div>
               {/each}
             </div>

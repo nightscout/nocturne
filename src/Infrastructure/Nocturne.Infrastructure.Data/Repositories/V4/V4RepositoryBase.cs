@@ -1191,19 +1191,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>The value of the column the history clamp reads for <paramref name="row"/>, null for a span still running.</summary>
     protected virtual DateTime? RecencyOf(TEntity row) => row.Timestamp;
 
-    private bool ClampShows(NocturneDbContext ctx, TEntity row) =>
-        HistoryClamp.Shows(RecencyOf(row), ctx.Clock.GetUtcNow().UtcDateTime);
-
     /// <summary>
     /// Refuses the write mapped onto <paramref name="written"/>, a row of <see cref="HiddenAsync"/>, when it moves the
-    /// row into the window: the row keeps stored values the writer did not send, such as its legacy id or its sync
-    /// key, and the writer would then read them.
+    /// row into the window (<see cref="HistoryClampRefusalException"/>).
     /// </summary>
-    protected void RefuseMoveIntoWindow(NocturneDbContext ctx, TEntity written)
-    {
-        if (ClampShows(ctx, written))
-            throw new HistoryClampRefusalException();
-    }
+    protected void RefuseMoveIntoWindow(NocturneDbContext ctx, TEntity written) =>
+        HistoryClampRefusalException.ThrowIfRefused(ctx, RecencyOf(written));
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.FindRefusedMovesAsync" />
     public async Task<IEnumerable<TModel>> FindRefusedMovesAsync(
@@ -1213,7 +1206,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (!ctx.HistoryClamped)
             return [];
 
-        var shown = records.Select(r => (Record: r, Sent: ToEntity(r))).Where(r => ClampShows(ctx, r.Sent)).ToList();
+        var shown = records.Select(r => (Record: r, Sent: ToEntity(r))).Where(r => HistoryClampRefusalException.Refuses(ctx, RecencyOf(r.Sent))).ToList();
         if (shown.Count == 0)
             return [];
 

@@ -256,6 +256,14 @@ public static class ConnectorServiceCollectionExtensions
             return services;
         }
 
+        /// <summary>Registers a people reader as a scoped <see cref="IConnectorPeopleReader"/>.</summary>
+        public IServiceCollection AddConnectorPeopleReader<TPeopleReader>()
+            where TPeopleReader : class, IConnectorPeopleReader
+        {
+            services.AddScoped<IConnectorPeopleReader, TPeopleReader>();
+            return services;
+        }
+
         /// <summary>
         ///     Discovers and registers all connector services via assembly scanning.
         /// </summary>
@@ -269,6 +277,11 @@ public static class ConnectorServiceCollectionExtensions
             IConfiguration configuration,
             Type? pollingService = null)
         {
+            // Here as well as with each client, since the poller of a connector with no such client asks for it too.
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddSingleton(provider => new SourcePace(provider.GetRequiredService<TimeProvider>()));
+            services.AddConnectorCacheInvalidator<SourcePace>();
+
             var connectorAssemblies = ConnectorAssemblies.Load();
 
             // Discover and invoke all IConnectorInstaller implementations

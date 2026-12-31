@@ -110,4 +110,31 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .card-ring {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 36%;
+      max-height: 100%;
+      margin: auto 0;
+    }
+    .card-name,
+    .card-facts {
+      margin-left: 40%;
+    }
+    .card-name {
+      margin-top: 0;
+    }
+    .card-archetype {
+      font-size: 24px;
+    }
+    .card-facts {
+      margin-top: 8px;
+      gap: 3px 10px;
+      padding-top: 6px;
+    }
+    .card-facts dd {
+      font-size: 13px;
+    }
+  }
 </style>

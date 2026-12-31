@@ -504,8 +504,11 @@ public sealed class GoogleHealthService(
     /// The caller also clears the connector's state slots, as for every connector.
     /// </remarks>
     async Task<IReadOnlyDictionary<string, long>> IConnectorDataPurge.PurgeAsync(
-        bool allowReimport, IAuditContext auditContext, CancellationToken ct)
+        bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct)
     {
+        if (from is not null)
+            throw new NotSupportedException("This connector's records are deleted whole.");
+
         var deleted = new Dictionary<string, long>();
         var sleep = await writer.DeleteSleepAsync(allowReimport, auditContext, ct);
         if (sleep > 0) deleted[nameof(SyncDataType.Sleep)] = sleep;

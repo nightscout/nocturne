@@ -143,11 +143,6 @@ account is refused. When an account is created with a provider, Nocturne assigns
 provider's **Default roles** (`readable` unless you change it). Adjust this list to control
 what new users can do before an admin grants them more access.
 
-Providers configured through the admin UI also support **claim mappings**, pairs of
-*(OIDC claim name → Nocturne claim name)*, for providers that emit non-standard claim
-names. Most providers need no mapping when they return the standard `email`, `name`, and
-`sub` claims.
-
 ## See also
 
 - [Sign in with Google](/docs/authentication/google)
