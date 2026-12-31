@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
@@ -11,8 +12,8 @@ public readonly record struct SourceConnection(Guid TenantId, string ConnectorId
 /// <summary>
 ///     When each scheduled sync may ask a source whose address other tenants of this process ask too. A
 ///     source that limits by address limits them together, so they take turns: each sync has a slot of its
-///     own, and a refusal for too many requests (429) holds the others for a short time and spreads the
-///     slots further apart.
+///     own, and a refusal for too many requests (429, or what <see cref="SourceLimit"/> takes for one) holds
+///     the others for a short time and spreads the slots further apart.
 /// </summary>
 /// <remarks>
 ///     <para>
