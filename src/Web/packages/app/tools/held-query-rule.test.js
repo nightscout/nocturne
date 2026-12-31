@@ -46,6 +46,22 @@ new RuleTester({ languageOptions }).run("query/no-unheld-query (script)", rule, 
       "async function save() { const q = load(id); await q; show(q.current); }"
     ),
     safe("a local that nobody reads", "function again() { const q = load(id); q.refresh(); }"),
+    safe(
+      "a local a later callback reads",
+      "function use() { const q = load(id); onMount(() => show(q.current)); }"
+    ),
+    safe(
+      "a local passed on",
+      "const a = $derived.by(() => { const q = load(id); return keep(q) && q.current; });"
+    ),
+    safe("a query taken apart for its methods", "const { refresh } = load(id);"),
+    // The limits the rule documents.
+    safe("a query of a helper", "const get = () => load(id);\nconst a = $derived(get().current);"),
+    safe(
+      "a later assignment",
+      "const a = $derived.by(() => { let q; q = load(id); return q.current; });"
+    ),
+    safe("a query in an array", "const a = $derived([load(1), load(2)].map((q) => q.current));"),
     safe("a refresh", "load(id).refresh();"),
     safe("a then", "load(id).then(show);"),
     safe("the condition of a choice", "const a = (load(id) ? b : c).current;"),
@@ -80,6 +96,20 @@ new RuleTester({ languageOptions }).run("query/no-unheld-query (script)", rule, 
       "a local that may be null",
       "const a = $derived.by(() => { const q = on ? load(id) : null; return q?.current; });"
     ),
+    flagged(
+      "a local behind a guard",
+      "const a = $derived.by(() => { const q = on ? load(id) : null; if (!q) return null; return q.current; });"
+    ),
+    flagged(
+      "a local behind a comparison",
+      "const a = $derived.by(() => { const q = load(id); return q === null ? 0 : q && q.current; });"
+    ),
+    flagged(
+      "a local read in a callback that runs at once",
+      "const a = $derived.by(() => { const q = load(id); return ids.map((id) => q.current?.[id]); });"
+    ),
+    flagged("a query taken apart", "const { current: a, loading } = load(id);"),
+    flagged("a read by a literal name", 'const a = $derived(load(id)["current"]);'),
     flagged("a callback", "const a = $derived(ids.map((id) => load(id).current));"),
     {
       name: "a namespace",

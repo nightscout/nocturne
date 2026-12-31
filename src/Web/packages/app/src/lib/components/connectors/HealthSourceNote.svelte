@@ -2,7 +2,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import {
     healthMetricLabel,
     healthSourceName,

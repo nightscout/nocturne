@@ -34,7 +34,7 @@
     getMyTenants,
     validateSlug,
   } from "#lib/api/generated/myTenants.generated.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";

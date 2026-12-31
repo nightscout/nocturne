@@ -8,7 +8,7 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { getServicesOverview } from "#lib/api/generated/services.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";

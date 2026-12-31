@@ -11,14 +11,30 @@ const PASSES_ON = new Set([
   "TSSatisfiesExpression",
 ]);
 
+// Array methods that run their callback before they return.
+const RUNS_NOW = new Set([
+  "every",
+  "filter",
+  "find",
+  "flatMap",
+  "forEach",
+  "map",
+  "reduce",
+  "some",
+]);
+
 const isFunction = ({ type }) =>
   type === "ArrowFunctionExpression" ||
   type === "FunctionExpression" ||
   type === "FunctionDeclaration";
 
+const runsNow = ({ parent }) =>
+  parent.type === "CallExpression" && RUNS_NOW.has(parent.callee.property?.name);
+
+/** The function whose run a node is part of. */
 const functionOf = (node) => {
   let at = node.parent;
-  while (at && !isFunction(at)) at = at.parent;
+  while (at && !(isFunction(at) && !runsNow(at))) at = at.parent;
   return at;
 };
 
@@ -29,19 +45,32 @@ const valueOf = (node) => {
   return at;
 };
 
-const isRead = ({ parent }, node) =>
-  parent.type === "MemberExpression" &&
-  parent.object === node &&
-  !parent.computed &&
-  READS.has(parent.property.name);
+const nameOf = ({ computed, key, property = key }) => (computed ? property.value : property.name);
+
+const isRead = (node) =>
+  node.parent.type === "MemberExpression" &&
+  node.parent.object === node &&
+  READS.has(nameOf(node.parent));
+
+/** Whether a use only asks if there is a query. */
+const isTest = (node) => {
+  const { parent } = node;
+  return (
+    parent.test === node ||
+    parent.type === "UnaryExpression" ||
+    parent.type === "BinaryExpression" ||
+    (parent.type === "LogicalExpression" && parent.operator === "&&" && parent.left === node)
+  );
+};
 
 /**
  * A query read with no reference to it is dropped by the garbage collector, and its answer is lost;
- * `held` in src/lib/api/held-query.ts says how, and holds one.
+ * `held` in src/lib/api/held-query.svelte.ts says how, and holds one.
  *
- * The rule sees a query called from a remote module and read in the same expression, or through a
- * local variable of a function that nothing else keeps. It does not see one that another function
- * of the app returns: hold that where it is read.
+ * The rule sees a query called from a remote module and read in the same expression, taken apart
+ * where it is called, or read through the variable of a function that nothing else keeps. It does
+ * not see one that another function of the app returns or is handed to make, one assigned to a
+ * variable later, or one read from an array or object: hold that where it is read.
  */
 export const heldQuery = {
   rules: {
@@ -51,7 +80,7 @@ export const heldQuery = {
         schema: [],
         messages: {
           unheld:
-            "Nothing keeps the query {{name}}(...) while this reads it, so the garbage collector can drop it before its answer arrives, and the answer is lost. Wrap the call: held({{name}}(...)), from #lib/api/held-query.js, or keep the query in a variable of the component or a $derived of its own.",
+            "Nothing keeps the query {{name}}(...) while this reads it, so the garbage collector can drop it before its answer arrives, and the answer is lost. Wrap the call: held({{name}}(...)), from #lib/api/held-query.svelte.js, or keep the query in a variable of the component or a $derived of its own. held() does nothing outside a $derived, an effect or the markup: in an event handler, await the query.",
         },
       },
       create: (context) => {
@@ -62,20 +91,23 @@ export const heldQuery = {
         const isDropped = (variable, home) => {
           const uses = variable.references.filter(({ init }) => !init).map((r) => r.identifier);
           return (
-            uses.some((use) => isRead(use, use)) &&
-            uses.every((use) => isRead(use, use) && functionOf(use) === home)
+            uses.some(isRead) &&
+            uses.every((use) => functionOf(use) === home && (isRead(use) || isTest(use)))
           );
         };
 
         const isUnheld = (call) => {
           const value = valueOf(call);
-          if (isRead(value, value)) return true;
+          if (isRead(value)) return true;
           const { parent } = value;
           const home = functionOf(value);
-          if (parent.type !== "VariableDeclarator" || parent.init !== value || !home) return false;
+          if (parent.type !== "VariableDeclarator" || parent.init !== value) return false;
+          if (parent.id.type === "ObjectPattern")
+            return parent.id.properties.some(
+              (it) => it.type === "Property" && READS.has(nameOf(it))
+            );
           return (
-            parent.id.type === "Identifier" &&
-            isDropped(context.sourceCode.getDeclaredVariables(parent)[0], home)
+            home != null && isDropped(context.sourceCode.getDeclaredVariables(parent)[0], home)
           );
         };
 

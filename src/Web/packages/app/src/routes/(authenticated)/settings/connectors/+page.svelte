@@ -9,7 +9,7 @@
     getConnectorCapabilities,
     triggerConnectorSync,
   } from "#lib/api/generated/services.generated.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import {
     ConnectionKind,
     ConnectionStatus,

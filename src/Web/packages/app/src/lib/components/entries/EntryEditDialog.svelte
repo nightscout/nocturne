@@ -22,7 +22,7 @@
     type SiteRequest,
   } from "#lib/api/index.js";
   import { getSitePlacements } from "#lib/api/generated/sitePlacements.generated.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import SitePicker from "#lib/components/sites/SitePicker.svelte";
   import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
   import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";

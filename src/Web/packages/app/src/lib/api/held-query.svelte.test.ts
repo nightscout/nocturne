@@ -1,9 +1,11 @@
 import { cdp } from "vitest/browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
+import { render } from "vitest-browser-svelte";
+import HeldQueryHost from "#lib/test-stubs/HeldQueryHost.test-stub.svelte";
 import { openRequests, router } from "#lib/test-stubs/kit-client.js";
 import { remoteModule } from "#lib/test-stubs/kit-remote.js";
-import { held } from "./held-query.js";
+import { held } from "./held-query.svelte.js";
 
 vi.mock(
   "../../../node_modules/@sveltejs/kit/src/runtime/client/client.js",
@@ -62,4 +64,35 @@ it("keeps a query a derived reads until it is read no more, and then lets it go"
   stop();
   await collectGarbage();
   expect(queries()).toBe(0);
+});
+
+/** Two batches that an `await` holds open each evaluate a derived in their own view. */
+it("runs a derived again only for a change while awaits hold two batches open", async () => {
+  // Without a throw the page hangs and the test does not fail.
+  const RUN_LIMIT = 50;
+  let runs = 0;
+  const waiting = new Map<number, (text: string) => void>();
+  const screen = await render(HeldQueryHost, {
+    getNote,
+    slow: (id: number) => new Promise<string>((resolve) => waiting.set(id, resolve)),
+    onrun: () => {
+      if (++runs > RUN_LIMIT) throw new Error("The derived runs without end");
+    },
+  });
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  requests[0].answer("first");
+  waiting.get(1)!("one");
+  await expect.element(screen.getByTestId("note")).toHaveTextContent("first");
+
+  for (const id of [2, 3]) {
+    await screen.getByRole("button").click();
+    await vi.waitFor(() => expect(waiting.has(id) && requests.length === id).toBe(true));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(runs).toBeLessThan(10);
+
+  requests[2].answer("third");
+  waiting.get(3)!("three");
+  await expect.element(screen.getByTestId("slow")).toHaveTextContent("three");
+  await expect.element(screen.getByTestId("note")).toHaveTextContent("third");
 });

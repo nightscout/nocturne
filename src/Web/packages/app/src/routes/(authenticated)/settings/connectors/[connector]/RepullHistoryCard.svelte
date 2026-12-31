@@ -5,7 +5,7 @@
     getConnectorCapabilities,
     resetConnectorCursor,
   } from "#lib/api/generated/services.generated.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { SyncDataType } from "@nocturne/api-client";
   import type { SyncResult } from "@nocturne/api-client";
   import {

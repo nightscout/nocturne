@@ -5,7 +5,7 @@
   import { AlertForecastUse } from "@nocturne/api-client";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { getPredictionStatus } from "#lib/api/predictions.remote.js";
-  import { held } from "#lib/api/held-query.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { classifyForecastUse } from "#lib/api/generated/alertRules.generated.remote.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";

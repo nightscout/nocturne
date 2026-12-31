@@ -1,5 +1,5 @@
 import { Debounced } from "runed";
-import { held } from "#lib/api/held-query.js";
+import { held } from "#lib/api/held-query.svelte.js";
 
 /** The shape of a remote query used to check availability. */
 export interface AvailabilityQuery {

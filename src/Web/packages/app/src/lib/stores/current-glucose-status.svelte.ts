@@ -31,7 +31,7 @@ type Reading = ReadingIdentity | null | undefined;
 
 /**
  * The query {@link keepSummaryFresh} holds while it runs, for the reason `held` in
- * `#lib/api/held-query.js` gives, also while nothing reads it.
+ * `#lib/api/held-query.svelte.js` gives, also while nothing reads it.
  */
 let heldQuery: ReturnType<typeof getSummary> | undefined;
 
