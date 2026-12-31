@@ -237,6 +237,8 @@ describe("GlucoseField", () => {
     ["desktop", 1280, 380, true],
     ["phone without text-box", 390, 390, false],
     ["desktop without text-box", 1280, 380, false],
+    ["the narrowest phone", 320, 320, true],
+    ["a third of a narrow dashboard", 768, 224, true],
   ])("has the height of a reading in every state: %s", async (_, viewport, width, trims) => {
     await page.viewport(viewport, 800);
     const untrimmed = document.createElement("style");
@@ -247,7 +249,10 @@ describe("GlucoseField", () => {
     await document.fonts.ready;
     const height = field().offsetHeight;
 
-    for (const [state, text] of Object.entries(STATES)) {
+    const heights = { ...STATES, HIGH: textOf({ outsideSensorRange: SensorRangeSide.Above }) };
+    for (const [state, text] of Object.entries(heights)) {
+      // The words of the others can take a second line where the field is this narrow.
+      if (width < 300 && !["loading", "no reading", "not shared", "HIGH"].includes(state)) continue;
       await rerender({ text });
       expect(Math.abs(field().offsetHeight - height), state).toBeLessThanOrEqual(1);
     }

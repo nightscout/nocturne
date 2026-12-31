@@ -52,7 +52,10 @@ describe("the text of the glucose field under the production translation transfo
     expect(await detail("SingleDown", side)).toBe(words);
   });
 
-  it.each(["", "NONE", "NOT COMPUTABLE"])("says what is unknown for the trend %o", async (it) => {
-    expect(await detail(it)).toBe("Trend unbekannt");
-  });
+  it.each(["", "NONE", "NOT COMPUTABLE"])(
+    "says what is unknown for the trend %o",
+    async (direction) => {
+      expect(await detail(direction)).toBe("Trend unbekannt");
+    }
+  );
 });

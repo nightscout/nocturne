@@ -152,7 +152,8 @@
      14.2 and HIGH all fit the narrowest field. The words take the reader's text size and wrap. */
   .field {
     --pad: 1rem;
-    --unit-room: 4.5rem;
+    --row-unit-room: 4.5rem;
+    --unit-room: var(--row-unit-room);
     --value-max: 148px;
     --arrow-one: 66px;
     --arrow-many: 44px;
@@ -213,14 +214,22 @@
     font-weight: 500;
   }
 
+  /* The row is as high as three figures in this width need, whatever it holds, so the field keeps
+     its height when a dash, HIGH or the placeholder takes the place of a number. */
   .reading {
+    --row-size: clamp(
+      1.5rem,
+      calc((100cqw - 2 * var(--pad) - var(--row-unit-room)) / 1.56),
+      var(--value-max)
+    );
     display: flex;
     gap: 0.875rem;
     height: 0.71em;
+    margin-top: calc(var(--row-size) * 0.71 - 0.71em);
     font-size: clamp(
       1.5rem,
       calc((100cqw - 2 * var(--pad) - var(--beside)) / var(--value-width)),
-      var(--value-max)
+      var(--row-size)
     );
   }
 
@@ -345,7 +354,7 @@
   @media (min-width: 768px) {
     .field {
       --pad: 1.25rem;
-      --unit-room: 4rem;
+      --row-unit-room: 4rem;
       --value-max: 98px;
       --arrow-one: 49px;
       --arrow-many: 33px;
