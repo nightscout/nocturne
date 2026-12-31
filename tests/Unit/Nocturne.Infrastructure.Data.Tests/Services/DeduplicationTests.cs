@@ -1431,19 +1431,26 @@ public class DeduplicationTests : IDisposable
         links.Values.Count(l => l.Primary).Should().Be(3);
     }
 
-    [Fact]
-    public async Task ADeletedLoopDose_HidesNoCopyOfIt()
+    /// <summary>A copy that comes after the delete is a dose of its own on every path; the same document written again is not.</summary>
+    [Theory]
+    [InlineData("a", "b", 2)]
+    [InlineData("a", "a", 1)]
+    public async Task ADeletedLoopDose_IsJoinedOnlyByItselfWrittenAgain(string deletedId, string laterId, int groups)
     {
         await using var context = NewContext();
         var deleted = LoopBolus(0, 5);
+        deleted.LegacyId = deletedId;
         await LinkAsync(context, [deleted]);
         deleted.DeletedAt = DateTime.UtcNow;
         await context.SaveChangesAsync();
+        var later = LoopBolus(3_000, 5);
+        later.LegacyId = laterId;
 
-        await LinkAsync(context, [LoopBolus(3_000, 5)]);
+        await LinkAsync(context, [later]);
         await CreateService(context).RunFullAsync();
 
-        (await context.Boluses.CountAsync(b => !b.IsDuplicate)).Should().Be(1);
+        (await context.LinkedRecords.Select(l => l.CanonicalId).Distinct().CountAsync()).Should().Be(groups);
+        (await context.Boluses.SingleAsync(b => b.Id == later.Id)).IsDuplicate.Should().BeFalse();
     }
 
     [Fact]
@@ -2199,11 +2206,7 @@ public class DeduplicationTests : IDisposable
         [RecordType.DeviceEvent] = (at, source) => CreateDeviceEvent(at, "SiteChange", source),
         [RecordType.BGCheck] = (at, source) => new BGCheckEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TestTenantId,
-            Timestamp = ToUtc(at),
-            Glucose = 104,
-            DataSource = source,
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = ToUtc(at), Glucose = 104, DataSource = source,
         },
         [RecordType.TempBasal] = (at, source) =>
             CreateTestTempBasalEntity(ToUtc(at), 1.2, "Algorithm", source, duration: TimeSpan.FromMinutes(30)),

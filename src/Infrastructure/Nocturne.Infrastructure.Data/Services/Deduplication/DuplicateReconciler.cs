@@ -698,10 +698,11 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                // The pass above judged the copies that must agree in time, and only among live records.
+                // The pass above judged the copies that must agree in amount, and only among live records. A dose that
+                // its source took back and wrote again is still that dose.
                 if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria)
-                    && !(AgreesExactly(recordType) && !infoI.Criteria.RepeatableWhileDelivered
-                        && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)))
+                    && !(AgreesExactly(recordType) && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)
+                        && !(infoI.Criteria.RepeatableWhileDelivered && infoI.IsWrittenAgainAs(infoJ))))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }
