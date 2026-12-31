@@ -16,8 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// rows would pass the swept ones first, and another tenant's deletes are newer still.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class DeletedRowsListPlanTests(RlsCompletenessFixture fx)
+public class DeletedRowsListPlanTests() : MigratedDatabase("deleted_rows_plan")
 {
     private const int LiveRows = 10_000;
     private const int SweptRows = 5_000;
@@ -37,7 +36,7 @@ public class DeletedRowsListPlanTests(RlsCompletenessFixture fx)
         TreatmentRecordKind kind, string table, string columns, string values)
     {
         var tenant = await SeedAsync(table, columns, values);
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
 
@@ -56,7 +55,7 @@ public class DeletedRowsListPlanTests(RlsCompletenessFixture fx)
         string table, string columns, string values)
     {
         var tenant = await SeedAsync(table, columns, values);
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var db = TestContexts.ContextOver(conn, tenant, capture);
@@ -82,7 +81,7 @@ public class DeletedRowsListPlanTests(RlsCompletenessFixture fx)
 
     private async Task<Guid> SeedAsync(string table, string columns, string values)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         var (tenant, other) = (Guid.NewGuid(), Guid.NewGuid());
         foreach (var (id, newerBy) in new[] { (tenant, 0), (other, 100) })
         {
