@@ -11,6 +11,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -68,6 +69,7 @@ public class ConnectorSchemaSyncToggleTests : IDisposable
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             FixedOnlySite.Yes,
             NoPrivateOrigins.Instance,

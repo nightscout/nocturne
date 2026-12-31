@@ -193,7 +193,7 @@ public class DirectGrantTokenHandler : IAuthHandler
             return (bearer, bearer);
         }
 
-        var queryToken = context.Request.Query["token"].FirstOrDefault();
+        var queryToken = context.Request.GetQueryToken();
         if (!string.IsNullOrEmpty(queryToken))
         {
             return (

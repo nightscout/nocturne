@@ -471,6 +471,14 @@ public class AlexaServiceTests
     }
 
     [Fact]
+    public async Task MetricNow_Bg_WithANewestReadingWithoutAValue_SpeaksUnknownValue()
+    {
+        LatestEntry(0, "Flat", 4);
+
+        Assert.Equal(UnknownValueText, Speech(await MetricNow(ResolvedMetric("bg", "bg"))));
+    }
+
+    [Fact]
     public async Task MetricNow_Bg_WithoutReadings_SpeaksUnknownValue()
     {
         _mockEntryService

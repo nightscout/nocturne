@@ -334,6 +334,15 @@ The current reading as a solid field (`CurrentGlucoseField`), for the dashboard.
 - **Focus:** `--ring` is the text colour of the field for each control on it.
 - **Screen readers:** the field is one image, named with the reading, its range word, and its age. A new reading is spoken once, without the age, so the minutes are not spoken.
 
+### Glucose Bar (signature)
+What is left of the Glucose Field on the screen as the page scrolls (`StickyGlucoseField`): the value, the unit, the arrow, the range word, and the age, on the colour of the field. It is 44px high on a window from 768px and 56px below that, and higher with large text.
+
+- **One set of parts.** The parts of the field move to their places in the bar, so each of them is on the page one time, and at every step it can be read and touches no other. The change, the title, and the battery go.
+- **Nothing jumps.** The field keeps its size in the page.
+- **Reduced motion, large text, and names that take two lines:** no part moves. The field scrolls away as any content, and the parts change over to the bar with a short fade.
+- **A screen less than 480px high** starts with the bar.
+- **Above other sticky bars:** they pin to `--app-sticky-top`, which is below it. The browser stops a focused control and a heading below it too.
+
 ### Reading Line (signature)
 When Current glucose is the last widget, on a window from 768px, it is the Glucose Field, and a line (`ReadingLine`) leads from it to the newest reading of the chart. The widgets and the chart are then one card with a single rule between them (`Card` with `joins`), or none in one column, where the field is on the chart. The chart's title and controls are below the plot.
 

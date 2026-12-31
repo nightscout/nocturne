@@ -128,11 +128,12 @@ public class ApiKeyHandler : IAuthHandler
     internal static string? ReadSecretHash(HttpRequest request) =>
         ReadSecret(request) is { Length: > 0 } secret ? HashOf(secret) : null;
 
+    /// <summary>The API secret the request presents, in a header or in <c>?secret=</c>. Null or empty when it presents none.</summary>
     /// <remarks>
     /// Accepts the api_secret (underscore) spelling too: some legacy Nightscout clients send it, and
     /// the V1 OpenAPI docs advertise it as accepted.
     /// </remarks>
-    private static string? ReadSecret(HttpRequest request)
+    internal static string? ReadSecret(HttpRequest request)
     {
         var secret = request.Headers["api-secret"].FirstOrDefault();
         if (string.IsNullOrEmpty(secret))

@@ -132,6 +132,14 @@ public record MigrationJobInfo
     public required MigrationMode Mode { get; init; }
     public required DateTime CreatedAt { get; init; }
     public string? SourceDescription { get; init; }
+
+    /// <summary>
+    /// Whether the run read the Nightscout site that the connector has now. Only the history says it. Null when the
+    /// connector has no address, and for a MongoDB run, which names no site. <see cref="SourceDescription"/> cannot tell: it leaves out the path, so two
+    /// sites on one host read the same.
+    /// </summary>
+    public bool? IsFromSavedNightscout { get; init; }
+
     public MigrationJobState State { get; init; }
     public DateTime? StartedAt { get; init; }
     public DateTime? CompletedAt { get; init; }

@@ -1,3 +1,4 @@
+using System.Net;
 using FluentAssertions;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -138,6 +139,24 @@ public class LiveSummaryReadTests
 
         h.Alarms.Should().Equal(new LiveAlarm(null, null, Urgent: false, Cleared: true));
         await h.AdvanceUntilAsync("a read", () => h.Source.Starts.Count > before);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.Unauthorized, false)]
+    [InlineData(HttpStatusCode.BadGateway, false)]
+    [InlineData(null, false)]
+    public async Task A_read_the_server_refuses_is_told_from_a_lost_connection(HttpStatusCode? status, bool refused)
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        h.Reads.Clear();
+
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException("no", null, status));
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the read to fail", () => h.Reads.Any(r => !r.Succeeded));
+
+        h.Reads.Should().OnlyContain(r => r.Refused == refused);
     }
 
     [Theory]
