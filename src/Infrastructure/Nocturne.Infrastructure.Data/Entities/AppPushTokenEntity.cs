@@ -100,4 +100,19 @@ public class AppPushTokenEntity : ITenantScoped, IAuditable
     [AuditIgnored]
     [Column("activity_started_at")]
     public DateTime? ActivityStartedAt { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.UnansweredStarts"/>. Zero for every other kind.</summary>
+    [AuditIgnored]
+    [Column("unanswered_starts")]
+    public int UnansweredStarts { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.DismissedAt"/>.</summary>
+    [AuditIgnored]
+    [Column("dismissed_at")]
+    public DateTime? DismissedAt { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.TurnedOnAt"/>.</summary>
+    [AuditIgnored]
+    [Column("turned_on_at")]
+    public DateTime? TurnedOnAt { get; set; }
 }
