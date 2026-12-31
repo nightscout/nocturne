@@ -361,6 +361,8 @@
         {/if}
         <TypesNotPermittedNote
           types={connection.typesNotPermitted}
+          aapsSettings={connection.aapsSettingsNotPermitted}
+          showSteps={canManage}
           class="text-sm text-muted-foreground"
         />
       </Dialog.Header>

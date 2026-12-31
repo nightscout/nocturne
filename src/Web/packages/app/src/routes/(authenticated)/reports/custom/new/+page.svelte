@@ -9,6 +9,7 @@
   import { goto, replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import {
@@ -54,7 +55,7 @@
   /** Whether the draft this browser keeps was looked for, which is done once the catalogue is known. */
   let looked = false;
   /** The ready-made report a report page asked to open, read once from the link. */
-  const asked = openRequest(page.url.searchParams);
+  const asked = openRequest(shownAddress().searchParams);
   /**
    * The report a report page asked to open, held while the member decides what to do with their
    * unsaved report.
@@ -89,7 +90,7 @@
   ) {
     if (!asked) return;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus the hand-off, already resolved
-    replaceState(withoutRequest(page.url), page.state);
+    replaceState(withoutRequest(shownAddress()), page.state);
     const template = ready.find((t) => t.id === asked.template);
     const made = template
       ? Report.fromSpec(known, specOver(template, asked), minuteLabel, spanLabel)

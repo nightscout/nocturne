@@ -31,7 +31,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public interface IAlarmAckHandler
 {
-    /// <param name="level">The alarm level acknowledged.</param>
+    /// <param name="level">The alarm level acknowledged; one below 1 names no alarm and is refused.</param>
     /// <param name="group">The group the alarm went out with; null or empty is <c>default</c>.</param>
     /// <param name="silenceTimeMs">How long to silence it for, in milliseconds; 0 is Nightscout's 30 minutes.</param>
     /// <param name="actingFor">
@@ -63,6 +63,10 @@ internal sealed class AlarmAckHandler(
             group = DefaultGroup;
         if (silenceTimeMs == 0)
             silenceTimeMs = NotificationAckRequest.DefaultSilenceTimeMs;
+        // Its all-clear would read as one for every level.
+        if (level < 1)
+            return Response(
+                success: false, stillSounds: (await engineAlarms.SoundingAsync(ct)).Count > 0, $"No alarm has level {level}");
 
         if (Guid.TryParse(group, out var excursionId))
             return await AckExcursionAsync(level, excursionId, silenceTimeMs, actingFor, ct);

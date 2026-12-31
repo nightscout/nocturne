@@ -339,12 +339,13 @@ What is left of the Glucose Field on the screen as the page scrolls (`StickyGluc
 
 - **One set of parts.** The parts of the field move to their places in the bar, so each of them is on the page one time, and at every step it can be read and touches no other. The change, the title, and the battery go.
 - **Nothing jumps.** The field keeps its size in the page.
+- **On a phone** (a window below 768px) the field is always at the top of the dashboard, from edge to edge, whatever widgets are chosen. It is the header there, so it holds the menu button in every state, and the bar keeps the button. The chart is directly below it, then the status values, the chart's title and controls, the notices, and the other widgets. Every other page keeps the header that hides on scroll.
 - **Reduced motion, large text, and names that take two lines:** no part moves. The field scrolls away as any content, and the parts change over to the bar with a short fade.
 - **A screen less than 480px high** starts with the bar.
 - **Above other sticky bars:** they pin to `--app-sticky-top`, which is below it. The browser stops a focused control and a heading below it too.
 
 ### Reading Line (signature)
-When Current glucose is the last widget, on a window from 768px, it is the Glucose Field, and a line (`ReadingLine`) leads from it to the newest reading of the chart. The widgets and the chart are then one card with a single rule between them (`Card` with `joins`), or none in one column, where the field is on the chart. The chart's title and controls are below the plot.
+When Current glucose is the last widget, on a window from 768px, it is the Glucose Field, and on a phone the field is always on the chart. A line (`ReadingLine`) leads from the field to the newest reading of the chart. On a wide window the widgets and the chart are then one card with a single rule between them (`Card` with `joins`), or none in one column, where the field is on the chart. The chart's title and controls are below the plot.
 
 - **The line is decoration.** The field says all of it in words, so the line is hidden from screen readers and takes no pointer.
 - **Path:** straight down from the field to a reading under it, else along the seam and down. It ends on the reading that the chart reports, never on a position of its own.

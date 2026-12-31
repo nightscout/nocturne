@@ -35,11 +35,15 @@ export function parsePlotSize(value: string | undefined | null): PlotSize | null
 
 /**
  * Whether this device's window was as wide as a desktop layout when the dashboard was last drawn. A
- * device that has not drawn it yet gets the layout of a phone until its scripts run.
+ * device that has not drawn it yet is judged by its browser, which names a phone.
  */
-export function wideWindow(cookie: string | undefined | null): boolean {
+export function wideWindow(
+  cookie: string | undefined | null,
+  userAgent: string | null = null
+): boolean {
   const size = parsePlotSize(cookie);
-  return size !== null && (size.wide ?? !size.compact);
+  if (size === null) return userAgent !== null && !/\bMobi/.test(userAgent);
+  return size.wide ?? !size.compact;
 }
 
 /** Records the plot's size for the next document; a no-op when it is unchanged. */
