@@ -10,6 +10,7 @@ internal sealed class AppPushTokenEntityConfiguration : IEntityTypeConfiguration
     public void Configure(EntityTypeBuilder<AppPushTokenEntity> entity)
     {
         entity.Property(e => e.LastPushAnswer).HasDefaultValue(LiveActivityAnswer.None);
+        entity.Property(e => e.UnansweredStarts).HasDefaultValue(0);
         entity
             .HasIndex(e => new { e.TenantId, e.Kind, e.TokenHash })
             .HasDatabaseName("ux_app_push_tokens_tenant_kind_token")

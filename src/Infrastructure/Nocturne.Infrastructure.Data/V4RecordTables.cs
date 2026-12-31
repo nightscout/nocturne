@@ -33,6 +33,9 @@ internal enum V4RecordKind
     Profile,
     Activity,
 
+    /// <summary>An alarm, a warning or a message of a device.</summary>
+    DeviceAlarm,
+
     /// <summary>Where on the body a record was placed, a part of the record that placed it.</summary>
     Placement,
 }
@@ -109,6 +112,11 @@ internal static class V4RecordTables
             SourceFilter.KeyedBy<BodyWeightEntity>, e => e.DataSource,
             eventTime: null, NewestStamp, BodyWeightBuckets, BodyWeightWriterBuckets)
             .ReadByMills(e => e.Mills),
+        new V4RecordTable<SystemEventEntity>(
+            SourceDataTypes.DeviceAlarms, typeof(SystemEvent), V4RecordKind.DeviceAlarm, db => db.SystemEvents,
+            SystemEventMapper.ToDomainModel, AlarmsFrom, source => [AlarmsFrom(source)], AlarmsFrom, e => e.Source,
+            eventTime: null, newestStamp: null, SystemEventBuckets, SystemEventWriterBuckets)
+            .ReadByMills(e => e.Mills),
         Profile<TherapySettingsEntity>(typeof(TherapySettings), db => db.TherapySettings, TherapySettingsMapper.ToDomainModel),
         Profile<BasalScheduleEntity>(typeof(BasalSchedule), db => db.BasalSchedules, BasalScheduleMapper.ToDomainModel),
         Profile<CarbRatioScheduleEntity>(typeof(CarbRatioSchedule), db => db.CarbRatioSchedules, CarbRatioScheduleMapper.ToDomainModel),
@@ -177,6 +185,7 @@ internal static class V4RecordTables
         [typeof(UploaderSnapshotEntity)] = "a device status is one APS snapshot in the overview, and its uploader snapshot is a part of it",
         [typeof(SensorStateReportEntity)] = "a device status is one APS snapshot in the overview, and its sensor state report is a part of it",
         [typeof(SitePlacementEntity)] = "a site placement is a part of the record that placed it, which is counted",
+        [typeof(SystemEventEntity)] = "device alarms are not yet counted in the overview",
     };
 
     /// <summary>
@@ -189,10 +198,10 @@ internal static class V4RecordTables
     /// <summary>
     /// The tables a source's latest records are shown from. A placement is a part of the record that placed it, and
     /// the rows of a profile document can hold its app's push token, which this view must not put on a screen that
-    /// people send to a helper.
+    /// people send to a helper. A device alarm has no indexed stamp of its arrival.
     /// </summary>
     internal static readonly IReadOnlyList<V4RecordTable> Arrivals =
-        [.. Attributed.Where(t => t.Kind is not (V4RecordKind.Placement or V4RecordKind.Profile))];
+        [.. Attributed.Where(t => t.Kind is not (V4RecordKind.Placement or V4RecordKind.Profile or V4RecordKind.DeviceAlarm))];
 
     /// <summary>
     /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
@@ -319,6 +328,12 @@ internal static class V4RecordTables
         TimedByEntity.TryGetValue(entity, out var timed)
             ? timed.EventTimeName
             : throw new InvalidOperationException($"{entity.Name} is not a record table with an event time.");
+
+    private static readonly Dictionary<Type, string> MillsByEntity =
+        All.Where(t => t.MillsName is not null).ToDictionary(t => t.Entity, t => t.MillsName!);
+
+    /// <summary>The property of <paramref name="entity"/> that holds its time as Unix milliseconds, or null when it has an event time.</summary>
+    internal static string? MillsNameOf(Type entity) => MillsByEntity.GetValueOrDefault(entity);
 
     private static readonly HashSet<string> RowStamps =
     [
@@ -497,6 +512,41 @@ internal static class V4RecordTables
             .ToList();
     }
 
+    private static async Task<List<SourceBucket>> SystemEventBuckets(
+        string type, IQueryable<SystemEventEntity> rows, DateTime windowStart, DateTime last24HoursDate,
+        CancellationToken ct) =>
+        [.. (await SystemEventWriterBuckets(type, rows, windowStart, last24HoursDate, ct))
+            .GroupBy(b => b.DataSource)
+            .Select(g => new SourceBucket(
+                type, g.Key, g.Sum(b => b.Count), g.Sum(b => b.CountLast24Hours), g.Max(b => b.Latest), g.Min(b => b.Oldest),
+                HandleOf(fromDataSource: true)))];
+
+    private static async Task<List<WriterBucket>> SystemEventWriterBuckets(
+        string type, IQueryable<SystemEventEntity> rows, DateTime windowStart, DateTime last24HoursDate,
+        CancellationToken ct)
+    {
+        var fromMills = new DateTimeOffset(windowStart, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var last24HoursMills = new DateTimeOffset(last24HoursDate, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var stats = await rows
+            .Where(e => e.Mills >= fromMills)
+            .GroupBy(e => new { e.WriterGrantId, e.Source })
+            .Select(g => new
+            {
+                g.Key.WriterGrantId,
+                g.Key.Source,
+                Count = g.LongCount(),
+                Count24H = g.Count(x => x.Mills >= last24HoursMills),
+                Latest = g.Max(x => x.Mills),
+                Oldest = g.Min(x => x.Mills),
+            })
+            .ToListAsync(ct);
+
+        return stats
+            .Select(s => new WriterBucket(
+                type, s.WriterGrantId, s.Source, null, s.Count, s.Count24H, s.Latest.ToUtcDateTime(), s.Oldest.ToUtcDateTime()))
+            .ToList();
+    }
+
     private static async Task<List<WriterBucket>> TimeSeriesWriterBuckets<T>(
         string type, IQueryable<T> rows, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct)
         where T : class, ISourcedEntity, IObservationTimestamped, IWriterStamped
@@ -574,6 +624,8 @@ internal static class V4RecordTables
             .ToList();
     }
 
+    private static Expression<Func<SystemEventEntity, bool>> AlarmsFrom(string source) => e => e.Source == source;
+
     /// <summary>The spans <paramref name="source"/> names, by the form of it a span stores.</summary>
     internal static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
     {
@@ -629,6 +681,9 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 
     /// <summary>The table read by its rows' event time, or null when its rows carry none.</summary>
     public abstract TimedRecordTable? Timed { get; }
+
+    /// <summary>The property that holds the rows' time as Unix milliseconds, for a table with no event time.</summary>
+    public abstract string? MillsName { get; }
 
     /// <summary>
     /// The newest <c>SysUpdatedAt</c>, deleted rows included.
@@ -715,7 +770,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether <paramref name="selector"/> names any live row.</summary>
     public abstract Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
-    /// <summary>The UTC days on which the source has a live row whose legacy id starts with <paramref name="idPrefix"/>.</summary>
+    /// <summary>The UTC days on which the source has a live row stored under an id that starts with <paramref name="idPrefix"/>.</summary>
     public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
@@ -736,7 +791,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 /// leading on the source column serves. <c>keyedBy</c> selects the rows the connections list groups under one key
 /// (<see cref="SourceFilter.KeyedBy{TEntity}"/>). <c>source</c> is the column a row's source is read from.
 /// <c>eventTime</c> is when a row's event happened, null for a table read by its Unix milliseconds
-/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>.
+/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>, null for a table that keeps none.
 /// </remarks>
 internal sealed class V4RecordTable<T> : V4RecordTable
     where T : class, ITenantScoped, ISoftDeletable, IIdentified, IWriterStamped
@@ -768,7 +823,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         Func<string, Expression<Func<T, bool>>> keyedBy,
         Expression<Func<T, string?>> source,
         Expression<Func<T, DateTime>>? eventTime,
-        Func<IQueryable<T>, CancellationToken, Task<DateTime?>> newestStamp,
+        Func<IQueryable<T>, CancellationToken, Task<DateTime?>>? newestStamp,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? buckets,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? writerBuckets)
         : base(typeof(T), V4RecordTables.MemberName(set), dataType, model, kind)
@@ -782,7 +837,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         _buckets = buckets;
         _writerBuckets = writerBuckets;
         TimedTable = eventTime is null ? null : new TimedRecordTable<T>(this, eventTime);
-        LastModifiedAsync = (db, ct) => newestStamp(Described(db), ct);
+        LastModifiedAsync = newestStamp is null
+            ? (_, _) => throw new InvalidOperationException($"{typeof(T).Name} keeps no update stamp.")
+            : (db, ct) => newestStamp(Described(db), ct);
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
@@ -808,6 +865,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return this;
     }
 
+    public override string? MillsName => _mills is null ? null : V4RecordTables.MemberName(_mills);
+
     private IQueryable<T> Since(IQueryable<T> rows, DateTime? since)
     {
         if (since is not { } from)
@@ -819,7 +878,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             return rows.Where(e => EF.Property<DateTime>(e, time) >= from);
         }
 
-        var mills = V4RecordTables.MemberName(_mills);
+        var mills = MillsName!;
         var fromMills = new DateTimeOffset(from, TimeSpan.Zero).ToUnixTimeMilliseconds();
         return rows.Where(e => EF.Property<long>(e, mills) >= fromMills);
     }
@@ -1020,7 +1079,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         if (_mills is null)
             return await ReadByEventTime.EdgeAsync(db, by, latest: true, ct);
 
-        var mills = V4RecordTables.MemberName(_mills);
+        var mills = MillsName!;
         return (await ReadOwned(db, by).MaxAsync(e => (long?)EF.Property<long>(e, mills), ct))?.ToUtcDateTime();
     }
 
@@ -1141,15 +1200,19 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public override Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
         Selected(db, selector).AnyAsync(ct);
 
-    public override Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
+    public override async Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
     {
+        var id = SourceFilter.RecordIdNameOf<T>();
+        var named = ReadOwned(db, by).Where(e => EF.Property<string>(e, id).StartsWith(idPrefix));
+        if (MillsName is { } mills)
+            return [.. (await named.Select(e => EF.Property<long>(e, mills) / MillsPerDay).Distinct().ToListAsync(ct))
+                .Select(day => (day * MillsPerDay).ToUtcDateTime())];
+
         var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
-        return ReadOwned(db, by)
-            .Where(e => EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId)).StartsWith(idPrefix))
-            .Select(e => EF.Property<DateTime>(e, time).Date)
-            .Distinct()
-            .ToListAsync(ct);
+        return await named.Select(e => EF.Property<DateTime>(e, time).Date).Distinct().ToListAsync(ct);
     }
+
+    private const long MillsPerDay = 24 * 60 * 60 * 1000;
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(

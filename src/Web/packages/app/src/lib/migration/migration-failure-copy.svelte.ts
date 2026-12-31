@@ -112,6 +112,8 @@ type RunOutcome = {
   failureCause?: MigrationFailureCause | undefined;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
+  /** Only the history of runs gives it; the status of one run gives it by collection. */
+  documentsMigrated?: number;
   collectionProgress?: Record<
     string,
     { failureCause?: MigrationFailureCause | undefined; documentsMigrated?: number }
@@ -184,16 +186,20 @@ function stoppedImportCause(run: RunOutcome): MigrationFailureCause | undefined 
 
 /** How many documents a run brought in, over all its collections. */
 export function documentsImported(run: RunOutcome): number {
-  return Object.values(run.collectionProgress ?? {}).reduce(
-    (sum, c) => sum + (c.documentsMigrated ?? 0),
-    0
+  return (
+    run.documentsMigrated ??
+    Object.values(run.collectionProgress ?? {}).reduce(
+      (sum, c) => sum + (c.documentsMigrated ?? 0),
+      0
+    )
   );
 }
 
 /** How an import that completed ended. */
 export function completedImportResult(run: RunOutcome): "complete" | "partial" | "nothing" {
   if (!migrationRunNoteIsFault(run)) return "complete";
-  return run.collectionProgress && documentsImported(run) === 0 ? "nothing" : "partial";
+  const counted = run.documentsMigrated !== undefined || run.collectionProgress !== undefined;
+  return counted && documentsImported(run) === 0 ? "nothing" : "partial";
 }
 
 /** The address can be of a site that is not Nightscout: it answers, and nothing in it can be used. */

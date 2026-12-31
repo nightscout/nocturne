@@ -275,8 +275,8 @@
           <Card.Title class="text-lg">Create guest link</Card.Title>
           <Card.Description>
             Generate a temporary link for read-only access to the categories you choose. The code
-            works once: the first device to enter it stays signed in for 48 hours. For another
-            device, issue a new code.
+            works once, on the first device to enter it. Access stops 48 hours after you make the
+            code. For another device, issue a new code.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -316,8 +316,9 @@
               {/if}
 
               <p class="text-sm text-muted-foreground">
-                Share this code or link. The code works once: the first device to enter it stays
-                signed in for 48 hours. Use "New code" on the link below to add another device.
+                Share this code or link. The code works once, on the first device to enter it.
+                Access stops 48 hours after you make the code. Use "New code" on the link below to
+                add another device.
               </p>
 
               <Button variant="outline" class="w-full" onclick={handleDone}>Done</Button>

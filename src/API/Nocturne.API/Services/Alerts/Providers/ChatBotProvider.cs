@@ -196,6 +196,11 @@ internal sealed class ChatBotProvider(
                 "Chat bot {Route} accepted for delivery {DeliveryId} via {ChannelType}",
                 route, deliveryId, channelType);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        {
+            throw new HttpRequestException(
+                ex.HttpRequestError, $"The call to the chat bot failed: {AlertDeliveryClient.FaultOf(ex)}");
+        }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException(

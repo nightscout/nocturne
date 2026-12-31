@@ -77,6 +77,7 @@ public class SourceOwnedDataTableListTests : IDisposable
         [typeof(HeartRateEntity)] = at => new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Bpm = 60 },
         [typeof(StepCountEntity)] = at => new StepCountEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Metric = 10 },
         [typeof(BodyWeightEntity)] = at => new BodyWeightEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), WeightKg = 70 },
+        [typeof(SystemEventEntity)] = at => new SystemEventEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, Source = Source, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), EventType = "Alarm", Category = "Pump" },
         [typeof(TherapySettingsEntity)] = at => new TherapySettingsEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
         [typeof(BasalScheduleEntity)] = at => new BasalScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
         [typeof(CarbRatioScheduleEntity)] = at => new CarbRatioScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
@@ -101,7 +102,7 @@ public class SourceOwnedDataTableListTests : IDisposable
         typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity),
         typeof(StateSpanEntity), typeof(ProfileActivationEntity),
         typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity),
-        typeof(BasalScheduleEntity),
+        typeof(BasalScheduleEntity), typeof(SystemEventEntity),
     ];
 
     private void Seed(DateTime at, bool tombstone = false, params Type[] tables)
@@ -146,6 +147,7 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.Steps, 1L),
             (SourceDataTypes.Hydration, 1L),
             (SourceDataTypes.BodyWeight, 1L),
+            (SourceDataTypes.DeviceAlarms, 1L),
             (SourceDataTypes.Profiles, 1L));
     }
 
@@ -171,7 +173,8 @@ public class SourceOwnedDataTableListTests : IDisposable
             SourceDataTypes.HeartRate,
             SourceDataTypes.Steps,
             SourceDataTypes.Hydration,
-            SourceDataTypes.BodyWeight);
+            SourceDataTypes.BodyWeight,
+            SourceDataTypes.DeviceAlarms);
         buckets.Should().OnlyContain(b => b.Key == Source && b.Count == 1);
         buckets.Single(b => b.DataType == SourceDataTypes.StateSpans).Handle.Should().BeNull();
         buckets.Where(b => b.DataType != SourceDataTypes.StateSpans)
@@ -269,11 +272,12 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.Steps, 1L),
             (SourceDataTypes.Hydration, 1L),
             (SourceDataTypes.BodyWeight, 1L),
+            (SourceDataTypes.DeviceAlarms, 1L),
             (SourceDataTypes.Profiles, 1L));
         _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([
             typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(DeviceEvent), typeof(BGCheck),
             typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(SensorStateReport), typeof(TempBasal),
-            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(TherapySettings),
+            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(SystemEvent), typeof(TherapySettings),
             typeof(BasalSchedule), typeof(CarbRatioSchedule), typeof(SensitivitySchedule),
             typeof(TargetRangeSchedule),
         ]);
@@ -295,7 +299,7 @@ public class SourceOwnedDataTableListTests : IDisposable
             typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration),
             typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(DeviceEvent), typeof(BGCheck),
             typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(SensorStateReport), typeof(TempBasal),
-            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(TherapySettings),
+            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(SystemEvent), typeof(TherapySettings),
             typeof(BasalSchedule), typeof(CarbRatioSchedule), typeof(SensitivitySchedule),
             typeof(TargetRangeSchedule),
         ]);

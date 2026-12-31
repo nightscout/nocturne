@@ -1466,6 +1466,7 @@ internal class MigrationJob
             HasFailures = HasFailures(state, outcomes),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
             FailureCause = RunFailureCause(state, run.ErrorMessage),
+            DocumentsMigrated = outcomes.Sum(c => c.DocumentsMigrated),
             DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }

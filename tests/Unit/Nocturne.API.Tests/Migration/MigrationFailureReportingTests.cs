@@ -842,13 +842,14 @@ public class MigrationFailureReportingTests
             State = nameof(MigrationJobState.Completed),
             CollectionOutcomes = $$"""
                 [{"collectionName":"entries","isComplete":true,"documentsMigrated":25,"documentsFailed":{{failed}},"failureCause":null{{marker}}},
-                 {"collectionName":"treatments","isComplete":true,"documentsFailed":2,"failureCause":null}]
+                 {"collectionName":"treatments","isComplete":true,"documentsMigrated":4,"documentsFailed":2,"failureCause":null}]
                 """,
         };
 
         var info = MigrationJob.InfoFromRecord(run);
         var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
 
+        info.DocumentsMigrated.Should().Be(29);
         info.DocumentsFailed.Should().Be(failed + 2);
         (info.HasFailures, info.HasUnimportedCollections).Should().Be((asks, asks));
         (status.HasFailures, status.HasUnimportedCollections).Should().Be((asks, asks));

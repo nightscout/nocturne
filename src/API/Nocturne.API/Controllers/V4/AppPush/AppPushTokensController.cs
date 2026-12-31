@@ -63,8 +63,14 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     /// For a Live Activity: the app starts the first activity and registers its token, and the token that starts a new one.
     /// The server starts the next activity before Apple ends this one, and the app then registers the token of the new one
     /// and ends the old one. When the person turns the Live Activity off, the app waits for its registrations to end and
-    /// calls <c>DELETE live-activity/{installId}</c>. A person who only swipes the activity away did not turn it off, so
-    /// the server starts it again, unless the app makes this call.
+    /// calls <c>DELETE live-activity/{installId}</c>.
+    /// </para>
+    /// <para>
+    /// When the person swipes the activity away, the server starts none until the app registers a Live Activity token
+    /// again. So each time the person opens the app, it registers its start token, also one that did not change, and the
+    /// token of the activity that it then starts. In the background it registers only the token of an activity that runs.
+    /// While no activity runs, the server starts one itself 30 minutes after such a registration at the earliest. It takes an
+    /// activity as swiped away by its age, so <c>activityStartedMills</c> has to be right.
     /// </para>
     /// </remarks>
     [HttpPost]
