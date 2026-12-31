@@ -1,8 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
-using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -106,6 +104,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
 
     private WebApplicationFactory<Nocturne.API.Program>? _factory;
     private TestDatabase? _database;
+    private LoopbackPort? _port;
 
     public ControllableDemoModeService DemoModeService { get; } = new();
 
@@ -232,9 +231,6 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, ClientAddressSignature.Of(address, InstanceKey));
     }
 
-    /// <summary>How many ports <see cref="InitializeAsync"/> tries before it gives up.</summary>
-    private const int StartAttempts = 5;
-
     /// <summary>
     /// The app pool's ceiling per host. Every API and parity shard runs a host against the one
     /// <see cref="SharedPostgres"/> server, whose <c>max_connections</c> the default of 100 per host
@@ -247,26 +243,12 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         _database = await SharedPostgres.CreateMigratedDatabaseAsync("api_integration");
 
         // The port is chosen before the host is built, since BASE_DOMAIN and the CORS origins the API
-        // reads at startup carry it, so Kestrel cannot bind port 0. The probe releases the port before
-        // Kestrel binds it, and another host or a container can take it in between.
-        for (var attempt = 1; _factory is null; attempt++)
-        {
-            var port = NextPort();
-            var factory = CreateFactory(_database, port);
-            try
-            {
-                factory.StartServer();
-            }
-            catch (IOException ex) when (IsPortTaken(ex) && attempt < StartAttempts)
-            {
-                await factory.DisposeAsync();
-                continue;
-            }
-
-            _factory = factory;
-            ApiBaseUrl = $"http://localhost:{port}";
-            TenantHost = $"{TenantSlug}.localhost:{port}";
-        }
+        // reads at startup carry it, so Kestrel cannot bind port 0.
+        _port = LoopbackPort.Reserve();
+        _factory = CreateFactory(_database, _port);
+        _factory.StartServer();
+        ApiBaseUrl = $"http://localhost:{_port.Number}";
+        TenantHost = $"{TenantSlug}.localhost:{_port.Number}";
 
         using var apex = CreateApexClient();
         using var probe = await apex.GetAsync("/alive");
@@ -313,6 +295,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         {
             await _factory.DisposeAsync();
         }
+
+        _port?.Dispose();
     }
 
     /// <summary>
@@ -532,7 +516,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "auth_audit_log",
     ];
 
-    private WebApplicationFactory<Nocturne.API.Program> CreateFactory(TestDatabase database, int port)
+    private WebApplicationFactory<Nocturne.API.Program> CreateFactory(TestDatabase database, LoopbackPort port)
     {
         var factory = new ApiFactory().WithWebHostBuilder(builder =>
         {
@@ -541,10 +525,11 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             builder.UseSetting($"ConnectionStrings:{ServiceNames.PostgreSql}-migrator", database.MigratorConnectionString);
             builder.UseSetting($"{PostgreSqlConfiguration.SectionName}:{nameof(PostgreSqlConfiguration.MaxPoolSize)}", MaxPoolSize.ToString());
             builder.UseSetting("INSTANCE_KEY", InstanceKey);
-            builder.UseSetting("BASE_DOMAIN", $"localhost:{port}");
+            builder.UseSetting("BASE_DOMAIN", $"localhost:{port.Number}");
             builder.UseSetting("DemoService:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
+                port.HandOver(services);
                 services.AddSingleton<IDemoModeService>(DemoModeService);
                 services.AddSingleton<IAppPushSender>(PushSender);
                 services.Replace(ServiceDescriptor.Singleton<IAccountLinkRoute>(sp =>
@@ -565,7 +550,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                 AlertEvaluations.Install(services);
             });
         });
-        factory.UseKestrel(options => options.ListenLocalhost(port));
+        factory.UseKestrel(port.ListenOn);
         return factory;
     }
 
@@ -596,25 +581,4 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     internal static void RemoveConnectorRealtime(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ConnectorRealtimeSupervisor)));
-
-    /// <summary>
-    /// Whether the host did not start because another process holds its port.
-    /// </summary>
-    /// <remarks>
-    /// A port that is taken before Kestrel binds it gives an <see cref="AddressInUseException"/>. One taken between the
-    /// bind and the listen gives the bare <see cref="SocketException"/>, one for each loopback address.
-    /// </remarks>
-    internal static bool IsPortTaken(IOException failure) =>
-        failure.InnerException is { } inner
-        && ((inner as AggregateException)?.InnerExceptions ?? [inner]).Any(ex =>
-            ex is AddressInUseException or SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse });
-
-    private protected virtual int NextPort() => FreeLoopbackPort();
-
-    private protected static int FreeLoopbackPort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }
