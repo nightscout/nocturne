@@ -40,7 +40,14 @@ public class StackSecretsTests
     [InlineData(Web)]
     public async Task A_run_keeps_a_configured_password(string name)
     {
-        (await Password(name, "made-with-this").GetValueAsync(CancellationToken.None)).Should().Be("made-with-this");
+        foreach (var form in new[] { name, name.Replace('-', '_') })
+        {
+            var builder = DistributedApplication.CreateBuilder();
+            builder.Configuration[$"Parameters:{form}"] = "made-with-this";
+
+            (await builder.AddRolePassword(name).Resource.GetValueAsync(CancellationToken.None))
+                .Should().Be("made-with-this", "{0} is configured", form);
+        }
     }
 
     [Theory]
@@ -58,7 +65,8 @@ public class StackSecretsTests
     }
 
     /// <remarks>
-    /// The value is not asked for: a run would write it to the user secrets of whoever runs the tests.
+    /// The assembly is the one with user secrets, those of whoever runs the tests. The value is not asked for and the
+    /// dashboard is off, since a run writes the value, and the keys of a dashboard, to them.
     /// </remarks>
     [Fact]
     public void Only_a_run_keeps_a_generated_secret()
@@ -69,6 +77,7 @@ public class StackSecretsTests
                 {
                     Args = args,
                     AssemblyName = typeof(StackSecrets).Assembly.GetName().Name,
+                    DisableDashboard = true,
                 })
                 .AddGeneratedSecret("test-generated-secret", 32).Resource.Default;
 

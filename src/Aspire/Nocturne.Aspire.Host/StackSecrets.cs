@@ -1,6 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
-using Microsoft.Extensions.Configuration;
+using Aspire.Hosting.Publishing;
 using Nocturne.Core.Constants;
 
 namespace Nocturne.Aspire.Host;
@@ -29,13 +29,20 @@ internal static class StackSecrets
             name, new GenerateParameterDefault { MinLength = minLength, Special = false }, secret: true, persist: true);
 
     public static IResourceBuilder<ParameterResource> AddRolePassword(
-        this IDistributedApplicationBuilder builder, string name)
-    {
-        if (!builder.ExecutionContext.IsRunMode)
-            return builder.AddParameter(name, secret: true);
+        this IDistributedApplicationBuilder builder, string name) =>
+        builder.ExecutionContext.IsRunMode
+            ? builder.AddParameter(name, new FixedDefault(RunModeDefaults[name]), secret: true)
+            : builder.AddParameter(name, secret: true);
 
-        var configured = builder.Configuration[$"Parameters:{name}"];
-        return builder.AddParameter(
-            name, string.IsNullOrEmpty(configured) ? RunModeDefaults[name] : configured, secret: true);
+    /// <summary>
+    /// A default rather than a value, so that Aspire looks for a configured one first, in each form of the name it
+    /// accepts: a shell cannot export <c>Parameters__postgres-app-password</c>, only the one with underscores.
+    /// </summary>
+    private sealed class FixedDefault(string value) : ParameterDefault
+    {
+        public override string GetDefaultValue() => value;
+
+        public override void WriteToManifest(ManifestPublishingContext context) =>
+            throw new NotSupportedException("A development password is never published.");
     }
 }
