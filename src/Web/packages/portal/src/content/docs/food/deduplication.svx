@@ -49,6 +49,13 @@ other and their carbs are **within 1 g**. This rule does not care where they cam
 from: two records that close together, agreeing that closely, are one meal
 however they arrived.
 
+A bolus is different. Two equal boluses from one app are two doses, because you
+can give a small dose twice in a few seconds. There is one exception. Old
+versions of Loop sometimes uploaded one dose again, with a time a few seconds
+later. Nocturne counts such a bolus one time when the second one starts before a
+pump could complete the first one. Two boluses with different sync identifiers
+always stay two doses.
+
 ### The drift rule
 
 Clocks disagree. A connector reading your pump's raw clock and a connector
