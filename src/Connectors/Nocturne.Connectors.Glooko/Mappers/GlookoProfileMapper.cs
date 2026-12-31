@@ -226,7 +226,8 @@ public class GlookoProfileMapper
                 {
                     var profileName = bolusProfile.IsfSegments.ProfileName ?? "Default";
                     var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings, units);
-                    profileData.Sens = MapSegmentsToTimeValues(Records(bolusProfile.IsfSegments.Data, "ISF segment"));
+                    profileData.Sens = [
+                        .. MapSegmentsToTimeValues(Records(bolusProfile.IsfSegments.Data, "ISF segment")).Where(isf => isf.Value > 0)];
                 }
 
                 if (bolusProfile.InsulinToCarbRatioSegments?.Data is { Length: > 0 })

@@ -116,6 +116,9 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
+    /// <summary>The paths whose next request alone answers with an error.</summary>
+    public Dictionary<string, HttpStatusCode> FailsOnce { get; } = [];
+
     /// <summary>The histories answer as it is, with no window applied, or null.</summary>
     public string? RawHistories { get; set; }
 
@@ -230,6 +233,9 @@ internal sealed class GlookoAccount
             return FakeHttpHandler.Status(HttpStatusCode.Unauthorized);
         }
 
+        if (FailsOnce.Remove(uri.AbsolutePath, out var once))
+            return FakeHttpHandler.Status(once);
+
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
         {
             if (status == HttpStatusCode.Forbidden)
@@ -337,7 +343,9 @@ internal sealed class GlookoAccount
             if (method.Name == nameof(IMetadataPublisher.GetStoredBasalSchedulesAsync))
                 return _account.BasalLookupFails
                     ? Task.FromException<IReadOnlyList<BasalSchedule>>(new ConnectorStoreUnavailableException("down", new TimeoutException()))
-                    : Task.FromResult<IReadOnlyList<BasalSchedule>>(_account.StoredBasals);
+                    : Task.FromResult<IReadOnlyList<BasalSchedule>>([
+                        .. _account.StoredBasals.Where(basal => basal.DataSource == (string)args![0]!
+                            && ((IReadOnlyCollection<string>)args[1]!).Contains(basal.ProfileName))]);
 
             if (method.Name == nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync))
             {

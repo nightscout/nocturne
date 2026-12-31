@@ -2,6 +2,7 @@ using System.Net;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -97,6 +98,8 @@ public class GlookoSettingsUnitSyncTests
     [InlineData("mgdl", 600, 100, true)]
     [InlineData("mgdl", 601, 100, false)]
     [InlineData("mgdl", 5, 100, true)]
+    [InlineData("mmoll", 33.3, 6, true)]
+    [InlineData("mmoll", 33.4, 6, false)]
     public async Task A_value_that_is_impossible_in_the_unit_puts_the_unit_in_doubt(
         string units, double isf, double target, bool stored)
     {
@@ -115,6 +118,7 @@ public class GlookoSettingsUnitSyncTests
         account.StoredBasals.Add(new BasalSchedule
         {
             ProfileName = "Day",
+            DataSource = DataSources.GlookoConnector,
             LegacyId = LegacyIdCase.DocumentKey($"glooko_{DateTimeOffset.Parse(Older, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds()}", "Day"),
         });
 
@@ -138,7 +142,7 @@ public class GlookoSettingsUnitSyncTests
     [Fact]
     public async Task Old_settings_in_doubt_do_not_concern_the_person_while_the_newest_are_stored()
     {
-        var account = Account("mmoll", Snapshot(Older, 63, 108), Snapshot(Newer, 3.5, 6));
+        var account = Account("mmoll", Snapshot(Newer, 3.5, 6), Snapshot(Older, 63, 108));
 
         (await account.SyncAsync(SyncDataType.Profiles)).Success.Should().BeTrue();
 
@@ -173,6 +177,44 @@ public class GlookoSettingsUnitSyncTests
 
         Day(account).Units.Should().Be("mmol/L");
         Day(account).Sens.Single().Value.Should().Be(3.5);
+    }
+
+    [Fact]
+    public async Task One_refused_request_for_the_unit_is_tried_again_in_the_same_sync()
+    {
+        var account = Account("mmoll", Snapshot(Newer, 3.5, 6));
+        account.Config.UseV3Api = false;
+        account.FailsOnce[GlookoAccount.Users] = HttpStatusCode.UnprocessableEntity;
+
+        (await account.SyncAsync(SyncDataType.Profiles)).Success.Should().BeTrue();
+
+        Day(account).Sens.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("mmoll", true)]
+    [InlineData("mmoll", false)]
+    public async Task A_missing_unit_alone_does_not_have_the_history_read_again_at_every_sync(string? units, bool readsAll)
+    {
+        var account = Account(units, Snapshot(Newer, 3.5, 6));
+        account.Config.UseV3Api = false;
+        if (!readsAll)
+            account.Fails[GlookoConstants.FoodsPath] = HttpStatusCode.InternalServerError;
+
+        await account.SyncAsync(new SyncRequest());
+
+        account.State.Resume.ContainsKey(GlookoConstants.FullWalkStamp).Should().Be(readsAll);
+    }
+
+    [Fact]
+    public async Task A_sensitivity_of_nothing_is_no_sensitivity()
+    {
+        var account = Account("mmoll", Snapshot(Newer, 0, 6));
+
+        (await account.SyncAsync(SyncDataType.Profiles)).Success.Should().BeTrue();
+
+        Day(account).Sens.Should().BeEmpty();
     }
 
     [Fact]
@@ -214,6 +256,8 @@ public class GlookoSettingsUnitSyncTests
         {
             result.Reason.Should().Be(ConnectorSyncReason.GlookoSettingsUnitUnknown);
             Day(account).Sens.Should().BeEmpty();
+            (await account.SyncAsync(SyncDataType.Profiles)).Reason
+                .Should().Be(ConnectorSyncReason.GlookoSettingsUnitUnknown, "the next sync still says what is missing");
         }
     }
 }

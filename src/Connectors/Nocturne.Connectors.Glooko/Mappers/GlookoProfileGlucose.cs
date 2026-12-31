@@ -18,6 +18,9 @@ internal static class GlookoProfileGlucose
     /// <summary>The highest sensitivity a pump takes, in mg/dL per unit.</summary>
     private const double HighestSensitivityMgdl = 600;
 
+    /// <summary>A limit in mmol/L comes out this much over the same limit in mg/dL.</summary>
+    private const double Rounding = 0.5;
+
     /// <summary>
     ///     The profiles to store, and the ids of those that lost their sensitivities and targets. A profile that holds
     ///     nothing else is left out.
@@ -51,7 +54,7 @@ internal static class GlookoProfileGlucose
             return true;
 
         return GlucoseUnits.Parse(program.Units) is { } unit
-            && targets.All(target => GlucoseUnits.ToMgdl(target.Value, unit) is > HighestMmolTargetAsMgdl and <= HighestTargetMgdl + 0.5)
-            && program.Sens.All(sens => GlucoseUnits.ToMgdl(sens.Value, unit) <= HighestSensitivityMgdl);
+            && targets.All(target => GlucoseUnits.ToMgdl(target.Value, unit) is > HighestMmolTargetAsMgdl and <= HighestTargetMgdl + Rounding)
+            && program.Sens.All(sens => GlucoseUnits.ToMgdl(sens.Value, unit) <= HighestSensitivityMgdl + Rounding);
     }
 }
