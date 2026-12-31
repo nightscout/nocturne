@@ -250,6 +250,30 @@ describe("RawMmolSchedulesAlert", () => {
       ]);
   });
 
+  it("does not carry that answer over to the next correction", async () => {
+    await render(RawMmolSchedulesAlert, {});
+    const unchanged = page.getByRole("checkbox");
+    const open = async () => {
+      await button("Correct the values", "Weekday: Insulin sensitivity (ISF)").click();
+      await overlayFocused();
+    };
+    await open();
+    await unchanged.click();
+    await expect.element(unchanged).toBeChecked();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await open();
+
+    await expect.element(unchanged).not.toBeChecked();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect
+      .poll(() => server.answers)
+      .toEqual([
+        expect.objectContaining({ request: expect.objectContaining({ othersAreRight: false }) }),
+      ]);
+  });
+
   it("keeps what was typed when the server refuses it", async () => {
     await render(RawMmolSchedulesAlert, {});
     await button("Correct the values", "Weekday: Target range").click();

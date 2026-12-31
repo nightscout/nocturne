@@ -179,13 +179,15 @@
   </div>
 
   {#if editing}
-    <RawMmolScheduleEditDialog
-      item={editing.item}
-      units={editing.units}
-      {wrongUnitRules}
-      save={correct}
-      onCloseAutoFocus={focusAfterDialog}
-      bind:open={editOpen}
-    />
+    {#key editing}
+      <RawMmolScheduleEditDialog
+        item={editing.item}
+        units={editing.units}
+        {wrongUnitRules}
+        save={correct}
+        onCloseAutoFocus={focusAfterDialog}
+        bind:open={editOpen}
+      />
+    {/key}
   {/if}
 {/if}
