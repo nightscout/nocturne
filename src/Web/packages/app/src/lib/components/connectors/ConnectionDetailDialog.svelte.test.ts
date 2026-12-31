@@ -358,7 +358,7 @@ describe("ConnectionDetailDialog", () => {
       );
 
       await expect.element(page.getByText(/this connector has none/)).toBeVisible();
-      expect(page.getByText(/open Admin Tools/).elements()).toHaveLength(steps);
+      expect(page.getByText(/Open Admin Tools/).elements()).toHaveLength(steps);
     }
   );
 
