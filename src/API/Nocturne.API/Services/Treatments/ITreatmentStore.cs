@@ -35,10 +35,16 @@ internal interface ITreatmentStore
     Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
-    /// it, or null when it is stored as one of the two.
+    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a temp basal, a fingerstick or another
+    /// event beside it, or null when it is stored as one of the two.
     /// </summary>
     Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default);
+
+    /// <summary>
+    /// <paramref name="dose"/> with the event stored beside it under <paramref name="legacyId"/>, as
+    /// <see cref="SplitUpload.Whole"/> has it, or itself when there is none.
+    /// </summary>
+    Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
     Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
@@ -52,8 +58,8 @@ internal interface ITreatmentStore
     /// </summary>
     Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default);
 
-    /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
-    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetUploadsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetCurrentTreatmentIdAsync"/>
     Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
@@ -104,6 +110,9 @@ internal interface ITreatmentStore
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetProjectedTreatmentsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
     Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
@@ -132,7 +141,8 @@ internal interface ITreatmentStore
     /// <param name="stored">
     /// Receives each treatment that wrote a record, as it is stored, so a caller still knows what
     /// landed when the batch ends in an exception it does not expect. A treatment that wrote nothing,
-    /// such as one the user had deleted, is not received.
+    /// such as one the user had deleted, is not received. One that reads serve as two is received as two
+    /// (<see cref="StoredTreatment.HasBeside"/>).
     /// </param>
     /// <param name="mode">
     /// <see cref="TreatmentWriteMode.Edit"/> for the halves of a meal an edit by id writes, which claim no
@@ -202,7 +212,7 @@ internal interface ITreatmentStore
     /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
     /// live row holds the key of.
     /// </summary>
-    Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
 
     /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>
@@ -242,6 +252,15 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The legacy id of the record that names the treatment.</summary>
     public string? LegacyId { get; init; }
+
+    /// <summary>
+    /// Whether the upload is served as two treatments, a dose and the exercise, the fingerstick or the other event it was
+    /// sent as, of which the next stored treatment is the second (<see cref="IsBeside"/>).
+    /// </summary>
+    public bool HasBeside { get; init; }
+
+    /// <summary>Whether this is the second treatment of the upload before it (<see cref="HasBeside"/>).</summary>
+    public bool IsBeside { get; init; }
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];

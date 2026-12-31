@@ -4,7 +4,7 @@
   import { Checkbox } from "@nocturne/ui/ui/checkbox";
   import { Label } from "@nocturne/ui/ui/label";
   import Callout from "@nocturne/cms/components/Callout.svelte";
-  import { getInstallGuide } from "./install/guide.svelte.js";
+  import { requireInstallGuide } from "./install/guide.svelte.js";
   import CodeBlock from "./CodeBlock.svelte";
 
   interface Props {
@@ -15,9 +15,7 @@
   let { replacesLostFile = false }: Props = $props();
 
   // The file comes from the page's install guide, which was given the release's .env.example.
-  const found = getInstallGuide();
-  if (!found) throw new Error("EnvFileGenerator needs a page that calls createInstallGuide.");
-  const guide = found;
+  const guide = requireInstallGuide();
 </script>
 
 <div class="not-prose mb-8 space-y-4">

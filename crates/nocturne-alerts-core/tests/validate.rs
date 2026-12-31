@@ -317,6 +317,7 @@ fn rule(condition_params: Value) -> Rule {
         supersedes: Vec::new(),
         severity: None,
         renotify: None,
+        temp_basal_unknown: None,
     }
 }
 

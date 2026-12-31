@@ -99,7 +99,7 @@ public sealed record WrappedNeverSeenPayload(
 
 /// <param name="Values">Displayed, ascending.</param>
 /// <param name="ValueCounts">Aligned with <paramref name="Values"/>.</param>
-/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 3.0 mmol/L or 54 mg/dL.</param>
+/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 54 mg/dL, or 3.0 mmol/L or the lowest of <paramref name="Values"/> below it.</param>
 /// <param name="HistogramStep">0.1 in mmol/L, 1 in mg/dL.</param>
 /// <param name="Counts">Readings that showed each displayed value up to 11.0 mmol/L or 200 mg/dL, every reading of the year.</param>
 /// <param name="Labels">The five most shown, ascending.</param>

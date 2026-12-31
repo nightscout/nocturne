@@ -312,6 +312,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
+                await RecordAapsSettingsAsync(config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {

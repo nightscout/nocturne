@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-other-closes-drop-the-answer",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "manual"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 2
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "idle",
+          "awaiting_rearm": true
+        },
+        "auto_resolved": true,
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 3
+        },
+        "next_change_at": "2026-01-05T12:27:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

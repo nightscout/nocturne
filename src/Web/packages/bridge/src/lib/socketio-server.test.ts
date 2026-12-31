@@ -900,7 +900,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
 
     expect(updates).toEqual([
       { delta: true, treatments: [] },
-      { delta: true, devicestatus: [] },
+      { delta: true, devicestatus: null },
     ]);
     await server.stop();
   });

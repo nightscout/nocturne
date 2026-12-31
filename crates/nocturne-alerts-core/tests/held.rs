@@ -474,6 +474,7 @@ fn an_alert_opened_after_a_stale_hold_waits_its_own_24_hours() {
         awaiting_rearm: false,
         held_since: Some(t0),
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let stops = t0 + TimeDelta::days(3);
     let held = |state: &mut EngineState, at| {
@@ -509,6 +510,7 @@ fn a_hold_written_over_before_its_bound_restarts() {
         awaiting_rearm: false,
         held_since: Some(t0),
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let at = t0 + TimeDelta::hours(30);
     let e = evaluate_rule(
@@ -540,6 +542,7 @@ fn a_decision_ahead_of_the_clock_starts_the_hold_once_and_is_reported() {
         awaiting_rearm: false,
         held_since: None,
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let held = |state: &mut EngineState, at| {
         evaluate_rule(&rule, &SensorContext::default(), at, state, false)
@@ -590,6 +593,7 @@ fn a_decision_ahead_within_the_tolerance_starts_the_hold_once_unreported() {
         awaiting_rearm: false,
         held_since: None,
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     for at in [t0, t0 + TimeDelta::minutes(1)] {
         let e = evaluate_rule(&rule, &SensorContext::default(), at, &mut state, false)
@@ -661,6 +665,7 @@ fn a_hold_ahead_of_the_clock_is_reported() {
         awaiting_rearm: false,
         held_since: Some(since),
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let e = evaluate_rule(
         &low_rule(),
@@ -783,6 +788,7 @@ fn a_close_during_a_hold_does_not_restart_it() {
         awaiting_rearm: false,
         held_since: Some(t0),
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let _ = state
         .tracker
@@ -817,6 +823,7 @@ fn a_hold_past_its_bound_keeps_a_rule_waiting_for_its_rearm() {
         awaiting_rearm: true,
         held_since: Some(t0),
         lifecycle: Default::default(),
+        through_doubt: None,
     });
     let e = evaluate_rule(
         &low_rule(),
@@ -855,6 +862,7 @@ fn older_engine_state() -> impl Strategy<Value = TrackerState> {
             awaiting_rearm: false,
             held_since: Some(held_since),
             lifecycle: Default::default(),
+            through_doubt: None,
         }
     })
 }

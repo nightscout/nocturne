@@ -135,7 +135,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         placement.Should().Match<SitePlacementEntity>(p =>
             p.Kind == nameof(SitePlacementKind.InfusionSite)
             && p.BodySite == nameof(BodySite.FrontLeftLowerAbdomen)
-            && p.Orientation == nameof(Orientation.UpLeft)
+            && p.Arrow == nameof(SiteArrow.UpLeft)
             && p.Timestamp == At
             && p.DeviceEventId == deviceEvent.Id
             && p.DeletedAt == null);
@@ -195,8 +195,8 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         await UploadAsync(Change("Side Left Upper Thigh", arrow: null));
 
         var moved = (await PlacementsAsync()).Should().ContainSingle().Subject;
-        (moved.Id, moved.BodySite, moved.Orientation)
-            .Should().Be((first.Id, nameof(BodySite.SideLeftUpperThigh), nameof(Orientation.UpLeft)));
+        (moved.Id, moved.BodySite, moved.Arrow)
+            .Should().Be((first.Id, nameof(BodySite.SideLeftUpperThigh), nameof(SiteArrow.UpLeft)));
         var served = await ServedAsync();
         (served.Location, served.Arrow).Should().Be(("Side Left Upper Thigh", "Up Left"));
     }
@@ -259,7 +259,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         await UploadAsync(Change("Left Earlobe", "Sideways"));
 
         var placement = (await PlacementsAsync()).Single();
-        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation)
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow)
             .Should().Be((nameof(BodySite.Other), "Left Earlobe", (string?)null, "Sideways"));
         var served = await ServedAsync();
         (served.Location, served.Arrow).Should().Be(("Left Earlobe", "Sideways"));
@@ -313,7 +313,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
             $$$"""{"_id":"{{{Id}}}","eventType":"Site Change","created_at":"{{{At:yyyy-MM-ddTHH:mm:ss.fffZ}}}","location":7,"arrow":{"x":1}}""")!);
 
         var placement = (await PlacementsAsync()).Should().ContainSingle().Subject;
-        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation)
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow)
             .Should().Be((nameof(BodySite.Other), "7", (string?)null, (string?)null));
     }
 

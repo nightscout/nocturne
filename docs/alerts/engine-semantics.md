@@ -2075,10 +2075,10 @@ The tracker state carries three more fields, on the crate's `TrackerState` and o
 
 They describe the open excursion only. Opening an excursion starts them empty, and every close
 (hysteresis expiry, force-close, the closes of §6.4) clears them, so nothing carries from one
-excursion to the next. A restored state keeps them only while it holds an open excursion
+excursion to the next, but for the answer of §6.6. A restored state keeps them only while it holds an open excursion
 (`active` or `hysteresis`); restored onto an idle rule they are dropped. The evaluation and tracker
 entry points carry them through unchanged, and only `tracker_act` changes them, but for the
-acknowledgement that a long gap ends (§6.5.8). An action never moves `updated_at`.
+acknowledgement that a long gap ends (§6.5.8) and the answer that worse glucose ends (§6.6). An action never moves `updated_at`.
 
 #### 6.5.2 Actions
 
@@ -2355,8 +2355,8 @@ the clock moved to `now`. While a repeat can come due, its instant contributes t
 
 **Re-notifications.** Every `renotify` transition carries its cause and, when above 0, its count and
 level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4),
-`released: true` for a release (§6.5.6), and `after_gap: true` for an acknowledgement that a long gap
-ended (§6.5.8), which starts the count again. Only interval repeats advance the count. A lapse and a
+`released: true` for a release (§6.5.6), `after_gap: true` for an acknowledgement that a long gap
+ended (§6.5.8) and `worse: true` for an answer that worse glucose ended (§6.6), which both start the count again. Only interval repeats advance the count. A lapse and a
 release re-notify at the current level without advancing it, since a snooze is attention and a
 release is not neglect, and both move the clock. `tracker_act` takes the rule's `renotify` for those
 actions too; without it they re-notify at level 0. Acknowledgement stops repeats and escalation for
@@ -2582,6 +2582,147 @@ reading that ends the gap is as old as its `givenAt` too: a mute always, and an 
 end lands wholly before or after it. Known limit: when nobody had answered the alert before the gap, nothing
 measured it, so a late first answer applies.
 
+### 6.6 A temporary basal in doubt
+
+A phone can lose track of the temporary basal and find it again every few minutes. "Low, unless the
+temporary basal is over 1 U/h" is then unknown (`ActiveTempBasalUnknown`, §3), and under `hold` a low makes
+no sound for as long as that lasts. A rule may carry one more input for a host that prefers the alert:
+
+| `temp_basal_unknown` | An unknown `temp_basal` leaf is |
+|---|---|
+| absent (default) | unknown, and `on_unknown` decides (§6.4) |
+| `not_met` | left aside as below |
+
+Any other word is an error in the `evaluate` envelope. A host that does not send it, and a rule whose body
+has no `temp_basal` leaf, evaluate exactly as they do without this section: nothing below is read,
+decided, stored or reported.
+
+**Leaving the doubt aside.** When the root is unknown and `on_unknown` is not `not_met`, the body is evaluated once
+more from the timers as they were before the evaluation, with each `temp_basal` leaf that is unknown read
+as false. A leaf that knows its answer keeps it, so of a temporary basal whose scheduled rate alone is
+missing the `rate` leaves still count. Only a **true** second answer under `hold`
+stands: the evaluation is then one
+whose root is true, `temp_basal_aside: true` says why, and it ends a hold and opens, continues or resumes
+as any other. Any other second answer leaves the rule held. So a doubt alone neither raises "high, and the
+temporary basal is over 1 U/h" nor ends an alert.
+
+- The leaf log keeps the leaves as they are known, so the `temp_basal` leaf stays unknown in it.
+- A `sustained` run that only the second answer began is recorded, whether or not that answer stands: else
+  "low for 15 minutes, unless..." would never complete in a doubt. One under an odd number of `not`s is not
+  recorded: there a complete run argues against the rule, and "low, unless none has run for 10 minutes"
+  would go quiet by a doubt alone. A run the second answer would end goes on.
+- The auto-resolve tree is read as always, with the doubt in it. So a doubt never resolves an alert, nor
+  re-arms one (§6.3).
+
+**The rest of the rule** is the body with every `temp_basal` leaf read as false, whether it is known or
+not, and each `sustained` with such a leaf under it read as its child, since only the temporary basal broke
+its run. It is read with the clear margins of an open excursion (§3), and it moves no timer. While the
+root is false and the rest is not, the temporary basal alone is what makes the root false.
+
+**An answer that outlasts the temporary basal.** A known basal over the limit ends the excursion. The next
+doubt opens a new one, which would sound though nothing changed but the connection. So an answer (an
+acknowledgement or a snooze) outlasts that close, on the evidence of a record the tracker carries as
+`through_doubt`, one object that a host stores as it is and never reads:
+
+| Field | Meaning |
+|---|---|
+| `rule` | the fingerprint of the rule as it was judged (below) |
+| `at` | the time of the newest usable reading on which the rest of the rule was found true |
+| `mgdl` | the glucose of that reading |
+| `judged_at` | the `now` of the first evaluation that judged that reading, and never after a later evaluation's `now` |
+| `before` | the `judged_at` and `mgdl` of the reading judged before that one; absent when there is none, or when a check failed, an evaluation had no reading, the rule changed or a gap over `LONG_GAP` came between the two |
+| `answered_mgdl` | the `mgdl` of the latest answer; absent while there is none |
+| `worse` | the glucose got worse since the answer, and the answer has not ended yet; absent when not |
+| `broken` | the answer cannot outlast the excursion; absent when it can |
+| `answer` | with no excursion open only: the lifecycle fields the closed one had (§6.5.1), but `silenced_since` and `watched_until` |
+
+`tracker_act` that records an acknowledgement or a snooze sets `answered_mgdl` to the glucose of the newest reading
+that had been judged (`judged_at`) by the time it was given, and clears `worse`. It leaves `broken`, since the low can have ended under the first answer. That is `mgdl`, or `before` for one that reached the host after the next reading was
+judged. One given before both sets `worse`, since what the person saw is not known. An extension of a
+snooze is no answer of a person and sets nothing. The next evaluation sets
+`answered_mgdl` for an answer that a host stored without `tracker_act`. A host that itself acknowledges an alert that nobody
+answered, as an `info` one, does not send `temp_basal_unknown` for its rule.
+
+An evaluation takes these steps in this order: the root, with the doubt left aside; the rest; the check of the
+record; the tracker (§7 step 3); the auto-resolve; the end of an answer by worse glucose; the gap check
+(§6.5.8), which then finds nothing acknowledged; the repeat; the record written afresh.
+
+**The check** is made of a record with an answer, open excursion or not. The answer is `worse` when the rest is
+true on a usable reading that is worse than `answered_mgdl` (below), however late it arrived (§6.5.8).
+It is `broken` when any of these is so:
+
+- the rest is false;
+- the rest is true, but without a usable reading, or with no side (below);
+- the stretch from `at` to the reading, or to `now` without one, is over `LONG_GAP` (30 minutes), `arrivals`
+  filling it as they fill any gap, or the reading itself is older than that, as each one is that did not arrive in time;
+- `at` or the acknowledgement is more than the tolerance ahead of `now` (§5.4);
+- the fingerprint is another.
+
+`at` and `mgdl` then become those of the reading, where there is one, and `rule` the rule's. Neither mark goes away by
+itself: `broken` stays until the record is written afresh.
+
+*While an excursion is open and unanswered*, each evaluation that finds the rest true, on a usable reading and
+with a side, writes the record afresh from it. One that does not leaves the last record, `broken` and
+without `before`: whoever answers now answers to that glucose. The evaluation that
+ends an answer does the same, after it.
+
+*An open excursion that is answered and has no record*, as after a loss, gets one at the check, `broken` and from the reading of that evaluation. So it
+outlasts no close, and a fall from there on is told.
+
+*Worse while an excursion is open and answered.* The first evaluation whose root is true, or read as true (§6.4),
+with `worse` set ends the answer: the acknowledgement and the snooze are cleared,
+`acknowledgement_ended: true` and `worse: true` are reported, and the alert is sent again as after a gap (§6.5.8), its
+`renotify` with `worse: true` in place of `after_gap`, at level 0, unless it is silent, whose release sends it. That holds
+for every excursion of such a rule, whether or not a doubt opened it, so that what a person is told of a fall
+does not depend on the connection. A `broken` record ends nothing by itself: the excursion keeps its answer as §6.5
+says, and is still compared.
+
+*A close* through hysteresis, with an answer and a record that is neither `worse` nor `broken`, moves the lifecycle into
+`answer`. So does the same close without an evaluation (`tracker_close_elapsed_hysteresis`) and in a held one,
+on the record as the last evaluation left it. Every other close (auto-resolve, manual, a rule turned off, the hold's bound)
+removes the record, and so does a force-close with none open. A rule turned off and on without one is seen by its
+`enabled_at`, which a host that sends `temp_basal_unknown` has to send.
+
+*With no excursion open*, either mark removes the record, and so do two more things: the auto-resolve tree, evaluated in
+these evaluations at its own root and with its own timers, being true, since it says that the alert is over; and the end of a snooze with nothing acknowledged.
+
+*The next opening* takes the answer only when the root itself was unknown, the second answer is true, and the rest is true:
+only the doubt opened it. The new excursion has its own ordinal and the lifecycle in `answer`, the
+result carries `answer_kept: true`, and the host raises it without sending anything, as it settles a silent
+one. It starts no repeat clock. `watched_until` starts at the record's `at` when it is acknowledged. A
+supersession is decided as for any opening. Any other opening, one with the basal known to be under the
+limit or to have ended included, starts empty and sounds.
+
+**Worse.** The body's `threshold` leaves say which way is worse, each read against its widened limit (§3). A
+leaf under an even number of `not`s argues for the rule while it is true, about a low with `<` or `<=` and
+about a high with `>` or `>=`. One under an odd number argues while it is false, about a low with `>` or `>=`
+and about a high with `<` or `<=`. The rule has each side that a leaf argues for now. With none, worse cannot
+be told. From the answered glucose `a` to the glucose now `g`, in mg/dL:
+
+| Side | Worse |
+|---|---|
+| low | `a - g >= 10`; or `g < 54` and `a >= 54`; or `g < 54` and `a - g >= 5` |
+| high | `g - a >= 40`; or `g > 250` and `a <= 250` |
+
+A fall of 10 is what the trend gate takes for a real change of a low and not noise (§6.5.4). 54 is where a
+low becomes dangerous in itself, so crossing it always counts, and half the fall is enough below it. Noise
+around a bound sounds once, not each time: the alert that sounds has to be answered again, and the next
+comparison is from the glucose of that answer, which is lower.
+
+**The fingerprint** is the 64-bit FNV-1a hash, as 16 lower-case hex digits, of the compact JSON array
+`[condition_type, condition_params, auto_resolve_enabled, auto_resolve_params, on_unknown, glucose freshness in
+minutes, enabled_at, severity]`, an absent member `null`, as the crate writes it. Another spelling of the same tree is an
+edit, and so is an `enabled_at` a host moves with its clock. Both sound once too often at worst.
+
+**Failure.** A missing record is no record, and neither is one that cannot be read, which is never an error, nor one that
+`tracker_process` is given, which has no rule to judge. The next opening sounds, and an open excursion is compared
+from the next evaluation on, since what the person answered is not known.
+
+This fails in a stated direction. A rule on glucose buckets, on a forecast or on no glucose sounds at each
+doubt, as does one whose answer was given before a record was written or after an evaluation without a usable reading, and one whose auto-resolve tree the
+temporary basal itself makes true. An answer that is kept ends after 30 minutes without readings also where
+readings that arrive later would have saved the acknowledgement of an open excursion.
+
 ---
 
 ## 7. Per-evaluation driver sequence (orchestrator contract)
@@ -2592,7 +2733,7 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 1. Root context: `CurrentRuleId = rule.Id`, `CurrentPath = wire(rule.ConditionType)`, and
    whether the excursion is open (§3, clear margin), read from the tracker state before step 3.
 2. `conditionMet` = evaluate the rule tree, then read an unknown root through `OnUnknown`
-   (§6.4).
+   (§6.4). For a rule with `temp_basal_unknown`, the steps of §6.6 come in between these.
 3. `transition` = tracker.ProcessEvaluation(rule, conditionMet, autoResolveMet). Only when
    the stored state is idle awaiting re-arm, `autoResolveMet` is the auto-resolve tree
    evaluated first, exactly as in step 5, and is true unless the tree is known false;

@@ -16,11 +16,13 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -689,6 +691,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
                 Mock.Of<IAlertRuleRepository>(rules => rules.GetChannelSecretsAsync(It.IsAny<CancellationToken>())
                     == Task.FromResult<IReadOnlyList<AlertChannelSecret>>(Array.Empty<AlertChannelSecret>())),
+                Mock.Of<IRelayFallbackChannels>(f => f.ReadAsync(It.IsAny<CancellationToken>())
+                    == Task.FromResult<IReadOnlyList<RelayFallbackChannel>>(Array.Empty<RelayFallbackChannel>())),
                 new MarkingSecrets())
             .ScanTenantAsync(CancellationToken.None);
 

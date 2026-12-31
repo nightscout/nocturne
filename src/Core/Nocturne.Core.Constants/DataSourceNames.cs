@@ -27,6 +27,7 @@ public static class DataSourceNames
         [DataSources.Trio] = "Trio",
         [DataSources.Rockit] = "Rockit",
         [DataSources.XDrip4iOS] = "xDrip4iOS",
+        [DataSources.Zukka] = "Zukka",
         [DataSources.Juggluco] = "Juggluco",
         [DataSources.GlucoTracker] = "GlucoTracker",
         [DataSources.Omnipod] = "Omnipod",
@@ -51,7 +52,9 @@ public static class DataSourceNames
         [DataSources.Trio] = ["trio"],
         [DataSources.Rockit] = ["rockit"],
         [DataSources.XDrip] = ["xdrip"],
-        [DataSources.XDrip4iOS] = ["xdrip4ios", "xdripswift"],
+        // It signs with its name on the home screen, which has a 5 for the S.
+        [DataSources.XDrip4iOS] = ["xdrip4ios", "xdrip4io5", "xdripswift"],
+        [DataSources.Zukka] = ["zukka"],
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The kinds of the sources that have no brand.</summary>

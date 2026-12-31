@@ -180,6 +180,10 @@ public interface IStateSpanService
     Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetEndedByAPersonAsync"/>
+    Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsPumpSuspensionCorrectedAsync"/>
     Task<bool> IsPumpSuspensionCorrectedAsync(
         IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,

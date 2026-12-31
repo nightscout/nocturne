@@ -127,6 +127,7 @@ public class GlucoseMirrorTests
         { TaskbarMod, @"constexpr int kStaleAfterMinutes = ([0-9]+);" },
         { PebblePhone, @"var DEFAULT_STALE_AFTER_MILLS = ([0-9]+) \* 60 \* 1000;" },
         { PebbleWatch, @"pub const DEFAULT_STALE_AFTER: u16 = ([0-9]+) \* 60;" },
+        { TrayIcon, @"const DEFAULT_STALE_AFTER_MILLS: i64 = ([0-9]+) \* 60 \* 1000;" },
         { AlertEngine, @"pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes\(([0-9]+)\);" },
     };
 

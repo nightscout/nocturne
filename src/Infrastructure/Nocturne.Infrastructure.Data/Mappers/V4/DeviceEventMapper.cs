@@ -18,6 +18,7 @@ public static class DeviceEventMapper
     {
         return new DeviceEventEntity
         {
+            InlineSite = model.InlineSite,
             EditedFields = model.EditedFields,
             DeviceId = model.DeviceId,
             PatientDeviceId = model.PatientDeviceId,
@@ -39,6 +40,7 @@ public static class DeviceEventMapper
         var eventType = EventTypeOf(entity.EventType);
         return new DeviceEvent
         {
+            InlineSite = entity.InlineSite,
             EditedFields = entity.EditedFields,
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,
@@ -91,6 +93,7 @@ public static class DeviceEventMapper
     public static void UpdateEntity(DeviceEventEntity entity, DeviceEvent model)
     {
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        entity.InlineSite = model.InlineSite;
         entity.DeviceId = model.DeviceId;
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.EventType = StoredName(model);

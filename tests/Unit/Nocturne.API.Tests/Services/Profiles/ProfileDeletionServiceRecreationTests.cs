@@ -244,6 +244,36 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
             "the delete reports the profile models, so the versions read before it are not served after");
     }
 
+    /// <summary>
+    /// An update of a document is on its way to Nightscout when a profile of it is deleted by name: the send finds the
+    /// document as reads serve it now, whether or not another profile is left in it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delete_TellsASendUnderWayOfEveryDocumentItChanged(bool deleted)
+    {
+        const string alone = "6a3c2d0f9b8e5c0087654321";
+        var older = UpstreamProfile(alone, ["Default"]);
+        older.StartDate = "2025-12-01T00:00:00.000Z";
+        await Decomposer(User()).DecomposeBatchAsync([UpstreamProfile(), older], WriteOrigin.Live);
+        var served = new ServedDocumentsDouble();
+        var send = served.OfARequest();
+        var service = new ProfileDeletionService(
+            _factory, Stores(User()), User(), _closedLoop.Object, TimeProvider.System, NullLogger<ProfileDeletionService>.Instance,
+            served: served.OfARequest());
+
+        (await service.DeleteByProfileNameAsync(deleted ? "Default" : "Nonexistent")).Deleted.Should().Be(deleted);
+
+        var told = new List<string>();
+        await send.CorrectAsync(typeof(Profile), [UpstreamDocumentId, alone], (id, _) =>
+        {
+            told.Add(id);
+            return Task.CompletedTask;
+        });
+        told.Should().BeEquivalentTo(deleted ? [UpstreamDocumentId, alone] : Array.Empty<string>());
+    }
+
     private ProfileDecomposer Decomposer(IAuditContext audit) => new(
         new TherapySettingsRepository(_factory, audit, NullLogger<TherapySettingsRepository>.Instance),
         new BasalScheduleRepository(_factory, audit, NullLogger<BasalScheduleRepository>.Instance),

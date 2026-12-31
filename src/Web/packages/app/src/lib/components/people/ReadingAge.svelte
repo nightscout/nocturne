@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
-  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { relativeAge, toDate } from "#lib/utils/formatting.js";
   import History from "@lucide/svelte/icons/history";
-  import { getReadState, isShownAsCurrent } from "./read-state.js";
+  import { getReadState, isShownAsCurrent, serverNow } from "./read-state.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -31,7 +30,7 @@
     <History class={iconClass} aria-hidden="true" data-testid="age-history-icon" />
   {/if}
   {#if lastReadingAt}
-    {relativeAge(lastReadingAt, { now: serverTime(read.now ?? Date.now()) })}
+    {relativeAge(lastReadingAt, { now: serverNow(read) })}
   {:else}
     No reading
   {/if}

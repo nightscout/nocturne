@@ -426,9 +426,14 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (!await _tokens.RevokeRefreshTokenAsync(refreshToken.Id, UtcNow, ct))
         {
+            var standing = await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct);
+
             // The client signing out holds a retired token, so another party holds the live one.
-            if (await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct) != RefreshTokenStanding.Retired)
+            if (standing != RefreshTokenStanding.Retired)
             {
+                // Its replacement was used and stays signed in, but the phone that signs out must get no more pushes.
+                if (standing != RefreshTokenStanding.SignedOut)
+                    await _tokens.RemovePushTokensAsync(refreshToken.TenantId, refreshToken.GrantId, ct);
                 return false;
             }
 
@@ -442,8 +447,8 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     /// <summary>
-    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT.
-    /// Returns whether it was. The blocklist entry lives only as long as the token would have,
+    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT, and removes the push
+    /// tokens of its grant. Returns whether it was. The blocklist entry lives only as long as the token would have,
     /// which is all a stateless token needs.
     /// </summary>
     private async Task<bool> RevokeAsAccessTokenAsync(string token, CancellationToken ct)
@@ -467,6 +472,11 @@ public class OAuthTokenService : IOAuthTokenService
 
         var remainingLifetime = claims.ExpiresAt - _timeProvider.GetUtcNow();
         await _revocationCache.RevokeAsync(claims.JwtId, remainingLifetime, ct);
+
+        // After the blocklist, which a registration reads while it holds the grant: one that did not see it is
+        // removed here.
+        if (claims is { GrantId: { } grantId, TenantId: { } tenantId })
+            await _tokens.RemovePushTokensAsync(tenantId, grantId, ct);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} jti={Jti} grant_id={GrantId}",

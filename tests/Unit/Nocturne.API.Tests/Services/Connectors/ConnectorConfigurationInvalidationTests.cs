@@ -205,6 +205,31 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyAPersonsWrite_AnswersTheSignInNotice()
+    {
+        await StandingNoticeAsync();
+
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        (await NoticeAsync()).Should().Be("""{"since":5,"answered":false}""");
+
+        await _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null, saver: null);
+        (await NoticeAsync()).Should().Be(AnsweredNotice);
+    }
+
+    private const string AnsweredNotice = """{"since":5,"answered":true}""";
+
+    private async Task StandingNoticeAsync()
+    {
+        await _service.SetActiveAsync(ConnectorName, isActive: true);
+        await _configurations.SetVendorStateAsync(
+            CanonicalName, ConnectorVendorStateKeys.SignInNotice, JsonNode.Parse("""{"since":5,"answered":false}""")!, default);
+    }
+
+    private async Task<string> NoticeAsync() =>
+        (await _configurations.GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.SignInNotice, default))!.ToJsonString();
+
+    [Fact]
     public async Task SaveRuntimeSecretsAsync_LeavesTheSignInHold()
     {
         await _service.SetActiveAsync(ConnectorName, isActive: true);
@@ -334,6 +359,35 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await Write("secrets", request.Token);
 
         heldWhenTold.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task APersonWhoLeavesOnceTheirWriteIsStored_StillAnswersTheSignInNoticeBeforeTheCachesAreTold()
+    {
+        await StandingNoticeAsync();
+        using var request = new CancellationTokenSource();
+        _configurations.AfterWrite = request.Cancel;
+
+        string? noticeWhenTold = null;
+        _onInvalidated = () => noticeWhenTold = NoticeAsync().GetAwaiter().GetResult();
+
+        await Write("secrets", request.Token);
+
+        noticeWhenTold.Should().Be(AnsweredNotice);
+    }
+
+    [Fact]
+    public async Task ANoticeThatCannotBeAnswered_DoesNotFailTheWrite()
+    {
+        await StandingNoticeAsync();
+        await HoldAsync();
+        _invalidated.Clear();
+        _configurations.AfterSetState = () => throw new TransientFault();
+
+        await Write("secrets");
+
+        (await HeldAsync()).Should().BeFalse();
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
     }
 
     /// <summary>The approval of the saved addresses follows the save, so it can fail once the save is stored.</summary>

@@ -50,6 +50,38 @@ test.describe("content security policy", () => {
     expect(violations).toEqual([]);
   });
 
+  test("lets the translation editor read its catalogs from GitHub", async ({ page, context, seed }) => {
+    const violations = await recordViolations(context);
+    const tenant = await seed();
+    await signIn(page, tenant);
+    const catalogs: string[] = [];
+    await context.route("https://raw.githubusercontent.com/**", async (route) => {
+      catalogs.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+      await route.fulfill({
+        contentType: "text/plain",
+        headers: { "access-control-allow-origin": "*" },
+        body: 'msgid ""\nmsgstr ""\n\nmsgid "Glucose"\nmsgstr "Glucose"\n',
+      });
+    });
+
+    await open(page, `${tenant.webUrl}/community/translations/de`);
+
+    await expect.poll(() => catalogs.sort()).toEqual(["de.po", "en.po"]);
+    expect(violations).toEqual([]);
+  });
+
+  test("refuses nothing on a clock face", async ({ page, context, seed }) => {
+    const violations = await recordViolations(context);
+    const tenant = await seed();
+    await postEntries(tenant.api, sgvSeries({ count: 24, valueAt: () => 120 }));
+    const face = await tenant.api.ok<{ id: string }>("POST", "/api/v4/clockfaces", { name: "Face" });
+
+    await open(page, `${tenant.webUrl}/clock/${face.id}?embed=1`);
+
+    await expect(page.locator("body")).toContainText("120");
+    expect(violations).toEqual([]);
+  });
+
   test("refuses nothing on a public share", async ({ page, context, seed }) => {
     const violations = await recordViolations(context);
     const tenant = await seed();

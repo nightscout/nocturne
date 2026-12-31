@@ -16,6 +16,9 @@ public static class ConnectorVendorStateKeys
     /// </summary>
     public const string SignInHold = "sign-in-hold";
 
+    /// <summary>Since when the connector's owners are told that its sign-in needs a person (<c>ConnectorSignInNotices</c>).</summary>
+    public const string SignInNotice = "sign-in-notice";
+
     /// <summary>
     /// Whether a profile ever came from the source, for a connector whose source may serve none. Absent until the
     /// connector has asked for profiles once.
@@ -27,4 +30,10 @@ public static class ConnectorVendorStateKeys
     /// vendor state keeps it: it belongs to the configuration, not to a run.
     /// </summary>
     public const string ApprovedAddresses = "approved-addresses";
+
+    /// <summary>
+    /// How the connector reads its source, for a connector whose settings offer ways that store the same records under
+    /// other ids. Clearing the vendor state keeps it: the stored records are still of that way.
+    /// </summary>
+    public const string ReadMode = "read-mode";
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PLAN_KEY } from "#lib/setup-plan/plan-storage.js";
 
 const appHtml = readFileSync(new URL("../../app.html", import.meta.url), "utf8");
 const scripts = [...appHtml.matchAll(/<script nonce="%sveltekit\.nonce%">([\s\S]*?)<\/script>/g)];
@@ -14,6 +15,9 @@ interface Device {
   saveData?: boolean;
   /** How long ago the server rendered the reading in the page; no reading when absent. */
   readingAgeMs?: number;
+  /** What the tab holds of a setup guide plan, and the fragment of the address. */
+  plan?: string;
+  hash?: string;
 }
 
 /** Calls the page's listeners for an event, as the browser does. */
@@ -51,6 +55,10 @@ function open(device: Device): { dataset: Record<string, string>; fire: Fire } {
     clearInterval,
     Date,
     localStorage,
+    sessionStorage: {
+      getItem: (key: string) => (key === PLAN_KEY ? (device.plan ?? null) : null),
+    },
+    location: { hash: device.hash ?? "" },
     navigator,
   });
   return { dataset: root.dataset, fire: (event) => listeners.get(event)?.() };
@@ -170,5 +178,21 @@ describe("app.html's script", () => {
       expect(dataset.oldDocument).toBeUndefined();
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+describe("a setup guide plan", () => {
+  it.each([
+    ["in the address", { hash: "#plan=dexcom" }],
+    ["in the tab", { plan: '{"ids":["dexcom"]}' }],
+  ])("keeps the setup page from showing first when it is %s", (_, device) => {
+    expect(run(device).planHeld).toBe("");
+  });
+
+  it.each([
+    ["no plan", {}],
+    ["another fragment", { hash: "#plan" }],
+  ])("holds nothing back with %s", (_, device) => {
+    expect(run(device).planHeld).toBeUndefined();
   });
 });

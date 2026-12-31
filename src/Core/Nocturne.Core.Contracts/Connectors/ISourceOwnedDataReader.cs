@@ -16,6 +16,13 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyList<GlucoseDeviceStats>> GlucoseDevicesAsync(
         DateTime windowStart, DateTime last24Hours, CancellationToken ct);
 
+    /// <summary>
+    /// The label of the token that last sent sensor glucose from <paramref name="windowStart"/> on, for each of
+    /// <paramref name="devices"/> that a labelled token sent any of.
+    /// </summary>
+    Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct);
+
     /// <summary>APS snapshots from <paramref name="windowStart"/> on, by non-empty <c>Device</c>.</summary>
     Task<IReadOnlyList<ApsDeviceLastSeen>> ApsSnapshotDevicesAsync(DateTime windowStart, CancellationToken ct);
 
@@ -50,6 +57,28 @@ public interface ISourceOwnedDataReader
 
     /// <summary>Whether any table holds a live row <paramref name="source"/> owns, by either of its handles.</summary>
     Task<bool> HoldsRowsAsync(string source, CancellationToken ct);
+
+    /// <summary>What persons did to the records <paramref name="selector"/> names.</summary>
+    /// <remarks>
+    /// Less than there was: an edit from before edited fields were kept is not known, and a deleted record is erased after
+    /// its retention time.
+    /// </remarks>
+    Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct);
+
+    /// <summary>Whether <paramref name="selector"/> names any live record of <paramref name="model"/>.</summary>
+    Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct);
+
+    /// <summary>
+    /// The live records <paramref name="selector"/> names that write-back sent to Nightscout or began to, as they are
+    /// served: those a person edited, and of the others those from <paramref name="since"/> on.
+    /// </summary>
+    Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, DateTime since, CancellationToken ct);
+
+    /// <summary>
+    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
+    /// <paramref name="idPrefix"/>.
+    /// </summary>
+    Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(string source, Type model, string idPrefix, CancellationToken ct);
 
     /// <summary>
     /// The records <paramref name="source"/> owns, counted by data type, non-zero only. A record that
@@ -86,3 +115,7 @@ public interface ISourceOwnedDataReader
     /// <summary>The oldest time among the source's treatment rows, or null when it has none.</summary>
     Task<DateTime?> OldestTreatmentTimestampAsync(string source, CancellationToken ct);
 }
+
+/// <param name="Edited">How many records hold a person's edit.</param>
+/// <param name="Deleted">How many records a person deleted.</param>
+public sealed record PersonChanges(long Edited, long Deleted);

@@ -51,6 +51,9 @@ internal sealed class RecurringEventsScenario
     /// <summary>Readings are dropped from <c>[from, to)</c>.</summary>
     public List<MillsInterval> Gaps { get; } = [];
 
+    /// <summary>When the sensor starts to send every minute.</summary>
+    public long EveryMinuteFrom { get; init; } = long.MaxValue;
+
     /// <summary>Time left out of the analysed time, as a mask would.</summary>
     public List<MillsInterval> Masked { get; } = [];
 
@@ -126,11 +129,14 @@ internal sealed class RecurringEventsScenario
     private SensorRangeSide? StandIn(long at, double mgdl) =>
         Measured.Contains(at) ? null : mgdl <= 39 ? SensorRangeSide.Below : mgdl >= 401 ? SensorRangeSide.Above : null;
 
-    /// <summary>Readings every five minutes from a day before the scenario to a day after it, the last setting that covers each one winning.</summary>
+    /// <summary>
+    /// Readings every five minutes, or from <see cref="EveryMinuteFrom"/> every minute, from a day before the scenario to a
+    /// day after it, the last setting that covers each one winning.
+    /// </summary>
     public List<GlucoseSample> Readings()
     {
         var readings = new List<GlucoseSample>();
-        for (var at = From - Day; at < End + Day; at += 5 * Minute)
+        for (var at = From - Day; at < End + Day; at += at >= EveryMinuteFrom ? Minute : 5 * Minute)
         {
             if (Gaps.Any(g => at >= g.Start && at < g.End))
                 continue;

@@ -279,8 +279,8 @@ public class OidcLinkEndpointsTests : ApiIntegrationTestBase
         await using var conn = await OpenPostgresAsync();
 
         await conn.ExecuteAsync("""
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@id, @name, @issuerUrl, @clientId, true, 0, '["openid","profile","email"]'::jsonb, '{}'::jsonb, '["readable"]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@id, @name, @issuerUrl, @clientId, true, 0, '["openid","profile","email"]'::jsonb, '["readable"]'::jsonb, now(), now());
             """, ("id", providerId), ("name", name), ("issuerUrl", issuerUrl), ("clientId", $"test-client-{providerId:N}"));
 
         Log($"Seeded OIDC provider {providerId} ({name})");

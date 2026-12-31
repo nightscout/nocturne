@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -23,7 +25,7 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
 
     /// <summary>
     ///     Timezone offset in hours (default 0).
-    ///     Can be set via environment variable: CONNECT_{CONNECTORNAME}_TIMEZONE_OFFSET
+    ///     Can be set via environment variable: CONNECT_{PREFIX}_TIMEZONE_OFFSET
     ///     or appsettings: {Configuration}:TimezoneOffset
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.TimezoneOffset, MinValue = -12, MaxValue = 14)]
@@ -248,6 +250,20 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     public virtual ConnectorHistoryReach HistoryReach() =>
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
+
+    /// <summary>
+    ///     Has the configuration read its source as the stored records were read (<paramref name="readMode"/>, stored under
+    ///     <see cref="ConnectorVendorStateKeys.ReadMode"/>) when the settings ask for another way. Nothing for a connector
+    ///     with one way.
+    /// </summary>
+    public virtual void GoOnReading(JsonNode? readMode)
+    {
+    }
+
+    /// <summary>
+    ///     What <see cref="GoOnReading"/> takes to read as these settings ask. Null for a connector with one way.
+    /// </summary>
+    public virtual JsonNode? AskedReading() => null;
 
     /// <summary>
     ///     Where a re-correction of already-imported data starts when this configuration has the

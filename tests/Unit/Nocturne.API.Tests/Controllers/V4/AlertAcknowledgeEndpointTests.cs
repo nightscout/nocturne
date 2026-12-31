@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -64,6 +65,9 @@ public class AlertAcknowledgeEndpointTests
 
     private AlertReceiptService Receipts =>
         new(_contextFactoryMock.Object, new OAuthGrantRepository(_contextFactoryMock.Object), TimeProvider.System);
+
+    private OpenAlertReader OpenAlerts =>
+        new(_contextFactoryMock.Object, _acknowledgementServiceMock.Object, _tenantAccessor, TimeProvider.System);
 
     private AlertsController CreateController()
     {
@@ -323,7 +327,7 @@ public class AlertAcknowledgeEndpointTests
             await db.SaveChangesAsync();
         }
 
-        var active = Active(await CreateController().GetActiveAlerts(CancellationToken.None));
+        var active = Active(await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None));
 
         active.Select(a => (a.RuleName, a.ConditionType, a.Severity, a.AcknowledgedBy, a.Hold?.Since)).Should().BeEquivalentTo(
             [
@@ -360,7 +364,7 @@ public class AlertAcknowledgeEndpointTests
             await db.SaveChangesAsync();
         }
 
-        var active = Active(await CreateController().GetActiveAlerts(CancellationToken.None));
+        var active = Active(await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None));
 
         active.Select(a => (a.RuleName, a.MutedByCaller)).Should().Equal(
             ("Muted by someone else", false),
@@ -397,8 +401,8 @@ public class AlertAcknowledgeEndpointTests
         var link = CreateController();
         link.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, AuthType = AuthType.Guest, TokenId = guest });
 
-        var toMember = Active(await CreateController().GetActiveAlerts(CancellationToken.None)).Single();
-        var toGuest = Active(await link.GetActiveAlerts(CancellationToken.None)).Single();
+        var toMember = Active(await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None)).Single();
+        var toGuest = Active(await link.GetActiveAlerts(OpenAlerts, CancellationToken.None)).Single();
 
         toMember.AcknowledgedBy.Should().Be("Alex");
         toMember.Receipts.Select(r => r.ActorLabel).Should().Equal("Alex", "School", "Babysitter");
@@ -423,7 +427,7 @@ public class AlertAcknowledgeEndpointTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(forEveryone);
 
-        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+        var result = await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().Be(forEveryone);
     }
@@ -457,7 +461,7 @@ public class AlertAcknowledgeEndpointTests
             mutedAt = (await db.AlertExcursionMutes.SingleAsync(m => m.SubjectId == _subjectId)).CreatedAt;
         }
 
-        var alerts = Active(await CreateController().GetActiveAlerts(CancellationToken.None)).ToDictionary(a => a.Id == own);
+        var alerts = Active(await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None)).ToDictionary(a => a.Id == own);
 
         alerts[true].Should().BeEquivalentTo(new
         {
@@ -486,7 +490,7 @@ public class AlertAcknowledgeEndpointTests
         var controller = CreateController();
         controller.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true });
 
-        var result = await controller.GetActiveAlerts(CancellationToken.None);
+        var result = await controller.GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().BeTrue();
     }
@@ -494,7 +498,7 @@ public class AlertAcknowledgeEndpointTests
     [Fact]
     public async Task GetActiveAlerts_WithNothingActive_DoesNotAskWhoTheAcknowledgementReaches()
     {
-        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+        var result = await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().BeEmpty();
         _acknowledgementServiceMock.Verify(
