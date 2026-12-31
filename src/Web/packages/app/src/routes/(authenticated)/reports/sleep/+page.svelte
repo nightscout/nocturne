@@ -230,8 +230,7 @@
       figures.push({
         label: "Overnight lows",
         value: (s.totalHypoCount ?? 0).toString(),
-        // @wc-include
-        unit: "lows",
+        unit: plural(s.totalHypoCount ?? 0, ["low", "lows"]),
         note: lowsCaption,
       });
     }

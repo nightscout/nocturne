@@ -145,7 +145,12 @@
               <div class="flex items-center gap-2">
                 <Calendar class="h-4 w-4 text-muted-foreground" />
                 <span class="font-medium">{analysis.averageDaysBetweenChanges}</span>
-                <span class="text-muted-foreground">days between changes (avg)</span>
+                <span class="text-muted-foreground">
+                  {plural(analysis.averageDaysBetweenChanges, [
+                    "day between changes (avg)",
+                    "days between changes (avg)",
+                  ])}
+                </span>
               </div>
             {/if}
           </div>
