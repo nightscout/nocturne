@@ -52,6 +52,41 @@ public class ConnectorRealtimeSupervisorTests
     }
 
     [Fact]
+    public async Task APollerWhosePassHangs_DoesNotKeepTheOthersFromStarting()
+    {
+        var release = new TaskCompletionSource();
+        var hanging = new FakeListenerPoller { Starting = release.Task };
+        var healthy = new FakeListenerPoller();
+
+        var pass = Supervisor(new FakeTimeProvider(), hanging, healthy).SuperviseAsync(default);
+
+        await healthy.WaitForStartsAsync(1);
+        pass.IsCompleted.Should().BeFalse();
+        release.SetResult();
+        await pass.WaitAsync(Eventually.DefaultPatience);
+    }
+
+    [Fact]
+    public async Task AtShutdown_APollerWhoseListenersDoNotStop_DoesNotKeepTheOthersFromStopping()
+    {
+        var release = new TaskCompletionSource();
+        var hanging = new FakeListenerPoller { Stopping = release.Task };
+        var failing = new FakeListenerPoller { Stopping = Task.FromException(new InvalidOperationException("upstream unreachable")) };
+        var healthy = new FakeListenerPoller();
+        var sut = Supervisor(new FakeTimeProvider(), hanging, failing, healthy);
+        await sut.StartAsync(default);
+        await healthy.WaitForStartsAsync(1);
+
+        var stopping = sut.StopAsync(default);
+        await Eventually.UntilAsync("the other pollers to stop", () => failing.Stops == 1 && healthy.Stops == 1);
+        stopping.IsCompleted.Should().BeFalse("the supervisor waits for the one that hangs");
+        release.SetResult();
+
+        await stopping.WaitAsync(Eventually.DefaultPatience);
+        await sut.ExecuteTask!;
+    }
+
+    [Fact]
     public async Task WithNoListenerPollers_TheSupervisorEndsAtOnce()
     {
         var sut = new ConnectorRealtimeSupervisor([new PlainJob()], new FakeTimeProvider(), NullLogger<ConnectorRealtimeSupervisor>.Instance);
@@ -81,6 +116,12 @@ public class ConnectorRealtimeSupervisorTests
 
         public bool Throws { get; init; }
 
+        /// <summary>What a start waits for.</summary>
+        public Task Starting { get; init; } = Task.CompletedTask;
+
+        /// <summary>What a stop waits for.</summary>
+        public Task Stopping { get; init; } = Task.CompletedTask;
+
         public int Starts => Volatile.Read(ref _starts);
 
         public int Stops => Volatile.Read(ref _stops);
@@ -94,13 +135,13 @@ public class ConnectorRealtimeSupervisorTests
         public Task StartRealtimeListenersAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _starts);
-            return Throws ? Task.FromException(new InvalidOperationException("upstream unreachable")) : Task.CompletedTask;
+            return Throws ? Task.FromException(new InvalidOperationException("upstream unreachable")) : Starting;
         }
 
         public Task StopRealtimeListenersAsync()
         {
             Interlocked.Increment(ref _stops);
-            return Task.CompletedTask;
+            return Stopping;
         }
 
         public Task WaitForStartsAsync(int count) =>

@@ -230,6 +230,30 @@ public class StoredRedateTests
         write.Should().Be(new StoredWrite(Written: 1, Skipped: 0, Stopped: true));
     }
 
+    /// <summary>A run made again finds these rows moved, so what is to be sent of them is known only here.</summary>
+    [Fact]
+    public async Task A_write_that_fails_after_the_commit_of_a_row_names_it_among_the_changed()
+    {
+        var rows = new List<BolusCalculation> { Row("a", "tandem"), Row("b", "tandem"), Row("c", "tandem") };
+        var repository = new Mock<ILegacyKeyedRepository<BolusCalculation>>();
+        repository.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<BolusCalculation>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Returns((Guid id, BolusCalculation row, WriteOrigin _, CancellationToken _) =>
+            {
+                if (id == rows[0].Id)
+                    return Task.FromResult(row);
+                var failure = new KeyNotFoundException();
+                CommittedWrite.Attach(failure, new BulkWrite<BolusCalculation>([row], 0) { Updated = [row] });
+                return Task.FromException<BolusCalculation>(failure);
+            });
+        List<BolusCalculation> changed = [];
+
+        var write = () => StoredRedate.WriteAsync(
+            repository.Object, rows, null, CancellationToken.None, CancellationToken.None, changed);
+
+        await write.Should().ThrowAsync<KeyNotFoundException>("the row is stored, and only what followed failed");
+        changed.Should().Equal(rows[0], rows[1]);
+    }
+
     [Fact]
     public async Task A_write_of_no_rows_prepares_nothing()
     {

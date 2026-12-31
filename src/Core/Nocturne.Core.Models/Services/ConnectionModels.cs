@@ -109,6 +109,13 @@ public class ConnectionStream
     [JsonPropertyName("canDelete")]
     public bool CanDelete { get; set; }
 
+    /// <summary>
+    /// The key the latest records of a source that no connection wrote are read by. Null for a stream of a
+    /// connection, whose <see cref="Connection.Id"/> is that key.
+    /// </summary>
+    [JsonPropertyName("recordsKey")]
+    public string? RecordsKey { get; set; }
+
     /// <summary>Records inside the window by data type.</summary>
     [JsonPropertyName("recordCounts")]
     public Dictionary<string, long> RecordCounts { get; set; } = new();

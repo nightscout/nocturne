@@ -13,15 +13,6 @@ internal sealed class SettingsEntityConfiguration : IEntityTypeConfiguration<Set
             .HasDatabaseName("ix_settings_tenant_id_key")
             .IsUnique(); // Settings keys should be unique per tenant
 
-        entity
-            .HasIndex(s => s.Mills)
-            .HasDatabaseName("ix_settings_mills")
-            .IsDescending(); // Most recent first
-
-        entity
-            .HasIndex(s => s.IsActive)
-            .HasDatabaseName("ix_settings_is_active");
-
         NocturneDbContext.ScopeKeyToTenant(entity);
 
         entity.Property(s => s.IsActive).HasDefaultValue(true);
