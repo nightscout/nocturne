@@ -110,6 +110,8 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
             connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
+            connection.AapsSettingsNotPermitted = ConnectorAapsSettings.FromStored(
+                await ReadVendorStateAsync(status, ConnectorAapsSettings.VendorStateKey, ct))?.NotPermitted;
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             if (status.StateReason == ConnectorSyncReason.OtherPersonListed)

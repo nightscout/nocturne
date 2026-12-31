@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Nightscout.Services;
 
@@ -16,52 +19,126 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified,isValid";
 
     /// <summary>
-    ///     Adds the configuration AAPS 4.0 wrote to the site to the history. AAPS 3.4 sends it in its device statuses.
+    ///     Whether the source makes access tokens. One that does not cannot be asked for these settings, so the person is
+    ///     not told to get a token there.
+    /// </summary>
+    protected virtual bool GivesAccessTokens => true;
+
+    /// <summary>
+    ///     Adds the configuration AAPS 4.0 wrote to the site to the history, and keeps why the site gives none
+    ///     (<see cref="ConnectorAapsSettings"/>). AAPS 3.4 sends it in its device statuses.
     /// </summary>
     /// <remarks>
     ///     It is no part of what the connector imports, so a site that does not serve it changes nothing about the sync. A
     ///     site that refused the token is asked again after <see cref="LookUpAgainAfter"/>, or at once with another token,
     ///     and one that was too slow after <see cref="FullReconcileEvery"/>. Any other failure is over by the next sync.
     /// </remarks>
-    private async Task RecordAapsSettingsAsync(TConfig config, CancellationToken cancellationToken)
+    /// <param name="config">The settings of the connector.</param>
+    /// <param name="uploaded">Whether this sync read a device status of AAPS 4.0 or later.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    private async Task RecordAapsSettingsAsync(TConfig config, bool uploaded, CancellationToken cancellationToken)
     {
-        if (_address is not { } address || Publisher is not { IsAvailable: true } publisher
-            || NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken)
+        if (_address is not { } address || Publisher is not { IsAvailable: true } publisher)
             return;
+
+        if (NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken)
+        {
+            await RememberAapsSettingsAsync(
+                uploaded, GivesAccessTokens ? AapsSettingsNotPermitted.NoToken : null, cancellationToken);
+            return;
+        }
 
         var now = Clock.GetUtcNow().UtcDateTime;
-        var notServed = $"aaps settings not served to {HashUtils.Sha256Hex(accessToken)}";
-        if (LookedUpRecently(notServed, now))
+        var token = HashUtils.Sha256Hex(accessToken);
+        var notServed = $"aaps settings not served to {token}";
+        AapsSettingsNotPermitted? notPermitted = null;
+        foreach (var refusal in Enum.GetValues<AapsSettingsNotPermitted>())
+        {
+            if (LookedUpRecently(Refused(refusal), now))
+                notPermitted = refusal;
+        }
+
+        if (notPermitted is null && !LookedUpRecently(notServed, now))
+        {
+            try
+            {
+                var document = await FindWithinAsync(
+                    new FindAllowance(), limited => FetchAapsSettingsAsync(address, accessToken, limited), cancellationToken);
+                uploaded |= document is not null;
+                await RecordAapsSettingsAsync(document, publisher, now, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                notPermitted = (ex as AapsSettingsRefusedException)?.Refusal;
+                TimeSpan? wait = ex switch
+                {
+                    AapsSettingsRefusedException
+                        or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => LookUpAgainAfter,
+                    TimeoutException or OperationCanceledException => FullReconcileEvery,
+                    _ => null,
+                };
+                if (wait is { } time)
+                    _lookups.Remember(LookupSource, notPermitted is { } refusal ? Refused(refusal) : notServed, now + time);
+                _logger.LogInformation(
+                    "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them: {Reason}",
+                    ConnectorSource, ex.Message);
+            }
+        }
+
+        await RememberAapsSettingsAsync(uploaded, notPermitted, cancellationToken);
+
+        string Refused(AapsSettingsNotPermitted refusal) => $"aaps settings {refusal} for {token}";
+    }
+
+    private async Task RecordAapsSettingsAsync(
+        Settings? document, IConnectorPublisher publisher, DateTime now, CancellationToken cancellationToken)
+    {
+        if (document is null)
             return;
 
-        try
-        {
-            var document = await FindWithinAsync(
-                new FindAllowance(), limited => FetchAapsSettingsAsync(address, accessToken, limited), cancellationToken);
-            if (document is null)
-                return;
+        var read = $"aaps settings {document.SrvModified}";
+        if (document.SrvModified is not null && LookedUpRecently(read, now))
+            return;
 
-            var read = $"aaps settings {document.SrvModified}";
-            if (document.SrvModified is not null && LookedUpRecently(read, now))
-                return;
+        if (await publisher.Device.RecordAidConfigurationAsync(document, ConnectorSource, cancellationToken))
+            _lookups.Remember(LookupSource, read, now + LookUpAgainAfter);
+    }
 
-            if (await publisher.Device.RecordAidConfigurationAsync(document, ConnectorSource, cancellationToken))
-                _lookups.Remember(LookupSource, read, now + LookUpAgainAfter);
-        }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
-        {
-            TimeSpan? wait = ex switch
+    /// <summary>
+    ///     Keeps what the site refused where the connection list finds it. That AAPS 4.0 uploads to the site is kept too:
+    ///     a later sync that reads no status of it says nothing about that.
+    /// </summary>
+    private Task RememberAapsSettingsAsync(
+        bool uploaded, AapsSettingsNotPermitted? notPermitted, CancellationToken cancellationToken) =>
+        WriteStateBestEffortAsync(
+            "record whether the site gives the AAPS settings",
+            async () =>
             {
-                HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => LookUpAgainAfter,
-                TimeoutException or OperationCanceledException => FullReconcileEvery,
-                _ => null,
-            };
-            if (wait is { } time)
-                _lookups.Remember(LookupSource, notServed, now + time);
-            _logger.LogInformation(
-                "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them: {Reason}",
-                ConnectorSource, ex.Message);
-        }
+                var stored = await VendorStateAsync<ConnectorAapsSettings>(ConnectorAapsSettings.VendorStateKey, cancellationToken);
+                var site = HashUtils.Sha256Hex(_address?.Base ?? string.Empty);
+                var known = uploaded || stored?.Site == site ? new ConnectorAapsSettings(site, notPermitted) : null;
+                if (known != stored)
+                    await SetVendorStateAsync(ConnectorAapsSettings.VendorStateKey, known, cancellationToken);
+            },
+            cancellationToken);
+
+    /// <summary>
+    ///     Whether AAPS 4.0 or later uploaded the status. AAPS puts its version, such as <c>4.0.1</c>, into what it says
+    ///     about the pump.
+    /// </summary>
+    private static bool IsOfAaps4(DeviceStatus status) =>
+        status.ExtensionData is { } sent
+        && sent.TryGetValue(UploadedAppFields.AppKey, out var app) && app.ValueKind == JsonValueKind.String
+        && UploadedAppFields.IsAaps(app.GetString(), enteredBy: null)
+        && status.Pump?.Extended is { } extended && extended.TryGetValue("Version", out var version)
+        && int.TryParse(version?.ToString()?.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major)
+        && major >= 4;
+
+    /// <summary>The site does not give the settings to the access token.</summary>
+    private sealed class AapsSettingsRefusedException(AapsSettingsNotPermitted refusal, Exception? inner = null)
+        : Exception($"The site refused the access token: {refusal}.", inner)
+    {
+        public AapsSettingsNotPermitted Refusal => refusal;
     }
 
     /// <summary>The document, or null when the site holds none.</summary>
@@ -71,15 +148,22 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         // The status names the signed token for a token in its query. The route made for it takes the token in its path,
         // where logs and traces keep it.
         var statusPath = "/api/v1/status.json" + (address.Token is null ? $"?token={Uri.EscapeDataString(accessToken)}" : "");
-        var status = await ReadJsonAsync(address.For(statusPath), GetAuthHeaders(), cancellationToken);
+        // The sync has read records with this credential, so the site that keeps its status from it knows it.
+        var status = await UnlessRefusedAsync(
+            HttpStatusCode.Unauthorized, AapsSettingsNotPermitted.TokenLacksRight,
+            () => ReadJsonAsync(address.For(statusPath), GetAuthHeaders(), cancellationToken));
         if (Text(Member(Member(status, "authorized"), "token")) is not { } signedToken)
-            throw new HttpRequestException("The site does not know the access token.", null, HttpStatusCode.Unauthorized);
+            throw new AapsSettingsRefusedException(AapsSettingsNotPermitted.TokenRefused);
 
         JsonElement? answer;
         try
         {
-            answer = await ReadJsonAsync(
-                address.For(AapsSettingsPath), new() { ["Authorization"] = $"Bearer {signedToken}" }, cancellationToken);
+            answer = await UnlessRefusedAsync(
+                HttpStatusCode.Unauthorized, AapsSettingsNotPermitted.TokenRefused,
+                () => UnlessRefusedAsync(
+                    HttpStatusCode.Forbidden, AapsSettingsNotPermitted.TokenLacksRight,
+                    () => ReadJsonAsync(
+                        address.For(AapsSettingsPath), new() { ["Authorization"] = $"Bearer {signedToken}" }, cancellationToken)));
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
@@ -111,5 +195,17 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         using var response = await GetWithHeadersAsync(url, headers, cancellationToken);
         response.EnsureSuccessStatusCode();
         return await DeserializeResponseAsync<JsonElement>(response, cancellationToken);
+    }
+
+    private static async Task<T> UnlessRefusedAsync<T>(HttpStatusCode refused, AapsSettingsNotPermitted refusal, Func<Task<T>> read)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == refused)
+        {
+            throw new AapsSettingsRefusedException(refusal, ex);
+        }
     }
 }

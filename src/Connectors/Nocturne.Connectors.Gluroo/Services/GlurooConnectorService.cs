@@ -26,4 +26,7 @@ public class GlurooConnectorService : NightscoutConnectorServiceBase<GlurooConne
 
     /// <inheritdoc />
     protected override bool MayServeNoProfiles => true;
+
+    /// <inheritdoc />
+    protected override bool GivesAccessTokens => false;
 }

@@ -744,6 +744,28 @@ public class ConnectionServiceTests
     }
 
     [Theory]
+    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", AapsSettingsNotPermitted.TokenRefused)]
+    [InlineData("""{"site":"a"}""", null)]
+    [InlineData("""{"site":"a","notPermitted":"SomethingElse"}""", null)]
+    [InlineData(null, null)]
+    public async Task AConnectorShowsWhyItsSiteDoesNotGiveTheSettingsOfAaps(string? stored, AapsSettingsNotPermitted? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "nightscout", Name = "nightscout", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.NightscoutConnector, ConnectorAapsSettings.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.AapsSettingsNotPermitted.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
     [InlineData("""{"uploadedAt":0}""", null)]
     [InlineData("""{"uploadedAt":-5}""", null)]

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -7,9 +8,13 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Gluroo.Configurations;
+using Nocturne.Connectors.Gluroo.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -88,13 +93,7 @@ public class NightscoutAapsSettingsTests
     [MemberData(nameof(Refusals))]
     public async Task A_site_that_refuses_does_not_fail_the_sync_and_is_asked_again_after_six_hours(string refusal)
     {
-        switch (refusal)
-        {
-            case "unknown token": _status = () => Json("""{"status":"ok","authorized":null}"""); break;
-            case "status": _status = () => new(HttpStatusCode.Unauthorized); break;
-            case "unauthorized": _settings = () => new(HttpStatusCode.Unauthorized); break;
-            case "forbidden": _settings = () => new(HttpStatusCode.Forbidden); break;
-        }
+        Refuse(refusal);
 
         var result = await SyncAsync(AccessToken);
         (result.Success, result.Reason, result.Errors.Count).Should().Be((true, null, 0));
@@ -224,7 +223,188 @@ public class NightscoutAapsSettingsTests
         Asked().Should().BeEmpty();
     }
 
-    private Task<SyncResult> SyncAsync(string secret, string url = Site, SyncDataType types = SyncDataType.DeviceStatus)
+    [Theory]
+    [InlineData("4.0.1", true)]
+    [InlineData("4.0.0-beta1", true)]
+    [InlineData("10.1", true)]
+    [InlineData("3.4.2.6", false)]
+    [InlineData("dev", false)]
+    [InlineData("", false)]
+    public async Task Without_an_access_token_the_person_is_told_when_AAPS_4_uploads_to_the_site(string version, bool told)
+    {
+        _records = () => Json(Status(version));
+
+        await SyncAsync("the-secret-of-the-site");
+
+        (await NotPermittedAsync()).Should().Be(told ? AapsSettingsNotPermitted.NoToken : null);
+        _store.AidConfigurations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("""[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":"Trio","pump":{"extended":{"Version":"4.0.1"}}}]""")]
+    [InlineData("""[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":4,"pump":{"extended":{"Version":"4.0.1"}}}]""")]
+    [InlineData("""[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":"AAPS","pump":{"extended":{"Version":null}}}]""")]
+    [InlineData("""[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":"AAPS","pump":{"extended":{}}}]""")]
+    [InlineData("""[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":"AAPS"}]""")]
+    public async Task A_status_that_names_no_AAPS_4_tells_nothing(string statuses)
+    {
+        _records = () => Json(statuses);
+
+        (await SyncAsync("the-secret-of-the-site")).Success.Should().BeTrue();
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_note_stays_while_AAPS_uploads_nothing_new_and_goes_when_a_token_reads_the_settings()
+    {
+        _records = () => Json(Status("4.0.1"));
+        await SyncAsync("the-secret-of-the-site");
+        _records = () => Json("[]");
+        await SyncAsync("the-secret-of-the-site");
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.NoToken);
+
+        await SyncAsync("the-secret-of-the-site", url: $"{Site}/?token={AccessToken}");
+        (await NotPermittedAsync()).Should().BeNull();
+
+        await SyncAsync("the-secret-of-the-site");
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.NoToken);
+    }
+
+    [Fact]
+    public async Task A_document_the_token_read_shows_that_AAPS_4_uploads_to_the_site()
+    {
+        await SyncAsync(AccessToken);
+        await SyncAsync("the-secret-of-the-site");
+
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.NoToken);
+    }
+
+    [Theory]
+    [InlineData("unknown token", AapsSettingsNotPermitted.TokenRefused)]
+    [InlineData("unauthorized", AapsSettingsNotPermitted.TokenRefused)]
+    [InlineData("status", AapsSettingsNotPermitted.TokenLacksRight)]
+    [InlineData("forbidden", AapsSettingsNotPermitted.TokenLacksRight)]
+    public async Task What_the_token_lacks_is_kept_until_the_site_gives_the_settings(string refusal, AapsSettingsNotPermitted expected)
+    {
+        _records = () => Json(Status("4.0.1"));
+        Refuse(refusal);
+        await SyncAsync(AccessToken);
+        await SyncAsync("the-secret-of-the-site");
+        await SyncAsync(AccessToken);
+        (await NotPermittedAsync()).Should().Be(expected);
+
+        _status = () => Json(Granted);
+        _settings = () => Json(Document(1));
+        await SyncAsync("other-0123456789abcdef");
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_refused_token_of_a_site_without_AAPS_4_is_no_concern_of_the_person()
+    {
+        Refuse("unknown token");
+
+        await SyncAsync(AccessToken);
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_site_that_does_not_refuse_the_token_ends_the_note(HttpStatusCode answer)
+    {
+        _records = () => Json(Status("4.0.1"));
+        await SyncAsync("the-secret-of-the-site");
+        _settings = () => new(answer);
+
+        await SyncAsync(AccessToken);
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Another_site_starts_with_nothing_known()
+    {
+        _records = () => Json(Status("4.0.1"));
+        await SyncAsync("the-secret-of-the-site");
+        _records = () => Json("[]");
+
+        await SyncAsync("the-secret-of-the-site", url: "https://other.example.com");
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_note_goes_when_the_device_statuses_are_turned_off_and_not_when_one_sync_leaves_them_out()
+    {
+        _records = () => Json(Status("4.0.1"));
+        await SyncAsync("the-secret-of-the-site");
+        await SyncAsync("the-secret-of-the-site", types: SyncDataType.Glucose);
+        (await NotPermittedAsync()).Should().Be(AapsSettingsNotPermitted.NoToken);
+
+        await SyncAsync("the-secret-of-the-site", types: SyncDataType.Glucose, deviceStatus: false);
+
+        (await NotPermittedAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Gluroo_makes_no_access_token_so_nobody_is_told_to_get_one()
+    {
+        _records = () => Json(Status("4.0.1"));
+        var registration = new Mock<IConnectorRegistration<GlurooConnectorConfiguration>>();
+        registration.Setup(r => r.Defaults).Returns(new GlurooConnectorConfiguration());
+        var gluroo = new GlurooConnectorService(
+            new HttpClient(_site), Mock.Of<IConnectorServerResolver<GlurooConnectorConfiguration>>(), NullLogger<GlurooConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(), registration.Object, _lookups, SettableTenantAccessor.Resolved(), _clock, _store);
+
+        var result = await gluroo.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.DeviceStatus] },
+            new GlurooConnectorConfiguration { Url = Site, ApiSecret = "the-secret-of-the-site" }, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        var stored = await _store.State.VendorAsync(DataSources.GlurooConnector, ConnectorAapsSettings.VendorStateKey);
+        ConnectorAapsSettings.FromStored(stored).Should().NotBeNull("the sync read a status of AAPS 4")
+            .And.Subject.As<ConnectorAapsSettings>().NotPermitted.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Neither_the_address_nor_the_credential_is_kept()
+    {
+        _records = () => Json(Status("4.0.1"));
+        Refuse("unknown token");
+
+        await SyncAsync(AccessToken);
+
+        (await StoredAsync())!.ToJsonString().Should().NotContain("example").And.NotContain(AccessToken)
+            .And.NotContain(NightscoutConnectorService.ComputeApiSecretHash(AccessToken));
+    }
+
+    private void Refuse(string refusal)
+    {
+        switch (refusal)
+        {
+            case "unknown token": _status = () => Json("""{"status":"ok","authorized":null}"""); break;
+            case "status": _status = () => new(HttpStatusCode.Unauthorized); break;
+            case "unauthorized": _settings = () => new(HttpStatusCode.Unauthorized); break;
+            case "forbidden": _settings = () => new(HttpStatusCode.Forbidden); break;
+        }
+    }
+
+    private Task<JsonNode?> StoredAsync() =>
+        _store.State.VendorAsync(DataSources.NightscoutConnector, ConnectorAapsSettings.VendorStateKey);
+
+    private async Task<AapsSettingsNotPermitted?> NotPermittedAsync() =>
+        ConnectorAapsSettings.FromStored(await StoredAsync())?.NotPermitted;
+
+    private static string Status(string version) =>
+        """[{"_id":"665f1f77bcf86cd799439011","created_at":"2026-12-20T11:55:00Z","app":"AAPS","pump":{"extended":{"Version":"AT"}}}]"""
+            .Replace("AT", version);
+
+    private Task<SyncResult> SyncAsync(
+        string secret, string url = Site, SyncDataType types = SyncDataType.DeviceStatus, bool deviceStatus = true)
     {
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -233,7 +413,7 @@ public class NightscoutAapsSettingsTests
             Mock.Of<IRetryDelayStrategy>(), registration.Object, _lookups, SettableTenantAccessor.Resolved(), _clock, _store);
         return service.SyncDataAsync(
             new SyncRequest { DataTypes = [types] },
-            new NightscoutConnectorConfiguration { Url = url, ApiSecret = secret }, CancellationToken.None);
+            new NightscoutConnectorConfiguration { Url = url, ApiSecret = secret, SyncDeviceStatus = deviceStatus }, CancellationToken.None);
     }
 
     /// <summary>The requests that are no read of records, each with its authorization and whether it carried the API secret.</summary>

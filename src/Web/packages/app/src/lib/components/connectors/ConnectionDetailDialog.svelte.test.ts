@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import {
+  AapsSettingsNotPermitted,
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
@@ -342,6 +343,20 @@ describe("ConnectionDetailDialog", () => {
     await renderDialog({ ...dexcom, typesNotPermitted: ["PatientDevices"] }, SETTINGS);
 
     await expect.element(page.getByText(/The token has no right to read devices/)).toBeVisible();
+  });
+
+  it.each([
+    [SETTINGS, 1],
+    [CARETAKER, 1],
+    [VIEWER, 0],
+  ])("tells a person who may set up connectors how to get an access token: %o", async (access, steps) => {
+    await renderDialog(
+      { ...dexcom, aapsSettingsNotPermitted: AapsSettingsNotPermitted.NoToken },
+      access
+    );
+
+    await expect.element(page.getByText(/this connector has none/)).toBeVisible();
+    expect(page.getByText(/open Admin Tools/).elements()).toHaveLength(steps);
   });
 
   it("shows no time zone for a connector that records none", async () => {
