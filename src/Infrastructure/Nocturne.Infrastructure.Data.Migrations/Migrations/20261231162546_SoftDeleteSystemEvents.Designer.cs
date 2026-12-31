@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261231161648_SoftDeleteSystemEvents")]
+    [Migration("20261231162546_SoftDeleteSystemEvents")]
     partial class SoftDeleteSystemEvents
     {
         /// <inheritdoc />
@@ -7381,19 +7381,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("Category")
-                        .HasDatabaseName("ix_system_events_category");
-
-                    b.HasIndex("EventType")
-                        .HasDatabaseName("ix_system_events_event_type");
-
-                    b.HasIndex("Mills")
-                        .IsDescending()
-                        .HasDatabaseName("ix_system_events_mills");
-
-                    b.HasIndex("Category", "Mills")
+                    b.HasIndex("TenantId", "Mills")
                         .IsDescending(false, true)
-                        .HasDatabaseName("ix_system_events_category_timestamp");
+                        .HasDatabaseName("ix_system_events_tenant_mills")
+                        .HasFilter("deleted_at IS NULL");
 
                     b.HasIndex("TenantId", "OriginalId")
                         .IsUnique()

@@ -9,22 +9,10 @@ internal sealed class SystemEventEntityConfiguration : IEntityTypeConfiguration<
     public void Configure(EntityTypeBuilder<SystemEventEntity> entity)
     {
         entity
-            .HasIndex(e => e.Mills)
-            .HasDatabaseName("ix_system_events_mills")
-            .IsDescending();
-
-        entity
-            .HasIndex(e => e.EventType)
-            .HasDatabaseName("ix_system_events_event_type");
-
-        entity
-            .HasIndex(e => e.Category)
-            .HasDatabaseName("ix_system_events_category");
-
-        entity
-            .HasIndex(e => new { e.Category, e.Mills })
-            .HasDatabaseName("ix_system_events_category_timestamp")
-            .IsDescending(false, true);
+            .HasIndex(e => new { e.TenantId, e.Mills })
+            .HasDatabaseName("ix_system_events_tenant_mills")
+            .IsDescending(false, true)
+            .HasFilter("deleted_at IS NULL");
 
         entity
             .HasIndex(e => new { e.TenantId, e.Source, e.Mills })
