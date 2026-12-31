@@ -16,6 +16,7 @@ import {
   SystemEventType,
   transformChartData,
 } from "@nocturne/charts/core";
+import { hoverUntil } from "#lib/test-stubs/hover-until.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);
@@ -53,8 +54,7 @@ async function tooltipAtMiddle() {
   const plot = page.getByTestId("glucose-plot");
   await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
   const box = plot.element().getBoundingClientRect();
-  return vi.waitFor(async () => {
-    await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
+  return hoverUntil(plot, { x: box.width / 2, y: box.height / 2 }, () => {
     const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
     expect(tooltip?.textContent).toContain("Glucose");
     return tooltip!;
@@ -467,7 +467,7 @@ describe("notes on the chart", () => {
 
     await marks().click();
 
-    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n", new Date(note.time));
   });
 
   it("prints no mark, since nobody can open its text on paper", async () => {
@@ -589,24 +589,20 @@ describe("the glucose chart's forecast", () => {
     const plot = page.getByTestId("glucose-plot");
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
     const box = plot.element().getBoundingClientRect();
-    const hover = (fraction: number) =>
-      userEvent.hover(plot, { position: { x: box.width * fraction, y: box.height / 2 } });
     const text = () => document.querySelector(".lc-tooltip-root")?.textContent;
+    const hoverUntilText = (fraction: number, expected: RegExp) =>
+      hoverUntil(plot, { x: box.width * fraction, y: box.height / 2 }, () =>
+        expect(text()).toMatch(expected)
+      );
     const clickPoint = () =>
       userEvent.click(plot.element().querySelector<SVGCircleElement>(".lc-highlight-point")!);
 
-    await vi.waitFor(async () => {
-      await hover(0.75);
-      expect(text()).toMatch(/Forecast.*140 mg\/dL/);
-    });
+    await hoverUntilText(0.75, /Forecast.*140 mg\/dL/);
     expect(text()).not.toContain("Glucose");
     await clickPoint();
     expect(inspection.inspect).not.toHaveBeenCalled();
 
-    await vi.waitFor(async () => {
-      await hover(0.02);
-      expect(text()).toMatch(/Glucose.*100 mg\/dL/);
-    });
+    await hoverUntilText(0.02, /Glucose.*100 mg\/dL/);
     await clickPoint();
     expect(inspection.inspect).toHaveBeenCalledWith(
       new Date(start),
@@ -673,10 +669,9 @@ describe("the time label under the plot", () => {
     const plot = page.getByTestId("glucose-plot");
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
     const box = plot.element().getBoundingClientRect();
-    await vi.waitFor(async () => {
-      await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
-      expect(label()).toBeDefined();
-    });
+    await hoverUntil(plot, { x: box.width / 2, y: box.height / 2 }, () =>
+      expect(label()).toBeDefined()
+    );
     return { plot, box };
   };
 

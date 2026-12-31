@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-worse-under-a-higher-alert",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "silenced"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "silenced_since": "2026-01-05T12:02:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "silenced_since": "2026-01-05T12:02:00Z"
+        },
+        "acknowledgement_ended": true,
+        "worse": true,
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:02:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "released": true
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

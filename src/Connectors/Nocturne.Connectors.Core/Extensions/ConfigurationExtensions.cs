@@ -83,30 +83,30 @@ public static class ConfigurationExtensions
         }
     }
 
-    /// <summary>The prefix of the <c>CONNECT_{prefix}_*</c> variables that are bound, read off the connector's name.</summary>
-    private static string VariablePrefix(string connectorName) =>
-        connectorName.ToUpperInvariant()
-            .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
-            .Replace(" ", "_");
+    /// <summary>
+    ///     The prefixes of the <c>CONNECT_{prefix}_*</c> variables that are bound, the one that wins first: the
+    ///     <see cref="ConnectorRegistrationAttribute.EnvironmentPrefix"/> the settings schema names, or one read off
+    ///     the name of a connector without a registration, then the
+    ///     <see cref="ConnectorRegistrationAttribute.LegacyEnvironmentPrefix"/>.
+    /// </summary>
+    private static string[] VariablePrefixes(ConnectorRegistrationAttribute? registration, string connectorName)
+    {
+        var prefix = registration?.EnvironmentPrefix
+            ?? connectorName.ToUpperInvariant()
+                .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
+                .Replace(" ", "_");
+        return registration?.LegacyEnvironmentPrefix is { } legacy ? [prefix, legacy] : [prefix];
+    }
 
     private static readonly PropertyInfo EnabledProperty =
         typeof(BaseConnectorConfiguration).GetProperty(nameof(BaseConnectorConfiguration.Enabled))!;
 
-    /// <summary>
-    ///     The variables that turn a connector on or off, the one that wins first: under the
-    ///     <see cref="ConnectorRegistrationAttribute.EnvironmentPrefix"/> its settings schema names, then
-    ///     under <see cref="VariablePrefix"/>. The two differ for a name of two words
-    ///     (<c>NOCTURNE_REMOTE</c> and <c>NOCTURNEREMOTE</c>).
-    /// </summary>
+    /// <summary>The variables that turn a connector on or off, the one that wins first (<see cref="VariablePrefixes"/>).</summary>
     private static IEnumerable<string> EnabledVariables(string connectorName)
     {
         var property = EnabledProperty.GetCustomAttribute<ConnectorPropertyAttribute>()!;
-        string?[] prefixes =
-        [
-            ConnectorMetadataService.GetRegistrationByConnectorId(connectorName)?.EnvironmentPrefix,
-            VariablePrefix(connectorName),
-        ];
-        return prefixes.OfType<string>().Distinct().Select(property.GetFullEnvVarName);
+        return VariablePrefixes(ConnectorMetadataService.GetRegistrationByConnectorId(connectorName), connectorName)
+            .Select(property.GetFullEnvVarName);
     }
 
     /// <summary>A variable's flag, or <c>null</c> when it is absent, empty or no flag, which leaves the sections in charge.</summary>
@@ -152,7 +152,7 @@ public static class ConfigurationExtensions
             var type = property.PropertyType;
             if (type == typeof(string))
                 property.SetValue(config, ConnectorConfigurationBinder.Bound(property, text));
-            else if (type == typeof(int) || type == typeof(bool) || type == typeof(double))
+            else if (type == typeof(int) || type == typeof(bool) || type == typeof(double) || type.IsEnum)
             {
                 if (ConnectorSettingText.TryRead(type, text, out var value))
                     property.SetValue(config, value);
@@ -284,10 +284,10 @@ public static class ConfigurationExtensions
                 "TimezoneOffset",
                 configuration["TimezoneOffset"]);
 
-            // Bind connector-specific environment variables using [ConnectorProperty] attribute
-            BindFromConnectorProperties(configuration, settings, VariablePrefix(connectorName));
-            foreach (var variable in EnabledVariables(connectorName))
-                settings.Set(EnabledProperty, variable, configuration[variable]);
+            // Bind connector-specific environment variables using [ConnectorProperty] attribute; the later prefix wins
+            var registration = ConnectorRegistrationAttribute.Find(config.GetType());
+            foreach (var prefix in VariablePrefixes(registration, connectorName).Reverse())
+                BindFromConnectorProperties(configuration, settings, prefix);
 
             // Also support legacy [EnvironmentVariable] attribute
             BindEnvironmentVariables(configuration, settings);

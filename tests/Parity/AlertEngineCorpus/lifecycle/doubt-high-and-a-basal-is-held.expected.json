@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-high-and-a-basal-is-held",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "insulin",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "idle",
+          "held_since": "2026-01-05T12:00:00Z"
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "insulin",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "held_since": "2026-01-05T12:10:00Z",
+          "acknowledged_at": "2026-01-05T12:06:00Z"
+        },
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:06:00Z",
+          "watched_until": "2026-01-05T12:15:00Z"
+        },
+        "next_change_at": "2026-01-05T12:27:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z",
+        "watched_until": "2026-01-05T12:15:00Z"
+      }
+    }
+  ]
+}

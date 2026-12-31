@@ -29,6 +29,7 @@ public class DataSourceNamesTests
     [InlineData("trio", "Trio")]
     [InlineData("rockit", "Rockit")]
     [InlineData("xdrip4ios", "xDrip4iOS")]
+    [InlineData("zukka", "Zukka")]
     [InlineData("juggluco", "Juggluco")]
     [InlineData("glucotracker", "GlucoTracker")]
     [InlineData("omnipod", "Omnipod")]
@@ -40,8 +41,8 @@ public class DataSourceNamesTests
     }
 
     [Fact]
-    public void TheBrands_AreExactlyTheThirteenAppsAndOmnipod()
+    public void TheBrands_AreExactlyTheFourteenAppsAndOmnipod()
     {
-        DataSourceNames.Brands.Should().HaveCount(14);
+        DataSourceNames.Brands.Should().HaveCount(15);
     }
 }

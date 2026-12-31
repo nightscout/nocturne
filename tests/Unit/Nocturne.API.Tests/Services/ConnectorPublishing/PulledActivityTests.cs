@@ -106,7 +106,7 @@ public class PulledActivityTests : IDisposable
             new SettableTenantAccessor(),
             keys,
             Mock.Of<IProfileActivationRepository>(),
-            new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            ProfileActivationTestDeps.Writer(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
             TestAuditHorizon.NeverPurged(),

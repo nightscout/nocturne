@@ -20,6 +20,9 @@
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
+  import { plannedAudiences } from "#lib/setup-plan/plan-meaning.svelte.js";
   import {
     familyRoleChoices,
     handoverRoleChoices,
@@ -46,23 +49,26 @@
     hubQuery.current?.items?.find((i) => i.key === SetupHubItemKey.Sharing)?.state
   );
 
-  let chosen = $state<SharingAudienceId[]>([]);
+  /** Null until the person changes what their plan selected. */
+  let picked = $state<SharingAudienceId[] | null>(null);
+  const planned = $derived(plannedAudiences(guidePlan.accepted));
+  const chosen = $derived(picked ?? planned);
   let error = $state<string | undefined>(undefined);
   let keeping = $state(false);
   let handoverInvited = $state(false);
 
   function toggle(audience: SharingAudience) {
     if (chosen.includes(audience.id)) {
-      chosen = chosen.filter((id) => id !== audience.id);
+      picked = chosen.filter((id) => id !== audience.id);
       return;
     }
     const exclusiveIds = audiences.filter((a) => a.exclusive).map((a) => a.id);
-    chosen = audience.exclusive
+    picked = audience.exclusive
       ? [audience.id]
       : [...chosen.filter((id) => !exclusiveIds.includes(id)), audience.id];
   }
 
-  const close = (id: SharingAudienceId) => (chosen = chosen.filter((c) => c !== id));
+  const close = (id: SharingAudienceId) => (picked = chosen.filter((c) => c !== id));
 
   /** The item is done by what was just created, which only a fresh read of the hub reports. */
   const shared = () => void hubQuery.refresh();
@@ -143,7 +149,7 @@
           type="button"
           aria-pressed={on}
           data-testid="sharing-audience-{audience.id}"
-          class="relative flex items-start gap-3 rounded-lg border-2 p-4 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 {on
+          class="relative flex items-start gap-3 rounded-lg border-2 p-4 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring {on
             ? 'border-primary bg-accent/30'
             : 'border-border'}"
           onclick={() => toggle(audience)}
@@ -160,6 +166,7 @@
             <span class="text-xs leading-relaxed text-muted-foreground">
               {audience.description}
             </span>
+            {#if planned.includes(audience.id)}<PlanBadge />{/if}
           </span>
           {#if on}
             <Check class="absolute right-3 top-3 h-4 w-4 text-primary" />

@@ -363,6 +363,14 @@ public interface ITreatmentPublisher
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.V4.Repositories.ICarbIntakeRepository.GetDeletedByPersonAsync"/>
+    Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        TimeSpan sameMeal,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
     Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,

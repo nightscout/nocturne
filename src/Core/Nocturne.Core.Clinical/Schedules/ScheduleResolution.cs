@@ -45,34 +45,44 @@ public static class ScheduleResolution
     /// <summary>
     /// The first Unix millisecond after <paramref name="fromMills"/> at which
     /// <see cref="FindRangeEntryAtTime"/> gives another entry of <paramref name="entries"/> than at
-    /// <paramref name="fromMills"/> by the wall clock in <paramref name="zone"/>, or
-    /// <paramref name="untilMills"/> when none does before it. A boundary the clock skips falls where the
-    /// gap ends, and one it repeats falls at both readings and where the clock steps back over it.
+    /// <paramref name="fromMills"/>, read by <see cref="ScheduleShift.SecondOfDayAt"/> in
+    /// <paramref name="zone"/> under <paramref name="timeshiftMs"/>, or <paramref name="untilMills"/> when
+    /// none does before it. A boundary the clock skips falls where the gap ends, and one it repeats falls
+    /// at both readings and where the clock steps back over it.
     /// </summary>
     public static long RangeEntryHoldsUntil(
-        List<TargetRangeEntry> entries, long fromMills, long untilMills, TimeZoneInfo zone)
+        List<TargetRangeEntry> entries, long fromMills, long untilMills, TimeZoneInfo zone, long timeshiftMs)
     {
         const long day = TimeSpan.MillisecondsPerDay;
+        const long minute = TimeSpan.MillisecondsPerMinute;
+
+        // A lookup rounds to its nearest minute, so it reads a boundary half a minute before the clock
+        // does: the scan runs on the clock, half a minute ahead of the instants it is given and gives.
+        const long ahead = minute / 2;
+        var end = untilMills + ahead;
 
         // Midnight as well: a time before every start reads the earliest entry.
-        var starts = entries.Select(SecondsOf).Append(0).Distinct().Select(s => s * 1000L).ToArray();
-        TargetRangeEntry? EntryAt(long mills) =>
-            FindRangeEntryAtTime(entries, ScheduleEntryTime.SecondsOfDay(mills, zone));
+        var starts = entries.Select(SecondsOf).Append(0)
+            .Select(s => ScheduleShift.TakesEffectAtSecond(s, timeshiftMs) * 1000L)
+            .Select(s => (s + minute - 1) / minute * minute)
+            .Distinct().ToArray();
+        TargetRangeEntry? EntryAt(long clock) =>
+            FindRangeEntryAtTime(entries, ScheduleShift.SecondOfDayAt(clock - ahead, zone, timeshiftMs));
 
-        var held = EntryAt(fromMills);
-        for (var cursor = fromMills; cursor < untilMills;)
+        var held = EntryAt(fromMills + ahead);
+        for (var cursor = fromMills + ahead; cursor < end;)
         {
             var offset = TimeZoneHelper.OffsetMills(zone, cursor);
-            var offsetEnds = TimeZoneHelper.OffsetHoldsUntil(zone, cursor, untilMills);
+            var offsetEnds = TimeZoneHelper.OffsetHoldsUntil(zone, cursor, end);
             var local = ((cursor + offset) % day + day) % day;
             foreach (var at in starts.Select(start => cursor + (start - local + day) % day).Order())
             {
                 if (at < offsetEnds && !ReferenceEquals(EntryAt(at), held))
-                    return at;
+                    return at - ahead;
             }
 
-            if (offsetEnds < untilMills && !ReferenceEquals(EntryAt(offsetEnds), held))
-                return offsetEnds;
+            if (offsetEnds < end && !ReferenceEquals(EntryAt(offsetEnds), held))
+                return offsetEnds - ahead;
             cursor = offsetEnds;
         }
 

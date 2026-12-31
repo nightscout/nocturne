@@ -33,6 +33,7 @@ pub mod renotify;
 pub mod replay;
 pub mod supersession;
 pub mod sustained;
+pub mod through_doubt;
 pub mod truth;
 pub mod unknown;
 pub mod validate;

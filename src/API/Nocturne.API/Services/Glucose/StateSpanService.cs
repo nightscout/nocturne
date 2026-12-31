@@ -268,6 +268,11 @@ public class StateSpanService : IStateSpanService
         => _repository.RestoreEditedPumpSuspensionsAsync(keys, origin, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default)
+        => _repository.GetEndedByAPersonAsync(recordIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<bool> IsPumpSuspensionCorrectedAsync(
         IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default)

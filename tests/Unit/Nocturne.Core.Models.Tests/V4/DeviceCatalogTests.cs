@@ -206,4 +206,36 @@ public class DeviceCatalogTests
             .Select(e => e.Id)
             .Should().BeEquivalentTo(["eversense-365", "eversense-e3"]);
     }
+
+    [Theory]
+    [InlineData("Dexcom G6", "dexcom-g6")]
+    [InlineData("G6", "dexcom-g6")]
+    [InlineData("dexcom g7", "dexcom-g7")]
+    [InlineData("Dexcom G7 15 Day", "dexcom-g7-15-day")]
+    [InlineData("Dexcom ONE", "dexcom-one")]
+    [InlineData("Dexcom ONE+", "dexcom-one-plus")]
+    [InlineData("Abbott FreeStyle Libre 3", "libre-3")]
+    [InlineData("FreeStyle Libre 3 Plus", "libre-3-plus")]
+    [InlineData("Libre 2", "libre-2")]
+    [InlineData("Medtronic Guardian 4", "medtronic-guardian-4")]
+    [InlineData("Dexcom", null)]
+    [InlineData("Dexcom G7 Pro", null)]
+    [InlineData("CamAPS Dexcom G6", null)]
+    [InlineData("FreeStyle Libre 2/3", null)]
+    [InlineData("FreeStyle Libre", null)]
+    [InlineData("Libre", null)]
+    [InlineData("Custom CGM", null)]
+    [InlineData("YpsoPump", null)]
+    [InlineData(" ", null)]
+    [InlineData(null, null)]
+    public void FindCgm_TakesOnlyAFullModelName(string? model, string? id) =>
+        (DeviceCatalog.FindCgm(model)?.Id).Should().Be(id);
+
+    [Fact]
+    public void FindCgm_FindsEveryCgmButTheFirstLibreByItsOwnName()
+    {
+        var cgms = DeviceCatalog.GetAll().Where(entry => entry.Cgm is not null && entry.Id != "libre-1").ToList();
+
+        cgms.Select(entry => DeviceCatalog.FindCgm(entry.Name)?.Id).Should().Equal(cgms.Select(entry => entry.Id));
+    }
 }

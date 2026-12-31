@@ -220,6 +220,10 @@ describe("invite start page", () => {
     await expect
       .element(browserPage.getByRole("img", { name: "QR code of your site address" }))
       .toBeVisible();
+    // The link of a plan was for the address before this one.
+    await expect
+      .element(browserPage.getByText("open its link again from the guide", { exact: false }))
+      .toBeVisible();
   });
 
   it("makes the account with a passkey, then shows the recovery codes, then the address", async () => {

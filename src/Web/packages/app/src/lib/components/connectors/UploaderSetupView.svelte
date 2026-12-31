@@ -20,6 +20,7 @@
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { plural } from "#lib/utils/plural.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   interface Props {
@@ -27,9 +28,11 @@
     setupResponse: UploaderSetupResponse | null;
     onBack: () => void;
     onConnected: () => void;
+    /** Names the page that `onConnected` opens. */
+    continueLabel: string;
   }
 
-  const { app = null, setupResponse = null, onBack, onConnected }: Props = $props();
+  const { app = null, setupResponse = null, onBack, onConnected, continueLabel }: Props = $props();
 
   let qrCodeDataUrl = $state<string | null>(null);
   let deviceApproved = $state(false);
@@ -80,15 +83,11 @@
     }
   }
 
-  function isDetected(appId: string | undefined): boolean {
-    if (!appId) return false;
-    return dataSources.some((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
-  }
-
-  function getDataSource(appId: string | undefined): DataSourceInfo | undefined {
-    if (!appId) return undefined;
-    return dataSources.find((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
-  }
+  const appSource = $derived(
+    app?.id
+      ? dataSources.find((ds) => ds.sourceType?.toLowerCase() === app.id?.toLowerCase())
+      : undefined
+  );
 
   async function refreshDataSources() {
     try {
@@ -98,7 +97,7 @@
     }
   }
 
-  const waitingForData = $derived((apiToken !== null || deviceApproved) && !isDetected(app?.id));
+  const waitingForData = $derived((apiToken !== null || deviceApproved) && !appSource);
 
   refreshOnVisible(
     () => void refreshDataSources(),
@@ -117,6 +116,51 @@
     });
   });
 </script>
+
+{#snippet dataStatus()}
+  {#if appSource}
+    <Card.Root variant="success">
+      <Card.Content class="flex items-center gap-3 pt-6">
+        <CheckCircle class="h-5 w-5 shrink-0 text-success" />
+        <div>
+          <p class="font-medium text-success">Receiving data</p>
+          <p class="text-sm text-muted-foreground">
+            {app ? app.name : ""} is sending data.
+            {plural(appSource.entriesLast24h ?? 0, [
+              "# record in the last 24 hours.",
+              "# records in the last 24 hours.",
+            ])}
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+
+    <div class="flex justify-end">
+      <Button onclick={onConnected}>{continueLabel}</Button>
+    </div>
+  {:else}
+    <Card.Root>
+      <Card.Content class="flex items-center gap-3 pt-6">
+        <Clock class="h-5 w-5 shrink-0 text-muted-foreground" />
+        <div>
+          <p class="font-medium">Waiting for data</p>
+          <p class="text-sm text-muted-foreground">
+            {#if setupResponse?.connectUrl}
+              It can take a few minutes for the first glucose reading to arrive. This page will
+              update automatically.
+            {:else if app}
+              Configure {app.name} with the details above, then this page will update when data
+              arrives.
+            {:else}
+              Configure your app with the details above, then this page will update when data
+              arrives.
+            {/if}
+          </p>
+        </div>
+      </Card.Content>
+    </Card.Root>
+  {/if}
+{/snippet}
 
 <div class="space-y-4">
   <Button variant="ghost" size="sm" class="-ml-2" onclick={onBack}>
@@ -187,39 +231,7 @@
       </Card.Root>
 
       {#if deviceApproved}
-        {@const detected = isDetected(app?.id)}
-        {@const ds = getDataSource(app?.id)}
-        {#if detected && ds}
-          <Card.Root variant="success">
-            <Card.Content class="flex items-center gap-3 pt-6">
-              <CheckCircle class="h-5 w-5 text-success" />
-              <div>
-                <p class="font-medium text-success">Receiving data</p>
-                <p class="text-sm text-muted-foreground">
-                  {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the
-                  last 24 hours.
-                </p>
-              </div>
-            </Card.Content>
-          </Card.Root>
-
-          <div class="flex justify-end">
-            <Button onclick={onConnected}>Continue to dashboard</Button>
-          </div>
-        {:else}
-          <Card.Root>
-            <Card.Content class="flex items-center gap-3 pt-6">
-              <Clock class="h-5 w-5 text-muted-foreground" />
-              <div>
-                <p class="font-medium">Waiting for data</p>
-                <p class="text-sm text-muted-foreground">
-                  It can take a few minutes for the first glucose reading to arrive. This page will
-                  update automatically.
-                </p>
-              </div>
-            </Card.Content>
-          </Card.Root>
-        {/if}
+        {@render dataStatus()}
       {/if}
     {:else}
       <!-- ── Manual setup (API key + Base URL) ── -->
@@ -296,50 +308,12 @@
         </Card.Content>
       </Card.Root>
 
-      <!-- Polling for connection -->
-      {@const detected = isDetected(app?.id)}
-      {@const ds = getDataSource(app?.id)}
-      {#if detected && ds}
-        <Card.Root variant="success">
-          <Card.Content class="flex items-center gap-3 pt-6">
-            <CheckCircle class="h-5 w-5 text-success" />
-            <div>
-              <p class="font-medium text-success">Receiving data</p>
-              <p class="text-sm text-muted-foreground">
-                {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last
-                24 hours.
-              </p>
-            </div>
-          </Card.Content>
-        </Card.Root>
-
-        <div class="flex justify-end">
-          <Button onclick={onConnected}>Continue to dashboard</Button>
-        </div>
-      {:else}
-        <Card.Root>
-          <Card.Content class="flex items-center gap-3 pt-6">
-            <Clock class="h-5 w-5 text-muted-foreground" />
-            <div>
-              <p class="font-medium">Waiting for data</p>
-              <p class="text-sm text-muted-foreground">
-                {#if app}
-                  Configure {app.name} with the details above, then this page will update when data
-                  arrives.
-                {:else}
-                  Configure your app with the details above, then this page will update when data
-                  arrives.
-                {/if}
-              </p>
-            </div>
-          </Card.Content>
-        </Card.Root>
-      {/if}
+      {@render dataStatus()}
     {/if}
   {:else}
     <Card.Root variant="destructive">
       <Card.Content class="flex items-center gap-3 pt-6">
-        <AlertCircle class="h-5 w-5 text-destructive" />
+        <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
         <div>
           <p class="font-medium">Failed to load setup instructions</p>
           <p class="text-sm text-muted-foreground">

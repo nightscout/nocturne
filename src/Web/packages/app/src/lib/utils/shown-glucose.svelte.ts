@@ -1,5 +1,5 @@
 import { SensorRangeSide } from "@nocturne/api-client";
-import type { GlucoseUnits } from "@nocturne/ui/glucose";
+import { shownDirection, type GlucoseUnits } from "@nocturne/ui/glucose";
 import { bgLabel, bgText } from "#lib/utils/formatting.js";
 
 /**
@@ -33,6 +33,32 @@ export function shownGlucose(
   // @wc-include
   if (side === SensorRangeSide.Above) return "HIGH";
   return bgText(mgdl, units);
+}
+
+/** The direction and the change a surface shows beside a reading; either can be missing. */
+export interface ShownTrend {
+  direction: string | null;
+  change: number | null;
+}
+
+/**
+ * The trend to show beside a reading, or null for none: without a value there is nothing to
+ * describe, and the trend of an old reading describes glucose that is no longer current.
+ */
+export function shownTrend(
+  glucose: {
+    readonly value: number | null;
+    readonly direction: string;
+    readonly outsideSensorRange?: SensorRangeSide;
+    readonly bgDelta: number | null;
+  },
+  stale: boolean
+): ShownTrend | null {
+  if (glucose.value === null || stale) return null;
+  return {
+    direction: shownDirection(glucose.direction, glucose.outsideSensorRange),
+    change: glucose.bgDelta,
+  };
 }
 
 /**

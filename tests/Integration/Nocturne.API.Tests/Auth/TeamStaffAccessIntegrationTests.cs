@@ -314,15 +314,27 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         using var ownerOnSite = AuthTestHelpers.CreateBearerClient(Fixture, ownerToken);
         var teamId = await TeamWithStaffAsync(managerClient, staff);
         await ApproveAsync(managerClient, ownerClient, teamId, RoleSeeds.Caretaker, limitTo24Hours: false, staffRule: null);
-        Guid viewer;
+        Guid viewer, caretaker;
         await using (var conn = await OpenPostgresAsync())
         {
-            viewer = await AuthTestHelpers.GetTenantRoleIdAsync(conn, await AuthTestHelpers.GetTenantIdAsync(conn), RoleSeeds.Viewer);
+            var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+            viewer = await AuthTestHelpers.GetTenantRoleIdAsync(conn, tenantId, RoleSeeds.Viewer);
+            caretaker = await AuthTestHelpers.GetTenantRoleIdAsync(conn, tenantId, RoleSeeds.Caretaker);
         }
         (await ownerOnSite.PutAsJsonAsync(
                 $"/api/v4/member-invites/team-access/{teamId}", new { roleIds = new[] { viewer }, limitTo24Hours = false, accessEndsAt = _now.AddDays(30) }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await TeamAccessAsync(ownerOnSite, teamId)).GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String);
+
+        var seen = new { roleIds = new[] { viewer, caretaker }, limitTo24Hours = false };
+        (await ownerOnSite.PutAsJsonAsync(
+                $"/api/v4/member-invites/team-access/{teamId}", new { seen.roleIds, limitTo24Hours = true, seen }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var merged = await TeamAccessAsync(ownerOnSite, teamId);
+        merged.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("slug").GetString())
+            .Should().Equal([RoleSeeds.Viewer], "the caretaker role was taken away after the page was read");
+        merged.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        merged.GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String, "the page that was open showed no end");
 
         (await ownerOnSite.PutAsJsonAsync($"/api/v4/member-invites/team-access/{teamId}", new { roleIds = new[] { viewer }, limitTo24Hours = false }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -610,6 +622,45 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var listed = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
             .GetProperty("staff").EnumerateArray().Should().ContainSingle().Subject;
         listed.GetRawText().Should().Contain(RoleSeeds.Viewer);
+
+        // The page that was open showed neither the ceiling, the limit nor the end
+        (await managerClient.PutAsJsonAsync(
+                $"/api/v4/me/teams/{teamId}/staff/{staff}",
+                new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, seen = new { limitTo24Hours = false } }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
+            .GetProperty("staff").EnumerateArray().Single().GetProperty("narrowing");
+        narrowing.GetProperty("roleCeilingSlug").GetString().Should().Be(RoleSeeds.Caretaker);
+        narrowing.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        narrowing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(end);
+    }
+
+    [Fact]
+    public async Task An_edit_from_an_old_page_leaves_the_ceiling_and_the_end_that_changed_since()
+    {
+        var (manager, _) = await SeedSubjectAsync("Two Tab Manager");
+        var staff = await SeedBareSubjectAsync("Two Tab Nurse");
+        using var managerClient = await SessionAtApexAsync(manager);
+        var teamId = await TeamWithStaffAsync(managerClient, staff);
+        var moved = new DateTimeOffset(2099, 2, 1, 0, 0, 0, TimeSpan.Zero);
+        async Task SaveAsync(object request) =>
+            (await managerClient.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff/{staff}", request)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await SaveAsync(new { roleCeilingSlug = RoleSeeds.Viewer, limitTo24Hours = false, endsAt = moved });
+
+        // One instant, written in two ways that differ below what is stored
+        await SaveAsync(new
+        {
+            roleCeilingSlug = RoleSeeds.Caretaker,
+            limitTo24Hours = true,
+            endsAt = "2099-01-01T02:00:00+02:00",
+            seen = new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, endsAt = "2099-01-01T00:00:00.0000001Z" },
+        });
+
+        var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
+            .GetProperty("staff").EnumerateArray().Single().GetProperty("narrowing");
+        narrowing.GetProperty("roleCeilingSlug").GetString().Should().Be(RoleSeeds.Viewer);
+        narrowing.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        narrowing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(moved);
     }
 
     [Fact]

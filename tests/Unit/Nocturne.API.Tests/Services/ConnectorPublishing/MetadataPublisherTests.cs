@@ -103,7 +103,7 @@ public class MetadataPublisherTests
             _tenantAccessor,
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
-            new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            ProfileActivationTestDeps.Writer(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IBasalScheduleRepository>(),
             therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
             TestAuditHorizon.NeverPurged(),

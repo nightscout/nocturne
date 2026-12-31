@@ -41,10 +41,24 @@ internal sealed class ServedDocumentsDouble
         foods.Setup(s => s.GetFoodByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => Read<Food>(id));
 
+        var heartRates = new Mock<IHeartRateService>();
+        heartRates.Setup(s => s.GetHeartRateByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<HeartRate>(id));
+        var stepCounts = new Mock<IStepCountService>();
+        stepCounts.Setup(s => s.GetStepCountByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<StepCount>(id));
+        var bodyWeights = new Mock<IBodyWeightService>();
+        bodyWeights.Setup(s => s.GetBodyWeightByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<BodyWeight>(id));
+        var fluidIntakes = new Mock<IFluidIntakeService>();
+        fluidIntakes.Setup(s => s.GetFluidIntakeByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<FluidIntake>(id));
+
         _services = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
             .AddSingleton(entries.Object).AddSingleton(statuses.Object).AddSingleton(activities.Object)
             .AddSingleton(profiles.Object).AddSingleton(foods.Object)
+            .AddSingleton(heartRates.Object).AddSingleton(stepCounts.Object).AddSingleton(bodyWeights.Object).AddSingleton(fluidIntakes.Object)
             .BuildServiceProvider();
     }
 
@@ -56,6 +70,8 @@ internal sealed class ServedDocumentsDouble
     /// <summary>The ids of entries and statuses that are stored and that no legacy read serves.</summary>
     public HashSet<string> StoredUnserved { get; } = [];
 
+    public bool WriterIsClamped { get; set; }
+
     public int Reads { get; private set; }
 
     /// <summary>Thrown by every read, when set.</summary>
@@ -64,7 +80,8 @@ internal sealed class ServedDocumentsDouble
     /// <summary>What one request has of it.</summary>
     public ServedDocuments OfARequest() => new(
         new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(), NullLogger<OverlappingWrites>.Instance),
-        _services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(), NullLogger<ServedDocuments>.Instance);
+        _services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(),
+        Mock.Of<ICategoryReadContext>(reader => reader.IsHistoryClamped == WriterIsClamped), NullLogger<ServedDocuments>.Instance);
 
     private T? Read<T>(string id) where T : class
     {

@@ -1043,7 +1043,8 @@ public class StatisticsController : ControllerBase
             endUtc,
             UntilMills(endUtc),
             clock.Zone,
-            basal.InjectionsReaching
+            basal.InjectionsReaching,
+            extendedBolusIsBasal: HttpContext.IsShareAccess()
         );
         result.TimeZoneUnavailableReason = clock.Reason;
         result.IsBasalEstimated = basal.IsEstimated;

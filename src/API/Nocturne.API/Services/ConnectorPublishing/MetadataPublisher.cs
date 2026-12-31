@@ -633,7 +633,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             list = await WithoutRefusedAsync(list, reasonFor, r => UnstorableText.Of(r, source));
             if (list.Count == 0) return true;
 
-            await WriteRefusingAsync(list, source, create);
+            using (PushSystemAudit())
+                await WriteRefusingAsync(list, source, create);
 
             Logger.LogDebug("Published {Count} {RecordType} records for {Source}", list.Count, typeof(TSample).Name, source);
             return true;

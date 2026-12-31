@@ -7,6 +7,7 @@ import {
   MemberReasonKind,
   RoleAccessLevel,
   type LockedOutMember,
+  type MemberInviteInfo,
   type MembershipRequestDto,
   type TenantMemberDto,
   type TenantRoleDto,
@@ -22,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   getRoles: vi.fn(),
   getPendingRequests: vi.fn(),
   updateMember: vi.fn(),
+  removeMember: vi.fn(),
+  revokeInvite: vi.fn(),
   approveRequest: vi.fn(),
   getLockedOutMembers: vi.fn(),
   stopTeamAccess: vi.fn(),
@@ -36,6 +39,9 @@ const mocks = vi.hoisted(() => ({
 
 let members: TenantMemberDto[];
 let unread: unknown;
+/** Replaces one read of the page by name; every other read answers. */
+let reads: Record<string, unknown> = {};
+let invites: MemberInviteInfo[] = [];
 let lockedOut: LockedOutMember[] = [];
 let pendingRequests: MembershipRequestDto[] = [];
 let teamAccess: TenantTeamAccess[] = [];
@@ -63,13 +69,15 @@ let roles: TenantRoleDto[] = [viewer];
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   getMembers: () => {
     mocks.getMembers();
-    return unread ?? remoteQuery(() => members);
+    return reads.members ?? unread ?? remoteQuery(() => members);
   },
-  listInvites: () => remoteQuery(() => []),
+  listInvites: () => reads.invites ?? remoteQuery(() => invites),
   getTeamAccess: () => {
-    return remoteQuery(() => teamAccess, { refresh: () => mocks.refreshTeamAccess() });
+    return (
+      reads.teams ?? remoteQuery(() => teamAccess, { refresh: () => mocks.refreshTeamAccess() })
+    );
   },
-  getTeamStaffBlocks: () => remoteQuery(() => staffBlocks),
+  getTeamStaffBlocks: () => reads.blocks ?? remoteQuery(() => staffBlocks),
   blockTeamStaff: mocks.blockTeamStaff,
   unblockTeamStaff: mocks.unblockTeamStaff,
   stopTeamAccess: (teamId: string) => mocks.stopTeamAccess(teamId),
@@ -77,9 +85,9 @@ vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   declineTeamStaff: mocks.declineTeamStaff,
   setTeamStaffRule: mocks.setTeamStaffRule,
   editTeamAccess: mocks.editTeamAccess,
-  revokeInvite: () => Promise.resolve(),
+  revokeInvite: mocks.revokeInvite,
   createInvite: vi.fn(),
-  removeMember: () => Promise.resolve(),
+  removeMember: mocks.removeMember,
   updateMember: mocks.updateMember,
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
@@ -94,7 +102,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/membershipRequests.generated.remote.js", () => ({
   getPendingRequests: () => {
     mocks.getPendingRequests();
-    return remoteQuery(() => pendingRequests);
+    return reads.requests ?? remoteQuery(() => pendingRequests);
   },
   approveRequest: mocks.approveRequest,
   denyRequest: () => Promise.resolve(),
@@ -178,7 +186,7 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expectOneSave({ roleIds: [] });
+    expectOneSave({ roleIds: [], seenRoleIds: [viewer.id!] });
   });
 
   it("sends the direct permissions and nothing else when only a permission changed", async () => {
@@ -190,7 +198,10 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expectOneSave({ directPermissions: ["glucose.read", "glucose.readwrite"] });
+    expectOneSave({
+      directPermissions: ["glucose.read", "glucose.readwrite"],
+      seenDirectPermissions: ["glucose.read"],
+    });
   });
 
   it("sends the end and nothing else when only the end changed", async () => {
@@ -326,6 +337,7 @@ describe("members page saving several changes of a member at once", () => {
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
     expectOneSave({
       roleIds: [viewer.id!, owner.id!],
+      seenRoleIds: [viewer.id!],
       clearAccessEnd: true,
     });
   });
@@ -354,6 +366,7 @@ describe("members page saving several changes of a member at once", () => {
     expect(browserPage.getByText("Member updated successfully.").elements()).toHaveLength(0);
     expectOneSave({
       roleIds: [viewer.id!],
+      seenRoleIds: [owner.id!],
       limitTo24Hours: true,
       accessEndsAt: accessEndInstant("2099-07-14"),
     });
@@ -1194,6 +1207,11 @@ describe("a list that is not read", () => {
   });
   afterEach(() => {
     unread = undefined;
+    reads = {};
+    invites = [];
+    pendingRequests = [];
+    teamAccess = [];
+    staffBlocks = [];
   });
 
   it("does not say that it is empty while it loads", async () => {
@@ -1210,9 +1228,266 @@ describe("a list that is not read", () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(MembersPage);
 
-    await expect
-      .element(browserPage.getByText("Could not load the members. Reload the page to try again."))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("Could not load the members.")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/No members|0 members|Members only/);
+  });
+
+  it.each([
+    ["members", "Could not load the members.", () => (members = [member]), "Alex"],
+    [
+      "invites",
+      "Could not load the pending invites.",
+      () => (invites = [invite("Night nurse")]),
+      "Night nurse",
+    ],
+    [
+      "requests",
+      "Could not load the pending requests.",
+      () => (pendingRequests = [{ id: "r1", subjectName: "Robin" }]),
+      "Pending requests",
+    ],
+    [
+      "teams",
+      "Could not load the teams that have access.",
+      () => (teamAccess = [{ teamId: "t1", teamName: "Clinic", roles: [], staff: [] }]),
+      "Clinic",
+    ],
+    [
+      "blocks",
+      "Could not load the people who are stopped.",
+      () => (staffBlocks = [{ subjectId: "s1", displayName: "Wren" }]),
+      "Wren",
+    ],
+  ])(
+    "offers to read the %s again after a failure, and shows them",
+    async (read, note, answer, shown) => {
+      answer();
+      const lists: Record<string, () => unknown> = {
+        members: () => members,
+        invites: () => invites,
+        requests: () => pendingRequests,
+        teams: () => teamAccess,
+        blocks: () => staffBlocks,
+      };
+      let failed = true;
+      reads = {
+        [read]: remoteQuery(() => (failed ? undefined : lists[read]()), {
+          error: () => (failed ? new Error("no answer") : undefined),
+          refresh: () => {
+            failed = false;
+          },
+        }),
+      };
+      await render(MembersPage);
+      await expect.element(browserPage.getByText(note)).toBeVisible();
+
+      await browserPage.getByRole("button", { name: "Try again" }).click();
+
+      await expect.element(browserPage.getByText(shown, { exact: true }).first()).toBeVisible();
+      expect(browserPage.getByText(note).elements()).toHaveLength(0);
+    }
+  );
+
+  it("shows nothing for no pending invites", async () => {
+    invites = [];
+    await render(MembersPage);
+
+    await expect
+      .element(browserPage.getByRole("button", { name: "Create invite link" }))
+      .toBeVisible();
+    expect(document.body.textContent).not.toMatch(/ending invites/);
+  });
+});
+
+function invite(label: string): MemberInviteInfo {
+  return { id: `invite-${label}`, label, isValid: true, expiresAt: "2099-01-01T00:00:00Z" };
+}
+
+describe("one row that is busy", () => {
+  const kim: TenantMemberDto = {
+    ...member,
+    id: "33333333-3333-3333-3333-333333333334",
+    subjectId: "44444444-4444-4444-4444-444444444445",
+    name: "Kim",
+  };
+  const row = (name: string) => browserPage.getByRole("group", { name });
+  const removeOf = (name: string) => row(name).getByRole("button", { name: "Remove member" });
+  const spins = (name: string) => row(name).element().querySelector(".animate-spin") !== null;
+
+  function held() {
+    let answer!: { done: () => void; fail: (reason: unknown) => void };
+    const call = new Promise<void>((done, fail) => (answer = { done, fail }));
+    return { call, ...answer };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    page.data = { effectivePermissions: ["*"] };
+    members = [member, kim];
+    invites = [];
+  });
+
+  async function save(name: string) {
+    await row(name).getByRole("button", { name: "Edit" }).click();
+    await row(name).getByText("Only last 24 hours").click();
+    await row(name).getByRole("button", { name: "Save" }).click();
+  }
+
+  it("spins only the member who is saved, and leaves the other's editor open", async () => {
+    const saving = held();
+    mocks.updateMember.mockReturnValue(saving.call);
+    await render(MembersPage);
+    await save("Alex");
+
+    await expect.element(removeOf("Alex")).toBeDisabled();
+    await expect.element(removeOf("Kim")).toBeEnabled();
+    expect([spins("Alex"), spins("Kim")]).toEqual([true, false]);
+
+    await row("Kim").getByRole("button", { name: "Edit" }).click();
+    saving.done();
+
+    await expect.element(removeOf("Alex")).toBeEnabled();
+    await expect.element(row("Kim").getByRole("button", { name: "Close" })).toBeVisible();
+  });
+
+  it("keeps the reason of a refused save on its member while another member is saved", async () => {
+    const [alex, kims] = [held(), held()];
+    mocks.updateMember.mockReturnValueOnce(alex.call).mockReturnValueOnce(kims.call);
+    await render(MembersPage);
+    await save("Alex");
+    await row("Kim").getByRole("button", { name: "Edit" }).click();
+    await row("Kim").getByText("Only last 24 hours").click();
+
+    alex.fail(new Error("no answer"));
+
+    const reason = row("Alex").getByRole("alert");
+    await expect.element(reason).toMatchTextContent("Failed to update member. Try again.");
+    expect(spins("Alex")).toBe(false);
+    expect(row("Kim").getByRole("alert").elements()).toHaveLength(0);
+    await expect.element(reason).not.toHaveFocus();
+
+    await row("Kim").getByRole("button", { name: "Save" }).click();
+    kims.done();
+    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
+    await expect.element(reason).toBeVisible();
+
+    await row("Alex").getByRole("button", { name: "Edit" }).click();
+    await expect.element(reason).not.toBeInTheDocument();
+  });
+
+  it("shows the reason of a refused save in an editor that was closed and opened again", async () => {
+    const saving = held();
+    mocks.updateMember.mockReturnValue(saving.call);
+    await render(MembersPage);
+    await save("Alex");
+    await row("Alex").getByRole("button", { name: "Close" }).click();
+    await row("Alex").getByRole("button", { name: "Edit" }).click();
+
+    saving.fail(new Error("no answer"));
+
+    await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
+  });
+
+  it.each([
+    ["closed", false],
+    ["open", true],
+  ])("says once why a removal is refused, with the editor %s", async (_editor, editing) => {
+    const removing = held();
+    mocks.removeMember.mockReturnValue(removing.call);
+    await render(MembersPage);
+    const dialog = browserPage.getByRole("alertdialog");
+    if (editing) await row("Alex").getByRole("button", { name: "Edit" }).click();
+    await removeOf("Alex").click();
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await expect.element(dialog.getByRole("button", { name: "Remove" })).toBeDisabled();
+
+    removing.fail(new Error("no answer"));
+
+    const reason = "Failed to remove member. Try again.";
+    await expect.element(dialog.getByRole("alert")).toMatchTextContent(reason);
+    await expect.element(dialog.getByRole("alert")).toHaveFocus();
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(removeOf("Alex")).toHaveFocus();
+    await expect.element(row("Alex").getByRole("alert")).toMatchTextContent(reason);
+    expect(spins("Alex")).toBe(false);
+  });
+
+  it("does not show the reason of a refused save in the removal dialog", async () => {
+    mocks.updateMember.mockRejectedValue(new Error("no answer"));
+    await render(MembersPage);
+    await save("Alex");
+    await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
+
+    await removeOf("Alex").click();
+
+    const dialog = browserPage.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.getByRole("alert").elements()).toHaveLength(0);
+  });
+
+  it("returns the focus to the member when the dialog is closed before the refusal", async () => {
+    const removing = held();
+    mocks.removeMember.mockReturnValue(removing.call);
+    await render(MembersPage);
+    const dialog = browserPage.getByRole("alertdialog");
+    await removeOf("Alex").click();
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(removeOf("Alex")).toHaveFocus();
+
+    removing.fail(new Error("no answer"));
+
+    await expect.element(row("Alex").getByRole("alert")).toBeVisible();
+    await expect.element(removeOf("Alex")).toHaveFocus();
+  });
+
+  it("keeps the reason of a refused revocation on its invite", async () => {
+    invites = [invite("Night nurse"), invite("Day nurse")];
+    const [night, day] = [held(), held()];
+    mocks.revokeInvite.mockReturnValueOnce(night.call).mockReturnValueOnce(day.call);
+    await render(MembersPage);
+    const revoke = row("Night nurse").getByRole("button", { name: "Revoke Night nurse" });
+    await revoke.click();
+    await row("Day nurse").getByRole("button", { name: "Revoke Day nurse" }).click();
+
+    night.fail(new Error("no answer"));
+    await expect.element(row("Night nurse").getByRole("alert")).toBeVisible();
+    day.done();
+
+    await expect.element(browserPage.getByText("Invite revoked successfully.")).toBeVisible();
+    await expect
+      .element(row("Night nurse").getByRole("alert"))
+      .toMatchTextContent("Failed to revoke invite. Try again.");
+    expect(row("Day nurse").getByRole("alert").elements()).toHaveLength(0);
+    expect(spins("Night nurse")).toBe(false);
+  });
+
+  it("spins only the member who is removed", async () => {
+    const removing = held();
+    mocks.removeMember.mockReturnValue(removing.call);
+    await render(MembersPage);
+    await removeOf("Alex").click();
+    await browserPage.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+
+    await expect.poll(() => [spins("Alex"), spins("Kim")]).toEqual([true, false]);
+
+    removing.done();
+    await expect.poll(() => spins("Alex")).toBe(false);
+  });
+
+  it("spins only the invites that are revoked", async () => {
+    invites = [invite("Night nurse"), invite("Day nurse"), invite("Aunt")];
+    const [night, day] = [held(), held()];
+    mocks.revokeInvite.mockReturnValueOnce(night.call).mockReturnValueOnce(day.call);
+    await render(MembersPage);
+    await row("Night nurse").getByRole("button", { name: "Revoke Night nurse" }).click();
+    await row("Day nurse").getByRole("button", { name: "Revoke Day nurse" }).click();
+
+    const spinning = () => ["Night nurse", "Day nurse", "Aunt"].map(spins);
+    await expect.poll(spinning).toEqual([true, true, false]);
+
+    night.done();
+    await expect.poll(spinning).toEqual([false, true, false]);
   });
 });

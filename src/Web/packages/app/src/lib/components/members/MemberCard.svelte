@@ -1,7 +1,11 @@
 <script lang="ts" module>
   export interface MemberChanges {
     roleIds?: string[];
+    /** The roles the editor opened with, so that the save changes only what the person changed. */
+    seenRoleIds?: string[];
     permissions?: string[];
+    /** As `seenRoleIds`, for `permissions`. */
+    seenPermissions?: string[];
     limitTo24Hours?: boolean;
     /** The new end instant, or null to remove the end. */
     accessEndsAt?: string | null;
@@ -34,6 +38,8 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
   import { formatList, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import {
     accessEndDate,
@@ -64,7 +70,9 @@
     canSeeRecoveryEmail?: boolean;
     isExpanded: boolean;
     isSaving: boolean;
-    saveError?: string | null;
+    isRemoving?: boolean;
+    /** Why the last save or removal of this member was refused. */
+    problem?: string | null;
     currentSubjectId?: string;
     /** When the caller's own access ends. The member's end cannot pass it or be removed. */
     callerAccessEndsAt?: string;
@@ -82,13 +90,20 @@
     canSeeRecoveryEmail = false,
     isExpanded = false,
     isSaving = false,
-    saveError = null,
+    isRemoving = false,
+    problem = null,
     currentSubjectId,
     callerAccessEndsAt,
     onToggleExpand,
     onSave,
     onRemove,
   }: Props = $props();
+
+  let removalOpen = $state(false);
+  /** The last thing the person asked for here is the removal, not a save, so `problem` is of that. */
+  let removalAsked = $state(false);
+  /** The dialog says the reason while it is open, and the card does after that. */
+  const dialogSaysProblem = $derived(removalOpen && removalAsked);
 
   const historyLabel = $derived(
     member.name ? `View history for ${member.name}` : "View history for this member"
@@ -236,9 +251,12 @@
   }
 
   function handleSave() {
+    removalAsked = false;
     onSave({
       roleIds: areRolesDirty ? editingRoleIds : undefined,
+      seenRoleIds: areRolesDirty ? originalRoleIds : undefined,
       permissions: arePermissionsDirty ? editingPermissions : undefined,
+      seenPermissions: arePermissionsDirty ? originalPermissions : undefined,
       limitTo24Hours: isLimitDirty ? editingLimitTo24Hours : undefined,
       accessEndsAt: isEndDirty
         ? editingEndDay === ""
@@ -386,7 +404,16 @@
           </Button>
         {/if}
         {#if canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly}
-          <ConfirmDialog title="Remove member" confirmLabel="Remove" onConfirm={onRemove}>
+          <ConfirmDialog
+            bind:open={removalOpen}
+            title="Remove member"
+            confirmLabel="Remove"
+            busy={isRemoving}
+            onConfirm={() => {
+              removalAsked = true;
+              onRemove();
+            }}
+          >
             {#snippet trigger(props)}
               <Button
                 {...props}
@@ -395,8 +422,9 @@
                 aria-label="Remove member"
                 aria-describedby={showsAboveReason ? aboveReasonId : undefined}
                 disabled={isSaving || showsAboveReason}
+                aria-disabled={isRemoving || undefined}
               >
-                {#if isSaving}
+                {#if isSaving || isRemoving}
                   <Loader2 class="h-3.5 w-3.5 animate-spin" />
                 {:else}
                   <Trash2 class="h-3.5 w-3.5" />
@@ -410,10 +438,17 @@
                 Remove this member from the tenant? They will lose access to all tenant data.
               {/if}
             {/snippet}
+            <FormError issues={dialogSaysProblem ? problem : null} focusOnShow />
           </ConfirmDialog>
         {/if}
       </div>
     </div>
+    <!-- The person can be in the editor of another member, whose focus this must not take. -->
+    <FormError
+      issues={dialogSaysProblem ? null : problem}
+      focusOnShow={isExpanded && !removalAsked}
+      class="mt-2"
+    />
   </Card.Header>
 
   {#if isExpanded && canEdit && isSelf}
@@ -458,24 +493,36 @@
             </div>
           {/each}
           {#each grantableRoles as role (role.id)}
-            <div class="flex items-center gap-2">
-              <Checkbox
-                id="member-role-{member.subjectId}-{role.id}"
-                checked={editingRoleIds.includes(role.id ?? "")}
-                disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                aria-describedby={
-                  isOwnerRole(role.id) && ownerBlockedByEnd
-                    ? `member-owner-reason-${member.subjectId}`
-                    : undefined
-                }
-                onCheckedChange={() => toggleRole(role.id ?? "")}
-              />
-              <label
-                for="member-role-{member.subjectId}-{role.id}"
-                class="cursor-pointer text-sm text-foreground select-none"
-              >
-                {role.name}
-              </label>
+            {@const summary = roleSummary(role)}
+            <div>
+              <div class="flex items-center gap-2">
+                <Checkbox
+                  id="member-role-{member.subjectId}-{role.id}"
+                  checked={editingRoleIds.includes(role.id ?? "")}
+                  disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
+                  aria-describedby={
+                    isOwnerRole(role.id) && ownerBlockedByEnd
+                      ? `member-owner-reason-${member.subjectId}`
+                      : summary
+                        ? `member-role-summary-${member.subjectId}-${role.id}`
+                        : undefined
+                  }
+                  onCheckedChange={() => toggleRole(role.id ?? "")}
+                />
+                <label
+                  for="member-role-{member.subjectId}-{role.id}"
+                  class="cursor-pointer text-sm text-foreground select-none"
+                >
+                  {role.name}
+                </label>
+              </div>
+              {#if summary}
+                <RoleSummary
+                  {summary}
+                  id="member-role-summary-{member.subjectId}-{role.id}"
+                  class="pl-6"
+                />
+              {/if}
             </div>
           {/each}
         </div>
@@ -576,10 +623,13 @@
 
       <!-- Cancel / Save - only when dirty -->
       {#if isDirty}
-        <FormError issues={saveError} focusOnShow />
         <div class="flex gap-3">
           <Button variant="outline" class="flex-1" onclick={handleCancel}>Cancel</Button>
-          <Button class="flex-1" disabled={isSaving || !endOffered} onclick={handleSave}>
+          <Button
+            class="flex-1"
+            disabled={isSaving || isRemoving || !endOffered}
+            onclick={handleSave}
+          >
             {#if isSaving}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
             {/if}

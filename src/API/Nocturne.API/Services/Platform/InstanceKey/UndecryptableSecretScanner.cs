@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Alerts;
@@ -10,12 +11,12 @@ namespace Nocturne.API.Services.Platform.InstanceKey;
 
 public sealed record UndecryptableConnector(string ConnectorName, string DisplayName);
 
-/// <param name="RuleId">The id of the alert rule the channel belongs to.</param>
-/// <param name="RuleName">The name of the alert rule the channel belongs to.</param>
+/// <param name="RuleId">The id of the alert rule the channel belongs to, or null for a fallback channel.</param>
+/// <param name="RuleName">The name of the alert rule the channel belongs to, or null for a fallback channel.</param>
 /// <param name="Destination">
 /// The channel's label, or the hosts it posts to when it has none. Empty when it has neither.
 /// </param>
-public sealed record UndecryptableAlertChannel(Guid RuleId, string RuleName, string Destination);
+public sealed record UndecryptableAlertChannel(Guid? RuleId, string? RuleName, string Destination);
 
 public sealed record UndecryptablePlatformSetting(string Category, bool Enabled);
 
@@ -35,6 +36,7 @@ public class UndecryptableSecretScanner(
     INocturneDbContextFactory contexts,
     IConnectorConfigurationRepository connectorConfigurations,
     IAlertRuleRepository alertRules,
+    IRelayFallbackChannels fallbackChannels,
     ISecretEncryptionService encryption)
 {
     /// <summary>
@@ -47,6 +49,8 @@ public class UndecryptableSecretScanner(
 
         var channels = await alertRules.GetChannelSecretsAsync(cancellationToken);
 
+        var fallbacks = await fallbackChannels.ReadAsync(cancellationToken);
+
         return new TenantUndecryptableSecrets(
             connectors
                 .Where(c => !encryption.DecryptsEvery(c.SecretsJson) || !encryption.DecryptsEvery(c.EncryptedAddressesJson))
@@ -58,6 +62,9 @@ public class UndecryptableSecretScanner(
                 .Where(c => !encryption.CanDecrypt(c.Secret))
                 .Select(c => new UndecryptableAlertChannel(
                     c.AlertRuleId, c.RuleName, c.DestinationLabel ?? Hosts(c.Destination)))
+                .Concat(fallbacks
+                    .Where(c => c.Secret is not null && !encryption.CanDecrypt(c.Secret))
+                    .Select(c => new UndecryptableAlertChannel(null, null, Hosts(c.Destination))))
                 .ToList());
     }
 
