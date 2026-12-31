@@ -12,6 +12,7 @@
   import CreateInviteCard from "#lib/components/members/CreateInviteCard.svelte";
   import GuestLinksSection from "#lib/components/members/GuestLinksSection.svelte";
   import PublicAccessCard from "#lib/components/members/PublicAccessCard.svelte";
+  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import {
     getSetupHub,
@@ -47,7 +48,9 @@
   const audiences = $derived(sharingAudiences(voice));
   const roleChoices = $derived(familyRoleChoices(rolesQuery.current ?? []));
   const readOnlyRoles = $derived(
-    (rolesQuery.current ?? []).filter((r) => r.accessLevel === RoleAccessLevel.ReadOnly)
+    (rolesQuery.current ?? []).filter(
+      (r) => r.canGrant && r.accessLevel === RoleAccessLevel.ReadOnly
+    )
   );
   const handingOver = $derived(
     relationshipQuery.current?.relationship === PatientRelationship.Helper &&
@@ -185,9 +188,21 @@
     </div>
 
     {#each audiences.filter((a) => chosen.includes(a.id)) as audience (audience.id)}
-      <section class="flex flex-col gap-3" data-testid="sharing-flow-{audience.id}">
+      <section
+        class="flex flex-col gap-3"
+        aria-label={audience.title}
+        data-testid="sharing-flow-{audience.id}"
+      >
         {#if (audience.id === "family" || audience.id === "school") && handedOff}
           <SignInGate reason="Sign in again to make an invite link." />
+        {:else if
+          (audience.id === "family" || audience.id === "school") && rolesQuery.current === undefined
+        }
+          {#if rolesQuery.error}
+            <ReadFailed compact message="Could not load the roles." query={rolesQuery} />
+          {:else}
+            <ReadPending />
+          {/if}
         {:else if audience.id === "family"}
           <CreateInviteCard
             roles={rolesQuery.current ?? []}
@@ -195,15 +210,25 @@
             onCreated={shared}
             onCancel={() => close("family")}
           />
+        {:else if audience.id === "school" && readOnlyRoles.length === 0}
+          <p
+            class="text-sm leading-relaxed text-muted-foreground"
+            data-testid="sharing-school-no-role"
+          >
+            You have no role to give that only reads data. Create one on the Sharing & privacy page
+            of the site settings, and then make the invite there.
+          </p>
         {:else if audience.id === "school"}
           <p class="text-sm leading-relaxed text-muted-foreground">
             Make one invite for each person. If they need access for one school term, set the day in
             "Access ends". A school nurse who also logs insulin or carbs needs more access. For the
-            nurse, select "Family or carers".
+            nurse, use "Family or carers" and select "Can see and log treatments".
           </p>
           <CreateInviteCard
             roles={readOnlyRoles}
             roleChoices={schoolRoleChoices(readOnlyRoles)}
+            rolesOnly
+            singleUseOnly
             onCreated={shared}
             onCancel={() => close("school")}
           />

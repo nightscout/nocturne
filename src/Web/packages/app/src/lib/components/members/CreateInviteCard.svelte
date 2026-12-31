@@ -48,6 +48,8 @@
      * someone who should not need to know the roles by name. Empty falls back to the checkboxes.
      */
     roleChoices?: InviteRoleChoice[];
+    /** Offers no direct permissions, which can let a person change data whatever their role. */
+    rolesOnly?: boolean;
     /** The link lets in one person, with no choice to allow more. */
     singleUseOnly?: boolean;
     /** Offers the 24-hour limit. Off for a role the server never clamps, which would refuse it. */
@@ -61,6 +63,7 @@
   let {
     roles = [],
     roleChoices,
+    rolesOnly = false,
     singleUseOnly = false,
     offerHistoryLimit = true,
     callerAccessEndsAt,
@@ -318,7 +321,7 @@
           ceiling={callerAccessEndsAt}
         />
 
-        {#if !grantableChoices.length}
+        {#if !grantableChoices.length && !rolesOnly}
           <!-- Direct permissions (collapsible) -->
           <Collapsible.Root
             open={showInvitePermissions}

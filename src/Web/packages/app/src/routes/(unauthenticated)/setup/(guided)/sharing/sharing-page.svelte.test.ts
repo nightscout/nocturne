@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
     permissions?: string[];
     canGrant: boolean;
   }[],
+  rolesError: undefined as unknown,
+  refreshRoles: vi.fn(),
 }));
 
 const SEEDED_ROLES = [
@@ -71,7 +73,11 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
   getPatientRelationship: () => remoteQuery(() => state.relationship),
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => state.roles),
+  getRoles: () =>
+    remoteQuery(() => state.roles, {
+      error: () => state.rolesError,
+      refresh: state.refreshRoles,
+    }),
 }));
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   createInvite: commands.createInvite,
@@ -108,6 +114,7 @@ beforeEach(() => {
   state.hubState = "Open";
   state.handover = undefined;
   state.roles = SEEDED_ROLES;
+  state.rolesError = undefined;
   share = { enabled: false, scopes: [], shareableScopes: SHAREABLE, fullHistory: false };
 });
 
@@ -231,7 +238,7 @@ describe("sharing guided page", () => {
     await render(SharingPage);
 
     await card("school").click();
-    const invite = flow("school");
+    const invite = page.getByRole("region", { name: "A school or a teacher" });
     await expect
       .element(invite.getByRole("radio", { name: /Can see glucose and reports/ }))
       .toBeChecked();
@@ -241,7 +248,7 @@ describe("sharing guided page", () => {
 
     await vi.waitFor(() =>
       expect(commands.createInvite).toHaveBeenCalledWith(
-        expect.objectContaining({ roleIds: ["role-viewer"] })
+        expect.objectContaining({ roleIds: ["role-viewer"], maxUses: 1 })
       )
     );
     await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
@@ -267,8 +274,45 @@ describe("sharing guided page", () => {
       expect(invite.getByText("Can see glucose and reports").elements()).toHaveLength(0);
       for (const name of ["owner", "admin", "caretaker"])
         expect(invite.getByRole("checkbox", { name }).elements()).toHaveLength(0);
+      expect(invite.getByText(/Direct permissions/).elements()).toHaveLength(0);
     }
   );
+
+  it.each([
+    ["there is none", []],
+    ["the caller can give none", SEEDED_ROLES.map((r) => ({ ...r, canGrant: false }))],
+  ])("says that a school needs a role that only reads when %s", async (_, roles) => {
+    state.roles = roles;
+    await render(SharingPage);
+
+    await card("school").click();
+
+    await expect.element(page.getByTestId("sharing-school-no-role")).toBeVisible();
+    expect(page.getByTestId("create-invite-card").elements()).toHaveLength(0);
+  });
+
+  it("makes no invite before the roles are read", async () => {
+    state.roles = undefined as never;
+    await render(SharingPage);
+    await card("family").click();
+    await card("school").click();
+
+    for (const id of ["family", "school"])
+      await expect.element(flow(id).getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByTestId("create-invite-card").elements()).toHaveLength(0);
+  });
+
+  it("offers to read the roles again when that failed", async () => {
+    state.roles = undefined as never;
+    state.rolesError = new Error("no answer");
+    await render(SharingPage);
+    await card("school").click();
+
+    await expect.element(flow("school").getByText("Could not load the roles.")).toBeVisible();
+    await flow("school").getByRole("button").click();
+
+    expect(state.refreshRoles).toHaveBeenCalled();
+  });
 
   it("keeps the invites of a family and a school apart when both are open", async () => {
     commands.createInvite.mockResolvedValue({ inviteUrl: "https://example.test/invite/x" });
@@ -293,7 +337,9 @@ describe("sharing guided page", () => {
   it("offers the guest link for a short visit alone, and says when it stops", async () => {
     await render(SharingPage);
 
-    await expect.element(card("temporary")).toMatchTextContent(/clinic or another short visit/);
+    await expect
+      .element(card("temporary"))
+      .toMatchTextContent(/clinic visit or another short visit/);
     await expect.element(card("temporary")).toMatchTextContent(/one time.*48 hours/);
     await expect.element(card("temporary")).not.toMatchTextContent(/school|teacher/i);
     await expect.element(card("school")).toMatchTextContent(/their own account/);
@@ -483,6 +529,7 @@ describe("the plan of a setup guide link", () => {
 
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "true");
     await expect.element(card("public")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(card("school")).toHaveAttribute("aria-pressed", "false");
     await expect.element(card("temporary")).toHaveAttribute("aria-pressed", "false");
     await expect.element(flow("public")).toBeVisible();
     for (const send of [

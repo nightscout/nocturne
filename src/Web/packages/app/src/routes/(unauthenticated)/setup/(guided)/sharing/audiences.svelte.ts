@@ -57,7 +57,7 @@ export function sharingAudiences(voice: PatientVoice): SharingAudience[] {
     {
       id: "temporary",
       icon: Stethoscope,
-      title: "A clinic or another short visit",
+      title: "A clinic visit or another short visit",
       description:
         voice.kind === "self"
           ? "A code that lets a doctor or nurse see your data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
@@ -138,7 +138,8 @@ export function schoolRoleChoices(roles: TenantRoleDto[]): InviteRoleChoice[] {
         {
           roleId: viewer.id,
           label: "Can see glucose and reports",
-          description: "Glucose readings and the Reports section. They cannot change anything.",
+          description:
+            "Glucose readings and the Reports section. They do not see alerts and cannot change anything.",
         },
       ]
     : [];
