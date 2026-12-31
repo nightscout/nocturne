@@ -424,6 +424,19 @@ describe("PeoplePage lens", () => {
     ).toBe("person1");
   });
 
+  it("does not bring back a parameter that a shallow rewrite dropped", async () => {
+    const people = crowd(5);
+    overview.data = { tenants: people };
+    review.data = reviewOf(people);
+    await openAt("?coach=people-tour&lens=review");
+    Object.assign(pageState, { shallow: { url: new URL("http://localhost/?lens=review") } });
+
+    await page.getByRole("radio", { name: "30 days" }).click();
+
+    await expect.poll(() => nav.address.searchParams.get("days")).toBe("30");
+    expect(nav.address.searchParams.has("coach")).toBe(false);
+  });
+
   it.each([320, 390])(
     "keeps the title at full width and puts both controls under it, within the screen, at %ipx",
     async (width) => {

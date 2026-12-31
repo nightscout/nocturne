@@ -12,7 +12,7 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
   startFromConnector: (connectorName: string) => startSpy(connectorName),
 }));
 
-import { startOrResumeMigration } from "./migration-session";
+import { lastMigration, startOrResumeMigration } from "./migration-session";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
 const run = (id: string, state: MigrationJobState): MigrationJobInfo => ({ id, state });
@@ -68,5 +68,17 @@ describe("startOrResumeMigration", () => {
     startSpy.mockRejectedValue(new Error("no address"));
 
     await expect(startOrResumeMigration("nightscout")).rejects.toThrow("no address");
+  });
+});
+
+describe("lastMigration", () => {
+  it("shows the last import that stopped, but none of a Nightscout that was replaced", async () => {
+    const failed = (id: string, isFromSavedNightscout: boolean) => ({
+      ...run(id, MigrationJobState.Failed),
+      isFromSavedNightscout,
+    });
+    history = [failed("replaced", false), failed("saved", true)];
+
+    expect(await lastMigration()).toEqual({ id: "saved", stopped: true });
   });
 });

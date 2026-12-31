@@ -24,6 +24,10 @@ public class AppPushTokenRequestValidator : AbstractValidator<AppPushTokenReques
             .InclusiveBetween(0, DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
             .WithMessage("The start must be in Unix milliseconds.");
         RuleFor(x => x.ActivityStartedMills)
+            .NotNull()
+            .When(x => x.Kind == AppPushTokenKinds.LiveActivityUpdate)
+            .WithMessage("The start of the activity is missing.");
+        RuleFor(x => x.ActivityStartedMills)
             .Null()
             .When(x => x.Kind != AppPushTokenKinds.LiveActivityUpdate)
             .WithMessage($"Only the kind {AppPushTokenKinds.LiveActivityUpdate} has the start of an activity.");

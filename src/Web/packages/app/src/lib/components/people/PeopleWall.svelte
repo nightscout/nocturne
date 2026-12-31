@@ -3,6 +3,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { untrack } from "svelte";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { errorStatus } from "#lib/forms/submit-error.js";
   import { getGroups } from "#lib/api/generated/myTenants.generated.remote.js";
   import { getPeopleViews } from "#lib/api/generated/peopleViews.generated.remote.js";
@@ -63,7 +64,7 @@
   } from "./wall-layout.js";
 
   type PersonSlot = Extract<WallSlot<TenantOverviewItem, WallHeading>, { kind: "person" }>;
-  const address = (page.shallow?.url ?? page.url).searchParams;
+  const address = shownAddress().searchParams;
   let tab = $state<PeopleTab>(tabOf(address));
   /** The search, filters and sort the People page had not saved when it opened the wall. */
   let unsaved = $state<Unsaved>(readUnsaved(address));
@@ -122,7 +123,7 @@
       unsaved = {};
       fellBack = { kind, reason };
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with its query changed, already resolved
-      replaceState(withTabQuery(new URL(page.url.href), EVERYONE, {}), {});
+      replaceState(withTabQuery(new URL(shownAddress().href), EVERYONE, {}), {});
     });
   });
 

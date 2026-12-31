@@ -59,6 +59,13 @@ export function endsWithCurrentGlucose(ids: readonly string[] | undefined): bool
   return knownTopWidgets(ids).slice(0, MAX_TOP_WIDGETS).at(-1) === WidgetId.BgDelta;
 }
 
+/** What the grid shows without Current glucose, for a page that has the reading on its own. */
+export function widgetsBesideCurrentGlucose(ids: readonly string[] | undefined): TopWidgetId[] {
+  return knownTopWidgets(ids)
+    .slice(0, MAX_TOP_WIDGETS)
+    .filter((id) => id !== WidgetId.BgDelta);
+}
+
 /**
  * Selections persist per user, outlive any one release, and arrive from a cookie any tenant
  * subdomain can write, so a stored list can name an id this build has no component for, or no id at

@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -39,8 +40,10 @@ public class GlookoConnectorService
     private readonly ILogger<GlookoConnectorService> _glookoLogger;
     private readonly TimeSpan _endpointPause;
 
-    // Glooko answers a burst of v2 requests with 422, its rate limit, so each request after the first
-    // in a window waits this long.
+    /// <summary>What Glooko answers a request for data when it limits the rate. A sign-in gets it for right credentials too.</summary>
+    private const HttpStatusCode RateLimitStatus = HttpStatusCode.UnprocessableEntity;
+
+    // Glooko limits a burst of v2 requests, so each request after the first in a window waits this long.
     private static readonly TimeSpan DefaultEndpointPause = TimeSpan.FromSeconds(5);
 
     public GlookoConnectorService(
@@ -138,7 +141,7 @@ public class GlookoConnectorService
 
         _logger.LogDebug("GLOOKO FETCHER LOADING {Url}", absoluteUrl);
 
-        var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl);
+        var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl).LimitedWith(RateLimitStatus);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, context.SessionCookie);
 
         HttpResponseMessage response;
@@ -175,7 +178,7 @@ public class GlookoConnectorService
             throw new GlookoSessionExpiredException($"Glooko returned 401 Unauthorized for {absoluteUrl}");
         }
 
-        if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+        if (response.StatusCode == RateLimitStatus)
         {
             _logger.LogWarning("Rate limited (422) fetching from {Url}", absoluteUrl);
             throw new SourceFetchException("422 UnprocessableEntity - Rate limited", new(ConnectorSyncReason.RateLimited, (int)response.StatusCode));
@@ -244,7 +247,7 @@ public class GlookoConnectorService
                     // FetchFromGlookoEndpoint has already recorded it.
                     throw;
                 }
-                catch (HttpRequestException ex) when (ex.Message.Contains("422"))
+                catch (SourceFetchException ex) when (ex.Reason == ConnectorSyncReason.RateLimited)
                 {
                     lastException = ex;
                     _logger.LogWarning("Rate limited (422) on attempt {AttemptNumber} for {Url}", attempt + 1, url);

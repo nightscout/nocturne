@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,21 +19,36 @@ using Xunit;
 namespace Nocturne.API.Tests.OpenApi;
 
 /// <summary>
-/// The runtime documents Scalar renders, read as a client reads them.
+/// One host and one read of each of its documents: the API refuses a client that asks for them more than
+/// 30 times a minute.
 /// </summary>
-public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTestFactory>
+public sealed class RuntimeOpenApiDocuments : AuthenticationTestFactory
 {
-    private readonly AuthenticationTestFactory _factory;
+    private readonly ConcurrentDictionary<string, Lazy<Task<JsonElement>>> _documents = new();
 
-    public RuntimeOpenApiDocumentTests(AuthenticationTestFactory factory) => _factory = factory;
+    public Task<JsonElement> ReadAsync(string name) =>
+        _documents.GetOrAdd(name, key => new(() => RequestAsync(key))).Value;
 
-    private async Task<JsonElement> DocumentAsync(string name)
+    private async Task<JsonElement> RequestAsync(string name)
     {
-        var response = await _factory.CreateClient().GetAsync($"/openapi/{name}.json");
+        using var client = CreateClient();
+        using var response = await client.GetAsync($"/openapi/{name}.json");
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return json.RootElement.Clone();
     }
+}
+
+/// <summary>
+/// The runtime documents Scalar renders, read as a client reads them.
+/// </summary>
+public sealed class RuntimeOpenApiDocumentTests : IClassFixture<RuntimeOpenApiDocuments>
+{
+    private readonly RuntimeOpenApiDocuments _factory;
+
+    public RuntimeOpenApiDocumentTests(RuntimeOpenApiDocuments factory) => _factory = factory;
+
+    private Task<JsonElement> DocumentAsync(string name) => _factory.ReadAsync(name);
 
     /// <summary>Schemas of the models that accept quoted numbers on purpose.</summary>
     private static readonly HashSet<string> QuotedNumberSchemas = typeof(Food).Assembly.GetTypes()

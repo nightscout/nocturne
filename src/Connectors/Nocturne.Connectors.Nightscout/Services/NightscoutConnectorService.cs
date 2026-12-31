@@ -303,21 +303,26 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 var deviceStatusFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("DeviceStatus", request.Resume.Point(ResumeFamily.DeviceStatus), cancellationToken));
 
+                var servesAaps4 = false;
                 var (outcome, _) = await CrawlAndReconcileAsync(
                     DeviceStatuses, deviceStatusFrom, request.To, openEnded,
                     (from, to, window) => FetchReconciledPagesAsync(
                         Floored(from), to, window, "devicestatus", d => d.CreatedAt, "FetchDeviceStatus",
-                        _ => { }, cancellationToken),
+                        status => servesAaps4 |= IsOfAaps4(status), cancellationToken),
                     p => PublishByRouteAsync(p, config, cancellationToken),
                     config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
-                await RecordAapsSettingsAsync(config, cancellationToken);
+                await RecordAapsSettingsAsync(config, servesAaps4, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, ConnectorRead.DeviceStatus, ex);
             }
+        }
+        else if (!EnabledTypes(config).Contains(SyncDataType.DeviceStatus))
+        {
+            await RememberAapsSettingsAsync(uploaded: false, notPermitted: null, cancellationToken);
         }
 
         if (activeTypes.Contains(SyncDataType.Food))

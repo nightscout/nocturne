@@ -117,7 +117,7 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     initialUiSettings: settings?.uiSettings ?? null,
     initialPredictionsAvailable: settings?.predictionsAvailable ?? null,
     plotSnapshot,
-    wideWindow: wideWindow(cookies.get(PLOT_SIZE_COOKIE)),
+    wideWindow: wideWindow(cookies.get(PLOT_SIZE_COOKIE), request.headers.get("user-agent")),
     firstReading: firstSummary && firstReadingOf(firstSummary),
     firstSummary,
     statistics: readyStatistics === PENDING ? statistics : readyStatistics,

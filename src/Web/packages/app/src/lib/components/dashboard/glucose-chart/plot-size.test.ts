@@ -30,6 +30,25 @@ describe("plot size cookie", () => {
     expect(wideWindow(value)).toBe(wide);
   });
 
+  const IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+  const ANDROID =
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+  const FIREFOX_ANDROID = "Mozilla/5.0 (Android 16; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0";
+  const DESKTOP =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+  it.each([
+    [undefined, IPHONE, false],
+    [undefined, ANDROID, false],
+    [undefined, FIREFOX_ANDROID, false],
+    [undefined, DESKTOP, true],
+    [undefined, null, false],
+    ["390x400x1x0", DESKTOP, false],
+    ["1130x450x0x1", IPHONE, true],
+  ])("asks the browser only on a first visit: %s, %s", (value, userAgent, wide) => {
+    expect(wideWindow(value, userAgent)).toBe(wide);
+  });
+
   it.each([
     undefined,
     "",
