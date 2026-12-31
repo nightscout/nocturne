@@ -89,7 +89,8 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
-    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time. Carbs
+    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time. One that
+    /// upstream also holds a document of the record's own of stays in that, which would keep the old values else. Carbs
     /// that a third document holds stay out of it, where they would count twice.
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
@@ -102,16 +103,28 @@ public class NightscoutTreatmentWriteBackSink(
         // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted
         // insulin if they were written elsewhere.
         var isCarbsOfEvent = item is { HasDoseBeside: true, Insulin: null };
+        var isInItsOwn = false;
         if (item.RecordId is { } recordId && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key
+            && !(isInItsOwn = await IsHeldUnderItsOwnKeyAsync(item, recordId, ct))
             && !(isCarbsOfEvent && item.LegacyId is { } own && await sentRecords.IsWrittenOntoAsync(own, ct)))
             held.LegacyId = key;
         // The other document can be the copy Nightscout split off the meal, which this write removes.
         if (PreBolusSplitCopy.CreatedAt(item) is null
             && (item.CarbsRecordId ?? (isCarbsOfEvent ? item.RecordId : null)) is { } carbs && item.Carbs is not null
+            && !(isInItsOwn && (await sentRecords.GetRowsWithADocumentAsync([carbs], ct)).Contains(carbs))
             && await sentRecords.GetHeldCopyKeyAsync(carbs, ct) is { } other && other != held.LegacyId && !await HasStayedAsync(carbs, other, ct))
             (held.Carbs, held.Fat, held.Protein) = (null, null, null);
         return held;
     }
+
+    /// <summary>
+    /// Whether upstream accepted a document of the row's own and still has it. Upstream is asked, since that document can be
+    /// deleted there, and a row stored before <see cref="WriteBackFingerprint.OnlyCarried"/> was kept may never have had one.
+    /// </summary>
+    private async Task<bool> IsHeldUnderItsOwnKeyAsync(Treatment item, Guid row, CancellationToken ct) =>
+        (await sentRecords.GetRowsWithADocumentAsync([row], ct)).Contains(row)
+        && await ResolveIfReadyAsync(ct) is { } config
+        && await FindOwnAsync(config, item.LegacyId ?? row.ToString(), ct) is not { Count: 0 };
 
     /// <summary>
     /// Whether the document under <paramref name="key"/> stayed for the row after its app took it back, so a write of the

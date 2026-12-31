@@ -94,7 +94,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
 
     /// <summary>
     /// Those of <see cref="GetSentRowsAsync"/> upstream accepted a document of, and not only one of another record that
-    /// carried the row. That another document holds the same dose does not matter.
+    /// carried the row. Another document can hold the same dose too, and upstream can have lost this one since.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
@@ -156,12 +156,6 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
-    /// The live rows among <paramref name="rowIds"/> that upstream accepted a document of, and whose dose no other live copy
-    /// has a document of.
-    /// </summary>
-    Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
-
-    /// <summary>
     /// The live copies of each record under <paramref name="keys"/> that was taken back, but for those under a key
     /// themselves and those beside a copy that the Nightscout connector pulled. The document of the key, if it had one, had
     /// stayed for them, also for one that left the duplicate group since. It answers for copies a caller's history clamp
@@ -194,8 +188,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// Whether a live row holds that key but was never in the document, which went with the deleted half alone.
 /// </param>
 /// <param name="LiveHalfHasNoOther">
-/// Whether that live row had been in the document before, and no other holds its dose
-/// (<see cref="IWriteBackSentRecords.GetRowsOnlyTheirDocumentHoldsAsync"/>).
+/// Whether that live row had been in the document before, and no document of another live copy holds its dose.
 /// </param>
 public sealed record DeletedDocument(
     Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfHasNoOther = false);

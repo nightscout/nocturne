@@ -984,17 +984,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .ToHashSet();
     }
 
-    /// <inheritdoc />
-    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
-    public async Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
-    {
-        if (rowIds.Count == 0)
-            return new HashSet<Guid>();
-
-        await using var db = await contexts.CreateAsync(ct);
-        return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
-    }
-
+    /// <summary>
+    /// Those of <paramref name="ids"/> upstream accepted a document of, and whose dose no other live copy has a document of.
+    /// </summary>
     private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);

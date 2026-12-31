@@ -922,6 +922,22 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, HadDocument = false }] : new[] { left });
     }
 
+    /// <summary>A pump's row was never sent, a carried one went in the document of another, and a deleted one has none to write.</summary>
+    [Fact]
+    public async Task Only_a_live_row_whose_own_document_upstream_accepted_has_one()
+    {
+        var own = BolusFrom("app", "app-1");
+        var carried = BolusFrom("loop", "loop-1", kept: WriteBackFingerprint.OnlyCarried + Sent);
+        var unsent = BolusFrom("pump", "pump-1", kept: null);
+        var deleted = BolusFrom("app", "app-2");
+        await StoreAsync(own, carried, unsent, deleted);
+        await DeleteAsync(deleted, byPerson: false);
+        await LinkAsync("bolus", own, carried);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithADocumentAsync([own.Id, carried.Id, unsent.Id, deleted.Id]))
+            .Should().Equal(own.Id);
+    }
+
     [Fact]
     public async Task A_deleted_row_that_was_only_carried_was_sent_and_had_no_document()
     {
@@ -954,7 +970,15 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             await db.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
         }
 
-        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsOnlyTheirDocumentHoldsAsync([row.Id])).Contains(row.Id).Should().Be(alone);
+        var carbs = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "app-1", DataSource = "app",
+            WriteBackSentFingerprint = $"{Sent} {WriteBackFingerprint.UnsentHalf}",
+        };
+        await StoreAsync(carbs);
+        await DeleteAsync(carbs, byPerson: true);
+
+        (await DeletedAsync(carbs)).Should().ContainSingle().Which.LiveHalfHasNoOther.Should().Be(alone);
     }
 
     [Fact]
