@@ -113,7 +113,7 @@ public partial class CredentialRoutesDocumentProcessorTests(AuthenticationTestFa
         var extension = Extension(Actions());
 
         extension.GetProperty("queryParameters").EnumerateArray().Select(name => name.GetString())
-            .Should().BeEquivalentTo("token", "secret", "access_token", "code", "user_code", "claim", "state");
+            .Should().BeEquivalentTo("token", "secret", "access_token", "code", "user_code", "claim", "state", "platformUserId");
         extension.GetProperty("returnAddressParameters").EnumerateArray().Select(name => name.GetString())
             .Should().BeEquivalentTo("returnUrl", "redirect", "next");
     }
