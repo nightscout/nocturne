@@ -442,20 +442,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
                 "This record belongs to a therapy profile. Change a profile that was entered by hand with the edit endpoint. A profile that an app uploaded cannot be changed here.");
     }
 
-    /// <summary>
-    /// <see cref="RefusePersonsEdit"/>, except for a schedule listed as still holding mmol/L values, which the
-    /// owner corrects in place.
-    /// </summary>
-    private async Task RefusePersonsEditUnlessRawMmolAsync(
-        Guid id, V4RecordBase written, V4RecordBase? stored, CancellationToken ct)
-    {
-        if (!IsPersonsEdit(written, stored))
-            return;
-        if ((await _rawMmol.DetectAsync(ct)).All(listed => listed.Id != id))
-            RefusePersonsEditOf(written, stored);
-        (written.AdditionalProperties ??= [])[ProfileOrigins.CorrectedHereKey] = true;
-    }
-
     /// <summary><see cref="RefusePersonsEdit"/> for a write of a stored row; one that is not stored is not found.</summary>
     private void RefusePersonsEditOf(V4RecordBase? written, V4RecordBase? stored)
     {
@@ -474,29 +460,49 @@ public class ProfileController : ControllerBase, IWriteScopedController
     #region Raw mmol Values
 
     /// <summary>
-    /// Get the live target range and sensitivity schedules whose values still look like mmol/L stored
-    /// as mg/dL, which every reader takes as mg/dL until the owner corrects or dismisses them.
+    /// Get the target range and sensitivity schedules in force now whose values look like mmol/L stored as mg/dL. For a
+    /// caller who can answer: it needs the scope to write therapy settings.
     /// </summary>
     [HttpGet("raw-mmol")]
-    [RequireScope(Scope.TherapyRead)]
+    [RequireDeclaredWriteScope]
     [RemoteQuery]
-    // Never cached, as GetProfileSummary: an edit or a dismiss must clear the list at once.
+    // Never cached, as GetProfileSummary: an answer must clear the list at once.
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(List<RawMmolSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<RawMmolSchedule>>> GetRawMmolSchedules(CancellationToken ct = default) =>
         Ok((await _rawMmol.DetectAsync(ct)).ToList());
 
     /// <summary>
-    /// Record that the ISF of a listed sensitivity schedule's store is already mg/dL/U, so it is not
-    /// listed again.
+    /// Record that the values of a listed schedule are right. They are not listed again.
     /// </summary>
-    [HttpPost("raw-mmol/sensitivity/{id:guid}/dismiss")]
+    [HttpPost("raw-mmol/{id:guid}/confirm")]
     [RequireDeclaredWriteScope]
     [RemoteCommand(Invalidates = ["GetRawMmolSchedules"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult> DismissRawMmolIsf(Guid id, CancellationToken ct = default) =>
-        await _rawMmol.DismissIsfAsync(id, ct) ? NoContent() : NotFound();
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> ConfirmRawMmolSchedule(
+        Guid id, [FromBody] ConfirmRawMmolRequest request, CancellationToken ct = default)
+    {
+        await _rawMmol.AnswerAsync(id, request.Revision, null, ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Write the values a person typed in place of those of a listed schedule, also of a profile that an app uploaded.
+    /// </summary>
+    [HttpPost("raw-mmol/{id:guid}/correct")]
+    [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = ["GetRawMmolSchedules", "GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> CorrectRawMmolSchedule(
+        Guid id, [FromBody] CorrectRawMmolRequest request, CancellationToken ct = default)
+    {
+        await _rawMmol.AnswerAsync(
+            id, request.Revision, new RawMmolCorrection(request.GlucoseUnits, request.Sensitivity, request.TargetRange), ct);
+        return NoContent();
+    }
 
     #endregion
 
@@ -963,7 +969,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("sensitivity/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(SensitivitySchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SensitivitySchedule>> GetSensitivityScheduleById(
@@ -1002,7 +1007,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("sensitivity/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetSensitivityScheduleById", "GetRawMmolSchedules"])]
     [ProducesResponseType(typeof(SensitivitySchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1013,7 +1017,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         CancellationToken ct = default
     )
     {
-        await RefusePersonsEditUnlessRawMmolAsync(id, model, await _sensitivityRepo.GetByIdAsync(id, ct), ct);
+        RefusePersonsEditOf(model, await _sensitivityRepo.GetByIdAsync(id, ct));
         try
         {
             var updated = await _sensitivityRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -1074,7 +1078,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("target-range/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(TargetRangeSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TargetRangeSchedule>> GetTargetRangeScheduleById(
@@ -1113,7 +1116,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("target-range/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTargetRangeScheduleById", "GetRawMmolSchedules"])]
     [ProducesResponseType(typeof(TargetRangeSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1124,7 +1126,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         CancellationToken ct = default
     )
     {
-        await RefusePersonsEditUnlessRawMmolAsync(id, model, await _targetRangeRepo.GetByIdAsync(id, ct), ct);
+        RefusePersonsEditOf(model, await _targetRangeRepo.GetByIdAsync(id, ct));
         try
         {
             var updated = await _targetRangeRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -1188,6 +1190,31 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ChangeCount = inRange.Count,
         };
     }
+}
+
+/// <summary>That the values of a schedule are right.</summary>
+public record ConfirmRawMmolRequest
+{
+    /// <summary>The revision of the values that were shown.</summary>
+    [JsonRequired]
+    public string Revision { get; init; } = "";
+}
+
+/// <summary>The right values of a schedule: its sensitivities or its targets.</summary>
+public record CorrectRawMmolRequest
+{
+    /// <summary>The revision of the values that were shown.</summary>
+    [JsonRequired]
+    public string Revision { get; init; } = "";
+
+    /// <summary>"mg/dl" or "mmol": the units of the values.</summary>
+    [JsonRequired]
+    [RegularExpression("^(mg/dl|mmol)$")]
+    public string GlucoseUnits { get; init; } = "";
+
+    public List<TherapyEntryInput>? Sensitivity { get; init; }
+
+    public List<TargetEntryInput>? TargetRange { get; init; }
 }
 
 /// <summary>A change of a hand-entered profile. A value left out stays as it is.</summary>

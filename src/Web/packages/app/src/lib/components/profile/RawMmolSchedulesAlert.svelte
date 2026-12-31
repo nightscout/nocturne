@@ -1,111 +1,172 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import * as Alert from "#lib/components/ui/alert/index.js";
+  import { alertVariants } from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import Pencil from "@lucide/svelte/icons/pencil";
+  import { toast } from "svelte-sonner";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import { bgText, formatLocale, type GlucoseUnits } from "#lib/utils/formatting.js";
   import {
-    dismissRawMmolIsf,
+    confirmRawMmolSchedule,
+    correctRawMmolSchedule,
     getRawMmolSchedules,
   } from "#lib/api/generated/profiles.generated.remote.js";
-  import { RawMmolScheduleKind, type RawMmolSchedule } from "@nocturne/api-client";
+  import {
+    RawMmolScheduleKind,
+    type RawMmolSchedule,
+    type RawMmolScheduleEntry,
+    type WrongUnitRule,
+  } from "@nocturne/api-client";
   import RawMmolScheduleEditDialog from "./RawMmolScheduleEditDialog.svelte";
+
+  let { wrongUnitRules = [] }: { wrongUnitRules?: WrongUnitRule[] } = $props();
 
   const canWrite = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
   );
+  const schedulesQuery = $derived(canWrite ? getRawMmolSchedules() : null);
+  const schedules = $derived(schedulesQuery?.current ?? []);
 
-  const schedulesQuery = getRawMmolSchedules(undefined);
-  const schedules = $derived(schedulesQuery.current ?? []);
-
-  let editing = $state<RawMmolSchedule | null>(null);
+  let editing = $state.raw<{ item: RawMmolSchedule; units: GlucoseUnits } | null>(null);
   let editOpen = $state(false);
-  let dismissing = $state<string | null>(null);
-  let dismissError = $state<string | null>(null);
+  let confirming = $state<string | null>(null);
+  let refusal = $state<string | null>(null);
+  let notice = $state<HTMLElement | null>(null);
+
+  function kindName(item: RawMmolSchedule): string {
+    return item.kind === RawMmolScheduleKind.TargetRange
+      ? "Target range"
+      : "Insulin sensitivity (ISF)";
+  }
+
+  function numbers(entry: RawMmolScheduleEntry): number[] {
+    return [entry.low, entry.high, entry.value].filter((value) => value != null);
+  }
+
+  function text(entry: RawMmolScheduleEntry, format: (value: number) => string): string {
+    const [first, last = first] = numbers(entry);
+    return first === last ? format(first) : `${format(first)} to ${format(last)}`;
+  }
+
+  // As stored: rounded to a whole mg/dL, 6.1 would hide what looks wrong.
+  const stored = (value: number) =>
+    value.toLocaleString(formatLocale(), { maximumFractionDigits: 2 });
 
   function edit(item: RawMmolSchedule) {
-    editing = item;
+    refusal = null;
+    editing = { item, units: glucoseUnits.current };
     editOpen = true;
   }
 
-  async function dismiss(id: string) {
-    dismissing = id;
-    dismissError = null;
+  /** Sends an answer. The buttons of the answered line go away, so the focus moves to the notice. */
+  async function answer(send: () => Promise<unknown>, saved: string) {
+    refusal = null;
     try {
-      await dismissRawMmolIsf(id);
+      await send();
     } catch (err) {
-      dismissError = describeSubmitError(err, "Failed to save your answer");
+      if (errorStatus(err) !== 409) throw err;
+      await schedulesQuery?.refresh().catch(() => {});
+      refusal = describeSubmitError(err, "We could not save your answer.");
+      return;
+    }
+    toast.success(saved);
+    notice?.focus();
+  }
+
+  async function confirm(item: RawMmolSchedule) {
+    const { id, revision } = item;
+    if (!id || !revision) return;
+    confirming = id;
+    try {
+      await answer(
+        () => confirmRawMmolSchedule({ id, request: { revision } }),
+        "Your answer is saved."
+      );
+    } catch (err) {
+      refusal = describeSubmitError(err, "We could not save your answer.");
     } finally {
-      dismissing = null;
+      confirming = null;
     }
   }
 
-  function storedValues(item: RawMmolSchedule): string {
-    return formatList(
-      (item.entries ?? []).map((e) =>
-        item.kind === RawMmolScheduleKind.TargetRange
-          ? `${e.time ?? "?"} ${e.low ?? "?"}-${e.high ?? "?"}`
-          : `${e.time ?? "?"} ${e.value ?? "?"}`
-      ),
-      "unit"
-    );
+  async function correct(
+    values: Pick<Parameters<typeof correctRawMmolSchedule>[0]["request"], "sensitivity" | "targetRange">
+  ) {
+    const { id, revision } = editing?.item ?? {};
+    if (!editing || !id || !revision) return;
+    const request = { revision, glucoseUnits: editing.units, ...values };
+    await answer(() => correctRawMmolSchedule({ id, request }), "The new values are saved.");
+    editOpen = false;
   }
 </script>
 
-{#if canWrite && schedules.length > 0}
-  <Alert.Root variant="warning">
-    <TriangleAlert class="h-4 w-4" />
-    <Alert.Title>Some profile values look like mmol/L</Alert.Title>
-    <Alert.Description>
-      <p>
-        These values look like mmol/L values stored as mg/dL. Nocturne uses them as mg/dL, so they
-        change insulin and alert calculations. Check each schedule and correct its values.
-      </p>
-      {#if schedules.some((item) => item.correctedBySync)}
-        <p class="mt-2">
-          Some of these values come from Glooko. Sync the Glooko connector first. The sync corrects
-          the settings that Glooko still sends. Then correct the values that stay in this list.
-        </p>
-      {/if}
-      <ul class="mt-3 space-y-2">
-        {#each schedules as item (item.id)}
-          <li class="flex flex-wrap items-center gap-2">
-            <span class="font-medium">{item.displayName}</span>
-            {#if item.timestamp}
-              <span class="text-muted-foreground">From {formatMediumDate(item.timestamp)}</span>
-            {/if}
-            <span>
-              {item.kind === RawMmolScheduleKind.TargetRange
-                ? "Target range"
-                : "Insulin sensitivity (ISF)"}:
-            </span>
-            <span class="text-muted-foreground tabular-nums">{storedValues(item)}</span>
-            <Button variant="outline" size="sm" onclick={() => edit(item)}>
-              <Pencil class="mr-1 h-4 w-4" />
-              Edit values
-            </Button>
-            {#if item.canDismiss && item.id}
-              {@const id = item.id}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={dismissing !== null}
-                onclick={() => dismiss(id)}
-              >
-                {dismissing === id ? "Saving..." : "These values are already mg/dL"}
-              </Button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-      {#if dismissError}
-        <p class="mt-2 text-sm text-destructive">{dismissError}</p>
-      {/if}
-    </Alert.Description>
-  </Alert.Root>
+{#if canWrite}
+  <div bind:this={notice} tabindex="-1" class="outline-none empty:hidden">
+    {#if schedules.length > 0}
+      <section aria-labelledby="raw-mmol-title" class={alertVariants({ variant: "warning" })}>
+        <TriangleAlert class="h-4 w-4" aria-hidden="true" />
+        <div class="col-start-2 space-y-3 text-sm">
+          <div>
+            <h2 id="raw-mmol-title" class="font-medium">Check these profile values</h2>
+            <p>
+              They look like mmol/L, but Nocturne uses them as mg/dL. If they are wrong, insulin and
+              alert calculations are wrong too.
+            </p>
+          </div>
+          {#each schedules as item (item.id)}
+            {@const labelId = `raw-mmol-${item.id}`}
+            <div class="space-y-1">
+              <h3 id={labelId} class="font-medium">{item.displayName}: {kindName(item)}</h3>
+              <ul class="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+                {#each item.entries ?? [] as entry (entry.time)}
+                  <li>
+                    {entry.time}
+                    <span class="font-medium">{text(entry, stored)} mg/dL</span>
+                    {#if glucoseUnits.current === "mmol"}
+                      ({text(entry, (value) => bgText(value))} mmol/L)
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-describedby={labelId}
+                  disabled={confirming !== null}
+                  onclick={() => edit(item)}
+                >
+                  Correct the values
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-describedby={labelId}
+                  disabled={confirming !== null}
+                  onclick={() => confirm(item)}
+                >
+                  {confirming === item.id ? "Saving..." : "These values are right"}
+                </Button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
+    {#if refusal}
+      <p role="alert" class="mt-2 text-sm text-destructive">{refusal}</p>
+    {/if}
+  </div>
 
-  <RawMmolScheduleEditDialog item={editing} bind:open={editOpen} />
+  {#if editing}
+    <RawMmolScheduleEditDialog
+      item={editing.item}
+      units={editing.units}
+      {wrongUnitRules}
+      save={correct}
+      bind:open={editOpen}
+    />
+  {/if}
 {/if}

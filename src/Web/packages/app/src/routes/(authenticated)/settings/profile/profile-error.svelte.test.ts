@@ -10,11 +10,8 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   editProfile: () => Promise.resolve(),
   copyProfile: () => Promise.resolve(),
   getRawMmolSchedules: () => remoteQuery(() => []),
-  dismissRawMmolIsf: () => Promise.resolve(),
-  getTargetRangeScheduleById: () => remoteQuery(() => undefined),
-  getSensitivityScheduleById: () => remoteQuery(() => undefined),
-  updateTargetRangeSchedule: () => Promise.resolve(),
-  updateSensitivitySchedule: () => Promise.resolve(),
+  confirmRawMmolSchedule: () => Promise.resolve(),
+  correctRawMmolSchedule: () => Promise.resolve(),
 }));
 
 import ProfilePage from "./+page.svelte";

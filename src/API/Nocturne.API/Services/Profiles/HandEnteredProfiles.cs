@@ -155,7 +155,7 @@ internal sealed class HandEnteredProfiles(
         if (name.Length > RecordColumnLengths.ScheduleProfileName)
             throw new InputRefusedException(
                 $"The name of the copy cannot be longer than {RecordColumnLengths.ScheduleProfileName} characters.");
-        if ((await rawMmol.DetectAsync(ct)).Any(s => s.ProfileName == profileName))
+        if (await rawMmol.IsInDoubtAsync(profileName, ct))
             throw new ConflictRefusedException(
                 "Some values of this profile may be stored in the wrong unit. Correct them before you copy it.");
         var defaultName = makeDefault ? await DefaultNameAsync(ct) : null;
@@ -346,7 +346,7 @@ internal sealed class HandEnteredProfiles(
     private static ProfileSchedules Edited(ProfileEdit edit, ProfileSchedules stored)
     {
         static T? Entered<T>(bool sent, Func<T?> read) where T : class =>
-            !sent ? null : read() ?? throw new InputRefusedException("Enter a value for each time block.");
+            !sent ? null : read() ?? throw ScheduleInput.Blank();
 
         var basal = Entered(edit.Basal is not null, () => ScheduleInput.Basal(edit.Basal!, allowZero: true));
         var carbRatio = Entered(edit.CarbRatio is not null, () => ScheduleInput.CarbRatio(edit.CarbRatio!));
@@ -359,52 +359,13 @@ internal sealed class HandEnteredProfiles(
             throw new InputRefusedException("Enter at least one value to change.");
 
         if (sensitivity is not null)
-            KeepUnchanged(sensitivity, edit, stored.Sensitivity);
+            ScheduleInput.KeepUnchanged(sensitivity, edit.Sensitivity!, stored.Sensitivity, edit.GlucoseUnits);
         if (targetRange is not null)
-            KeepUnchanged(targetRange, edit, stored.TargetRange);
+            ScheduleInput.KeepUnchanged(targetRange, edit.TargetRange!, stored.TargetRange, edit.GlucoseUnits);
 
         return new ProfileSchedules(
             basal ?? stored.Basal, carbRatio ?? stored.CarbRatio, sensitivity ?? stored.Sensitivity,
             targetRange ?? stored.TargetRange);
-    }
-
-    /// <summary>
-    /// Gives a block whose value is the stored one as shown its stored value back: mmol/L is shown to one
-    /// decimal, so a block the person did not touch would otherwise move by up to 1 mg/dL with every save.
-    /// </summary>
-    private static double Kept(double entered, double typed, double? stored, string glucoseUnits) =>
-        stored is { } value && ProfileDecomposer.FromMgdl(value, glucoseUnits).Equals(typed) ? value : entered;
-
-    private static void KeepUnchanged(List<ScheduleEntry> entries, ProfileEdit edit, List<ScheduleEntry>? stored)
-    {
-        foreach (var entry in entries)
-        {
-            entry.Value = Kept(
-                entry.Value, edit.Sensitivity!.First(e => e.Time == entry.Time).Value!.Value,
-                stored?.FirstOrDefault(e => e.Time == entry.Time)?.Value, edit.GlucoseUnits);
-        }
-    }
-
-    /// <summary>As the overload for one value, and keeps the outer bounds stored with the block in force then.</summary>
-    private static void KeepUnchanged(List<TargetRangeEntry> entries, ProfileEdit edit, List<TargetRangeEntry>? stored)
-    {
-        if (stored is null)
-            return;
-        foreach (var entry in entries)
-        {
-            var typed = edit.TargetRange!.First(e => e.Time == entry.Time);
-            var same = stored.FirstOrDefault(e => e.Time == entry.Time);
-            entry.Low = Kept(entry.Low, typed.Low!.Value, same?.Low, edit.GlucoseUnits);
-            entry.High = Kept(entry.High, typed.High!.Value, same?.High, edit.GlucoseUnits);
-            if (!ScheduleEntryTime.TryEntryAt(
-                    stored, ScheduleEntryTime.SecondsOf(entry.TimeAsSeconds, entry.Time),
-                    e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), out var inForce))
-                continue;
-            entry.VeryLow = inForce.VeryLow;
-            entry.TightLow = inForce.TightLow;
-            entry.TightHigh = inForce.TightHigh;
-            entry.VeryHigh = inForce.VeryHigh;
-        }
     }
 
     /// <summary>

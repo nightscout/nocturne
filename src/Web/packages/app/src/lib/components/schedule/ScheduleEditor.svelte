@@ -31,8 +31,6 @@
     step: number;
     /** Whether a value may be zero, as a basal rate can */
     allowZero?: boolean;
-    /** Whether the schedule must start at midnight; not asked of one that is only corrected in place */
-    fromMidnight?: boolean;
     /** A note under a value that looks wrong */
     warning?: (value: number) => string | undefined;
     /** Shown above the buttons */
@@ -54,7 +52,6 @@
     glucose = false,
     step,
     allowZero = false,
-    fromMidnight = true,
     warning,
     note,
     save,
@@ -83,7 +80,7 @@
 
   const validationError = $derived.by(() => {
     if (draft.some((e) => !e.time)) return "Every time block needs a start time.";
-    if (fromMidnight && !draft.some((e) => timeStringToSeconds(e.time) === 0))
+    if (!draft.some((e) => timeStringToSeconds(e.time) === 0))
       return "One time block must start at 00:00.";
     if (range) {
       if (draft.some((e) => !((e.low ?? 0) > 0 && (e.high ?? 0) > 0)))
