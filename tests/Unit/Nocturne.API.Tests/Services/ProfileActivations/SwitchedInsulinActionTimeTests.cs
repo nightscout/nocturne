@@ -82,10 +82,10 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
             .ReturnsAsync(new TargetRangeSchedule { ProfileName = Profile, Entries = Targets() });
 
         var stores = new ProfileStoreTimelineSource(therapy.Object);
-        var resolver = new ProfileActivationResolver(_repository, stores, cache);
+        var resolver = new ProfileActivationResolver(_repository, stores, cache, new ScheduleConvention());
         var active = new ActiveProfileResolver(resolver, _repository, stores);
         _native = new NativeProfileSwitches(
-            _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), resolver, active,
+            _repository, ProfileActivationTestDeps.Writer(_repository, TempBasalTestDeps.NoReresolution()), resolver, active,
             therapy.Object, basal.Object, carbRatio.Object, sensitivity.Object, targets.Object,
             Mock.Of<IProfileOrigins>(), new TestAuditActor { SubjectName = "Rhys" }, _time);
         _point = new TherapySettingsResolver(

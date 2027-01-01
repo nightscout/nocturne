@@ -100,10 +100,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 versions.Add((version, key));
         }
 
-        var startedAt = (await _activations.GetRangeAsync(fromMs, toMs, ct))
-            .Select(s => s.Active.Activation)
-            .DistinctBy(a => a.Id)
-            .ToLookup(a => a.Mills);
+        var startedAt = (await _activations.GetRangeAsync(fromMs, toMs, ct)
+                .Select(s => ProfileActivationDto.From(s.Active.Activation))
+                .DistinctBy(a => a.Id)
+                .ToListAsync(ct))
+            .ToLookup(a => a.StartMills);
 
         var history = new ProfileHistory { Versions = [.. versions.Select(v => v.Version)] };
         foreach (var (before, after) in history.Versions.Zip(history.Versions.Skip(1)))
@@ -117,9 +118,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 Percentage = after.Percentage,
                 PreviousTimeshiftHours = before.TimeshiftHours,
                 TimeshiftHours = after.TimeshiftHours,
-                Activation = startedAt[after.StartMills].FirstOrDefault() is { } activation
-                    ? ProfileActivationDto.From(activation)
-                    : null,
+                Activation = startedAt[after.StartMills].FirstOrDefault(),
                 Attributes =
                 [
                     .. new[]
@@ -209,7 +208,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     }
 
     /// <summary>The percentage to scale a sensitivity or carb ratio by: the inverse of the basal's.</summary>
-    private static double Inverse(double percentage) => 10_000 / percentage;
+    private static double Inverse(double percentage) => ScheduleShift.Inverse(100, percentage);
 
     private async Task<List<Piece>> PiecesAsync(long fromMs, long toMs, CancellationToken ct)
     {
@@ -274,23 +273,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         adjustment is null or { Percentage: 100, TimeshiftMs: 0 } ? null : adjustment;
 
     private static List<Timed> Values(List<ScheduleEntry>? entries) =>
-        Ordered(entries?.Select(e => new Timed(ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Value, null)));
+        [.. ScheduleEntryTime.DayFromMidnight(entries ?? []).Select(e => new Timed(e.TimeAsSeconds ?? 0, e.Value, null))];
 
     private static List<Timed> Ranges(List<TargetRangeEntry>? entries) =>
-        Ordered(entries?.Select(e => new Timed(ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Low, e.High)));
-
-    /// <summary>One entry per time of day in order, from midnight, as <see cref="ScheduleEntryTime.TryEntryAt"/> reads them.</summary>
-    private static List<Timed> Ordered(IEnumerable<Timed>? entries)
-    {
-        var listed = entries?.ToList() ?? [];
-        return ScheduleEntryTime.TryEntryAt(listed, 0, e => e.Seconds, out var midnight)
-            ?
-            [
-                midnight with { Seconds = 0 },
-                .. listed.Where(e => e.Seconds != 0).GroupBy(e => e.Seconds).Select(g => g.Last()).OrderBy(e => e.Seconds),
-            ]
-            : [];
-    }
+        [.. ScheduleEntryTime.DayFromMidnight(entries ?? []).Select(e => new Timed(e.TimeAsSeconds ?? 0, e.Low, e.High))];
 
     private static ProfileVersion ToVersion(Piece piece)
     {
@@ -303,10 +289,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             Percentage = piece.Reported?.Percentage,
             TimeshiftHours = piece.Reported?.TimeshiftMs / (double)TimeSpan.MillisecondsPerHour,
             Timezone = piece.Timezone,
-            Basal = AsInForce(piece.Basal, percentage / 100, piece.Pending),
-            Sensitivity = AsInForce(piece.Sensitivity, 100 / percentage, piece.Pending),
-            CarbRatio = AsInForce(piece.CarbRatio, 100 / percentage, piece.Pending),
-            Targets = AsInForce(piece.Targets, 1, piece.Pending),
+            Basal = AsInForce(piece.Basal, v => ScheduleShift.Basal(v, percentage), percentage, piece.Pending),
+            Sensitivity = AsInForce(piece.Sensitivity, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            CarbRatio = AsInForce(piece.CarbRatio, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            Targets = AsInForce(piece.Targets, v => v, 100, piece.Pending),
         };
     }
 
@@ -314,10 +300,12 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <paramref name="entries"/> as a day reads them once scaled and shifted: starting at midnight, each
     /// entry at the local time it takes effect.
     /// </summary>
-    /// <param name="entries">The schedule's entries as <see cref="Ordered"/> gives them.</param>
-    /// <param name="factor">The multiplier each entry's value takes.</param>
+    /// <param name="entries">The schedule's entries as <see cref="ScheduleEntryTime.DayFromMidnight{T}"/> gives them.</param>
+    /// <param name="scale">Scales a value by the activation's percentage.</param>
+    /// <param name="percentage">The activation's percentage; at 100 the values are kept as stored.</param>
     /// <param name="adjustment">The adjustment whose timeshift moves them.</param>
-    private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, CircadianAdjustment? adjustment)
+    private static List<ProfileHistoryEntry> AsInForce(
+        List<Timed> entries, Func<double, double> scale, double percentage, CircadianAdjustment? adjustment)
     {
         if (entries.Count == 0)
             return [];
@@ -329,14 +317,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             .. shifted.Select(e => new ProfileHistoryEntry
             {
                 TimeAsSeconds = e.Seconds,
-                Value = Scaled(e.Value, factor),
+                Value = percentage == 100 ? e.Value : ScaledRounding.Round(scale(e.Value), ValueDigits),
                 High = e.High,
             }),
         ];
     }
-
-    private static double Scaled(double value, double factor) =>
-        factor == 1 ? value : ScaledRounding.Round(value * factor, ValueDigits);
 
     private static string KeyOf(ProfileVersion version)
     {
@@ -441,7 +426,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                     piece.ProfileName,
                     new ZoneSlice(piece.StartMills, piece.EndMills, piece.Timezone),
                     [.. entries.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value })],
-                    new CircadianAdjustment(percentage, ActiveSchedule.ShiftedMills(0, piece.Pending))),
+                    new CircadianAdjustment(percentage, piece.Pending?.TimeshiftMs ?? 0)),
             ]),
     ];
 }

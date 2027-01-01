@@ -8,6 +8,7 @@
     getSchema as getConnectorSchema,
     getEffectiveConfiguration as getConnectorEffectiveConfig,
     setActive as setConnectorActive,
+    getPeople as getConnectorPeople,
   } from "#lib/api/generated/configurations.generated.remote.js";
   import {
     normalizeConnectorJsonSchema,
@@ -23,6 +24,7 @@
     getConnectorDataSummary,
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
+  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
@@ -61,6 +63,7 @@
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
+  import GlookoModeNotice from "#lib/components/connectors/GlookoModeNotice.svelte";
   import TidepoolFingerSticksNotice from "#lib/components/connectors/TidepoolFingerSticksNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
@@ -136,6 +139,12 @@
       permissionsQuery.current?.refusedAsDemoSubject
     )
   );
+  const canManage = $derived(
+    canChangeTenantSettings(
+      permissionsQuery.current?.scopes,
+      permissionsQuery.current?.refusedAsDemoSubject
+    )
+  );
   const canChangeTherapy = $derived(
     permissionsQuery.current?.refusedAsDemoSubject !== true &&
       satisfiesScope(permissionsQuery.current?.scopes ?? [], "therapy.readwrite")
@@ -150,13 +159,10 @@
   );
   const dataSummaryQuery = $derived(activeId ? getConnectorDataSummary(activeId) : null);
   const capabilitiesQuery = $derived(activeId ? getConnectorCapabilities(activeId) : null);
-  retainQuery(() => schemaQuery);
-  retainQuery(() => configQuery);
   retainQuery(() => effectiveConfigQuery);
   retainQuery(() => dataSummaryQuery);
   retainQuery(() => capabilitiesQuery);
   const statusQuery = $derived(canSetUp ? getAllConnectorStatus() : null);
-  retainQuery(() => statusQuery);
 
   // --- Derived data from queries ---
   const servicesOverview = $derived(servicesOverviewQuery.current ?? null);
@@ -214,6 +220,8 @@
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
   const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
+  const isGlooko = $derived(connectorInfo?.id?.toLowerCase() === "glooko");
+  let glookoMode = $state<ReturnType<typeof GlookoModeNotice>>();
 
   /** Whether the last CareLink sign-in put another username in the form. */
   let careLinkNameReplaced = $state(false);
@@ -416,8 +424,21 @@
     message.clear();
     fieldErrors = {};
 
+    // A sync stores data without a word to this page, and the form warns whose data that is.
+    if (Object.values(schema?.properties ?? {}).some((property) => property["x-listsPeople"])) {
+      try {
+        await dataSummaryQuery?.refresh();
+      } catch {
+        // The save does not depend on the summary.
+      }
+    }
+
     try {
-      if (!(await saveWithApproval(connectorInfo.id, config))) {
+      const newMode = await glookoMode?.askBeforeSave(
+        config,
+        isActive || primaryAction === "save-and-finish"
+      );
+      if (newMode === false || !(await saveWithApproval(connectorInfo.id, config))) {
         message.error("Nocturne did not save the connector. Your changes are still in this form.");
         return false;
       }
@@ -444,6 +465,11 @@
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
       forgetCareLinkSignIn();
+
+      // The notice says why the mode did not change, so the page stays open for it.
+      if (newMode && !(await glookoMode?.confirm(newMode))) return true;
+      if (!newMode) glookoMode?.refresh();
+
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -528,7 +554,7 @@
   {:else if error}
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 pt-6">
-        <AlertCircle class="h-5 w-5 text-destructive" />
+        <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
         <div>
           <p class="font-medium">Error</p>
           <p class="text-sm text-muted-foreground">{error}</p>
@@ -562,6 +588,13 @@
         <MyLifeEndingNotice {historyCardId} />
       {:else if isTidepool}
         <TidepoolFingerSticksNotice />
+      {:else if isGlooko && canSetUp}
+        <GlookoModeNotice
+          bind:this={glookoMode}
+          connectorId={connectorInfo.id ?? ""}
+          {isActive}
+          {canManage}
+        />
       {/if}
 
       <MessageBanner message={message.current} />
@@ -676,6 +709,8 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            hasStoredData={dataSummary ? (dataSummary.total ?? 0) > 0 : undefined}
+            onListPeople={(request) => getConnectorPeople({ connectorName: activeId!, request })}
             needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
@@ -788,7 +823,7 @@
           hasData={hasData ?? false}
           {dataSummary}
           onConfigDeleted={onCancel}
-          onDataDeleted={() => {}}
+          onDataDeleted={() => glookoMode?.refresh()}
         />
       {/if}
 

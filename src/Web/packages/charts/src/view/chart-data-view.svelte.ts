@@ -53,6 +53,7 @@ export interface BolusMarkerData {
   bolusType?: string;
   isOverride?: boolean;
   treatmentId?: string;
+  recordId?: string;
   dataSource?: string;
   /** The basal area shows when the extended part of this bolus was given. */
   extendedPartInBasal?: boolean;
@@ -66,6 +67,7 @@ export interface CarbMarkerData {
   label?: string;
   mealPeriod?: MealPeriod;
   treatmentId?: string;
+  recordId?: string;
   isOffset?: boolean;
   dataSource?: string;
   [key: string]: unknown;
@@ -78,6 +80,7 @@ export interface DeviceEventMarkerData {
   renewal?: LegacyConsumableKind;
   color: string;
   treatmentId?: string;
+  recordId?: string;
   isInferred?: boolean;
   [key: string]: unknown;
 }
@@ -111,6 +114,7 @@ export interface BgCheckMarkerData {
   glucose: number;
   glucoseType?: string | null;
   treatmentId?: string | null;
+  recordId?: string | null;
 }
 
 /** A note from the chart data. One that does not stand alone has no mark of its own. */
@@ -305,6 +309,8 @@ export interface ChartDataView {
   readonly minIOB: number | undefined;
   readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
+  /** The read scopes of the categories the viewer's access left out; empty before the first read. */
+  readonly withheldCategories: readonly string[];
   /** The settings whose absence left an IOB in `iobData` null; empty when the server gave none. */
   readonly iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
@@ -467,6 +473,7 @@ export function createChartDataView(
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
+  const withheldCategories = $derived(serverChartData?.withheldCategories ?? []);
   const iobMissingSettings = $derived(serverChartData?.iobMissingSettings ?? []);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
@@ -898,6 +905,9 @@ export function createChartDataView(
     },
     get maxBasalRate() {
       return maxBasalRate;
+    },
+    get withheldCategories() {
+      return withheldCategories;
     },
     get iobMissingSettings() {
       return iobMissingSettings;

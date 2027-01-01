@@ -10,6 +10,7 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
 {
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
+    private readonly Dictionary<int, StateSpanCategory> _spansKept = [];
     private readonly HashSet<int> _invalidated = [];
     private readonly Dictionary<int, Guid?> _heldFoodLogs = [];
     private readonly SortedSet<int> _withoutDose = [];
@@ -22,6 +23,14 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     public IReadOnlyDictionary<int, Exception> Rejected => _rejected;
 
     internal void Reject(int index, Exception refusal) => _rejected.TryAdd(index, refusal);
+
+    /// <summary>
+    /// The treatments, by batch index, whose span was left out for the one stored under their id, with the category that
+    /// one is stored in (<see cref="Core.Contracts.Repositories.StateSpanUpsert.Kept"/>). Their other records are stored.
+    /// </summary>
+    public IReadOnlyDictionary<int, StateSpanCategory> SpansKept => _spansKept;
+
+    internal void KeepSpan(int index, StateSpanCategory stored) => _spansKept[index] = stored;
 
     /// <summary>Whether the treatment at <paramref name="index"/> stores nothing by design: refused, or writing nothing of its own.</summary>
     public bool StoresNothing(int index) => _rejected.ContainsKey(index) || _wroteNothing.Contains(index);
@@ -113,6 +122,8 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
             Reject(indices[index], refusal);
         foreach (var (index, replaced) in earlier._heldFoodLogs)
             _heldFoodLogs[indices[index]] = replaced;
+        foreach (var (index, stored) in earlier._spansKept)
+            KeepSpan(indices[index], stored);
         _wroteNothing.UnionWith(earlier._wroteNothing.Select(i => indices[i]));
         _invalidated.UnionWith(earlier._invalidated.Select(i => indices[i]));
     }

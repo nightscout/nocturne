@@ -27,8 +27,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// <c>amount</c> as an uploader such as Loop sends it.
 /// </para>
 /// <para>
-/// Nightscout stores a null <c>absolute</c> as 0. Beside the insulin and duration of a bolus, that reads back as another
-/// rate than the one the two give, so a pull would take the document for an edit made there.
+/// Nightscout stores a null <c>absolute</c> as 0. On a temp basal that is no basal at all in place of its <c>percent</c>
+/// or of the schedule. Beside the insulin and duration of a bolus, it reads back as another rate than the one the two
+/// give, so a pull would take the document for an edit made there.
 /// </para>
 /// </remarks>
 internal static class TreatmentWriteBackJson
@@ -45,7 +46,7 @@ internal static class TreatmentWriteBackJson
             if (UnsentNames.Contains(property.Name))
                 property.ShouldSerialize = static (_, _) => false;
             else if (property.Name == "absolute")
-                property.ShouldSerialize = static (document, value) => value is not null || TreatmentTypes.IsTempBasal(((Treatment)document).EventType);
+                property.ShouldSerialize = static (_, value) => value is not null;
         }
     }
 

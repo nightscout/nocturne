@@ -153,11 +153,12 @@ internal static class StoredRedate
     /// <summary>
     /// Writes <paramref name="rows"/>, moved in place, by id: <paramref name="beforeWrite"/> runs on them
     /// first. It only updates, so a row deleted since it was read stays deleted and is counted skipped. Once
-    /// <paramref name="stop"/> is cancelled, no further row is written.
+    /// <paramref name="stop"/> is cancelled, no further row is written. <paramref name="changed"/> takes each row written,
+    /// also one whose write failed after its commit.
     /// </summary>
     public static async Task<StoredWrite> WriteAsync<T>(
         ILegacyKeyedRepository<T> repository, List<T> rows, Func<List<T>, CancellationToken, Task>? beforeWrite,
-        CancellationToken stop, CancellationToken ct)
+        CancellationToken stop, CancellationToken ct, ICollection<T>? changed = null)
         where T : class, IV4Record
     {
         if (beforeWrite is not null && rows.Count > 0)
@@ -171,8 +172,15 @@ internal static class StoredRedate
                 return new StoredWrite(written, skipped, Stopped: true);
             try
             {
-                await repository.UpdateAsync(row.Id, row, WriteOrigin.Backfill, ct);
+                var stored = await repository.UpdateAsync(row.Id, row, WriteOrigin.Backfill, ct);
+                changed?.Add(stored);
                 written++;
+            }
+            catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<T>>(ex, out var committed))
+            {
+                foreach (var stored in committed.Updated)
+                    changed?.Add(stored);
+                throw;
             }
             catch (KeyNotFoundException)
             {

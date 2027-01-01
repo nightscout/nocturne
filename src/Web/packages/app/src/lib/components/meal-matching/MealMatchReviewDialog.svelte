@@ -26,7 +26,6 @@
     ConnectorFoodEntry,
     SuggestedMealMatch,
   } from "@nocturne/api-client";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
 
   interface Props {
     open: boolean;
@@ -83,7 +82,6 @@
   const foodEntryId = $derived(match?.foodEntryId ?? notification?.sourceId ?? "");
 
   const foodEntryQuery = $derived(open && foodEntryId ? getFoodEntry(foodEntryId) : null);
-  retainQuery(() => foodEntryQuery);
   const foodEntry = $derived<ConnectorFoodEntry | null>(foodEntryQuery?.current ?? null);
 
   // Get food name from match (immediately) or foodEntry (after load)

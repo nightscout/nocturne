@@ -23,10 +23,7 @@
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import ReplayView from "./ReplayView.svelte";
-  import {
-    chartTimeHref,
-    dayInReviewHref,
-  } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import type { ConditionNode } from "./types";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -158,6 +155,8 @@
 
   // Refreshed on every run, so the sidebar sees rules created since the parent loaded.
   let allRules = $state<AlertRuleResponse[]>([]);
+  /** The rules the last replay ran or left out by a switch: a rule that is off runs only under test. */
+  let replayedRules = $state<AlertRuleResponse[]>([]);
 
   /** `saved` with the rule under test first, when that rule is not one of them yet. */
   function withUnsavedRule(
@@ -188,6 +187,8 @@
     if (!d) return "Last 24 hours";
     return formatMediumDate(d.toDate(getLocalTimeZone()));
   }
+
+  const reviewHref = $derived(chartTimeHref());
 
   // Link to the Day in Review report for the day under replay. Prefers the
   // explicitly picked date; falls back to the day of the result window so the
@@ -281,6 +282,7 @@
           });
 
       allRules = withUnsavedRule(await rulesList, tested);
+      replayedRules = allRules.filter((r) => r.isEnabled !== false || r.id === tested?.id);
       result = replayResult ?? null;
       shownDisabledRuleIds = disabled;
     } catch (err) {
@@ -376,10 +378,10 @@
       </span>
     {/if}
 
-    {#if replayDay}
+    {#if replayDay && reviewHref}
       <Button
         variant="outline"
-        href={dayInReviewHref(replayDay)}
+        href={reviewHref(replayDay)}
         size="sm"
         class="ml-auto"
         title="Open day in review for this day"
@@ -409,12 +411,13 @@
 
     <ReplayView
       {result}
-      rules={allRules}
+      rules={replayedRules}
+      namedRules={allRules}
       {editingRuleId}
       {editingTree}
       bind:disabledRuleIds
       onSelectionChange={handleBrushSelection}
-      timeHref={chartTimeHref()}
+      timeHref={reviewHref}
       chartEngine={({ range, onSettled }) =>
         createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
       }

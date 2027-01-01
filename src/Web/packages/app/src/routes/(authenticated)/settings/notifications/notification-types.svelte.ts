@@ -110,6 +110,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.ConnectorSignInNeeded]: {
+      name: "Connector sign-in needed",
+      description: "A connector gets no data until you act on its sign-in.",
+    },
     [InAppNotificationType.SystemDatabaseDiskLow]: {
       name: "Disk almost full",
       description: "The disk that holds the database has less than 2 GB free.",
@@ -121,7 +125,8 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
-      description: "An uploader sent a record that Nocturne could not store.",
+      description:
+        "An uploader sent a record that Nocturne could not store, or a change that an upload is not allowed to make.",
     },
     [InAppNotificationType.ProfileRawMmolValues]: {
       name: "Profile values look like mmol/L",
@@ -172,6 +177,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.ApiKeyRotation]: {
       name: "API key to replace",
       description: "An app uses an API key with full access.",
+    },
+    [InAppNotificationType.ApiKeyRefused]: {
+      name: "Refused keys",
+      description:
+        "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
     },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",

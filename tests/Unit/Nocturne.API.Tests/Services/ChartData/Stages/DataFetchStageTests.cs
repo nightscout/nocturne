@@ -37,7 +37,7 @@ public class DataFetchStageTests
     private readonly Mock<IApsSnapshotRepository> _mockApsSnapshotRepo = new();
     private readonly Mock<IPumpSnapshotRepository> _mockPumpSnapshotRepo = new();
     private readonly Mock<IStateSpanRepository> _mockStateSpanRepo;
-    private readonly Mock<IProfileActivationResolver> _mockProfileActivations = new();
+    private readonly Mock<IProfileActivationResolver> _mockProfileActivations = MockProfileActivations.None();
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepo;
     private readonly Mock<ITrackerRepository> _mockTrackerRepo;
     private readonly Mock<IBasalInjectionRepository> _mockBasalInjectionRepo = new();
@@ -54,9 +54,6 @@ public class DataFetchStageTests
         _mockTrackerRepo = new Mock<ITrackerRepository>();
 
         SetupDefaultMocks();
-        _mockProfileActivations
-            .Setup(r => r.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
 
         _stage = CreateStage(new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)));
     }
@@ -281,20 +278,45 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsTheNewestTrustedReadingWithinFortyFiveMinutesBeforeTheWindowForTheGapJudgement()
+    public async Task ExecuteAsync_ReadsTheNewestReadingWithAValueWithinFortyFiveMinutesBeforeTheWindowForTheGapJudgement()
     {
         var before = new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime - 3_600_000).UtcDateTime, Mgdl = 110 };
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetTrustedAsync(
-                DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime.AddMinutes(-45), DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime, 1, 0, true,
-                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
-            .ReturnsAsync([before]);
+            .Setup(r => r.GetLatestUsableAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime.AddMinutes(-45), DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+                null, GlucoseStreams.Canonical, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(before);
 
         var result = await _stage.ExecuteAsync(
             new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
             CancellationToken.None);
 
         result.SensorGlucoseBefore.Should().BeSameAs(before);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LeavesOutTheReadingsWithoutAValue_MarkedInvalidOrNot()
+    {
+        SensorGlucose At(int minute, double mgdl, SensorGlucoseQuality? quality = null) => new()
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = StartTime.ToUtcDateTime().AddMinutes(minute),
+            Mgdl = mgdl,
+            Quality = quality,
+        };
+        _mockSensorGlucoseRepo
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([
+                At(0, 110), At(5, 0), At(10, 50, SensorGlucoseQuality.Invalid), At(15, 0, SensorGlucoseQuality.Invalid),
+            ]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 }, CancellationToken.None);
+
+        result.SensorGlucoseList.Select(r => r.Mgdl).Should().Equal(110);
+        result.InvalidSensorGlucoseList.Select(r => r.Mgdl).Should().Equal(50);
     }
 
     [Fact]

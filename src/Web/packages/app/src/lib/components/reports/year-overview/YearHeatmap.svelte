@@ -43,7 +43,7 @@
     transformYearData,
     getCellFill,
     getCellHatch,
-    navigateToDayInReview,
+    openDay,
     glucoseColorScale,
     glucoseBands,
     units,
@@ -64,7 +64,7 @@
     transformYearData: (days: DailySummaryDay[]) => YearCalendarDatum[];
     getCellFill: (data: YearCalendarDatum | undefined) => string;
     getCellHatch?: (data: YearCalendarDatum | undefined) => TextureKey | null;
-    navigateToDayInReview: (dateStr: string) => void;
+    openDay: (dateStr: string) => void;
     glucoseColorScale: (mgdl: number) => string;
     glucoseBands: readonly number[];
     units: GlucoseUnits;
@@ -297,7 +297,7 @@
                     onpointerleave={() => context.tooltip?.hide()}
                     onclick={() => {
                       if (data?.dateString) {
-                        navigateToDayInReview(data.dateString);
+                        openDay(data.dateString);
                       }
                     }}
                   ></rect>
@@ -387,7 +387,10 @@
                                 {formatUnits(d.totalDailyDose)}
                               </span>
                             </div>
-                            <BasalScheduleNote hours={d.basalScheduleMissingHours} />
+                            <BasalScheduleNote
+                              hours={d.basalScheduleMissingHours}
+                              withheldHours={d.basalScheduleWithheldHours}
+                            />
                           {/if}
                           {#if d.totalCarbs != null}
                             <div

@@ -45,9 +45,9 @@ public static class WriteBackFingerprint
             Number(treatment.AbsorptionTime),
             Number(treatment.Glucose),
             Text(treatment.GlucoseType),
-            Number(treatment.Duration),
-            Number(treatment.Absolute),
-            Number(treatment.Rate),
+            Number(treatment.DurationWithAnyInsulin),
+            Number(treatment.Absolute ?? (treatment.Percent is null ? treatment.RateWithAnyInsulin : null)),
+            Number(treatment.RateWithAnyInsulin),
             Number(treatment.Percent),
             Text(treatment.Notes),
             Text(treatment.Reason),
@@ -130,7 +130,7 @@ public static class WriteBackFingerprint
             Number(activity.Energy),
             Text(activity.EnergyUnits),
             Text(activity.Name),
-            .. (activity.AdditionalProperties ?? [])
+            .. (UploadedCredentials.AsSent(activity, activity.AdditionalProperties) ?? [])
                 .Where(p => !StampedByNightscout.Contains(p.Key) && !XDripStepKeys.IsRepeated(activity, p.Key))
                 .OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => (p.Key, Value: Canonical(JsonSerializer.SerializeToNode(p.Value))))

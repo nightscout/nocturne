@@ -16,6 +16,7 @@
   import Repeat from "@lucide/svelte/icons/repeat";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
+  import TimeshiftHint from "./TimeshiftHint.svelte";
   import { formatDateTimeCompact, typedPercent } from "#lib/utils/formatting.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/index.js";
@@ -122,6 +123,7 @@
           <div class="flex flex-wrap items-center gap-2">
             {@render badges(active)}
           </div>
+          <TimeshiftHint hours={active.timeshiftHours ?? 0} />
           {@render provenance(active)}
         </div>
       {:else}

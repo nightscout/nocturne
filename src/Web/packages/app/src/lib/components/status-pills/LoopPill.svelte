@@ -1,5 +1,7 @@
 <script lang="ts">
   import { LoopFailureKind } from "@nocturne/api-client";
+  import { Now } from "#lib/hooks/now.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { estimated } from "#lib/utils/shown-glucose.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -10,6 +12,7 @@
     type PillInfoItem,
     type AlertLevel,
   } from "#lib/types/status-pills.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface LoopPillProps {
     data: LoopPillData | null;
@@ -18,6 +21,9 @@
   }
 
   let { data, variant = "default" }: LoopPillProps = $props();
+
+  const clock = new Now();
+  const now = $derived(serverTime(clock.current));
 
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
@@ -44,13 +50,13 @@
         lead = "Temp basal started";
         if (enacted.duration != null) {
           // @wc-include
-          value = `${enacted.rate.toFixed(2)}U/h for ${enacted.duration} mins`;
+          value = `${enacted.rate.toFixed(2)}U/h for ${plural(enacted.duration, ["# min", "# mins"])}`;
         } else {
           value = `${enacted.rate.toFixed(2)}U/h`;
         }
       }
 
-      items.push({ label: relativeAge(enacted.time), lead, value });
+      items.push({ label: relativeAge(enacted.time, { now }), lead, value });
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
       if (data.eventualBG != null)
@@ -123,7 +129,7 @@
     if (!data?.lastLoopTime) return null;
 
     if (variant === "nightscout") {
-      const age = relativeAge(data.lastLoopTime);
+      const age = relativeAge(data.lastLoopTime, { now });
       return data.eventualBG != null ? `${age} ↝ ${eventual(data.eventualBG)}` : age;
     }
 

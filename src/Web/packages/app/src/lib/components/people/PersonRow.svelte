@@ -13,7 +13,7 @@
   import PersonTrace from "./PersonTrace.svelte";
   import PersonTrackers from "./PersonTrackers.svelte";
   import ReadingAge from "./ReadingAge.svelte";
-  import { getReadState, isShownAsCurrent } from "./read-state.js";
+  import { getReadState, isShownAsCurrent, serverNow } from "./read-state.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
 
   interface Props {
@@ -31,13 +31,13 @@
   const cob = $derived(therapy?.cobKnown && therapy.cob != null ? therapy.cob : null);
   const reservoirUnits = $derived(person.devices?.reservoirUnits);
   const batteryPercent = $derived(person.devices?.pumpBatteryPercent);
-  const snapshotAt = $derived(toDate(person.devices?.snapshotAt));
 </script>
 
-{#snippet pumpAge()}
-  {#if snapshotAt}
+{#snippet pumpAge(at: Date | string | undefined)}
+  {@const levelAt = toDate(at)}
+  {#if levelAt}
     <span class="text-xs text-muted-foreground" data-testid="pump-age">
-      {relativeAge(snapshotAt)}
+      {relativeAge(levelAt, { now: serverNow(read) })}
     </span>
   {/if}
 {/snippet}
@@ -110,7 +110,7 @@
       >
         {#if reservoirUnits != null}
           <span>{Math.round(reservoirUnits)} U</span>
-          {@render pumpAge()}
+          {@render pumpAge(person.devices?.reservoirAt)}
         {/if}
       </div>
     {:else if column === PeopleColumn.PumpBattery}
@@ -121,7 +121,7 @@
       >
         {#if batteryPercent != null}
           <span>{typedPercent(batteryPercent)}</span>
-          {@render pumpAge()}
+          {@render pumpAge(person.devices?.pumpBatteryAt)}
         {/if}
       </div>
     {:else if column === PeopleColumn.Trackers}

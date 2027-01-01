@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -42,7 +43,7 @@ public class GlookoProfileIdsTests
     [Fact]
     public void Two_pumps_with_a_snapshot_at_one_instant_get_two_document_ids()
     {
-        var ids = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA)
+        var ids = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), GlucoseUnit.MgDl, bareKeyOwner: PumpA)
             .Select(p => p.Id).ToList();
 
         ids.Should().HaveCount(2).And.OnlyHaveUniqueItems();
@@ -51,7 +52,7 @@ public class GlookoProfileIdsTests
     [Fact]
     public void The_bare_key_pump_keeps_the_id_it_has_always_had()
     {
-        var profiles = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA);
+        var profiles = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), GlucoseUnit.MgDl, bareKeyOwner: PumpA);
 
         profiles.Should().Contain(p => p.Id == $"glooko_{InstantMills}");
         profiles.Should().Contain(p => p.Id == $"glooko_{PumpB}_{InstantMills}");
@@ -60,7 +61,7 @@ public class GlookoProfileIdsTests
     [Fact]
     public void Without_a_recorded_owner_a_snapshot_keeps_the_bare_id()
     {
-        V3.TransformDeviceSettingsToProfiles(V3Response(PumpA)).Single().Id.Should().Be($"glooko_{InstantMills}");
+        V3.TransformDeviceSettingsToProfiles(V3Response(PumpA), GlucoseUnit.MgDl).Single().Id.Should().Be($"glooko_{InstantMills}");
         Ssv2.TransformSettingsToProfile([Ssv2Snapshot(PumpA)])!.Id.Should().Be($"glooko_{InstantMills}");
     }
 
@@ -78,7 +79,7 @@ public class GlookoProfileIdsTests
     [InlineData(PumpB)]
     public void The_v3_and_ssv2_paths_give_one_id_for_one_pump_and_snapshot(string pump)
     {
-        var v3 = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA)
+        var v3 = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), GlucoseUnit.MgDl, bareKeyOwner: PumpA)
             .Single(p => p.Id is { } id && (id.Contains(pump) || (pump == PumpA && !id.Contains(PumpB))));
         var ssv2 = Ssv2.TransformSettingsToProfile([Ssv2Snapshot(pump)], bareKeyOwner: PumpA)!;
 
@@ -88,7 +89,7 @@ public class GlookoProfileIdsTests
     [Fact]
     public void A_sync_that_sends_one_pumps_snapshot_never_carries_the_other_pumps_document_id()
     {
-        var both = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA)
+        var both = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), GlucoseUnit.MgDl, bareKeyOwner: PumpA)
             .Select(p => p.Id).ToList();
         var onlyB = Ssv2.TransformSettingsToProfile([Ssv2Snapshot(PumpB)], bareKeyOwner: PumpA)!;
 

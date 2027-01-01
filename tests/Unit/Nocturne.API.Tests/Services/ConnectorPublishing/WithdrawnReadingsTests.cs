@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -38,6 +39,36 @@ public class WithdrawnReadingsTests
         (await DeletingAsync()).Should().Be(2);
 
         _calls.Should().Equal("delete", "read", "remove sent");
+    }
+
+    /// <summary>The first send of a reading is under way, so nothing says yet that Nightscout holds it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASendUnderWay_IsToldOfEveryReadingTheDeleteNamed_BeforeTheSentOnesAreRead(bool fails)
+    {
+        var served = new ServedDocumentsDouble();
+        var send = served.OfARequest();
+        var told = 0;
+        _keys.Setup(k => k.GetSentIdsOfDeletedAsync("pump", Asked, It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            await send.CorrectAsync(typeof(Entry), Asked, (_, now) =>
+            {
+                now.Should().BeNull();
+                told++;
+                return Task.CompletedTask;
+            });
+            return [];
+        });
+        var withdrawn = new WithdrawnReadings(_keys.Object, NullLogger<WithdrawnReadings>.Instance, _upstream.Object, served.OfARequest());
+
+        var delete = () => withdrawn.DeletingAsync("pump", Asked, () => fails ? throw new InvalidOperationException() : Task.FromResult(2));
+
+        if (fails)
+            await delete.Should().ThrowAsync<InvalidOperationException>();
+        else
+            await delete();
+        told.Should().Be(2);
     }
 
     [Fact]

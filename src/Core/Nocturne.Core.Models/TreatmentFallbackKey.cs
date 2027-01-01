@@ -32,9 +32,11 @@ public static class TreatmentFallbackKey
             return sent.Zip(held).All(pair => pair.First is null || pair.First == pair.Second);
 
         return held.All(id => id is null)
-            && (!withAmounts
-                || (Amount(write.Carbs) == Amount(stored.Carbs) && Amount(write.Insulin) == Amount(stored.Insulin)));
+            && (!withAmounts || HasSameAmounts(write, stored));
     }
+
+    private static bool HasSameAmounts(Treatment write, Treatment stored) =>
+        Amount(write.Carbs) == Amount(stored.Carbs) && Amount(write.Insulin) == Amount(stored.Insulin);
 
     /// <summary>
     /// Whether a v3 create that names no document is of the one <paramref name="stored"/> is, as Nightscout 15.0.9's
@@ -56,6 +58,29 @@ public static class TreatmentFallbackKey
         && !IsOneHalfOf(stored, write)
         && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
         && (AppOf(stored) is not { } app || app == AppOf(write));
+
+    /// <summary>
+    /// Whether <paramref name="write"/>, matched to a stored treatment by its time, type and amounts, is a bolus that says
+    /// nothing of the carbs stored with it. Those at its time would have failed the match, so its meal holds them at
+    /// another. A bolus that names a client id names its meal, and a document of that without carbs takes them out.
+    /// </summary>
+    public static bool LeavesCarbs(Treatment write) =>
+        HoldsOnlyInsulin(write) && ClientIds(write).All(id => id is null);
+
+    /// <summary>
+    /// <see cref="LeavesCarbs"/> for a match by <see cref="IsSameV3Document"/>, which does not compare the amounts of one
+    /// uploader's documents.
+    /// </summary>
+    public static bool LeavesCarbsOf(Treatment write, Treatment stored) =>
+        LeavesCarbs(write) && stored.Insulin == write.Insulin;
+
+    /// <summary>
+    /// How far the amounts of <paramref name="stored"/> are from those of <paramref name="write"/>: none, only by carbs the
+    /// write says nothing of (<see cref="LeavesCarbsOf"/>), or more. Of several treatments that <see cref="IsSameV3Document"/>
+    /// takes for the one sent, the nearest is it: replacing another would lose that dose and count the sent one twice.
+    /// </summary>
+    public static int DoseDistance(Treatment write, Treatment stored) =>
+        HasSameAmounts(write, stored) ? 0 : LeavesCarbsOf(write, stored) ? 1 : 2;
 
     private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
         (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));

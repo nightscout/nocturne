@@ -3,15 +3,19 @@
   import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { dayTreatments } from "#lib/utils/access-text.svelte.js";
   import type { PunchCardMonthSummary } from "#lib/api/index.js";
 
   interface Props {
     monthSummary?: PunchCardMonthSummary;
     units: GlucoseUnits;
     unitLabel: string;
+    /** The viewer's access leaves out the insulin and carbs. */
+    treatmentsWithheld?: boolean;
   }
 
-  let { monthSummary, units, unitLabel }: Props = $props();
+  let { monthSummary, units, unitLabel, treatmentsWithheld = false }: Props = $props();
 </script>
 
 {#if (monthSummary?.totalReadings ?? 0) > 0}
@@ -32,21 +36,30 @@
         </div>
         <div class="text-sm text-muted-foreground">Avg glucose</div>
       </div>
-      <div class="text-center">
-        <div class="text-2xl font-bold">
-          {monthSummary?.avgDailyCarbs != null
-            ? `${monthSummary.avgDailyCarbs.toFixed(0)}g`
-            : /* @wc-include */ "n/a"}
+      {#if treatmentsWithheld}
+        <NotAvailable parts={dayTreatments()} class="col-span-2 self-center py-0 text-sm" />
+      {:else}
+        <div class="text-center">
+          <div class="text-2xl font-bold">
+            {monthSummary?.avgDailyCarbs != null
+              ? `${monthSummary.avgDailyCarbs.toFixed(0)}g`
+              : /* @wc-include */ "n/a"}
+          </div>
+          <div class="text-sm text-muted-foreground">Avg daily carbs</div>
         </div>
-        <div class="text-sm text-muted-foreground">Avg daily carbs</div>
-      </div>
-      <div class="text-center">
-        <div class="text-2xl font-bold">
-          {monthSummary?.tdd != null ? `${monthSummary.tdd.toFixed(1)}U` : /* @wc-include */ "n/a"}
+        <div class="text-center">
+          <div class="text-2xl font-bold">
+            {monthSummary?.tdd != null
+              ? `${monthSummary.tdd.toFixed(1)}U`
+              : /* @wc-include */ "n/a"}
+          </div>
+          <div class="text-sm text-muted-foreground">Avg TDD</div>
+          <BasalScheduleNote
+            hours={monthSummary?.basalScheduleMissingHours}
+            withheldHours={monthSummary?.basalScheduleWithheldHours}
+          />
         </div>
-        <div class="text-sm text-muted-foreground">Avg TDD</div>
-        <BasalScheduleNote hours={monthSummary?.basalScheduleMissingHours} />
-      </div>
+      {/if}
     </div>
     <SensorRangeNote share={monthSummary?.outsideSensorRange} class="mt-4 text-center" />
   </div>

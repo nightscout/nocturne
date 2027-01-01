@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Pin from "@lucide/svelte/icons/pin";
   import PinOff from "@lucide/svelte/icons/pin-off";
@@ -33,16 +34,29 @@
     if (!preferences.clockId) {
       message = "No clock selected. Choose one in Settings.";
     }
-    try {
-      serverUrl = await invoke<string | null>("companion_server_url");
-      if (!serverUrl) message = "Not connected to a Nocturne server.";
-    } catch {
-      message = "Could not read the server address.";
-    }
+    await readServer();
 
     // Restore the persisted always-on-top choice (the window is built on-top by default).
     await win.setAlwaysOnTop(alwaysOnTop);
   });
+
+  // The clock of a server the companion was unlinked from must not go on showing its readings.
+  onMount(() => {
+    const unlisten = listen("companion-link-changed", readServer);
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  });
+
+  async function readServer() {
+    try {
+      serverUrl = await invoke<string | null>("companion_server_url");
+      if (!serverUrl) message = "Not connected to a Nocturne server.";
+    } catch {
+      serverUrl = null;
+      message = "Could not read the server address.";
+    }
+  }
 
   function setOpacity(value: number) {
     opacity = value;

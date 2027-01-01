@@ -16,8 +16,8 @@ namespace Nocturne.Core.Models;
 /// <see cref="Created_at"/> if not explicitly set. <see cref="Created_at"/> is likewise
 /// computed from Mills when not set.</para>
 /// <para><see cref="Rate"/> derives from Insulin ÷ Duration and <see cref="Duration"/> from
-/// Insulin ÷ Rate when not set; <see cref="Insulin"/> is never derived from the other two (see its
-/// remarks). <see cref="Absolute"/> and <see cref="Amount"/> are synonyms for Rate and Insulin
+/// Insulin ÷ Rate when not set, but for a dose sent with a temp basal (<see cref="InsulinIsDoseBesideTempBasal"/>);
+/// <see cref="Insulin"/> is never derived from the other two (see its remarks). <see cref="Absolute"/> and <see cref="Amount"/> are synonyms for Rate and Insulin
 /// respectively.</para>
 /// </remarks>
 /// <seealso cref="ProcessableDocumentBase"/>
@@ -62,13 +62,12 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
-    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    /// <summary>
+    /// The uuids of the stored calculations and extended parts of the dose the treatment is served from, also of those
+    /// it does not show, as it has the fields of one. None is a treatment of its own. Never on the wire.
+    /// </summary>
     [JsonIgnore]
-    public Guid? CalculationRecordId { get; set; }
-
-    /// <summary>The uuid of the stored extended part a bolus or carbs are served with. Never on the wire.</summary>
-    [JsonIgnore]
-    public Guid? ExtendedRecordId { get; set; }
+    public IReadOnlyList<Guid> DosePartIds { get; set; } = [];
 
     /// <summary>
     /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
@@ -213,6 +212,19 @@ public class Treatment : ProcessableDocumentBase
     public bool InsulinIsAmount => _insulin is null && _amount is not null;
 
     /// <summary>
+    /// Whether <see cref="Insulin"/> is a dose given beside this temp basal and not what the temp basal delivered. It is
+    /// then stored as a bolus, so a rate or a length worked out from it would count it as basal too.
+    /// </summary>
+    [JsonIgnore]
+    public bool InsulinIsDoseBesideTempBasal =>
+        TreatmentTypes.IsTempBasal(EventType) && (HasDoseBeside || TreatmentFallbackKey.HoldsFood(this));
+
+    /// <summary>Whether <see cref="Rate"/> or <see cref="Duration"/> of this temp basal is worked out from its insulin.</summary>
+    [JsonIgnore]
+    public bool DeliveryIsFromInsulin =>
+        TreatmentTypes.IsTempBasal(EventType) && (Rate != (_rate ?? _absolute) || Duration != (_duration ?? 0));
+
+    /// <summary>
     /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
     /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
     /// </summary>
@@ -340,29 +352,14 @@ public class Treatment : ProcessableDocumentBase
 
     /// <summary>
     /// Treatment duration in minutes.
-    /// Calculates from Insulin / Rate if null, defaults to 0.
+    /// Calculates from Insulin / Rate if null, unless <see cref="InsulinIsDoseBesideTempBasal"/>, defaults to 0.
     /// Note: Nightscout V1 always includes this field (defaults to 0).
     /// </summary>
     [JsonIgnore]
     public double? Duration
     {
-        get
-        {
-            if (_duration.HasValue)
-                return _duration;
-
-            // Try to calculate from Insulin / Rate
-            // resolving synonyms
-            var i = _insulin ?? _amount;
-            var r = _rate ?? _absolute;
-
-            if (i.HasValue && r.HasValue && r.Value > 0)
-            {
-                return (i.Value / r.Value) * 60.0;
-            }
-            // Nightscout returns 0 for duration when not set
-            return 0;
-        }
+        // Nightscout returns 0 for duration when not set
+        get => InsulinIsDoseBesideTempBasal || Insulin is not > 0 ? _duration ?? 0 : DurationWithAnyInsulin;
         set
         {
             if (value != _duration)
@@ -371,6 +368,14 @@ public class Treatment : ProcessableDocumentBase
             DurationIsUnread = false;
         }
     }
+
+    /// <summary>
+    /// The value with any insulin taken for what the temp basal delivered. Stored ids and fingerprints were hashed from
+    /// it, so those hashes read it for a dose too (<see cref="InsulinIsDoseBesideTempBasal"/>).
+    /// </summary>
+    [JsonIgnore]
+    public double? DurationWithAnyInsulin =>
+        _duration ?? (Insulin is { } insulin && (_rate ?? _absolute) is > 0 and var rate ? insulin / rate * 60.0 : 0);
 
     /// <summary>True when a caller set <see cref="Duration"/> rather than it deriving from insulin and rate.</summary>
     [JsonIgnore]
@@ -615,31 +620,15 @@ public class Treatment : ProcessableDocumentBase
 
     /// <summary>
     /// Basal rate (used for temp basal treatments).
-    /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60).
+    /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60), unless
+    /// <see cref="InsulinIsDoseBesideTempBasal"/>. NIGHTSCOUT-COMPAT: Nightscout drops an insulin of 0, so it is no
+    /// insulin here, not a delivery of nothing.
     /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
     [JsonIgnore]
     public double? Rate
     {
-        get
-        {
-            if (_rate.HasValue)
-                return _rate;
-            if (_absolute.HasValue)
-                return _absolute;
-            if (RateIsUnread)
-                return null;
-
-            // Try to calculate from Insulin / Duration
-            // resolving synonyms for Insulin
-            var i = _insulin ?? _amount;
-            if (i.HasValue && _duration.HasValue && _duration.Value > 0)
-            {
-                return i.Value / (_duration.Value / 60.0);
-            }
-
-            return null;
-        }
+        get => InsulinIsDoseBesideTempBasal || Insulin is not > 0 ? _rate ?? _absolute : RateWithAnyInsulin;
         set
         {
             RateIsUnread = value is double.NaN;
@@ -647,6 +636,12 @@ public class Treatment : ProcessableDocumentBase
                 _rate = value;
         }
     }
+
+    /// <inheritdoc cref="DurationWithAnyInsulin"/>
+    [JsonIgnore]
+    public double? RateWithAnyInsulin =>
+        _rate ?? _absolute
+        ?? (!RateIsUnread && Insulin is { } insulin && _duration is > 0 and var minutes ? insulin / (minutes / 60.0) : null);
 
     /// <summary>
     /// The wire form of <see cref="Rate"/>: a dose given over a time is not a basal rate, so one derived from its
@@ -1089,6 +1084,13 @@ public class Treatment : ProcessableDocumentBase
     public bool StaysUnderItsId { get; set; }
 
     /// <summary>
+    /// Whether it goes whole to the document of its own legacy id, a new one if upstream has none, also when another app's
+    /// document holds its dose or its carbs.
+    /// </summary>
+    [JsonIgnore]
+    public bool GoesUnderItsId { get; set; }
+
+    /// <summary>
     /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
     /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
     /// </summary>
@@ -1115,6 +1117,13 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonIgnore]
     public bool LeavesHiddenCarbs { get; set; }
+
+    /// <summary>
+    /// Whether it is a bolus matched to the stored one by its content (<see cref="TreatmentFallbackKey.LeavesCarbs"/>),
+    /// so a write of it leaves the carbs of the meal. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesCarbs { get; set; }
 
     /// <summary>
     /// Whether it was put together from a dose and the exercise, fingerstick or other event stored beside it, to be

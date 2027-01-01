@@ -5,6 +5,7 @@
   import DocsReadTime from "#lib/components/docs/DocsReadTime.svelte";
   import DocsInstallSteps from "#lib/components/docs/DocsInstallSteps.svelte";
   import DocsFeedback from "#lib/components/docs/DocsFeedback.svelte";
+  import DocsProse from "#lib/components/docs/DocsProse.svelte";
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import { DOCS_HERO } from "#lib/data/docs-artwork.js";
   import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
@@ -84,9 +85,7 @@
             <DocsHero {hero} />
           {/key}
         {/if}
-        <article class="prose prose-neutral dark:prose-invert max-w-none">
-          {@render children()}
-        </article>
+        <DocsProse>{@render children()}</DocsProse>
       </div>
       <!-- Keyed so each page asks afresh; the layout survives navigation between pages.
                  Below lg the sidebar is a drawer, so the prompt sits under the article. -->
@@ -98,15 +97,6 @@
 </div>
 
 <style>
-  /* Markdown tables can hold long, unbreakable strings (callback URLs, paths).
-       Let them scroll horizontally on narrow screens instead of forcing the
-       whole page to overflow. */
-  article.prose :global(table) {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
   /* The hero takes a column of its own beside the article where the main column has room for
        both, and sits above the article where it does not, so it never covers or clips the text. */
   .docs-main {
@@ -126,7 +116,7 @@
       align-items: start;
     }
 
-    .docs-page--hero > article {
+    .docs-page--hero > :global(article) {
       grid-row: 1;
       grid-column: 1;
     }
@@ -137,16 +127,5 @@
       width: 100%;
       margin: 0;
     }
-  }
-
-  /* An inline URL or token has no break opportunity and would push the page sideways on a phone. */
-  article.prose :global(:not(pre) > code) {
-    overflow-wrap: anywhere;
-  }
-
-  /* Typography wraps inline code in literal backticks; the code tint already marks it. */
-  article.prose :global(code::before),
-  article.prose :global(code::after) {
-    content: none;
   }
 </style>

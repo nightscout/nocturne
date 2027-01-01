@@ -30,6 +30,8 @@
   } from "#lib/api/generated/roles.generated.remote.js";
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
 
   // Query
   const rolesQuery = getRoles();
@@ -171,6 +173,11 @@
           name: editName.trim(),
           description: editDescription.trim() || undefined,
           permissions: editPermissions,
+          seen: {
+            name: originalEditName.trim(),
+            description: originalEditDescription.trim() || undefined,
+            permissions: originalEditPermissions,
+          },
         },
       });
       message.success("Role updated successfully.", { wash: true });
@@ -229,6 +236,7 @@
       {@const reachReasonId = `role-reach-${role.id}`}
       {@const teamReasonId = `role-team-${role.id}`}
       {@const aboveReasonId = `role-above-${role.id}`}
+      {@const summary = roleSummary(role)}
       {@const showsAboveReason = role.aboveCaller && !role.isSystem && !reach}
       <div
         class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-background p-3.5"
@@ -267,6 +275,9 @@
               {plural(role.memberCount ?? 0, ["# member", "# members"])}
             </Badge>
           </div>
+          {#if summary}
+            <RoleSummary {summary} class="mt-1.5" />
+          {/if}
           {#if reach}
             <p id={reachReasonId} class="mt-1.5 text-xs text-muted-foreground">
               {@render beyondReachReason(reach)}
@@ -321,7 +332,7 @@
     {/each}
 
     {#if rolesQuery.current === undefined && rolesQuery.error}
-      <ReadFailed compact message="Could not load the roles. Reload the page to try again." />
+      <ReadFailed compact message="Could not load the roles." query={rolesQuery} />
     {:else if rolesQuery.current === undefined}
       <ReadPending />
     {:else if roles.length === 0}

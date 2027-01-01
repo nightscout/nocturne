@@ -110,6 +110,10 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
             connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
+            // A sync that failed, such as on a new credential, says nothing newer about the old answer.
+            if (connection.Status != ConnectionStatus.Error)
+                connection.AapsSettingsNotPermitted = ConnectorAapsSettings.FromStored(
+                    await ReadVendorStateAsync(status, ConnectorAapsSettings.VendorStateKey, ct))?.NotPermitted;
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
             if (status.StateReason == ConnectorSyncReason.OtherPersonListed)
@@ -224,7 +228,7 @@ public class ConnectionService(
             Id = id,
             Kind = isApp ? ConnectionKind.App : ConnectionKind.Token,
             Direction = buckets.Count > 0 ? ConnectionDirection.Sends : ConnectionDirection.NoRecords,
-            Name = isApp ? newest.Client?.DisplayName ?? newest.Client?.ClientId : newest.Label,
+            Name = ConnectionKeys.NameOf(newest),
             // A self-registered client names its own logo, and loading it tells that host who opened
             // the page; only the member who authorized the app has already accepted that.
             LogoUri = newest.ClientIdentity is OAuthClientIdentity.Verified or OAuthClientIdentity.Claimed || access.Owns(newest)
@@ -409,7 +413,10 @@ public class ConnectionService(
 
         var sources = StreamsOf(unwritten, androidApsDevices);
         foreach (var source in sources)
+        {
             source.CanDelete = !writtenHandles.Contains(source.Key);
+            source.RecordsKey = new RecordOwner(null, null, source.Key).Key;
+        }
         return sources;
     }
 
@@ -427,7 +434,8 @@ public class ConnectionService(
     private static List<ConnectionStream> StreamsOf(List<WriterBucket> buckets, IReadOnlySet<string> androidApsDevices) =>
     [
         .. buckets
-            .GroupBy(b => (b.DataSource, b.Device))
+            // A status without a device keeps an empty one, and an override span of it an empty source.
+            .GroupBy(b => (b.DataSource, Device: string.IsNullOrEmpty(b.Device) ? null : b.Device))
             .Select(group =>
             {
                 var key = group.Key.DataSource ?? group.Key.Device ?? string.Empty;

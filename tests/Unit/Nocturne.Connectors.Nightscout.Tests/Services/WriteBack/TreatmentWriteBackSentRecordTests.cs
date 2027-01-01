@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -34,7 +35,8 @@ public class TreatmentWriteBackSentRecordTests
 
     private int _requests;
 
-    private NightscoutTreatmentWriteBackSink Sink(HttpMessageHandler upstream, string? pulledCopy = null)
+    private NightscoutTreatmentWriteBackSink Sink(
+        HttpMessageHandler upstream, string? pulledCopy = null, Action<Mock<IWriteBackSentRecords>>? configure = null)
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new NightscoutConnectorConfiguration
@@ -53,6 +55,7 @@ public class TreatmentWriteBackSentRecordTests
                 _sending.AddRange(sending.Select(r => (r, _requests))))
             .Returns(Task.CompletedTask);
         records.Setup(r => r.GetHeldCopyKeyAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
+        configure?.Invoke(records);
         return new NightscoutTreatmentWriteBackSink(
             new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -84,6 +87,35 @@ public class TreatmentWriteBackSentRecordTests
 
         _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new WriteBackSentRecord(Key, RecordId, [FingerprintOf(upstream.Documents.Single())]));
+    }
+
+    /// <summary>
+    /// Another app's document of the carbs keeps them. One that only stayed after its app took it back is removed by this
+    /// write, so its carbs go with the meal.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CarbsAnotherDocumentHolds_CountOnce(bool stayed)
+    {
+        const string held = "6a1f00000000000000000002";
+        var upstream = new PreBolusSplittingNightscout();
+        upstream.Post(JsonNode.Parse($$"""[{"_id":"{{held}}","eventType":"Carb Correction","created_at":"2026-09-30T10:00:07.000Z","carbs":30}]""")!.AsArray());
+        var meal = Meal(preBolus: null);
+        var carbs = Guid.NewGuid();
+        meal.CarbsRecordId = carbs;
+
+        await Sink(upstream, configure: records =>
+        {
+            records.Setup(r => r.GetHeldCopyKeyAsync(carbs, It.IsAny<CancellationToken>())).ReturnsAsync(held);
+            if (stayed)
+                records.Setup(r => r.GetStayedDocumentsAsync(It.Is<IReadOnlyCollection<Guid>>(rows => rows.Contains(carbs)), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>> { [carbs] = [new SentDocument(held, IsNocturnes: false)] });
+        }).OnUpdatedAsync(meal);
+
+        upstream.Documents.Should().HaveCount(stayed ? 1 : 2);
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(30);
+        upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(2);
     }
 
     [Fact]

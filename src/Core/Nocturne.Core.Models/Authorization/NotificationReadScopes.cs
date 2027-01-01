@@ -48,6 +48,7 @@ public static class NotificationReadScopes
             [InAppNotificationType.ExternalOperator] = Messages,
             [InAppNotificationType.ExternalApp] = Messages,
             [InAppNotificationType.MembershipRequested] = Messages,
+            [InAppNotificationType.ApiKeyRefused] = Messages,
             [InAppNotificationType.ConnectorInsulinUnread] = Messages,
             [InAppNotificationType.SystemFallbackFailed] = Messages,
             [InAppNotificationType.GlucoseCompressionLowReview] = Glucose,
@@ -74,6 +75,7 @@ public static class NotificationReadScopes
             [InAppNotificationType.ConnectorDeclaredZoneChanged] = General,
             [InAppNotificationType.ConnectorSourceEnding] = General,
             [InAppNotificationType.ConnectorFingerSticksOnly] = General,
+            [InAppNotificationType.ConnectorSignInNeeded] = General,
         };
 
     /// <summary>The kind of a notification by its wire type; <see cref="Messages"/> for a type with no entry.</summary>

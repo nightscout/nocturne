@@ -15,7 +15,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusCalculationRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface IBolusRepository
-    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>, IRepeatableCreateRepository<Bolus>, IPersonEditedRepository
+    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>, IRepeatableCreateRepository<Bolus>, IPersonEditedRepository,
+        ICopyNamingRepository<Bolus>
 {
     /// <summary>
     /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of boluses of <paramref name="kind"/> only when
@@ -98,6 +99,14 @@ public interface IBolusRepository
 
     /// <summary>Every <see cref="Bolus"/> sharing one of <paramref name="correlationIds"/>, in one query.</summary>
     Task<IEnumerable<Bolus>> GetByCorrelationIdsAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// <see cref="GetByCorrelationIdsAsync"/> with one dose that its source holds several times once in its meal.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetMealDosesAsync(
         IEnumerable<Guid> correlationIds,
         CancellationToken ct = default
     );

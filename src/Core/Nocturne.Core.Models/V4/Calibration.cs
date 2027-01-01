@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -14,8 +15,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="IV4Record"/>
 /// <seealso cref="SensorGlucose"/>
 [JsonSchemaFlatten]
-public class Calibration : V4RecordBase
+public class Calibration : V4RecordBase, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     public double? Slope { get; set; }
 
     public double? Intercept { get; set; }

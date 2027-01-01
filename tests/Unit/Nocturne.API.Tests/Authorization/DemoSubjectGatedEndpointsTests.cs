@@ -4,6 +4,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4;
+using Nocturne.API.Controllers.V4.AppPush;
 using Nocturne.API.Controllers.V4.Account;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
@@ -50,6 +51,13 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(MembershipRequestController), nameof(MembershipRequestController.CreateRequest) },
         { typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject) },
         { typeof(AuthorizationController), nameof(AuthorizationController.UpdateSubject) },
+
+        // Every visitor of a demo is one account, so they would share the push tokens of an app.
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.GetAppPushTokens) },
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.RegisterAppPushToken) },
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.UpdateAppPushToken) },
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.RemoveAppPushToken) },
+        { typeof(AppPushTokensController), nameof(AppPushTokensController.TurnOffLiveActivity) },
 
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
         // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.

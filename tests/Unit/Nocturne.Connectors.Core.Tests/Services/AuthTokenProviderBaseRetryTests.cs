@@ -63,6 +63,28 @@ public class AuthTokenProviderBaseRetryTests
     }
 
     /// <summary>
+    ///     A limit is no word on the credentials: the run is shown as limited, not as a sign-in that failed.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteWithRetryAsync_ALimit_IsNamedAsOne()
+    {
+        using var provider = BuildProvider(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+
+        var token = await provider.InvokeExecuteWithRetryAsync(
+            _ =>
+            {
+                attempts++;
+                throw new HttpRequestException("limited", null, HttpStatusCode.TooManyRequests);
+            },
+            maxRetries: 3);
+
+        token.Should().BeNull();
+        attempts.Should().Be(3);
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.RateLimited);
+    }
+
+    /// <summary>
     ///     A status on the exception is the source's verdict. Sending a rejected credential again
     ///     cannot change the answer and risks vendor-side lockout.
     /// </summary>

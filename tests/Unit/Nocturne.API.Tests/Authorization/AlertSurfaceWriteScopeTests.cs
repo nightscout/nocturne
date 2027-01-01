@@ -206,14 +206,14 @@ public class AlertSurfaceWriteScopeTests
 
     /// <summary>
     /// The read-only seed roles keep both excursion-acknowledgement paths and no other
-    /// alert-surface write. Neither holds <c>alerts.readwrite</c> — Clinician holds
+    /// alert-surface write. None holds <c>alerts.readwrite</c> — Clinician and Follower hold
     /// <c>alerts.read</c>, Viewer no alert scope at all — so that gate denies them everywhere. But
-    /// both list <see cref="Scope.DeviceNotify"/> outright in
+    /// all list <see cref="Scope.DeviceNotify"/> outright in
     /// <see cref="RoleSeeds.Permissions"/> (and <see cref="MemberScopeResolver"/>
     /// would grant it anyway, as it gives <see cref="Scope.MemberPersonalScopes"/> to
     /// any member holding at least one permission), so the <c>device.notify</c> arm of each
     /// <see cref="DeviceCapabilityActions"/> gate admits them. This pins that matrix: a change that
-    /// leaves a Clinician or a Viewer unable to stop an alert they are being shown, or that widens
+    /// leaves one of them unable to stop an alert they are being shown, or that widens
     /// any other alert write to them, fails here.
     /// </summary>
     /// <remarks>
@@ -224,6 +224,7 @@ public class AlertSurfaceWriteScopeTests
     [Theory]
     [InlineData(RoleSeeds.Clinician)]
     [InlineData(RoleSeeds.Viewer)]
+    [InlineData(RoleSeeds.Follower)]
     public void ReadOnlySeedRole_KeepsBothExcursionAckPathsAndNoOtherAlertSurfaceWrite(string role)
     {
         var permissions = new HashSet<string>(RoleSeeds.Permissions[role]);

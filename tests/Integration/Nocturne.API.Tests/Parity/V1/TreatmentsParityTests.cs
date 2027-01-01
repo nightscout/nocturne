@@ -1,4 +1,6 @@
+using System.Net.Http.Json;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -20,6 +22,35 @@ public class TreatmentsParityTests : ParityTestBase
             "connection" // MongoDB driver internal state leaked in Nightscout delete responses
         );
     }
+
+    #region Credentials in a body
+
+    [Fact]
+    public Task PostTreatment_SecretOnlyInBody_IsRefused() =>
+        AssertParityAsync(
+            HttpMethod.Post, "/api/v1/treatments",
+            JsonContent.Create(new { eventType = "Note", created_at = TestTimeProvider.GetTestTime().ToString("o"), secret = NocturneClient.DefaultRequestHeaders.GetValues("api-secret").Single() }),
+            new() { ["api-secret"] = "" });
+
+    [Fact]
+    public async Task GetTreatments_UploadedWithCredentials_ReturnsSameShape()
+    {
+        var treatment = new
+        {
+            eventType = "Correction Bolus",
+            insulin = 1.0,
+            created_at = IsoTimestamp.Format(TestTimeProvider.GetTestTime().UtcDateTime),
+            secret = "example-secret",
+            token = "script-0123456789abcdef",
+            kept = "other",
+        };
+        (await NightscoutClient.PostAsJsonAsync("/api/v1/treatments", treatment)).EnsureSuccessStatusCode();
+        (await NocturneClient.PostAsJsonAsync("/api/v1/treatments", treatment)).EnsureSuccessStatusCode();
+
+        await AssertGetParityAsync("/api/v1/treatments");
+    }
+
+    #endregion
 
     #region GET /api/v1/treatments
 

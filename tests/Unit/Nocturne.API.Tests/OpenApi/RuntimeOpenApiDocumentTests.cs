@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,21 +19,36 @@ using Xunit;
 namespace Nocturne.API.Tests.OpenApi;
 
 /// <summary>
-/// The runtime documents Scalar renders, read as a client reads them.
+/// One host and one read of each of its documents: the API refuses a client that asks for them more than
+/// 30 times a minute.
 /// </summary>
-public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTestFactory>
+public sealed class RuntimeOpenApiDocuments : AuthenticationTestFactory
 {
-    private readonly AuthenticationTestFactory _factory;
+    private readonly ConcurrentDictionary<string, Lazy<Task<JsonElement>>> _documents = new();
 
-    public RuntimeOpenApiDocumentTests(AuthenticationTestFactory factory) => _factory = factory;
+    public Task<JsonElement> ReadAsync(string name) =>
+        _documents.GetOrAdd(name, key => new(() => RequestAsync(key))).Value;
 
-    private async Task<JsonElement> DocumentAsync(string name)
+    private async Task<JsonElement> RequestAsync(string name)
     {
-        var response = await _factory.CreateClient().GetAsync($"/openapi/{name}.json");
+        using var client = CreateClient();
+        using var response = await client.GetAsync($"/openapi/{name}.json");
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return json.RootElement.Clone();
     }
+}
+
+/// <summary>
+/// The runtime documents Scalar renders, read as a client reads them.
+/// </summary>
+public sealed class RuntimeOpenApiDocumentTests : IClassFixture<RuntimeOpenApiDocuments>
+{
+    private readonly RuntimeOpenApiDocuments _factory;
+
+    public RuntimeOpenApiDocumentTests(RuntimeOpenApiDocuments factory) => _factory = factory;
+
+    private Task<JsonElement> DocumentAsync(string name) => _factory.ReadAsync(name);
 
     /// <summary>Schemas of the models that accept quoted numbers on purpose.</summary>
     private static readonly HashSet<string> QuotedNumberSchemas = typeof(Food).Assembly.GetTypes()
@@ -129,6 +145,39 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
     {
         (await QueryParametersAsync("nocturne", "/api/v4/setup/validate-username"))
             .Should().Contain("username", true);
+    }
+
+    [Theory]
+    [InlineData("/api/oauth/authorize", "client_id", "redirect_uri", "response_type", "scope")]
+    [InlineData("/api/oauth/device-info", "user_code")]
+    [InlineData("/api/oauth/client-info", "client_id")]
+    public async Task An_OAuth_endpoint_marks_the_parameters_it_refuses_a_request_without(string path, params string[] required)
+    {
+        (await QueryParametersAsync("nocturne", path)).Where(parameter => parameter.Value).Select(parameter => parameter.Key)
+            .Should().BeEquivalentTo(required);
+    }
+
+    [Fact]
+    public async Task Every_OAuth_endpoint_that_reads_a_parameter_or_a_body_answers_400_with_an_OAuth_error()
+    {
+        var operations = (await DocumentAsync("nocturne")).GetProperty("paths").EnumerateObject()
+            .Where(path => path.Name.StartsWith("/api/oauth/", StringComparison.Ordinal))
+            .SelectMany(path => path.Value.EnumerateObject().Select(operation => (
+                Name: $"{operation.Name.ToUpperInvariant()} {path.Name}",
+                Reads: operation.Value.TryGetProperty("requestBody", out _) || operation.Value.TryGetProperty("parameters", out _),
+                Body: BadRequestSchema(operation.Value))))
+            .ToList();
+
+        operations.Where(operation => operation.Reads).Should().HaveCountGreaterThan(10);
+        operations.Where(operation => operation.Reads && operation.Body != "#/components/schemas/OAuthError").Should().BeEmpty();
+
+        static string? BadRequestSchema(JsonElement operation) =>
+            operation.GetProperty("responses").TryGetProperty("400", out var response)
+            && response.TryGetProperty("content", out var content)
+            && content.TryGetProperty("application/json", out var json)
+            && json.GetProperty("schema").TryGetProperty("$ref", out var reference)
+                ? reference.GetString()
+                : null;
     }
 
     private static List<(string Name, List<string> Tags)> Groups(JsonElement document) =>

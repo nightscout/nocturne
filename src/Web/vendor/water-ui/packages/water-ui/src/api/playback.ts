@@ -1,11 +1,12 @@
 import type { ArtworkAutoplay, ArtworkOptions, CropWindow, DetailLevel, LiveClock, Surface, TimedOp } from '../types';
 import { BAKED_DETAIL, DEFAULT_DURATION_MS, DEFAULT_TAIL, detailForEdge } from '../types';
-import { type AssetKey, type AssetOptions, type AssetVariant, assetAvailable, assetUrl, iconAssetKey, loadManifest } from './assets';
+import { type AssetKey, type AssetOptions, type AssetVariant, assetAvailable, assetOfOtherPalette, assetUrl, iconAssetKey, loadManifest } from './assets';
 import { bakedServesEdge, type BakedManifest, type StripBitmap, drawStill, drawStripFrame, parseBakedManifest, sharedStill, sharedStrip } from './baked';
 import { type Capabilities, detectCapabilities } from './capabilities';
 import { type EngineHost, type EngineLease, type WasmInstance, getEngineHost } from './engine-host';
 import { WatercolourError, toWatercolourError } from './errors';
 import { type ModeInputs, type ResolvedMode, fallbackOrder, resolveMode, resolveMotion } from './mode';
+import { defaultPaletteFor, sourcePalette } from './palette-defaults';
 import { getPresentation } from './presentation';
 import { type ArtworkRef, type IconRef, type InstanceArgs, type SceneSource, authoredSceneJson, createRefInstance, iconSvg, isArtworkRef, isIconRef, parseSceneDocument } from './scenes';
 import { type Scheduler, type SchedulerHandle, getScheduler } from './scheduler';
@@ -92,7 +93,9 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
    * With `mode: 'auto'`, draws the still instead of booting the engine when
    * the engine host is not ready (no device yet, or one being built) and a
    * still exists: the boot stalls frame presentation for most of a second.
-   * A player created once the host is ready runs live. Default true.
+   * A player created once the host is ready runs live. Default true. A still
+   * of another palette than the one asked for counts only where live is
+   * unavailable; a driven player then boots the engine and starts finished.
    *
    * A player that does not release after finishing is one its host drives
    * (`seek`, `play`, `paint`), which a still cannot follow. Once the host is
@@ -136,7 +139,9 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
  * `mode: 'static'`, or still-first), it draws nothing: no asset lookup, no
  * fetch, no decode and no canvas context, and its state reads `static` and
  * finished. With `mode: 'auto'` it is still-first whether or not the engine
- * host is ready, since a reveal would have to blank a picture already shown;
+ * host is ready, since a reveal would have to blank a picture already shown
+ * (one of another palette than the one asked for gives way to the finished
+ * live frame instead);
  * a player its host drives goes live on the finished frame as
  * `stillUntilReady` describes. `release` is called once, in the task that
  * puts a frame of the canvas's own on screen, and the caller hides the
@@ -1232,7 +1237,7 @@ export function autoplayAction(
 
 type Listener = (payload?: unknown) => void;
 
-type Availability = Pick<ModeInputs, 'hasBaked' | 'hasStatic'>;
+type Availability = Pick<ModeInputs, 'hasBaked' | 'hasStatic' | 'stillOfOtherPalette'>;
 
 const ASSET_CASES: readonly Availability[] = [
   { hasBaked: false, hasStatic: false },
@@ -1256,6 +1261,8 @@ class Player implements ArtworkPlayer {
   private upgrade: { cancel: () => void; backend?: LiveBackend; canvas?: HTMLCanvasElement } | undefined;
   /** The caller's still, until the canvas shows a frame of its own. */
   private painted: PaintedStill | undefined;
+  /** Live in place of a still of another palette: it starts on the finished frame that still would have shown. */
+  private inPlaceOfStill = false;
   private readonly listeners = new Map<PlayerEvent, Set<Listener>>();
   private readonly durationMs: number;
   private readonly host: EngineHost;
@@ -1426,10 +1433,11 @@ class Player implements ArtworkPlayer {
       this.options.stillUntilReady !== false &&
       !(driven && this.customised());
     // The painted still is the static asset, so there is nothing to look up
-    // and the bundled-asset map stays unloaded.
+    // and the bundled-asset map stays unloaded, unless a palette asked for
+    // by name may not be the one it was painted in.
     const paintedStatic = this.painted !== undefined && (still || stillFirst || this.options.mode === 'static');
     let assets: Availability | undefined = paintedStatic
-      ? { hasBaked: false, hasStatic: true }
+      ? { hasBaked: false, hasStatic: true, stillOfOtherPalette: stillFirst && (await this.stillOfOtherPalette()) }
       : still || stillFirst
         ? await this.availability()
         : undefined;
@@ -1438,7 +1446,7 @@ class Player implements ArtworkPlayer {
     // a round trip to the GPU process that an asset, or nothing, does not need.
     const drawsAsset = still
       ? assets!.hasStatic || assets!.hasBaked || this.options.liveStill === false
-      : stillFirst && assets!.hasStatic;
+      : stillFirst && assets!.hasStatic && !assets!.stillOfOtherPalette;
     const capabilities = drawsAsset ? NO_GPU : await (this.options.capabilities ?? detectCapabilities)();
     if (this.disposed) return;
     const motionRequest = still ? 'reduced' : (this.options.motion ?? 'auto');
@@ -1499,6 +1507,7 @@ class Player implements ArtworkPlayer {
         console.warn(`[watercolour] ${this.assetKey()?.id ?? 'player'} resolved ${this.options.mode ?? 'auto'} -> ${first} (${reason})`);
       }
     }
+    this.inPlaceOfStill = stillFirst && first === 'live' && assets?.stillOfOtherPalette === true && (driven || this.painted !== undefined);
     const known = assets;
     await this.start([first], async () => fallbackOrder(first, known ?? (await this.availability())));
     if (stillFirst && driven && upgradableStill(this.backend)) this.upgradeWhenReady(known!);
@@ -1606,8 +1615,25 @@ class Player implements ArtworkPlayer {
    * last rung below `live`.
    */
   private async availability(): Promise<Availability> {
-    const [strip, manifest, final] = await Promise.all([this.assetOk('strip'), this.assetOk('manifest'), this.assetOk('final')]);
-    return { hasBaked: this.bakedServesSize() && strip && manifest, hasStatic: this.icon ? true : final };
+    const [strip, manifest, final, stillOfOtherPalette] = await Promise.all([
+      this.assetOk('strip'),
+      this.assetOk('manifest'),
+      this.assetOk('final'),
+      this.stillOfOtherPalette(),
+    ]);
+    return { hasBaked: this.bakedServesSize() && strip && manifest, hasStatic: this.icon ? true : final, stillOfOtherPalette };
+  }
+
+  /** The default palette has a still of its own wherever there is one, so only another loads the bundled-asset map to answer. */
+  private async stillOfOtherPalette(): Promise<boolean> {
+    const key = this.assetKey();
+    if (!key || sourcePalette(key.id, key.palette) === defaultPaletteFor(key.id)) return false;
+    return assetOfOtherPalette(key, await this.finalVariant(), this.options);
+  }
+
+  /** The final the static rung draws at this size. */
+  private async finalVariant(): Promise<'final' | 'final-small'> {
+    return stillVariant(sourceEdge(this.size, this.options.crop), await this.assetOk('final-small'));
   }
 
   private customised(): boolean {
@@ -1654,8 +1680,10 @@ class Player implements ArtworkPlayer {
           return;
         }
         this.currentCanvas = this.backend.canvas;
-        // Any other backend draws to the canvas, over the painted still.
-        if (!(this.backend instanceof PaintedStillBackend)) this.releasePainted();
+        // Any other backend draws to the canvas, over the painted still. Live
+        // run to its end presents nothing until then, and releases it there.
+        const settles = mode === 'live' && this.autoplayAction(this.options.releaseAfterFinish) === 'finish';
+        if (!settles && !(this.backend instanceof PaintedStillBackend)) this.releasePainted();
         this.mode = mode;
         this.error = undefined;
         this.emit('ready');
@@ -1683,7 +1711,7 @@ class Player implements ArtworkPlayer {
   }
 
   private autoplayAction(releaseAfterFinish: boolean | undefined): 'finish' | 'play' | 'wait' {
-    return this.options.startFinished ? 'finish' : autoplayAction(this.motion, this.options.autoplay, releaseAfterFinish);
+    return this.options.startFinished || this.inPlaceOfStill ? 'finish' : autoplayAction(this.motion, this.options.autoplay, releaseAfterFinish);
   }
 
   private createBackend(mode: ResolvedMode): Promise<Backend> {
@@ -1693,7 +1721,12 @@ class Player implements ArtworkPlayer {
         this.emit('statechange');
       },
       onFault: (error) => this.handleFault(error),
-      onProgress: this.options.onProgress,
+      onProgress: this.painted
+        ? (progress, seeking) => {
+            this.releasePainted();
+            this.options.onProgress?.(progress, seeking);
+          }
+        : this.options.onProgress,
     };
     switch (mode) {
       case 'live': {
@@ -1733,7 +1766,7 @@ class Player implements ArtworkPlayer {
   }
 
   private async createStatic(callbacks: BackendCallbacks): Promise<Backend> {
-    const variant = stillVariant(sourceEdge(this.size, this.options.crop), await this.assetOk('final-small'));
+    const variant = await this.finalVariant();
     const [url] = await this.resolveUrls([variant]);
     const larger = variant === 'final-small' ? () => this.resolveUrls(['final']).then(([full]) => full!) : undefined;
     return StaticBackend.create(this.currentCanvas, url!, this.size, callbacks, larger, this.options.crop);

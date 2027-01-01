@@ -10,6 +10,7 @@ using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 
@@ -424,5 +425,20 @@ public class V4CrudControllerBaseTests
         var result = await _controller.Delete(id);
 
         result.Should().BeOfType<NotFoundResult>();
+    }
+
+    /// <summary>Without the index, <c>ListDeleted</c> sorts every deleted row of the tenant for each page.</summary>
+    [Fact]
+    public void EveryTableListDeletedReads_HasTheDeletedRowsIndex()
+    {
+        var models = typeof(V4CrudControllerBase<,,,>).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && t.BaseType is { IsGenericType: true } parent
+                && parent.GetGenericTypeDefinition() == typeof(V4CrudControllerBase<,,,>))
+            .Select(t => t.BaseType!.GetGenericArguments()[0])
+            .ToList();
+
+        models.Should().NotBeEmpty();
+        V4RecordTables.All.Where(t => NocturneDbContext.DeletedListedEntities.Contains(t.Entity)).Select(t => t.Model)
+            .Should().BeEquivalentTo(models);
     }
 }

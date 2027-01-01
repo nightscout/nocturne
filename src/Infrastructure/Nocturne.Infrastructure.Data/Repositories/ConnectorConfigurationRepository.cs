@@ -390,6 +390,8 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             kept[ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone();
         if (state[ConnectorVendorStateKeys.ApprovedAddresses] is { } approved)
             kept[ConnectorVendorStateKeys.ApprovedAddresses] = approved.DeepClone();
+        if (state[ConnectorVendorStateKeys.ReadMode] is { } readMode)
+            kept[ConnectorVendorStateKeys.ReadMode] = readMode.DeepClone();
         return kept;
     }
 
@@ -423,7 +425,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
                 sys_updated_at = {now.UtcDateTime}
             WHERE tenant_id = {db.TenantId} AND connector_name = {name}
             """, ct);
-        return updated == 0 ? null : await ReadWrittenAsync(db, name, ct);
+        return updated == 0 ? null : await ReadWrittenAsync(db, name);
     }
 
     /// <summary>
@@ -463,18 +465,21 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
             WHERE tenant_id = {db.TenantId} AND connector_name = {name}
                 AND last_modified = coalesce({readLastModified}::timestamptz, last_modified)
             """, ct);
-        return updated == 0 ? null : await ReadWrittenAsync(db, name, ct);
+        return updated == 0 ? null : await ReadWrittenAsync(db, name);
     }
 
     /// <summary>An account name can be longer than the column.</summary>
     private static string? Fit(string? modifiedBy) =>
         modifiedBy is null ? null : ColumnText.Fit(modifiedBy, ConnectorConfigurationEntity.ModifiedByLength);
 
-    private static async Task<ConnectorConfigurationRecord> ReadWrittenAsync(
-        NocturneDbContext db, string name, CancellationToken ct)
+    /// <summary>
+    /// The row as an in-place write left it. The write is committed, so a caller who leaves now still gets the record,
+    /// and does what has to follow the write.
+    /// </summary>
+    private static async Task<ConnectorConfigurationRecord> ReadWrittenAsync(NocturneDbContext db, string name)
     {
         var entity = await db.ConnectorConfigurations.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.ConnectorName == name, ct);
+            .FirstOrDefaultAsync(c => c.ConnectorName == name, CancellationToken.None);
         return entity is null
             ? throw new DbUpdateConcurrencyException("The connector configuration was deleted while it was written.")
             : ToRecord(entity);

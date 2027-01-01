@@ -380,9 +380,7 @@ public class WrappedDataReaderTests
     {
         var harness = new Harness();
         var first = new DateTime(2023, 5, 6, 7, 8, 0, DateTimeKind.Utc);
-        harness.Glucose.Setup(g => g.GetTrustedAsync(
-                null, null, 1, 0, false, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
-            .ReturnsAsync([new SensorGlucose { Timestamp = first, Mgdl = 100 }]);
+        harness.Glucose.Setup(g => g.GetFirstUsableTimeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(first);
 
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead));
 

@@ -34,7 +34,10 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
     public int WebSocketRequests => Volatile.Read(ref _webSocketRequests);
 
-    /// <summary>Whether the site answers a client's Close frame with pings and never with its own.</summary>
+    /// <summary>
+    /// Whether the site answers a client's Close frame with pings and never with its own, and leaves the post that ends
+    /// a polling session unanswered.
+    /// </summary>
     public bool IgnoresClose { get; set; }
 
     /// <summary>The method and path of each request the site received, a WebSocket handshake included.</summary>
@@ -174,8 +177,15 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         if (HttpMethods.IsPost(context.Request.Method))
         {
             using var body = new StreamReader(context.Request.Body);
-            if ((await body.ReadToEndAsync()).StartsWith("40", StringComparison.Ordinal))
+            var message = await body.ReadToEndAsync();
+            if (message.StartsWith("40", StringComparison.Ordinal))
                 ConnectsToAnswer(context).Release();
+            if (IgnoresClose && message.StartsWith("41", StringComparison.Ordinal))
+            {
+                await Task.Delay(Timeout.Infinite, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                return;
+            }
+
             await context.Response.WriteAsync("ok");
             return;
         }

@@ -3,6 +3,7 @@ import type { RelayDiscordSendRequest, RelayDiscordSendResult } from "@nocturne/
 import type {
   AdapterPostableMessage,
   EphemeralMessage,
+  Logger,
   PostEphemeralOptions,
   UserInfo,
   WebhookOptions,
@@ -127,8 +128,9 @@ function sentResponse(result: RelayDiscordSendResult): Response {
 export class RelayDiscordAdapter extends DiscordAdapter {
   private readonly send: RelayDiscordTransport;
 
-  constructor(connection: RelayChatConnection) {
+  constructor(connection: RelayChatConnection & { logger?: Logger }) {
     super({
+      logger: connection.logger,
       // Never sent anywhere: discordFetch below goes to the relay. The base adapter requires one.
       botToken: "relay",
       applicationId: connection.applicationId,

@@ -186,6 +186,15 @@ describe("TreatmentsDataTable entries", () => {
     await expect.element(value(3, "5.5 mmol/L")).toBeVisible();
   });
 
+  it("shows no number for a BG check without a value", async () => {
+    await render(TreatmentsDataTable, {
+      rows: [{ kind: "bgCheck", data: { id: "g0", mills, glucose: 0, mgdl: 0 } }],
+    });
+
+    await expect.element(row(0)).toMatchTextContent("\u2014");
+    await expect.element(row(0)).not.toMatchTextContent(/\d\s*mmol/);
+  });
+
   it("marks only the bolus that a system gave as automatic", async () => {
     await render(TreatmentsDataTable, { rows });
 

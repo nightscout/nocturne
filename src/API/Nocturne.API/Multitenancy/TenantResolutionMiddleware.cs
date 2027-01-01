@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Peers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Extensions;
@@ -331,12 +332,20 @@ public class TenantResolutionMiddleware
         TenantlessAllowedPaths.Any(p => p.SoleTenantAtApex && p.Matches(path, method));
 
     /// <summary>
-    /// Whether a request is served even though the resolved tenant is inactive.
+    /// Whether a request is served, without a tenant, even though the resolved tenant is inactive.
+    /// <see cref="IsSignOut"/> names the one request served as the inactive tenant.
     /// </summary>
     /// <param name="path">The request path.</param>
     /// <param name="method">The request method, or null to ask about any method.</param>
     public static bool IsInactiveTenantAllowed(string path, string? method = null) =>
         InactiveTenantAllowedPaths.Any(p => p.Matches(path, method));
+
+    /// <summary>
+    /// Whether a request is an app's sign-out, which an inactive tenant still serves as that tenant. The app forgets its
+    /// tokens whatever the answer is, so one that is refused leaves them working when the tenant is active again.
+    /// </summary>
+    private static bool IsSignOut(string path, string method) =>
+        HttpMethods.IsPost(method) && path.Equals("/api/oauth/revoke", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The path prefix of the public year-in-review endpoints, served only on <c>wrapped.{BaseDomain}</c>.</summary>
     public const string WrappedPublicPrefix = "/api/v4/public/wrapped/";
@@ -482,7 +491,7 @@ public class TenantResolutionMiddleware
             return;
         }
 
-        if (!tenantContext.IsActive)
+        if (!tenantContext.IsActive && !IsSignOut(path, context.Request.Method))
         {
             if (IsInactiveTenantAllowed(path, context.Request.Method))
             {
@@ -542,29 +551,18 @@ public class TenantResolutionMiddleware
     /// </remarks>
     public static void EvictTenant(IMemoryCache cache, string slug)
     {
-        cache.Remove(TenantCacheKey(slug));
-        cache.Remove(SoleTenantCacheKey);
+        cache.Evict(TenantCacheKey(slug));
+        cache.Evict(SoleTenantCacheKey);
     }
 
     /// <summary>
     /// Resolves a tenant by subdomain slug.
     /// </summary>
-    private async Task<TenantContext?> ResolveTenantBySlugAsync(IServiceProvider services, string slug)
-    {
-        var cacheKey = TenantCacheKey(slug);
-
-        if (_cache.TryGetValue(cacheKey, out TenantContext? cached))
-            return cached;
-
-        var tenant = await services.GetRequiredService<ITenantRepository>().FindBySlugAsync(slug, CancellationToken.None);
-
-        if (tenant == null)
-            return null;
-
-        var tenantContext = tenant.ToContext();
-        _cache.Set(cacheKey, tenantContext, CacheDuration);
-        return tenantContext;
-    }
+    private Task<TenantContext?> ResolveTenantBySlugAsync(IServiceProvider services, string slug) =>
+        _cache.GetOrLoadAsync(TenantCacheKey(slug), async () =>
+            await services.GetRequiredService<ITenantRepository>().FindBySlugAsync(slug, CancellationToken.None) is { } tenant
+                ? new LoadedValue<TenantContext>(tenant.ToContext(), CacheDuration)
+                : default);
 
     /// <summary>
     /// Reads the <see cref="ApexTenants"/> answer, from the rows on a miss.
@@ -573,30 +571,24 @@ public class TenantResolutionMiddleware
     /// A demo tenant is an ordinary active tenant, so it would otherwise be counted here; the
     /// repository's directory reads leave it out.
     /// <para>
-    /// The fresh-install answer — no tenant exists at all — is deliberately not cached, and is the
-    /// one answer worth a query per request. It is true only until an install's first tenant is
-    /// created, and a cached copy can outlive that: the setup page's own <c>/api/v4/status</c> poll
-    /// can read zero tenants, lose the race to the create, and then write the answer it read,
-    /// leaving an instance that answers <c>setup_required</c> at its apex while its database has a
-    /// tenant. Every other answer changes only when a tenant is created, removed or toggled, all of
-    /// which call <see cref="EvictTenant"/>.
+    /// The fresh-install answer (no tenant exists at all) is deliberately not cached, and is the one
+    /// answer worth a query per request. It is true only until an install's first tenant is created,
+    /// and a copy that outlives that, such as one another process of the instance keeps, answers
+    /// <c>setup_required</c> to everyone at an apex whose database has a tenant. Every other answer
+    /// changes only when a tenant is created, removed or toggled, all of which call
+    /// <see cref="EvictTenant"/>.
     /// </para>
     /// </remarks>
-    private async Task<ApexTenants> GetApexTenantsAsync(IServiceProvider services)
-    {
-        if (_cache.TryGetValue(SoleTenantCacheKey, out ApexTenants? cached) && cached is not null)
-            return cached;
+    private async Task<ApexTenants> GetApexTenantsAsync(IServiceProvider services) =>
+        (await _cache.GetOrLoadAsync(SoleTenantCacheKey, async () =>
+        {
+            var tenants = services.GetRequiredService<ITenantRepository>();
+            var tenant = await tenants.FindSoleTenantAsync(CancellationToken.None);
 
-        var tenants = services.GetRequiredService<ITenantRepository>();
-        var tenant = await tenants.FindSoleTenantAsync(CancellationToken.None);
+            var answer = tenant is null
+                ? new ApexTenants(null, await tenants.AnyNonDemoAsync(CancellationToken.None))
+                : new ApexTenants(tenant.ToContext(), true);
 
-        var answer = tenant is null
-            ? new ApexTenants(null, await tenants.AnyNonDemoAsync(CancellationToken.None))
-            : new ApexTenants(tenant.ToContext(), true);
-
-        if (answer.AnyTenantExists)
-            _cache.Set(SoleTenantCacheKey, answer, CacheDuration);
-
-        return answer;
-    }
+            return new LoadedValue<ApexTenants>(answer, answer.AnyTenantExists ? CacheDuration : null);
+        }))!;
 }

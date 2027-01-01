@@ -15,7 +15,6 @@
     getTenantSettings,
     setDisplayName,
   } from "#lib/api/generated/tenantSettings.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
@@ -29,7 +28,6 @@
   );
 
   const settingsQuery = $derived(canManageSettings ? getTenantSettings() : null);
-  retainQuery(() => settingsQuery);
   const settings = $derived(settingsQuery?.current);
 
   // Null until the user types, so the field follows the server value.

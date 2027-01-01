@@ -126,14 +126,14 @@
   <div class="@container space-y-6">
     <!-- The compared date range stays visible in the layout's print header. -->
     <div class="flex flex-wrap items-center justify-center gap-2 @md:justify-start print:hidden">
-      <Button variant="outline" size="icon" onclick={previousWeek}>
+      <Button variant="outline" size="icon" onclick={previousWeek} aria-label="Previous week">
         <ChevronLeft class="h-4 w-4" />
       </Button>
       <div class="flex items-center gap-2 min-w-[200px] justify-center">
         <Calendar class="h-4 w-4 text-muted-foreground" />
         <span class="text-sm font-medium">{dateRangeDisplay}</span>
       </div>
-      <Button variant="outline" size="icon" onclick={nextWeek}>
+      <Button variant="outline" size="icon" onclick={nextWeek} aria-label="Next week">
         <ChevronRight class="h-4 w-4" />
       </Button>
       {#if !reportsParams.isDefault}

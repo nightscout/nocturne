@@ -48,7 +48,9 @@ The latest CGM reading compared with a value.
   [Compare with a target or the latest glucose](/docs/alerts/building-rules#compare-with-a-target-or-the-latest-glucose).
 - **Use it for:** the core low and high alerts.
 - **Good to know:** "less than" and "more than" are strict. A rule for "less
-  than 70" does not fire on a reading of exactly 70. The summary shows "less
+  than 70" does not fire on a reading of exactly 70. "At most" and "at least"
+  include the value. A rule for "at most 70" fires on a reading of exactly 70,
+  and your dashboard then shows that reading as low or very low. The summary shows "less
   than" as below and "more than" as above, for example "Glucose below 70
   mg/dL". Between readings, the last reading is
   what the rule sees. A condition that uses a target waits if your profile has no
@@ -295,6 +297,8 @@ The insulin left in the pump, in units.
 - **Good to know:** Nocturne counts basal insulin from your basal schedule or
   from the basal deliveries that your pump sends. If Nocturne has neither, the
   reservoir value can be higher than the true value.
+- **Good to know:** CareLink also sends 0 when the connection to the pump has a gap.
+  Nocturne does not use that 0. The condition continues from the last level before it.
 
 ### Site age
 
@@ -335,6 +339,9 @@ percent.
   level from the last 30 minutes counts. If more than one device uploads your data, the condition
   uses the newest level of each device, and then the lowest of these. If the phone stops
   sending, an open alert closes after approximately 24 hours.
+- **Good to know:** CareLink also sends 0 when the connection to the pump has a gap.
+  Nocturne does not use that 0. The condition uses the last pump battery level before it,
+  for up to 14 days. If the battery fails before it is low, this condition does not tell you.
 
 ### Transmitter battery
 

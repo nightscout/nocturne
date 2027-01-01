@@ -10,8 +10,9 @@ import { withAlertSend } from "../lib/alert-send.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
 import { reportOutcome, type OutcomeReport } from "../lib/alert-report.js";
-import { errorMessage, fitFailureError } from "../lib/error-message.js";
+import { fitFailureError } from "../lib/error-message.js";
 import { sendFailureOf, unsentFailureOf } from "../lib/send-failure.js";
+import { sendFailureText } from "../lib/unaddressed.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -89,7 +90,8 @@ export class AlertDeliveryHandler {
       );
       sentId = sent?.id;
     } catch (err) {
-      logger.error(`Alert delivery failed for ${deliveryId}:`, err);
+      const text = sendFailureText(err, { destination, threadId });
+      logger.error(`Alert delivery failed for ${deliveryId}: ${text.log}`);
       if (window && threadId && isWindowClosedError(err)) {
         await window
           .recordClosed(threadId, Date.now())
@@ -99,7 +101,7 @@ export class AlertDeliveryHandler {
       }
       await this.fail(
         deliveryId,
-        errorMessage(err),
+        text.reason,
         posting ? sendFailureOf(err) : unsentFailureOf(err),
         undefined,
         onOutcome,
@@ -136,7 +138,7 @@ export class AlertDeliveryHandler {
       }
     }
 
-    logger.info(`Alert delivered via ${channelType} to ${destination}`);
+    logger.info(`Alert delivered via ${channelType} for ${deliveryId}`);
     await this.recordDelivered(deliveryId, sentId, onOutcome, window);
   }
 
@@ -189,15 +191,18 @@ export class AlertDeliveryHandler {
    */
   async deliverNotice(event: ChatRelayNoticeDispatch, onOutcome?: OnOutcome): Promise<void> {
     let posting = false;
+    let threadId: string | undefined;
     let sentId: string | undefined;
     try {
       const target = await this.target(event.channelType, event.destination);
+      threadId = target.id;
       posting = true;
       sentId = (await target.post(relayNoticeText(event)))?.id;
     } catch (err) {
-      logger.error(`Relay notice ${event.deliveryId} failed:`, err);
+      const text = sendFailureText(err, { destination: event.destination, threadId });
+      logger.error(`Relay notice ${event.deliveryId} failed: ${text.log}`);
       const failure = posting ? sendFailureOf(err) : unsentFailureOf(err);
-      await this.fail(event.deliveryId, errorMessage(err), failure, undefined, onOutcome);
+      await this.fail(event.deliveryId, text.reason, failure, undefined, onOutcome);
       return;
     }
     await this.recordDelivered(event.deliveryId, sentId, onOutcome);
@@ -273,14 +278,9 @@ export class AlertDeliveryHandler {
     try {
       sentId = (await adapter.sendTemplate(threadId, message)).id;
     } catch (err) {
-      logger.error(`The alert template failed for ${event.deliveryId}:`, err);
-      await this.fail(
-        event.deliveryId,
-        errorMessage(err),
-        sendFailureOf(err),
-        failedCardId,
-        onOutcome
-      );
+      const text = sendFailureText(err, { destination: event.destination, threadId });
+      logger.error(`The alert template failed for ${event.deliveryId}: ${text.log}`);
+      await this.fail(event.deliveryId, text.reason, sendFailureOf(err), failedCardId, onOutcome);
       return;
     }
     const early = await this.rememberSent(window, sentId, {

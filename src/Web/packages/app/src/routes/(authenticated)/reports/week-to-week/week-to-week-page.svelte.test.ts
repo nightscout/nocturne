@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
+const setCustomRange = vi.hoisted(() => vi.fn());
 const weekday = vi.hoisted(() => ({ current: undefined as unknown }));
 
 vi.mock("layerchart", async () => ({
@@ -21,7 +22,7 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
     fromDay: "2026-03-01",
     toDay: "2026-03-07",
     isDefault: true,
-    setCustomRange: () => {},
+    setCustomRange,
     reset: () => {},
   }),
 }));
@@ -58,6 +59,16 @@ describe("week-to-week report", () => {
     await render(WeekToWeekPage);
 
     await expect.element(page.getByTestId("sensor-range-note")).toBeVisible();
+  });
+
+  it("names the buttons that change the week", async () => {
+    weekday.current = { slots: [] };
+    await render(WeekToWeekPage);
+
+    await page.getByRole("button", { name: "Previous week" }).click();
+    expect(setCustomRange).toHaveBeenLastCalledWith("2026-02-22", "2026-02-28");
+    await page.getByRole("button", { name: "Next week" }).click();
+    expect(setCustomRange).toHaveBeenLastCalledWith("2026-03-08", "2026-03-14");
   });
 
   it("shows the plain empty state when there are no slots and no reason", async () => {

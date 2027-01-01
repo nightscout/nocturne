@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "name": "doubt-clock-put-back-while-the-rest-is-unknown",
+  "description": "the clock goes back while another fact is unknown, and the next doubt sounds all the same",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:30:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "iob",
+              "iob": {
+                "operator": ">",
+                "value": 1
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:30:00Z",
+        "last_reading_at": "2026-01-05T12:30:00Z",
+        "active_temp_basal_unknown": true,
+        "iob_units": 2
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:31:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:35:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "iob",
+              "iob": {
+                "operator": ">",
+                "value": 1
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:35:00Z",
+        "last_reading_at": "2026-01-05T12:35:00Z",
+        "active_temp_basal": {
+          "rate": 2,
+          "scheduled_rate": 1,
+          "started_at": "2026-01-05T11:00:00Z"
+        },
+        "iob_units": 2
+      }
+    },
+    {
+      "call": "tracker_close_elapsed_hysteresis",
+      "now": "2026-01-05T12:35:00Z"
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "iob",
+              "iob": {
+                "operator": ">",
+                "value": 1
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:20:00Z",
+        "last_reading_at": "2026-01-05T12:20:00Z",
+        "active_temp_basal": {
+          "rate": 2,
+          "scheduled_rate": 1,
+          "started_at": "2026-01-05T11:00:00Z"
+        }
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:21:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "iob",
+              "iob": {
+                "operator": ">",
+                "value": 1
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:21:00Z",
+        "last_reading_at": "2026-01-05T12:21:00Z",
+        "active_temp_basal_unknown": true,
+        "iob_units": 2
+      }
+    }
+  ]
+}

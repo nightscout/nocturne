@@ -234,9 +234,11 @@
                 {(block.units ?? 0).toFixed(2)}
               </span>
               <span class="text-xs text-muted-foreground">U</span>
-              <span class="ml-1 text-xs text-muted-foreground tabular-nums">
-                {wholePercent(block.percent ?? 0)}
-              </span>
+              {#if block.percent != null}
+                <span class="ml-1 text-xs text-muted-foreground tabular-nums">
+                  {wholePercent(block.percent)}
+                </span>
+              {/if}
             </dd>
           </div>
         {/each}

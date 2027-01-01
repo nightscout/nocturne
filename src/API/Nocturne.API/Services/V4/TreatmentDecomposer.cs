@@ -67,6 +67,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private readonly FoodLogCarbHolds _foodLogHolds;
     private readonly IStateSpanService _stateSpanService;
     private readonly RemovedPumpEvents _removedPumpEvents;
+    private readonly IPumpSnapshotRepository _pumpSnapshots;
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly ITreatmentFoodService _treatmentFoodService;
     private readonly IDeviceService _deviceService;
@@ -87,6 +88,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         LegacyTreatmentRepositories repositories,
         IStateSpanService stateSpanService,
         RemovedPumpEvents removedPumpEvents,
+        IPumpSnapshotRepository pumpSnapshots,
         ProfileActivationWriter profileActivationWriter,
         ITreatmentFoodService treatmentFoodService,
         FoodLogCarbHolds foodLogHolds,
@@ -111,6 +113,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         _repositories = repositories;
         _stateSpanService = stateSpanService;
         _removedPumpEvents = removedPumpEvents;
+        _pumpSnapshots = pumpSnapshots;
         _profileActivationWriter = profileActivationWriter;
         _treatmentFoodService = treatmentFoodService;
         _foodLogHolds = foodLogHolds;
@@ -317,7 +320,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The treatments <see cref="SettleIdentitiesAsync"/> settled onto a content id that only user
-    /// tombstones of their own record hold, and those <see cref="LeaveTheBolusOfDeletedCarbsAsync"/> pointed at carbs a
+    /// tombstones of their own record hold, and those <see cref="LeaveTheDoseOfDeletedPartsAsync"/> pointed at a part a
     /// person deleted, with the number of those tombstones.
     /// </summary>
     private readonly ConditionalWeakTable<Treatment, DeletedByUser> _deletedByUser = new();
@@ -328,7 +331,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <see cref="Treatment.Absolute"/> as it read before it stopped reading through
     /// <see cref="Treatment.Rate"/> beside a percent, so ids and fingerprints already stored still match.
     /// </summary>
-    private static double? HashedAbsolute(Treatment t) => t.Absolute ?? t.Rate;
+    private static double? HashedAbsolute(Treatment t) => t.Absolute ?? t.RateWithAnyInsulin;
 
     /// <summary>
     /// Computes a deterministic identifier for an identifier-less treatment by hashing its
@@ -364,9 +367,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Fmt(t.Carbs),
             Fmt(t.Glucose),
             t.GlucoseType,
-            Fmt(t.Duration),
+            Fmt(t.DurationWithAnyInsulin),
             Fmt(HashedAbsolute(t)),
-            Fmt(t.Rate),
+            Fmt(t.RateWithAnyInsulin),
             Fmt(t.Percent),
             t.Notes);
 
@@ -387,7 +390,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// sub-kind flags and the parsed device-event type, as <see cref="ClassifyTreatment"/> reads them.
     /// <c>IsEmptyDose</c> marks a dose read from Nightscout with no insulin, carbs or other nutrition to store.
     /// <c>Keeps</c> holds the models of the doses the treatment holds unread (<see cref="Treatment.UnreadDoses"/>) and of
-    /// those its client is not served (<see cref="HiddenMealCarbsScope"/>): none is written, and a stored one is not dropped. <c>Extended</c> is the
+    /// those its client is not served (<see cref="HiddenMealCarbsScope"/>) or says nothing of (<see cref="Treatment.LeavesCarbs"/>): none is written, and a stored one is not dropped. <c>Extended</c> is the
     /// part of a Combo Bolus given over time, which the temp basal it writes is.
     /// </summary>
     internal readonly record struct TreatmentClassification(
@@ -549,10 +552,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.BolusCalculation>();
             // Also produce a Bolus if insulin was delivered
             Write<V4Models.Bolus>(hasInsulin);
+            // Carbs alone are those the wizard was given, unless they are stored beside it without the bolus they were sent with.
+            Write<V4Models.CarbIntake>(hasNutrition && PartsApartScope.Of(treatment.Id)?.Carbs is not null);
         }
 
         // A dose with nutrition produces both records regardless of its event type.
-        if (hasInsulin && hasNutrition)
+        var statesCarbs = Writes<V4Models.BolusCalculation>() && PartsApartScope.Of(treatment.Id)?.StatesCarbs is { } stated && stated == treatment.Carbs;
+        if (hasInsulin && hasNutrition && !statesCarbs)
         {
             Write<V4Models.Bolus>();
             Write<V4Models.CarbIntake>();
@@ -605,7 +611,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             keeps.Add(typeof(V4Models.TempBasal));
         else if ((unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None)
             keeps.UnionWith([typeof(V4Models.Bolus), typeof(V4Models.TempBasal)]);
-        if (unread.HasFlag(UnreadDoses.Carbs)
+        if (unread.HasFlag(UnreadDoses.Carbs) || treatment.LeavesCarbs
             || (!Writes<V4Models.CarbIntake>() && HiddenMealCarbsScope.HoldsKey(treatment.Id)))
             keeps.Add(typeof(V4Models.CarbIntake));
         writes.ExceptWith(keeps);
@@ -679,7 +685,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 plans[treatment] = new PlannedIdentity(planned.DocumentId, Adopt: false, Echo: false) { DocumentId = planned.DocumentId };
         }
 
-        await LeaveTheBolusOfDeletedCarbsAsync(plans, ct);
+        await LeaveTheDoseOfDeletedPartsAsync(plans, ct);
         return plans;
 
         // With no source to ask, as in an import, nothing tells an old dose from an edit, and the stored one stays.
@@ -697,17 +703,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Points each upload of <paramref name="plans"/> that names deleted carbs by the id of their record at that id, when
-    /// they hold the legacy id of a bolus that is still stored, or none. The client knows only the carbs by it, as with
-    /// live ones (<see cref="MealCarbsApartScope"/>). Under the legacy id, or one its whole group is given, the upload
-    /// would drop the bolus. Carbs a person deleted stay deleted.
+    /// Points each upload of <paramref name="plans"/> that names deleted carbs, or a deleted calculation, by the id of
+    /// their record at that id, when they hold the legacy id of a bolus, or a calculation that of any dose, that is still stored, or none. The client knows
+    /// only that part by it, as with live ones (<see cref="PartsApartScope"/>). Under the legacy id, or one its whole group
+    /// is given, the upload would drop the bolus. A part a person deleted stays deleted.
     /// </summary>
     /// <remarks>
     /// An upload with insulin replaces the bolus. Carbs that were changed into a dose leave the same rows as a meal that
     /// lost its carbs, and that dose, sent again by the id of the carbs, would count twice. A document read from
     /// Nightscout is told from an edit by what write-back sent, under the legacy id.
     /// </remarks>
-    private async Task LeaveTheBolusOfDeletedCarbsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
+    private async Task LeaveTheDoseOfDeletedPartsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
     {
         if (ReadFromNightscout)
             return;
@@ -721,30 +727,41 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return;
 
         string[] keys = [.. named.Select(n => n.Key).OfType<string>().Distinct(StringComparer.Ordinal)];
-        var (held, deletedByUser) = await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct);
-        named.RemoveAll(n => n.Key is { } key && (!held.Contains(key) || deletedByUser.Contains(key)));
+        var boluses = Live(await _repositories.Boluses.GetHeldLegacyIdsAsync(keys, ct));
+        var heldCarbs = await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct);
+        var doses = boluses.Union(Live(heldCarbs)).ToHashSet(StringComparer.Ordinal);
+        named.RemoveAll(n => n.Key is { } key && !doses.Contains(key));
         var ranges = LegacyWireIdLookups.OwnIdRanges([.. named.Select(n => n.Name)]);
         if (ranges.Count == 0)
             return;
 
-        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser;
         await using var db = await _contexts.CreateAsync(ct);
-        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        await LeaveAsync(db.CarbIntakes, boluses, heldCarbs.DeletedByUser);
+        await LeaveAsync(db.BolusCalculations, doses, (await _repositories.BolusCalculations.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
+
+        static HashSet<string> Live(HeldLegacyIds held) => held.Held.Except(held.DeletedByUser).ToHashSet(StringComparer.Ordinal);
+
+        async Task LeaveAsync<TEntity>(IQueryable<TEntity> parts, IReadOnlySet<string> sentWith, IReadOnlySet<string> stayDeleted)
+            where TEntity : class, ILegacyIdentified, ISoftDeletable, ITenantScoped
         {
-            var deleted = await db.CarbIntakes.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null)
-                .Where(LegacyWireIdLookups.IdInAnyRange<CarbIntakeEntity>(chunk))
-                .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
-                .ToListAsync(ct);
-            foreach (var row in deleted)
+            foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
             {
-                var id = MongoObjectId.FromGuid(row.Id);
-                var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
-                foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
+                var deleted = await parts.IncludingDeleted().AsNoTracking()
+                    .Where(e => e.DeletedAt != null)
+                    .Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk))
+                    .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
+                    .ToListAsync(ct);
+                foreach (var row in deleted)
                 {
-                    plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
-                    if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
-                        _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
+                    var id = MongoObjectId.FromGuid(row.Id);
+                    var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
+                    foreach (var (treatment, _, name) in named.Where(n =>
+                        n.Key == row.LegacyId && (n.Key is null || sentWith.Contains(n.Key)) && names.Contains(n.Name)))
+                    {
+                        plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
+                        if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
+                            _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
+                    }
                 }
             }
         }
@@ -781,8 +798,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         var pending = new Dictionary<Treatment, PlannedIdentity>(ReferenceEqualityComparer.Instance);
         var unplanned = new List<Treatment>();
-        // The id of carbs named apart would point at the legacy id they share with a bolus.
-        foreach (var treatment in treatments.Where(t => MealCarbsApartScope.Of(t.Id) is null))
+        // The id of parts named apart would point at the legacy id they share with a dose.
+        foreach (var treatment in treatments.Where(t => PartsApartScope.Of(t.Id) is null))
         {
             if (!_identities.TryGetValue(treatment, out var identity))
                 unplanned.Add(treatment);
@@ -1755,6 +1772,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 if (table == typeof(V4Models.CarbIntake) && keepingCarbs.Contains(id))
                     continue;
+                if (table == typeof(V4Models.BolusCalculation) && KeepsPumpCalculation(id, c, stored))
+                    continue;
 
                 if (!drop.Tables.TryGetValue(table, out var dropIds))
                     drop.Tables[table] = dropIds = [];
@@ -1774,6 +1793,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         return drop;
     }
+
+    /// <summary>
+    /// Whether the calculation stored under <paramref name="id"/> stays with the dose the treatment writes: a pump
+    /// connector's is served with that dose under the dose's own type (<see cref="StoredGroupRow.IsUploadedCalculation"/>),
+    /// so the document of a client that edits the dose is not one that took the calculation out. A wizard sent as another
+    /// type is.
+    /// </summary>
+    private static bool KeepsPumpCalculation(string id, TreatmentClassification classification, StoredRows stored) =>
+        (classification.Tables.Overlaps(DoseModels) || classification.Keeps.Overlaps(DoseModels))
+        && stored.Group.Any(r => r.LegacyId == id && r.Model == typeof(V4Models.BolusCalculation) && !r.IsUploadedCalculation);
+
+    private static readonly Type[] DoseModels = [typeof(V4Models.Bolus), typeof(V4Models.CarbIntake)];
 
     /// <summary>
     /// The rows of <paramref name="model"/>'s table that no delete the batch makes takes
@@ -2201,7 +2232,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             foreach (var (meal, carbs) in going.ToList())
             {
-                if (MealCarbsApartScope.Holds(carbs.Id) || (WereServedWithALosingMeal(carbs) && !inDoubt.Contains(carbs.Id)))
+                if (PartsApartScope.HoldsCarbs(carbs.Id) || (WereServedWithALosingMeal(carbs) && !inDoubt.Contains(carbs.Id)))
                     continue;
                 going.Remove(meal);
                 spared.Add(carbs.Id);
@@ -2270,6 +2301,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? []
             :
             [
+                .. await DecomposedTreatmentTables.LockSpansAsync(db, spanDrops, ct),
                 .. drop.KeptRows.GetValueOrDefault(typeof(StateSpan)) ?? [],
                 .. await SpanRowIdsAsync(db, drop.KeptSpans, ct),
             ];
@@ -2341,10 +2373,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>The live spans of <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/> stored under <paramref name="legacyIds"/>.</summary>
     private static IQueryable<StateSpanEntity> StoredTreatmentSpans(NocturneDbContext db, string[] legacyIds)
     {
-        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
         var forms = LegacyIdCase.LookupForms(legacyIds);
-        return db.StateSpans.Where(s =>
-            s.LegacyId != null && forms.Contains(s.LegacyId) && categories.Contains(s.Category));
+        return TreatmentSpans(db).Where(s => s.LegacyId != null && forms.Contains(s.LegacyId));
+    }
+
+    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    {
+        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        return db.StateSpans.Where(s => categories.Contains(s.Category));
     }
 
     private static Dictionary<string, object>? BuildProfileMetadata(Treatment treatment)
@@ -2359,6 +2395,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (treatment.Percentage.HasValue)
             metadata[ProfileSpanMetadata.PercentageKey] = treatment.Percentage.Value;
+
+        if (treatment.CircadianPercentageProfile == true)
+            metadata[ProfileSpanMetadata.CircadianPercentageProfileKey] = true;
 
         if (treatment.Timeshift is { } timeshift)
         {
@@ -2660,12 +2699,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
-        var classifications = treatments.Select(ClassifyTreatment).ToList();
+        var classifications = await ClassifyAsync(treatments, stored, echoes, ct);
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
         foreach (var id in treatments.Select(t => t.Id).OfType<string>())
         {
-            if (MealCarbsApartScope.Of(id) is { } apart)
+            if (PartsApartScope.Of(id) is { } apart)
                 storedCorrelations.TryAdd(id, apart.CorrelationId ?? Guid.CreateVersion7());
         }
 
@@ -2682,7 +2721,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
-        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, result);
+        var deletedByUser = await _keys.GetDeletedAfterReplacedAsync(
+            [.. treatments.Where(t => t.IsValid != false).Select(t => t.Id).OfType<string>().Except(storedCorrelations.Keys)], ct);
+        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, deletedByUser, result);
         var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
         var writing = invalid.Writing;
         using var announcements = UploadedAnnouncements.Open(
@@ -2705,7 +2746,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         await LeaveCarbsOfDeletedOnesAsync(writing, mealCarbs, ct);
         foreach (var id in writing.Select(w => w.Treatment.Id).OfType<string>())
         {
-            if (MealCarbsApartScope.Of(id) is { } apart)
+            if (PartsApartScope.Of(id)?.Carbs is { } apart)
                 mealCarbs[id] = new MealCarbs(new StoredCarbIntake(apart, Hidden: false), OfBolusWriter: true);
         }
 
@@ -2714,6 +2755,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [
                 .. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId),
                 .. treatments.Select(t => ExtendedPartScope.Of(t.Id)?.LegacyId),
+                .. treatments.Select(t => PartsApartScope.Of(t.Id)?.Calculation?.LegacyId),
             ]);
 
         var models = new BatchModels();
@@ -2895,7 +2937,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await UpsertTableAsync(_repositories.BGChecks, models.BGChecks, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.Notes, models.Notes, result, takenOver, TreatmentOf, origin, ct);
             await WriteFoodLinesAsync(carbs, models.FoodLines, result, TreatmentOf, ct);
-            await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, ct);
+            await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, origin, ct);
+            await SettleFoodLinesAsync(carbs, result, TreatmentOf, ct);
             var splitOff = split.Stored(result.Rejected.ContainsKey);
             await TakeOverSplitCarbsAsync(splitOff);
             await DropAcceptedAsync(t => !WritesAfterFirstDrop(t));
@@ -2912,7 +2955,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 stored.Of<V4Models.DeviceEvent>(), ct);
             var deviceEvents = await FollowingPumpEventsAsync(
                 held, () => UpsertTableAsync(_repositories.DeviceEvents, models.DeviceEvents, result, takenOver, TreatmentOf, origin, ct), origin);
-            var uncovered = await FollowPumpEventsAsync(held, deviceEvents, origin);
+            List<RemovedPumpEvents.Uncovered> uncovered = [.. await FollowPumpEventsAsync(held, deviceEvents, origin)];
             try
             {
                 await UpsertTableAsync(_repositories.TempBasals, models.TempBasals, result, takenOver, TreatmentOf, origin, ct);
@@ -2940,7 +2983,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                             : (Projected(now, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, now.EventType))
                         .Where(s => V4Models.PumpSuspensionEvents.Types.Contains(s.Item2)),
                 ];
-                var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
+                var (spans, freed) = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
+                uncovered.AddRange(freed);
                 foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
                 {
                     spans.Open(span);
@@ -2959,6 +3003,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         result.Reject(source.Index, refusal);
                     else
                         ExceptionDispatchInfo.Capture(refusal).Throw();
+                },
+                (span, category) =>
+                {
+                    // A pump mode is folded from the treatment's event, which is stored whatever became of the span.
+                    if (span.Category != StateSpanCategory.PumpMode && sources.TryGetValue(span, out var source))
+                        result.KeepSpan(source.Index, category);
                 });
             }
             finally
@@ -2972,6 +3022,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 writing.Where(w => w.Edits && w.Classification.Extended is null && !w.Treatment.UnreadDoses.HasFlag(UnreadDoses.Rate)
                     && !result.Rejected.ContainsKey(w.Index)).Select(w => w.Treatment.Id),
                 origin);
+            await DeleteCalculationsApartAsync(
+                writing.Where(w => !w.Classification.Writes<V4Models.BolusCalculation>() && !result.Rejected.ContainsKey(w.Index))
+                    .Select(w => w.Treatment.Id), origin);
             var handedOver = await HandOverTakenRowsAsync(stored, models, result, ct);
             appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
@@ -3114,14 +3167,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (sent.Count == 0)
             return;
 
+        var created = deviceEvents.Created.Select(e => e.Id).ToHashSet();
         IReadOnlySet<Guid> touched;
         try
         {
-            touched = await EditSitePlacementsAsync(sent, ct);
+            touched = await EditSitePlacementsAsync(sent, created, ct);
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
-            touched = await EditSitePlacementsAsync(sent, ct);
+            touched = await EditSitePlacementsAsync(sent, created, ct);
         }
 
         foreach (var deviceEvent in deviceEvents.Unchanged.Where(e => touched.Contains(e.Id)))
@@ -3135,9 +3189,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Reads the live placements of the events in <paramref name="sent"/>, applies each treatment's edit
     /// and writes the result. Returns the ids of the events whose placement it wrote.
     /// </summary>
+    /// <remarks>
+    /// An event this batch <paramref name="created"/> can have taken over a site a person recorded
+    /// (<see cref="V4Models.SiteWear"/>). The upload was made without knowing of that site, so naming no zone leaves it
+    /// as it is. An upload that names another zone than a site put in before the event means that the site was the one
+    /// before it: it is given up again, with the zone the person set, and the event gets one of its own. A site
+    /// recorded after the event is the person's word on the same change, and stays.
+    /// </remarks>
     private async Task<IReadOnlySet<Guid>> EditSitePlacementsAsync(
         IReadOnlyList<(V4Models.DeviceEvent Event, V4Models.SitePlacementKind Kind, Treatment Treatment)> sent,
-        CancellationToken ct)
+        IReadOnlySet<Guid> created, CancellationToken ct)
     {
         var stored = (await _repositories.SitePlacements.GetLiveByDeviceEventIdsAsync([.. sent.Select(s => s.Event.Id)], ct))
             .ToDictionary(p => p.DeviceEventId!.Value);
@@ -3146,11 +3207,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var (deviceEvent, kind, treatment) in sent)
         {
             var current = stored.GetValueOrDefault(deviceEvent.Id);
+            if (current is { PlacedAtSetByUser: true } && created.Contains(deviceEvent.Id))
+            {
+                if (current.Timestamp > deviceEvent.Timestamp
+                    || V4Models.SiteWire.Edit(null, treatment.Location, treatment.Arrow) is not V4Models.SiteEdit.Place { Site: var named })
+                    continue;
+
+                if ((named.BodySite, named.RawBodySite) != (current.BodySite, current.RawBodySite))
+                {
+                    current.DeviceEventId = null;
+                    placed.Add(current);
+                    current = null;
+                }
+                else if ((current.Arrow, current.RawArrow) != (null, null))
+                {
+                    continue;
+                }
+            }
+
             var edit = V4Models.SiteWire.Edit(
                 current is null ? null : V4Models.SiteState.Of(current), treatment.Location, treatment.Arrow);
             if (edit is V4Models.SiteEdit.Remove)
+            {
                 removed.Add(current!);
-            else if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)
+                continue;
+            }
+
+            if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)
                 placed.Add(placement);
         }
 
@@ -3181,7 +3264,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             CorrelationId = deviceEvent.CorrelationId,
         };
         (placement.Kind, placement.Timestamp) = (kind, placedAt);
-        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation) = site;
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow) = site;
         return placement;
     }
 
@@ -3202,7 +3285,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             t => t.Index,
             t => t.Treatment.IsValid,
             (t, valid) => t.Treatment.IsValid = valid,
-            t => live.Contains(t.Treatment.Id!) || MealCarbsApartScope.Of(t.Treatment.Id) is not null || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
+            t => live.Contains(t.Treatment.Id!) || PartsApartScope.Of(t.Treatment.Id) is not null || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
             t => NamesStoredTreatment(t.Treatment),
             _keys.GetDeletedLegacyIdsAsync,
             synthetic.Contains), ct);
@@ -3355,7 +3438,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var mealCarbs = await LoadMealCarbsAsync(
             legacyIds, sentWithoutCarbs: new HashSet<string>(), stored, storedCorrelations, ct,
             among: keepsCarbs is null ? (carbs, ofBolusWriter) => carbs.GoWithTheirBolus(sender, ofBolusWriter) : null);
-        List<Guid> keyedApart = [.. legacyIds.Select(id => MealCarbsApartScope.Of(id)?.Id).OfType<Guid>()];
+        List<Guid> keyedApart = [.. legacyIds.Select(id => PartsApartScope.Of(id)?.Carbs?.Id).OfType<Guid>()];
         foreach (var (meal, carbs) in mealCarbs)
         {
             if (carbs.Record.LegacyId != meal && (keepsCarbs is null || !await keepsCarbs(meal, carbs.Record)))
@@ -3364,7 +3447,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var extended = await ExtendedPartsThatGoAsync(legacyIds, ct);
         var parts = extended.Select(ExtendedPartScope.Of).OfType<V4Models.TempBasal>().DistinctBy(p => p.Id)
-            .Select(p => new StoredTreatmentRow(typeof(V4Models.TempBasal), p.Id));
+            .Select(p => new StoredTreatmentRow(typeof(V4Models.TempBasal), p.Id))
+            .Concat(legacyIds.Select(id => PartsApartScope.Of(id)?.OwnCalculation).OfType<V4Models.BolusCalculation>()
+                .Select(c => new StoredTreatmentRow(typeof(V4Models.BolusCalculation), c.Id)));
         using (asWriter ? null : SystemAttributedBatchWrites(_auditContext))
         {
             return await DeleteByLegacyIdsAsync(
@@ -3384,7 +3469,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (ExtendedPartScope.Of(id) is not { CorrelationId: { } group } part)
                 continue;
-            if (MealCarbsApartScope.Of(id) is not null)
+            if (PartsApartScope.Of(id) is not null)
             {
                 go.Add(id);
                 continue;
@@ -3409,13 +3494,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Deletes the extended part each of <paramref name="ids"/> reaches under another legacy id
     /// (<see cref="ExtendedPartScope"/>). The treatment is written by then, so a cancelled request still deletes them.
     /// </summary>
-    private async Task DeleteExtendedPartsAsync(IEnumerable<string?> ids, WriteOrigin origin)
+    private Task DeleteExtendedPartsAsync(IEnumerable<string?> ids, WriteOrigin origin) =>
+        DeletePartsAsync(ids.Select(id => ExtendedPartScope.Of(id)?.Id), id => _repositories.TempBasals.DeleteAsync(id, origin, CancellationToken.None));
+
+    /// <summary><see cref="DeleteExtendedPartsAsync"/> for the calculation each of <paramref name="ids"/> names apart (<see cref="PartsApartScope"/>).</summary>
+    private Task DeleteCalculationsApartAsync(IEnumerable<string?> ids, WriteOrigin origin) =>
+        DeletePartsAsync(
+            ids.Select(id => PartsApartScope.Of(id)?.OwnCalculation?.Id), id => _repositories.BolusCalculations.DeleteAsync(id, origin, CancellationToken.None));
+
+    private static async Task DeletePartsAsync(IEnumerable<Guid?> parts, Func<Guid, Task> delete)
     {
-        foreach (var part in ids.Select(ExtendedPartScope.Of).OfType<V4Models.TempBasal>().DistinctBy(p => p.Id))
+        foreach (var part in parts.OfType<Guid>().Distinct())
         {
             try
             {
-                await _repositories.TempBasals.DeleteAsync(part.Id, origin, CancellationToken.None);
+                await delete(part);
             }
             catch (KeyNotFoundException)
             {
@@ -3551,6 +3644,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static (string? DataSource, string? SyncIdentifier) KeyHeldBy(V4Models.IV4Record model) =>
         (model.DataSource, (model as V4Models.ISyncIdentified)?.SyncIdentifier);
 
+    /// <summary>As <see cref="KeyHeldBy"/>, with none for an activation whose source is withheld from the caller.</summary>
+    private static (string? DataSource, string? SyncIdentifier) ShownKeyOf(V4Models.IV4Record model) =>
+        model is V4Models.ProfileActivation { SourceWithheld: true } ? default : KeyHeldBy(model);
+
     private static void SetKey(V4Models.IV4Record model, (string? DataSource, string? SyncIdentifier) key)
     {
         model.DataSource = key.DataSource;
@@ -3561,8 +3658,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
-    /// nothing from being written, and so does one settled onto the content id of a record the user
-    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit
+    /// nothing from being written, and so does one of <paramref name="deletedByUser"/>
+    /// (<see cref="IDecomposedTreatmentKeys.GetDeletedAfterReplacedAsync"/>), or one settled onto the content id of a record the user
+    /// deleted (<see cref="SettleIdentitiesAsync"/>): both are skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
     /// treatment with nothing but an unread dose, which loses its other parts, and a stored one read from Nightscout
@@ -3581,7 +3679,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <returns>Those treatments, and the indices of the earlier versions each stands for, by its own index.</returns>
     private (List<BatchTreatment> LastVersions, IReadOnlyDictionary<int, IReadOnlyList<int>> Superseded) Writing(
         IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes,
-        IReadOnlySet<string> replaceable, TreatmentDecomposition result)
+        IReadOnlySet<string> replaceable, IReadOnlySet<string> deletedByUser, TreatmentDecomposition result)
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
@@ -3624,9 +3722,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (_deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id)
+            var settled = _deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id;
+            if (settled || (treatment.Treatment.IsValid != false && deletedByUser.Contains(id)))
             {
-                result.SkippedDeleted += deleted.Tombstones;
+                result.SkippedDeleted += settled ? deleted!.Tombstones : 1;
                 result.WritesNothing(treatment.Index);
                 continue;
             }
@@ -3644,7 +3743,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 last.Remove(id);
             }
 
-            if ((c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && heldByTempBasal.Contains(id))
+            if (WritesDoseAlone(c) && heldByTempBasal.Contains(id))
             {
                 Logger.LogWarning(
                     "Refused to write a {EventType} under temp basal {LegacyId}",
@@ -3669,6 +3768,110 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.SkippedUnreadDoses += skipped.Unread;
         return ([.. writing.Concat(last.Values).OrderBy(t => t.Index)], superseded);
     }
+
+    /// <summary>
+    /// Classifies <paramref name="treatments"/>, and marks each whose insulin or carbs are a dose sent with a temp basal, a
+    /// fingerstick or another event (<see cref="Treatment.HasDoseBeside"/>). The document of such an upload can hold one
+    /// half of the dose alone, which must not be taken for one the event type has no place for, or for what a temp basal
+    /// delivered. What is stored under the id says so, with what an earlier version in the batch leaves there, and so does
+    /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal. So does an event
+    /// that a person made another record.
+    /// </summary>
+    private async Task<List<TreatmentClassification>> ClassifyAsync(
+        IReadOnlyList<Treatment> treatments, StoredRows stored, IReadOnlySet<Treatment> echoes, CancellationToken ct)
+    {
+        var kinds = stored.Kinds();
+        var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
+        var asked = new List<(Treatment Treatment, Type Model)>();
+        var classifications = Classify((treatment, _) => ClassifyTreatment(treatment));
+
+        asked.AddRange(treatments.Where(t => t is { Id: not null, DeliveryIsFromInsulin: true }).Select(t => (t, typeof(V4Models.Bolus))));
+        var marked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in asked.ToLookup(t => t.Model, t => t.Treatment))
+        {
+            string[] asks = [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)];
+            var held = await HeldAsync(group.Key, asks, ct);
+            // The stored rows leave out a live span that the caller's history clamp hides.
+            var ids = (stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser).ToHashSet(StringComparer.Ordinal);
+            // A person can have made the event another record, which the upload leaves as it is.
+            if (group.Key == typeof(StateSpan))
+                ids.UnionWith((await new StateSpanLegacyKeys(_contexts, NoTreatmentSpanCategories).GetHeldLegacyIdsAsync(asks, ct)).Held);
+            foreach (var treatment in group.Where(t => ids.Contains(t.Id!)))
+            {
+                Mark(treatment);
+                marked.Add(treatment.Id!);
+            }
+        }
+
+        if (marked.Count == 0)
+            return classifications;
+
+        return Classify((treatment, index) =>
+            treatment.Id is { } id && marked.Contains(id) ? ClassifyTreatment(treatment) : classifications[index]);
+
+        List<TreatmentClassification> Classify(Func<Treatment, int, TreatmentClassification> classify)
+        {
+            var left = new Dictionary<string, HashSet<Type>>(StringComparer.Ordinal);
+            var classified = new List<TreatmentClassification>(treatments.Count);
+            foreach (var treatment in treatments)
+            {
+                var held = treatment.Id is { } id ? left.GetValueOrDefault(id) ?? StoredUnderId(id) : [];
+                if (held.Overlaps(DoseModels) && (held.Overlaps(EventModels) || held.Contains(typeof(StateSpan))))
+                    Mark(treatment);
+                var c = classify(treatment, classified.Count);
+                classified.Add(c);
+                // As Writing has it: these write nothing, so the next version still finds what was there.
+                if (treatment.Id is not { } written || c.ProducesNothing || echoes.Contains(treatment)
+                    || (held.Contains(typeof(V4Models.TempBasal)) && WritesDoseAlone(c)))
+                    continue;
+
+                if (!treatment.HasDoseBeside && EventOf(c) is { } sent
+                    && (treatment.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(treatment))
+                    && held.Intersect(DoseModels).Except(c.Tables).Except(c.Keeps).Any())
+                    asked.Add((treatment, sent));
+                left[written] = treatment.IsValid == false || c.Extended is not null
+                    ? []
+                    : [.. c.Tables, .. held.Intersect(c.Keeps), .. c.WritesSpan ? [typeof(StateSpan)] : Type.EmptyTypes];
+            }
+
+            return classified;
+        }
+
+        // The extended part of a Combo Bolus is no event, and its dose none that was sent with one.
+        HashSet<Type> StoredUnderId(string id) =>
+            extended.Contains(id) ? []
+                : [.. kinds.GetValueOrDefault(id) ?? [], .. stored.SpanKeys.ContainsKey(id) ? [typeof(StateSpan)] : Type.EmptyTypes];
+
+        static void Mark(Treatment treatment)
+        {
+            treatment.HasDoseBeside = true;
+            UnreadDoseFields.MarkRateBesideDose(treatment);
+        }
+    }
+
+    private static readonly IReadOnlyList<string> NoTreatmentSpanCategories =
+        [.. Enum.GetNames<StateSpanCategory>().Except(DecomposedTreatmentKeys.TreatmentSpanCategories)];
+
+    /// <summary>The ids among <paramref name="legacyIds"/> that <paramref name="model"/>'s table, or a treatment span, holds.</summary>
+    private Task<HeldLegacyIds> HeldAsync(Type model, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        model == typeof(StateSpan)
+            ? new StateSpanLegacyKeys(_contexts, DecomposedTreatmentKeys.TreatmentSpanCategories).GetHeldLegacyIdsAsync(legacyIds, ct)
+            : LegacyTreatmentTables.ByCorrelationPrecedence.First(table => table.Model == model).Records
+                .GetHeldLegacyIdsAsync(_repositories, legacyIds, ct);
+
+    /// <summary>The model of the event a treatment writes, which a dose can be sent with, or null for one that writes none.</summary>
+    private static Type? EventOf(TreatmentClassification classification) =>
+        classification.Extended is not null ? null
+            : classification.WritesSpan ? typeof(StateSpan)
+            : EventModels.FirstOrDefault(classification.Tables.Contains);
+
+    private static readonly Type[] EventModels =
+        [typeof(V4Models.TempBasal), typeof(V4Models.BGCheck), typeof(V4Models.DeviceEvent), typeof(V4Models.ProfileActivation)];
+
+    /// <summary>Whether a treatment writes a bolus or carbs and is not itself the temp basal they were sent with.</summary>
+    private static bool WritesDoseAlone(TreatmentClassification classification) =>
+        (classification.Writes<V4Models.Bolus>() || classification.Writes<V4Models.CarbIntake>())
+        && !(classification.Writes<V4Models.TempBasal>() && classification.Extended is null);
 
     /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>
     private sealed class SkippedTreatments
@@ -3832,7 +4035,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartFromShownRows(
             string? legacyId, string? uploadedSource, bool edit) =>
             SyncKeyOfAddedPartAmong(
-                Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier))),
+                Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, ShownKeyOf(r).DataSource, ShownKeyOf(r).SyncIdentifier))),
                 legacyId, uploadedSource, edit);
 
         private (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartAmong(
@@ -3870,14 +4073,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// holds <paramref name="key"/>, so the key is read from a row it hides.
         /// </summary>
         public bool HidesKey(string legacyId, (string? DataSource, string? SyncIdentifier) key) =>
-            Clamped && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && KeyHeldBy(r) == key);
+            Clamped && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && ShownKeyOf(r) == key);
 
         /// <summary>
         /// As <see cref="HidesKey"/>, for the source alone, as a span stores it, whether a row or a span holds it.
         /// </summary>
         public bool HidesSource(string legacyId, string? source) =>
             Clamped
-            && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && r.DataSource == source)
+            && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && ShownKeyOf(r).DataSource == source)
             && !SpanRows.GetValueOrDefault(legacyId, []).Any(r => r.Source == StateSpan.StoredSource(source));
 
         /// <summary>
@@ -3956,7 +4159,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId is not null)
                 .Select(r => new StoredGroupRow(
                     table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier,
-                    r is V4Models.TempBasal { ExtendedBolusRate: not null })))];
+                    r is V4Models.TempBasal { ExtendedBolusRate: not null },
+                    r is V4Models.BolusCalculation calculation && TreatmentUploadedEventType.For(
+                        calculation, records[typeof(V4Models.Bolus)].OfType<V4Models.Bolus>()
+                            .FirstOrDefault(b => b.LegacyId == calculation.LegacyId)) is not null)))];
 
         DateTime? clampedAt = lifted is null ? null : _time.GetUtcNow().UtcDateTime;
         return new StoredRows(records, group, clampedAt, spanRows);
@@ -4483,8 +4689,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (stored.Count == 0)
             return;
 
-        var (spans, _) = await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), rewriteSpans: true, ct);
+        var (spans, _, freed) = await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), rewriteSpans: true, ct);
         await _stateSpanService.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, cancellationToken: ct);
+        await FoldUncoveredAsync(freed, origin);
     }
 
     /// <inheritdoc />
@@ -4495,11 +4702,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (folded.Count == 0)
             return;
 
-        var (spans, sources) = await FoldStoredAsync(folded, storedBy: null, rewriteSpans: false, ct);
+        var (spans, sources, freed) = await FoldStoredAsync(folded, storedBy: null, rewriteSpans: false, ct);
         var result = new TreatmentDecomposition();
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
+        await FoldUncoveredAsync(freed, origin);
     }
 
     /// <inheritdoc />
@@ -4510,12 +4718,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
             await RestoreEditedSuspensionsAsync(ids);
             var restored = await _repositories.DeviceEvents.GetByIdsAsync(ids, CancellationToken.None);
-            var uncovered = new List<RemovedPumpEvents.Uncovered>();
-            foreach (var resume in restored.Where(e => V4Models.PumpSuspensionEvents.Reads(e) && e.EventType == DeviceEventType.PumpResume))
-                uncovered.AddRange(await SettleAsNoOneAsync(
-                    settling => settling._removedPumpEvents.EndAtRestoredAsync(resume, WriteOrigin.Live, CancellationToken.None)));
             await FoldPumpSuspensionsAsync([.. restored, .. await ResumesOfOneInstantAsync(restored)], WriteOrigin.Live, CancellationToken.None);
-            await FoldUncoveredAsync(uncovered, WriteOrigin.Live);
         }
         catch (Exception ex)
         {
@@ -4579,7 +4782,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <paramref name="storedBy"/>, only the events stored by then are folded again after them.
     /// <paramref name="rewriteSpans"/> is <see cref="BatchTreatment.RewritesItsSpan"/>.
     /// </summary>
-    private async Task<(SpanState Spans, Dictionary<StateSpan, BatchTreatment> Sources)> FoldStoredAsync(
+    private async Task<(SpanState Spans, Dictionary<StateSpan, BatchTreatment> Sources, IReadOnlyList<RemovedPumpEvents.Uncovered> Freed)> FoldStoredAsync(
         List<V4Models.DeviceEvent> stored, DateTime? storedBy, bool rewriteSpans, CancellationToken ct)
     {
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
@@ -4592,7 +4795,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        return (await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct, uploaded: false), sources);
+        var (spans, freed) = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct, uploaded: false);
+        return (spans, sources, freed);
     }
 
     /// <inheritdoc />
@@ -4809,7 +5013,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <param name="sources">The treatment each span opened or changed belongs to.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="uploaded">Whether the writer sent <paramref name="events"/>, and did not only cause stored ones to be folded again.</param>
-    private async Task<SpanState> FoldPumpSuspensionsAsync(
+    /// <returns>The spans, and the time they no longer cover, to fold again with <see cref="FoldUncoveredAsync"/> once they are written.</returns>
+    private async Task<(SpanState Spans, IReadOnlyList<RemovedPumpEvents.Uncovered> Freed)> FoldPumpSuspensionsAsync(
         List<(BatchTreatment Treatment, DeviceEventType Type)> events,
         IReadOnlyDictionary<int, V4Models.DeviceEvent> storedAs,
         IReadOnlyDictionary<int, DateTime> arrivals,
@@ -4837,6 +5042,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await stored.ReadResumesPastSuspendsAsync([.. batch.Select(e => e.Transition)], spans, ct);
+        await stored.ReadStatusesAroundAsync([.. batch.Select(e => e.Transition)], spans, ct);
         var transitions = batch.Concat(stored.FoldedAgain)
             .OrderBy(e => e.Treatment.Treatment.Mills).ThenBy(e => e.Treatment.Index)
             .Select(e => e.Transition)
@@ -4858,7 +5064,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     LogText.Sanitize(owner.Treatment.Id));
         }
 
-        return spans;
+        foreach (var span in fold.EndRepeated())
+            sources.TryAdd(span, batch[^1].Treatment);
+        return (spans, stored.Freed());
     }
 
     /// <summary>
@@ -4897,6 +5105,84 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public IReadOnlyCollection<DateTime> Suspends { get; } =
             [.. timeline.Where(e => e.EventType == DeviceEventType.PumpSuspend).Select(e => e.Timestamp)];
 
+        public IReadOnlyCollection<ResumedRun> ResumedRuns { get; private set; } = [];
+
+        public IReadOnlySet<StateSpan> EndedByAStatus { get; private set; } = new HashSet<StateSpan>();
+
+        /// <remarks>None: an event repeats no state.</remarks>
+        public IReadOnlySet<StateSpan> Repeated { get; } = new HashSet<StateSpan>();
+
+        /// <summary>The time a cut of each of <see cref="EndedByAStatus"/> frees, once folded.</summary>
+        public IReadOnlyList<RemovedPumpEvents.Uncovered> Freed() =>
+            [.. _statusEnds.Where(e => e.Key.EndTimestamp < e.Value).Select(e => new RemovedPumpEvents.Uncovered(e.Key.EndTimestamp!.Value, e.Value))];
+
+        private readonly Dictionary<StateSpan, DateTime> _statusEnds = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Reads <see cref="EndedByAStatus"/> and <see cref="ResumedRuns"/> around each resume of
+        /// <paramref name="transitions"/>, the batch's, that is dated inside a suspension that ended and that a fold opened: the
+        /// source of any other reports its end too. Also the runs around each suspend with no resume event next after it: the
+        /// status that ended such a run is stored, and does not fold again to end the suspension the suspend opens.
+        /// </summary>
+        public async Task ReadStatusesAroundAsync(IReadOnlyCollection<PumpTransition> transitions, SpanState spans, CancellationToken ct)
+        {
+            var pumpModes = spans[StateSpanCategory.PumpMode];
+            var resumes = transitions.OfType<PumpTransition.Resume>().ToList();
+            var cut = pumpModes.Where(s => PumpModeSpanClock.EndedSuspension(s) && PumpSuspensionSpanKeys.IsOfAFold(s)
+                && resumes.Any(r => PumpSuspensionFold.IsInside(r, s))).ToList();
+            var inside = resumes.Where(r => cut.Any(s => PumpSuspensionFold.IsInside(r, s))).ToList();
+            var unended = transitions.OfType<PumpTransition.Suspend>()
+                .Where(s => timeline.Where(e => ClockOf(e).At > s.At).MinBy(e => e.Timestamp)?.EventType != DeviceEventType.PumpResume)
+                .ToList();
+            if (inside.Count == 0 && unended.Count == 0)
+                return;
+
+            var snapshots = decomposer._pumpSnapshots;
+            var delivering = (await snapshots.GetFirstDeliveringAfterAsync(
+                    [.. inside.Concat<PumpTransition>(unended).Select(t => t.At).Distinct()], [], storedBy, ct))
+                .OrderBy(p => p.Timestamp).ToList();
+            // Those with one delivering status next after them are in one run, or in none. With no such status none is ended.
+            var lastBeforeADelivering = unended
+                .GroupBy(s => delivering.FirstOrDefault(p => p.Timestamp > s.At)?.Id).Where(g => g.Key is not null)
+                .Select(g => g.Max(s => s.At));
+            var sent = new List<DateTime>();
+            foreach (var at in inside.Select(r => r.At).Concat(lastBeforeADelivering).Distinct())
+            {
+                if ((await snapshots.GetNearestReportingAsync(at, after: null, storedBy, ct)).FirstOrDefault() is { } before
+                    && V4Models.PumpSnapshotSuspension.SaysSuspended(before) == true)
+                    sent.Add(before.Timestamp);
+            }
+
+            ResumedRuns = await ResumedRun.ReadAsync(
+                snapshots, decomposer._stateSpanService, sent,
+                (from, through) => decomposer._repositories.DeviceEvents.GetKeyedTimelineAsync(
+                    from, through, [DeviceEventType.PumpResume], storedBy, ct),
+                spans, storedBy, ct);
+            if (inside.Count == 0)
+                return;
+
+            Guid[] openerIds = [.. cut.Select(PumpModeFolder.OpenerId).OfType<Guid>()];
+            var openers = (openerIds.Length == 0 ? [] : await snapshots.GetByIdsPastClampAsync(openerIds, ct)).ToDictionary(p => p.Id);
+            PumpModeSpanClock.Transition? OpenerOf(StateSpan span) =>
+                PumpModeFolder.OpenerId(span) is { } id && openers.TryGetValue(id, out var opener) ? PumpModeFolder.TransitionOf(opener) : null;
+
+            List<PumpModeSpanClock.Transition> resumed =
+            [
+                .. delivering.Select(PumpModeFolder.TransitionOf),
+                .. ResumedRuns.Select(r => r.Delivering).OfType<PumpModeSpanClock.Transition>(),
+            ];
+            var ended = cut.ToLookup(s => resumed.Any(e => e.Ended(s, OpenerOf(s))));
+            var expiries = await new ExpiredSuspensions(snapshots, decomposer._stateSpanService, storedBy)
+                .EndsAroundAsync(inside, ended[false], OpenerOf, ct);
+            var byStatus = ended[true].Concat(ended[false].Where(s => expiries.Any(e => e.Ended(s, OpenerOf(s))))).ToList();
+            var byAPerson = byStatus.Count == 0
+                ? new HashSet<Guid>()
+                : await decomposer._stateSpanService.GetEndedByAPersonAsync([.. byStatus.Select(s => s.RecordId).OfType<Guid>()], ct);
+            foreach (var span in byStatus.Where(s => !(s.RecordId is { } id && byAPerson.Contains(id))))
+                _statusEnds[span] = span.EndTimestamp!.Value;
+            EndedByAStatus = _statusEnds.Keys.ToHashSet<StateSpan>(ReferenceEqualityComparer.Instance);
+        }
+
         /// <remarks>
         /// Of the batch's transitions only. The timeline reaches the first event after the batch, which may be a
         /// suspend repeated during the suspension. It also reads when the timeline holds the resume: one read a batch
@@ -4917,8 +5203,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return [.. read.Select(ClockOf)];
         }
 
+        /// <remarks>Of a suspend after the resume event inside a run, the status that ended the run.</remarks>
         public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
-            _storedResumes.TryGetValue(suspend, out var resume) ? resume : null;
+            _storedResumes.TryGetValue(suspend, out var resume) ? resume
+                : ResumedRuns.FirstOrDefault(r => r.Resume.At <= suspend.At && r.End?.At > suspend.At)?.End;
 
         /// <summary>
         /// Reads what <see cref="StoredResumeOf"/> answers, for the suspends of <paramref name="transitions"/>, the
@@ -5264,9 +5552,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         var bgCheck = Added(c.Writes<V4Models.BGCheck>() ? Mapped(() => MapToBGCheck(treatment, correlationId)) : null);
-        // Carbs named apart are served with the notes under the legacy id they share, so one under their own id would
+        // Parts named apart are served with the notes under the legacy id they share, so one under their own id would
         // be a treatment of its own, and the one that id finds.
-        var writesNote = c.Writes<V4Models.Note>() && !(carbs is not null && MealCarbsApartScope.Of(id) is not null);
+        var apart = PartsApartScope.Of(id);
+        var writesNote = c.Writes<V4Models.Note>() && !(apart is not null && (carbs is not null || c.Writes<V4Models.BolusCalculation>()));
         var note = Added(writesNote ? Mapped(() => MapToNote(treatment, correlationId, c.IsAnnouncement)) : null);
         if (note is not null && StoredUnder(stored.Of<V4Models.Note>(), id) is { } noted)
             note.AdditionalProperties = UploadedLength.SettleOver(note.AdditionalProperties, noted.AdditionalProperties);
@@ -5274,10 +5563,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (calculation is not null)
         {
             var carbsAreUnread = treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
-            var held = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
+            var held = apart?.Calculation ?? StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
+            if (apart?.Calculation is { } own)
+            {
+                calculation.LegacyId = own.LegacyId;
+                if (edit)
+                    SetKey(calculation, KeyHeldBy(own));
+            }
             if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
                 calculation.CarbInput = held?.CarbInput;
-            if (!c.Writes<V4Models.CarbIntake>() && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
+            // The dose that was added to it is served without them.
+            else if (treatment.Carbs is null && bolus is not null)
+                calculation.CarbInput = apart?.StatesCarbs;
+            // Those of a calculation named apart that did not change are still stored with its dose.
+            var givesCarbs = treatment.Carbs is > 0 && apart?.StatesCarbs != treatment.Carbs;
+            if (!c.Writes<V4Models.CarbIntake>()
+                && (givesCarbs || ((carbsAreUnread || treatment.Carbs is > 0) && held is not null && CalculationCarbs.AreItsOwn(held))))
                 CalculationCarbs.Mark(calculation);
             // v1 has no field for the whole recommendation, so a client that sends the parts back as served did not change it.
             if (held is not null
@@ -5368,7 +5669,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (activation is not null) models.Activations.Add((batched, activation));
         if (span is not null) models.Spans.Add((batched, span));
         if (bolus is not null && calculation is not null && id is not null) models.CalculationLinks.Add(id);
-        if (!c.Writes<V4Models.CarbIntake>() && !treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs) && isStored
+        if (!c.Writes<V4Models.CarbIntake>() && !treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs) && !treatment.LeavesCarbs && isStored
             && mealCarbs.GetValueOrDefault(id!) is { Record: { } absent } && absent.LegacyId != id)
         {
             // A held food log is served to no client, so a meal sent without it does not take it out.
@@ -5424,8 +5725,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             var shown = StoredUnder(stored.Of<V4Models.ProfileActivation>(), model.LegacyId);
-            // A stored activation the history clamp hides stays as stored: its neighbours need a settle a clamped
-            // write cannot read.
+            // A stored activation the history clamp hides stays as stored: the writer cannot see which others it ends.
             if (shown is null && model.LegacyId is { } key && kinds.GetValueOrDefault(key)?.Contains(typeof(V4Models.ProfileActivation)) == true)
             {
                 result.UnchangedRecords.Add(model);
@@ -5535,8 +5835,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// These rows are also the user-editable food-breakdown surface (<see cref="ITreatmentFoodService"/>,
     /// <c>/carbs/{id}/foods</c>), so a carb intake that updated a stored row is left to
-    /// <see cref="FollowFoodLabelsAsync"/>. One upserted in place on its sync key reports
-    /// as inserted, so the existence check is what keeps the write idempotent there; no unique index
+    /// <see cref="FollowFoodLabelsAsync"/>, or keeps its lines when only its sync key named the row
+    /// (<see cref="SettleFoodLinesAsync"/>). The existence check keeps the write idempotent; no unique index
     /// can, since a carb intake legitimately holds many lines. A line the store refuses
     /// (<see cref="StoreRefusal"/>) rejects its treatment, as <see cref="UpsertTableAsync{TRecord}"/>
     /// does a record, and the batch's other lines are written.
@@ -5563,6 +5863,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await StoreRefusal.WriteEachRefusedAloneAsync(
             lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
+        foreach (var (intake, _) in created.Where(c => !lined.Contains(c.Carbs.Id)))
+            UploadedFoodLabel.Settle(intake);
 
         void Reject(TreatmentFood line, Exception refusal)
         {
@@ -5593,7 +5895,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (StoredUnder(stored.Of<V4Models.CarbIntake>(), carbs.LegacyId) is { } row)
                 edits.Add((carbs, label, row));
             else
+            {
                 UploadedFoodLabel.Keep(carbs, label);
+                KeepPending(carbs, label, replaced: null);
+            }
         }
 
         if (edits.Count == 0)
@@ -5607,14 +5912,27 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             TreatmentFood[] held = [.. lines[row.Id]];
             // The history clamp may hide the lines, so none read is not none held.
             var follows = held.Length == 0
-                ? made is null && label is not null && !stored.Clamped
+                ? (made is null || UploadedFoodLabel.IsPending(row)) && label is not null && !stored.Clamped
                 : held is [var only] && UploadedFoodLabel.IsTheUploads(only, row);
-            UploadedFoodLabel.Keep(carbs, follows ? label : made);
+            // A label whose line was never written, and that the app dropped since, leaves nothing to tell lines by.
+            var isDropped = held.Length == 0 && label is null && UploadedFoodLabel.IsPending(row);
+            UploadedFoodLabel.Keep(carbs, follows || isDropped ? label : made);
             if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
+            {
                 followed.Add(new(carbs, row.Id, label));
+                if (held.SingleOrDefault()?.Note is var replaced && replaced != label)
+                    KeepPending(carbs, label, replaced);
+            }
         }
 
         return followed;
+
+        // The clamp can hide the row from the write that settles it.
+        void KeepPending(V4Models.CarbIntake carbs, string? label, string? replaced)
+        {
+            if (label is not null && !stored.Clamped)
+                UploadedFoodLabel.KeepPending(carbs, replaced);
+        }
     }
 
     private sealed record FollowedLabel(V4Models.CarbIntake Written, Guid RowId, string? Label);
@@ -5622,7 +5940,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>Gives the row of each of <paramref name="followed"/> that was written its line, in place of the one it has.</summary>
     private async Task ReplaceFoodLinesAsync(
         IReadOnlyList<FollowedLabel> followed, BulkWrite<V4Models.CarbIntake> written,
-        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
         var rows = written.Concat(written.Unchanged).DistinctBy(c => c.Id).ToDictionary(c => c.Id);
         var replaced = followed.Where(f => rows.ContainsKey(f.RowId) && !OfRejected(f.Written, treatmentOf, result)).ToList();
@@ -5640,6 +5958,46 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (treatmentOf(label.Written) is { } index)
                     result.Reject(index, refusal);
             });
+        foreach (var label in replaced)
+            UploadedFoodLabel.Settle(rows[label.RowId]);
+        await AnnounceFoodAloneAsync(
+            [.. written.Unchanged.IntersectBy(replaced.Where(f => !OfRejected(f.Written, treatmentOf, result)).Select(f => f.RowId), c => c.Id)],
+            result, origin);
+    }
+
+    /// <summary>
+    /// Settles the carbs of <paramref name="written"/> that got no line and wait for none: those written onto a row stored
+    /// under another legacy id, whose lines stay as they are.
+    /// </summary>
+    private async Task SettleFoodLinesAsync(
+        BulkWrite<V4Models.CarbIntake> written, TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+    {
+        var waiting = written.Concat(written.Unchanged)
+            .Where(c => UploadedFoodLabel.IsPending(c) && !OfRejected(c, treatmentOf, result)).ToList();
+        if (waiting.Count == 0)
+            return;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        await TreatmentFoodRepository.SettleUploadedAsync(db, [.. waiting.Select(c => c.Id).Distinct()], ct);
+        waiting.ForEach(UploadedFoodLabel.Settle);
+    }
+
+    /// <summary>
+    /// Reports <paramref name="carbs"/>, stored as they were sent and given another food, as updated: their food is part of
+    /// the treatment they are served as.
+    /// </summary>
+    private async Task AnnounceFoodAloneAsync(
+        IReadOnlyList<V4Models.CarbIntake> carbs, TreatmentDecomposition result, WriteOrigin origin)
+    {
+        if (carbs.Count == 0)
+            return;
+
+        result.UnchangedRecords.RemoveAll(carbs.Contains);
+        result.UpdatedRecords.AddRange(carbs);
+        if (_changes is not null)
+            await _changes.PublishAsync(
+                new RecordsChanged([new RecordTypeChange(typeof(V4Models.CarbIntake), origin, Created: [], carbs, Deleted: []) { Vacated = carbs }]),
+                CancellationToken.None);
     }
 
     /// <summary>
@@ -5993,6 +6351,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.Spans is not null)
         {
+            await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
                 delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
@@ -6002,7 +6361,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Guid[] ids = [.. rows];
             removed.Add(rows.Key, rows.Key == typeof(StateSpan)
                 ? await db.AuditedSoftDeleteWithIdsAsync(
-                    db.StateSpans.Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
+                    TreatmentSpans(db).Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
                 : await DecomposedTreatmentTables.All.Single(table => table.Model == rows.Key)
                     .SoftDeleteRowsAsync(db, ids, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
@@ -6638,6 +6997,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await LeaveRetypedPumpEventsAsync(republish, held, ct);
+        await TakePendingFoodAsync(republish, unchanged, ct);
 
         // Before the stamp, which can throw: the memo already holds these as reported.
         skipped.Log(Logger);
@@ -6674,13 +7034,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
+    /// Moves to <paramref name="republish"/> each of <paramref name="unchanged"/> whose carbs are stored without the food line
+    /// that was to follow them (<see cref="UploadedFoodLabel.IsPending"/>).
+    /// </summary>
+    private async Task TakePendingFoodAsync(List<Treatment> republish, List<Treatment> unchanged, CancellationToken ct)
+    {
+        var ids = unchanged.Where(t => UploadedFoodLabel.Read(t.FoodType) is not null).Select(t => t.Id!).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count == 0)
+            return;
+
+        var pending = (await _repositories.CarbIntakes.GetByLegacyIdsAsync(ids, ct))
+            .Where(UploadedFoodLabel.IsPending).Select(carbs => carbs.LegacyId).ToHashSet(StringComparer.Ordinal);
+        republish.AddRange(unchanged.Where(t => pending.Contains(t.Id)));
+        unchanged.RemoveAll(t => pending.Contains(t.Id));
+    }
+
+    /// <summary>
     /// Whether <see cref="Writing"/> refuses <paramref name="treatment"/>, a dose, under the temp basal among the live
     /// <paramref name="rows"/> of its legacy id.
     /// </summary>
     private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && WritesDoseAlone(c) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 
@@ -6767,7 +7143,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
     /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
     /// that carries a <c>location</c> or <c>arrow</c> hashes both, a Combo Bolus its extended part, so one stored
-    /// before that part was is written again when it is read again, and one with <see cref="Treatment.UnreadDoses"/>
+    /// before that part was is written again when it is read again, as is a temp basal whose rate or length was worked
+    /// out from the dose sent with it or from an insulin of 0, and one with <see cref="Treatment.UnreadDoses"/>
     /// hashes which, so a treatment without them keeps the fingerprint its rows were stamped with, and an unread
     /// dose is told from a removed one. The fields it only keeps are a part of their own
     /// (<see cref="KeptFieldsFingerprint"/>).
@@ -6777,7 +7154,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         object?[] fields =
         [
             t.EventType, t.CreatedAt, t.Mills, t.EnteredBy, t.Insulin, t.Carbs, t.Protein, t.Fat,
-            t.AbsorptionTime, t.Glucose, t.GlucoseType, t.Units, t.Duration, HashedAbsolute(t), t.Rate,
+            t.AbsorptionTime, t.Glucose, t.GlucoseType, t.Units, t.DurationWithAnyInsulin, HashedAbsolute(t), t.RateWithAnyInsulin,
             t.Percent, t.Notes, t.Reason, t.TargetTop, t.TargetBottom, t.Profile, t.PreBolus,
             t.SplitNow, t.SplitExt, t.BolusType, t.Automatic, t.InsulinDelivered, t.InsulinProgrammed,
         ];
@@ -6787,6 +7164,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             fields = [.. fields, t.Location, t.Arrow];
         if (ExtendedBolusPart.Of(t) is { } extended)
             fields = [.. fields, extended.Rate, extended.DurationMs, t.EnteredInsulin];
+        if (TreatmentTypes.IsTempBasal(t.EventType) && (TreatmentFallbackKey.HoldsFood(t) || t.Insulin is <= 0)
+            && (t.Rate != t.RateWithAnyInsulin || t.Duration != t.DurationWithAnyInsulin))
+            fields = [.. fields, "dose beside"];
         if (t.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {t.UnreadDoses}"];
 

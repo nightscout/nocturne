@@ -33,6 +33,9 @@ internal enum V4RecordKind
     Profile,
     Activity,
 
+    /// <summary>An alarm, a warning or a message of a device.</summary>
+    DeviceAlarm,
+
     /// <summary>Where on the body a record was placed, a part of the record that placed it.</summary>
     Placement,
 }
@@ -45,16 +48,16 @@ internal enum V4RecordKind
 internal static class V4RecordTables
 {
     private static readonly V4RecordTable<ApsSnapshotEntity> ApsSnapshots =
-        TimeSeries<ApsSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(ApsSnapshot), V4RecordKind.DeviceStatus, db => db.ApsSnapshots);
+        TimeSeries<ApsSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(ApsSnapshot), V4RecordKind.DeviceStatus, db => db.ApsSnapshots, ApsSnapshotMapper.ToDomainModel);
 
     private static readonly V4RecordTable<PumpSnapshotEntity> PumpSnapshots =
-        TimeSeries<PumpSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(PumpSnapshot), V4RecordKind.DeviceStatus, db => db.PumpSnapshots, discovered: false);
+        TimeSeries<PumpSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(PumpSnapshot), V4RecordKind.DeviceStatus, db => db.PumpSnapshots, PumpSnapshotMapper.ToDomainModel, discovered: false);
 
     private static readonly V4RecordTable<UploaderSnapshotEntity> UploaderSnapshots =
-        TimeSeries<UploaderSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(UploaderSnapshot), V4RecordKind.DeviceStatus, db => db.UploaderSnapshots, discovered: false);
+        TimeSeries<UploaderSnapshotEntity>(SourceDataTypes.DeviceStatus, typeof(UploaderSnapshot), V4RecordKind.DeviceStatus, db => db.UploaderSnapshots, UploaderSnapshotMapper.ToDomainModel, discovered: false);
 
     private static readonly V4RecordTable<SensorStateReportEntity> SensorStateReports =
-        TimeSeries<SensorStateReportEntity>(SourceDataTypes.DeviceStatus, typeof(SensorStateReport), V4RecordKind.DeviceStatus, db => db.SensorStateReports, discovered: false);
+        TimeSeries<SensorStateReportEntity>(SourceDataTypes.DeviceStatus, typeof(SensorStateReport), V4RecordKind.DeviceStatus, db => db.SensorStateReports, SensorStateReportMapper.ToDomainModel, discovered: false);
 
     /// <summary>
     /// The tables in their declaration order, which is the order of a source's counts, discovery
@@ -62,62 +65,85 @@ internal static class V4RecordTables
     /// </summary>
     internal static readonly IReadOnlyList<V4RecordTable> All =
     [
-        TimeSeries<SensorGlucoseEntity>(SourceDataTypes.Glucose, typeof(SensorGlucose), V4RecordKind.Glucose, db => db.SensorGlucose, discovered: false, byWriter: true)
+        TimeSeries<SensorGlucoseEntity>(SourceDataTypes.Glucose, typeof(SensorGlucose), V4RecordKind.Glucose, db => db.SensorGlucose, SensorGlucoseMapper.ToDomainModel, discovered: false, byWriter: true)
             .ShowingOnly(e => !e.IsSecondaryStream)
-            .LinkedAs(RecordType.SensorGlucose, MatchCriteriaMapper.From, SensorGlucoseMapper.ToDomainModel),
-        TimeSeries<MeterGlucoseEntity>(SourceDataTypes.ManualBG, typeof(MeterGlucose), V4RecordKind.Glucose, db => db.MeterGlucose),
-        TimeSeries<CalibrationEntity>(SourceDataTypes.Calibrations, typeof(Calibration), V4RecordKind.Glucose, db => db.Calibrations, discovered: false),
-        TimeSeries<BolusEntity>(SourceDataTypes.Boluses, typeof(Bolus), V4RecordKind.Treatment, db => db.Boluses)
-            .LinkedAs(RecordType.Bolus, MatchCriteriaMapper.From, BolusMapper.ToDomainModel),
-        TimeSeries<CarbIntakeEntity>(SourceDataTypes.CarbIntake, typeof(CarbIntake), V4RecordKind.Treatment, db => db.CarbIntakes)
-            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From, CarbIntakeMapper.ToDomainModel, Repositories.V4.CarbIntakeRepository.HeldFromLoops),
-        TimeSeries<BolusCalculationEntity>(SourceDataTypes.BolusCalculations, typeof(BolusCalculation), V4RecordKind.Treatment, db => db.BolusCalculations)
-            .LinkedAs(RecordType.BolusCalculation, MatchCriteriaMapper.From, BolusCalculationMapper.ToDomainModel),
-        TimeSeries<DeviceEventEntity>(SourceDataTypes.DeviceEvents, typeof(DeviceEvent), V4RecordKind.Treatment, db => db.DeviceEvents)
-            .LinkedAs(RecordType.DeviceEvent, MatchCriteriaMapper.From, DeviceEventMapper.ToDomainModel),
-        TimeSeries<BGCheckEntity>(SourceDataTypes.BGChecks, typeof(BGCheck), V4RecordKind.Treatment, db => db.BGChecks)
-            .LinkedAs(RecordType.BGCheck, MatchCriteriaMapper.From, BGCheckMapper.ToDomainModel),
-        TimeSeries<NoteEntity>(SourceDataTypes.Notes, typeof(Note), V4RecordKind.Treatment, db => db.Notes)
-            .LinkedAs(RecordType.Note, MatchCriteriaMapper.From, NoteMapper.ToDomainModel),
+            .LinkedAs(RecordType.SensorGlucose, MatchCriteriaMapper.From),
+        TimeSeries<MeterGlucoseEntity>(SourceDataTypes.ManualBG, typeof(MeterGlucose), V4RecordKind.Glucose, db => db.MeterGlucose, MeterGlucoseMapper.ToDomainModel),
+        TimeSeries<CalibrationEntity>(SourceDataTypes.Calibrations, typeof(Calibration), V4RecordKind.Glucose, db => db.Calibrations, CalibrationMapper.ToDomainModel, discovered: false),
+        TimeSeries<BolusEntity>(SourceDataTypes.Boluses, typeof(Bolus), V4RecordKind.Treatment, db => db.Boluses, BolusMapper.ToDomainModel)
+            .LinkedAs(RecordType.Bolus, MatchCriteriaMapper.From),
+        TimeSeries<CarbIntakeEntity>(SourceDataTypes.CarbIntake, typeof(CarbIntake), V4RecordKind.Treatment, db => db.CarbIntakes, CarbIntakeMapper.ToDomainModel)
+            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From, Repositories.V4.CarbIntakeRepository.HeldFromLoops),
+        TimeSeries<BolusCalculationEntity>(SourceDataTypes.BolusCalculations, typeof(BolusCalculation), V4RecordKind.Treatment, db => db.BolusCalculations, BolusCalculationMapper.ToDomainModel)
+            .LinkedAs(RecordType.BolusCalculation, MatchCriteriaMapper.From),
+        TimeSeries<DeviceEventEntity>(SourceDataTypes.DeviceEvents, typeof(DeviceEvent), V4RecordKind.Treatment, db => db.DeviceEvents, DeviceEventMapper.ToDomainModel)
+            .LinkedAs(RecordType.DeviceEvent, MatchCriteriaMapper.From),
+        TimeSeries<BGCheckEntity>(SourceDataTypes.BGChecks, typeof(BGCheck), V4RecordKind.Treatment, db => db.BGChecks, BGCheckMapper.ToDomainModel)
+            .LinkedAs(RecordType.BGCheck, MatchCriteriaMapper.From),
+        TimeSeries<NoteEntity>(SourceDataTypes.Notes, typeof(Note), V4RecordKind.Treatment, db => db.Notes, NoteMapper.ToDomainModel)
+            .LinkedAs(RecordType.Note, MatchCriteriaMapper.From),
         ApsSnapshots,
         PumpSnapshots,
         UploaderSnapshots,
         SensorStateReports,
-        TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals)
-            .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From, TempBasalMapper.ToDomainModel),
-        TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections),
-        TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
+        TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals, TempBasalMapper.ToDomainModel)
+            .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From),
+        TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections, BasalInjectionMapper.ToDomainModel),
+        TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, SitePlacementMapper.ToDomainModel, discovered: false),
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
-                SpansFrom, source => [SpansFrom(source)], s => s.Source,
+                StateSpanMapper.ToDomainModel, SpansFrom, source => [SpansFrom(source)], SpansFrom, s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
+            .ReadableWhere(readable => s => readable.SpanCategories.Contains(s.Category))
             .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
-                RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From, StateSpanMapper.ToDomainModel,
+                RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
                 DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch)),
-        TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
-        TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
-        TimeSeries<StepCountEntity>(SourceDataTypes.Steps, typeof(StepCount), V4RecordKind.Activity, db => db.StepCounts),
-        TimeSeries<FluidIntakeEntity>(SourceDataTypes.Hydration, typeof(FluidIntake), V4RecordKind.Activity, db => db.FluidIntakes),
+        TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, ProfileActivationMapper.ToDomainModel, discovered: false)
+            .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo),
+        TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates, HeartRateMapper.ToDomainModel),
+        TimeSeries<StepCountEntity>(SourceDataTypes.Steps, typeof(StepCount), V4RecordKind.Activity, db => db.StepCounts, StepCountMapper.ToDomainModel),
+        TimeSeries<FluidIntakeEntity>(SourceDataTypes.Hydration, typeof(FluidIntake), V4RecordKind.Activity, db => db.FluidIntakes, FluidIntakeMapper.ToDomainModel),
         new V4RecordTable<BodyWeightEntity>(
             SourceDataTypes.BodyWeight, typeof(BodyWeight), V4RecordKind.Activity, db => db.BodyWeights,
-            SourceFilter.For<BodyWeightEntity>, SourceFilter.Parts<BodyWeightEntity>, e => e.DataSource,
+            BodyWeightMapper.ToDomainModel, SourceFilter.For<BodyWeightEntity>, SourceFilter.Parts<BodyWeightEntity>,
+            SourceFilter.KeyedBy<BodyWeightEntity>, e => e.DataSource,
             eventTime: null, NewestStamp, BodyWeightBuckets, BodyWeightWriterBuckets)
             .ReadByMills(e => e.Mills),
-        Profile<TherapySettingsEntity>(typeof(TherapySettings), db => db.TherapySettings),
-        Profile<BasalScheduleEntity>(typeof(BasalSchedule), db => db.BasalSchedules),
-        Profile<CarbRatioScheduleEntity>(typeof(CarbRatioSchedule), db => db.CarbRatioSchedules),
-        Profile<SensitivityScheduleEntity>(typeof(SensitivitySchedule), db => db.SensitivitySchedules),
-        Profile<TargetRangeScheduleEntity>(typeof(TargetRangeSchedule), db => db.TargetRangeSchedules),
+        new V4RecordTable<SystemEventEntity>(
+            SourceDataTypes.DeviceAlarms, typeof(SystemEvent), V4RecordKind.DeviceAlarm, db => db.SystemEvents,
+            SystemEventMapper.ToDomainModel, AlarmsFrom, source => [AlarmsFrom(source)], AlarmsFrom, e => e.Source,
+            eventTime: null, newestStamp: null, SystemEventBuckets, SystemEventWriterBuckets)
+            .ReadByMills(e => e.Mills),
+        Profile<TherapySettingsEntity>(typeof(TherapySettings), db => db.TherapySettings, TherapySettingsMapper.ToDomainModel),
+        Profile<BasalScheduleEntity>(typeof(BasalSchedule), db => db.BasalSchedules, BasalScheduleMapper.ToDomainModel),
+        Profile<CarbRatioScheduleEntity>(typeof(CarbRatioSchedule), db => db.CarbRatioSchedules, CarbRatioScheduleMapper.ToDomainModel),
+        Profile<SensitivityScheduleEntity>(typeof(SensitivitySchedule), db => db.SensitivitySchedules, SensitivityScheduleMapper.ToDomainModel),
+        Profile<TargetRangeScheduleEntity>(typeof(TargetRangeSchedule), db => db.TargetRangeSchedules, TargetRangeScheduleMapper.ToDomainModel),
     ];
 
     /// <summary>
+    /// The device statuses with no snapshot and no sensor state report, which are their extras row alone. Outside
+    /// <see cref="All"/>, whose tables hold a record in each row: an extras row beside a snapshot is a part of the
+    /// snapshot's status.
+    /// </summary>
+    internal static readonly V4RecordTable<DeviceStatusExtrasEntity> StatusesWithoutSnapshot =
+        TimeSeries<DeviceStatusExtrasEntity>(
+                SourceDataTypes.DeviceStatus, typeof(DeviceStatusExtras), V4RecordKind.DeviceStatus, db => db.DeviceStatusExtras,
+                DeviceStatusExtrasMapper.ToDomainModel)
+            .Holding(WithoutALiveRowBeside)
+            .DiscoveredIn(WithoutALiveSnapshot);
+
+    /// <summary>The tables a source's or writer's records are found and counted in.</summary>
+    /// <remarks>The statuses without a snapshot are last, so that a search for any record seldom reaches their anti-joins.</remarks>
+    internal static readonly IReadOnlyList<V4RecordTable> Attributed = [.. All, StatusesWithoutSnapshot];
+
+    /// <summary>
     /// The extras rows of the device statuses <paramref name="selector"/> names a row of, deleted or
-    /// not, in any device status table, that have no live row left in one. An extras row has no source
-    /// of its own: it is a part of its status, deleted and released with the status's last sourced row,
-    /// as the delete of one status deletes it by its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>.
+    /// not, in any device status table, that have no live row left in one. An extras row is a part of its
+    /// status, deleted and released with the status's last sourced row, as the delete of one status deletes it by its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>.
     /// </summary>
     /// <remarks>
     /// Reading the deleted rows lifts the soft-delete filter for the whole query, so each live test is
@@ -129,16 +155,24 @@ internal static class V4RecordTables
         var pump = PumpSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var uploader = UploaderSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var sensorStates = SensorStateReports.SelectedPerRow(db, selector).IncludingDeleted();
-        return db.DeviceStatusExtras.Where(e => e.TenantId == db.TenantId
-            && (aps.Any(s => s.CorrelationId == e.CorrelationId)
-                || pump.Any(s => s.CorrelationId == e.CorrelationId)
-                || uploader.Any(s => s.CorrelationId == e.CorrelationId)
-                || sensorStates.Any(s => s.CorrelationId == e.CorrelationId))
+        return WithoutALiveRowBeside(db.DeviceStatusExtras, db).Where(e =>
+            aps.Any(s => s.CorrelationId == e.CorrelationId)
+            || pump.Any(s => s.CorrelationId == e.CorrelationId)
+            || uploader.Any(s => s.CorrelationId == e.CorrelationId)
+            || sensorStates.Any(s => s.CorrelationId == e.CorrelationId));
+    }
+
+    private static IQueryable<DeviceStatusExtrasEntity> WithoutALiveSnapshot(
+        IQueryable<DeviceStatusExtrasEntity> extras, NocturneDbContext db) =>
+        extras.Where(e => e.TenantId == db.TenantId
             && !db.ApsSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
             && !db.PumpSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
-            && !db.UploaderSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
-            && !db.SensorStateReports.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
-    }
+            && !db.UploaderSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
+
+    private static IQueryable<DeviceStatusExtrasEntity> WithoutALiveRowBeside(
+        IQueryable<DeviceStatusExtrasEntity> extras, NocturneDbContext db) =>
+        WithoutALiveSnapshot(extras, db)
+            .Where(e => !db.SensorStateReports.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
 
     /// <summary>
     /// Tables of a kind the data overview counts that it leaves out, each with the reason.
@@ -151,6 +185,7 @@ internal static class V4RecordTables
         [typeof(UploaderSnapshotEntity)] = "a device status is one APS snapshot in the overview, and its uploader snapshot is a part of it",
         [typeof(SensorStateReportEntity)] = "a device status is one APS snapshot in the overview, and its sensor state report is a part of it",
         [typeof(SitePlacementEntity)] = "a site placement is a part of the record that placed it, which is counted",
+        [typeof(SystemEventEntity)] = "device alarms are not yet counted in the overview",
     };
 
     /// <summary>
@@ -159,6 +194,14 @@ internal static class V4RecordTables
     /// whose data type it shares.
     /// </summary>
     internal static bool IsTallied(V4RecordTable table) => table.Kind != V4RecordKind.Placement;
+
+    /// <summary>
+    /// The tables a source's latest records are shown from. A placement is a part of the record that placed it, and
+    /// the rows of a profile document can hold its app's push token, which this view must not put on a screen that
+    /// people send to a helper. A device alarm has no indexed stamp of its arrival.
+    /// </summary>
+    internal static readonly IReadOnlyList<V4RecordTable> Arrivals =
+        [.. Attributed.Where(t => t.Kind is not (V4RecordKind.Placement or V4RecordKind.Profile or V4RecordKind.DeviceAlarm))];
 
     /// <summary>
     /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
@@ -230,7 +273,8 @@ internal static class V4RecordTables
             [ApplicationConstants.ApiRoutes.Native.Entries] = StampsOf(V4RecordKind.Glucose),
             [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment, V4RecordKind.StateSpan),
             [ApplicationConstants.ApiRoutes.Native.Profile] = [.. StampsOf(V4RecordKind.Profile), RemoteControlChangedAt],
-            [ApplicationConstants.ApiRoutes.Native.DeviceStatus] = StampsOf(V4RecordKind.DeviceStatus),
+            [ApplicationConstants.ApiRoutes.Native.DeviceStatus] =
+                [.. StampsOf(V4RecordKind.DeviceStatus), (db, ct) => NewestStamp(db.DeviceStatusExtras, ct)],
         };
 
     private static readonly Dictionary<RecordType, DeduplicatedTable> ByRecordType =
@@ -239,11 +283,17 @@ internal static class V4RecordTables
     private static readonly Dictionary<Type, RecordType> RecordTypes =
         All.Where(t => t.Deduplication is not null).ToDictionary(t => t.Entity, t => t.Deduplication!.RecordType);
 
+    private static readonly Dictionary<RecordType, Type> EntitiesByRecordType =
+        All.Where(t => t.Deduplication is not null).ToDictionary(t => t.Deduplication!.RecordType, t => t.Entity);
+
     private static readonly Dictionary<RecordType, Type> ModelsByRecordType =
         All.Where(t => t.Deduplication is not null).ToDictionary(t => t.Deduplication!.RecordType, t => t.Model);
 
     /// <summary>The deduplicated table of <paramref name="recordType"/>, or null for a value outside the enum.</summary>
     internal static DeduplicatedTable? Of(RecordType recordType) => ByRecordType.GetValueOrDefault(recordType);
+
+    /// <summary>The entity type the rows linked under <paramref name="recordType"/> are stored as.</summary>
+    internal static Type EntityOf(RecordType recordType) => EntitiesByRecordType[recordType];
 
     /// <summary>The model type the rows linked under <paramref name="recordType"/> are served as.</summary>
     internal static Type ModelOf(RecordType recordType) => ModelsByRecordType[recordType];
@@ -267,6 +317,23 @@ internal static class V4RecordTables
         TimedByEntity.TryGetValue(typeof(T), out var timed)
             ? ((TimedRecordTable<T>)timed).EventTime
             : throw new InvalidOperationException($"{typeof(T).Name} is not a record table with an event time.");
+
+    private static readonly Dictionary<Type, Type> ModelsByEntity = All.ToDictionary(t => t.Entity, t => t.Model);
+
+    /// <summary>The model the rows of <paramref name="entity"/> are read as, or null when it is not a record table.</summary>
+    internal static Type? ModelOf(Type entity) => ModelsByEntity.GetValueOrDefault(entity);
+
+    /// <summary>The property of <paramref name="entity"/> that holds its event time.</summary>
+    internal static string EventTimeNameOf(Type entity) =>
+        TimedByEntity.TryGetValue(entity, out var timed)
+            ? timed.EventTimeName
+            : throw new InvalidOperationException($"{entity.Name} is not a record table with an event time.");
+
+    private static readonly Dictionary<Type, string> MillsByEntity =
+        All.Where(t => t.MillsName is not null).ToDictionary(t => t.Entity, t => t.MillsName!);
+
+    /// <summary>The property of <paramref name="entity"/> that holds its time as Unix milliseconds, or null when it has an event time.</summary>
+    internal static string? MillsNameOf(Type entity) => MillsByEntity.GetValueOrDefault(entity);
 
     private static readonly HashSet<string> RowStamps =
     [
@@ -359,24 +426,25 @@ internal static class V4RecordTables
 
     private static V4RecordTable<T> TimeSeries<T>(
         string dataType, Type model, V4RecordKind kind, Expression<Func<NocturneDbContext, DbSet<T>>> set,
-        bool discovered = true, bool? byWriter = null)
+        Func<T, object> toModel, bool discovered = true, bool? byWriter = null)
         where T : class, ITenantScoped, ISoftDeletable, IIdentified, ISourcedEntity, IObservationTimestamped, ISystemTimestamped, IWriterStamped =>
-        new(dataType, model, kind, set, SourceFilter.For<T>, SourceFilter.Parts<T>, e => e.DataSource, e => e.Timestamp,
-            NewestStamp, discovered ? TimeSeriesBuckets : null, byWriter ?? discovered ? TimeSeriesWriterBuckets : null);
+        new(dataType, model, kind, set, toModel, SourceFilter.For<T>, SourceFilter.Parts<T>, SourceFilter.KeyedBy<T>, e => e.DataSource,
+            e => e.Timestamp, NewestStamp, discovered ? TimeSeriesBuckets : null, byWriter ?? discovered ? TimeSeriesWriterBuckets : null);
 
     // Stryker disable once String : a correlation's text is empty or 36 characters, so without the separator no two keys a real store gives would meet
-    private static V4RecordTable<T> Profile<T>(Type model, Expression<Func<NocturneDbContext, DbSet<T>>> set)
+    private static V4RecordTable<T> Profile<T>(
+        Type model, Expression<Func<NocturneDbContext, DbSet<T>>> set, Func<T, object> toModel)
         where T : class, IProfileScopedEntity, ISystemTimestamped, IWriterStamped =>
-        new V4RecordTable<T>(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, SourceFilter.For<T>, SourceFilter.Parts<T>,
-            e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null)
+        new V4RecordTable<T>(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, toModel, SourceFilter.For<T>, SourceFilter.Parts<T>,
+            SourceFilter.KeyedBy<T>, e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null)
             .CountedBy(e => e.LegacyId ?? e.CorrelationId.ToString() + ":" + e.ProfileName);
 
     private static V4RecordTable<T> LinkedAs<T>(
         this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria,
-        Func<T, object> toModel, Expression<Func<T, bool>>? neverServed = null)
+        Expression<Func<T, bool>>? neverServed = null)
         where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, ISystemTimestamped, IWriterStamped =>
         table.WithDeduplication(t => new DeduplicatedTable<T>(
-            recordType, t, e => e.SysCreatedAt, criteria, toModel, spanEnd: null,
+            recordType, t, e => e.SysCreatedAt, criteria, spanEnd: null,
             DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch, neverServed));
 
     /// <summary>
@@ -441,6 +509,41 @@ internal static class V4RecordTables
         return stats
             .Select(s => new SourceBucket(
                 type, s.Key, s.Count, s.Count24H, s.Latest.ToUtcDateTime(), s.Oldest.ToUtcDateTime(), HandleOf(s.FromDataSource)))
+            .ToList();
+    }
+
+    private static async Task<List<SourceBucket>> SystemEventBuckets(
+        string type, IQueryable<SystemEventEntity> rows, DateTime windowStart, DateTime last24HoursDate,
+        CancellationToken ct) =>
+        [.. (await SystemEventWriterBuckets(type, rows, windowStart, last24HoursDate, ct))
+            .GroupBy(b => b.DataSource)
+            .Select(g => new SourceBucket(
+                type, g.Key, g.Sum(b => b.Count), g.Sum(b => b.CountLast24Hours), g.Max(b => b.Latest), g.Min(b => b.Oldest),
+                HandleOf(fromDataSource: true)))];
+
+    private static async Task<List<WriterBucket>> SystemEventWriterBuckets(
+        string type, IQueryable<SystemEventEntity> rows, DateTime windowStart, DateTime last24HoursDate,
+        CancellationToken ct)
+    {
+        var fromMills = new DateTimeOffset(windowStart, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var last24HoursMills = new DateTimeOffset(last24HoursDate, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var stats = await rows
+            .Where(e => e.Mills >= fromMills)
+            .GroupBy(e => new { e.WriterGrantId, e.Source })
+            .Select(g => new
+            {
+                g.Key.WriterGrantId,
+                g.Key.Source,
+                Count = g.LongCount(),
+                Count24H = g.Count(x => x.Mills >= last24HoursMills),
+                Latest = g.Max(x => x.Mills),
+                Oldest = g.Min(x => x.Mills),
+            })
+            .ToListAsync(ct);
+
+        return stats
+            .Select(s => new WriterBucket(
+                type, s.WriterGrantId, s.Source, null, s.Count, s.Count24H, s.Latest.ToUtcDateTime(), s.Oldest.ToUtcDateTime()))
             .ToList();
     }
 
@@ -521,6 +624,8 @@ internal static class V4RecordTables
             .ToList();
     }
 
+    private static Expression<Func<SystemEventEntity, bool>> AlarmsFrom(string source) => e => e.Source == source;
+
     /// <summary>The spans <paramref name="source"/> names, by the form of it a span stores.</summary>
     internal static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
     {
@@ -577,6 +682,9 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>The table read by its rows' event time, or null when its rows carry none.</summary>
     public abstract TimedRecordTable? Timed { get; }
 
+    /// <summary>The property that holds the rows' time as Unix milliseconds, for a table with no event time.</summary>
+    public abstract string? MillsName { get; }
+
     /// <summary>
     /// The newest <c>SysUpdatedAt</c>, deleted rows included.
     /// </summary>
@@ -595,6 +703,13 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// </summary>
     public abstract Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct);
+
+    /// <summary>
+    /// The last <paramref name="limit"/> rows of <paramref name="origin"/> that were stored from
+    /// <paramref name="arrivedSince"/> on, the last stored first, hidden ones too.
+    /// </summary>
+    public abstract Task<IReadOnlyList<ArrivedRecord>> LatestArrivalsAsync(
+        NocturneDbContext db, RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct);
 
     /// <summary>Whether a row's source column equals <paramref name="source"/> exactly.</summary>
     public abstract Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string source, CancellationToken ct);
@@ -639,6 +754,25 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<List<Guid>> CurrentAsync(
         NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
 
+    /// <summary>How many of the live rows <paramref name="selector"/> names hold a person's edit.</summary>
+    public abstract Task<int> CountEditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
+    /// <summary>
+    /// The live rows <paramref name="selector"/> names that write-back sent or began to, as models: those a person edited,
+    /// and of the others those from <paramref name="since"/> on. None for a table that deduplication does not read.
+    /// </summary>
+    public abstract Task<IReadOnlyList<object>> WrittenBackAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, CancellationToken ct);
+
+    /// <summary>How many of the rows <paramref name="selector"/> names a person deleted.</summary>
+    public abstract Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
+    /// <summary>Whether <paramref name="selector"/> names any live row.</summary>
+    public abstract Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
+    /// <summary>The UTC days on which the source has a live row stored under an id that starts with <paramref name="idPrefix"/>.</summary>
+    public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
+
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -654,9 +788,10 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 /// <remarks>
 /// <c>ownedBy</c> selects the rows a source owns and <c>ownedParts</c> the same rows as disjoint parts,
 /// which a read unions (<see cref="SourceFilter.Parts{TEntity}"/>); the first is the part an index
-/// leading on the source column serves. <c>source</c> is the column a row's source is read from.
+/// leading on the source column serves. <c>keyedBy</c> selects the rows the connections list groups under one key
+/// (<see cref="SourceFilter.KeyedBy{TEntity}"/>). <c>source</c> is the column a row's source is read from.
 /// <c>eventTime</c> is when a row's event happened, null for a table read by its Unix milliseconds
-/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>.
+/// alone, and <c>newestStamp</c> reads the newest <c>SysUpdatedAt</c>, null for a table that keeps none.
 /// </remarks>
 internal sealed class V4RecordTable<T> : V4RecordTable
     where T : class, ITenantScoped, ISoftDeletable, IIdentified, IWriterStamped
@@ -665,21 +800,30 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private readonly Func<string, IReadOnlyList<Expression<Func<T, bool>>>> _ownedParts;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? _buckets;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? _writerBuckets;
+    private readonly Func<string, Expression<Func<T, bool>>> _keyedBy;
     private Expression<Func<T, bool>>? _shownOnly;
+    private Func<T, bool>? _isShown;
+    private Func<ReadableRecords, Expression<Func<T, bool>>>? _readableWhere;
     private Expression<Func<T, long>>? _mills;
+    private Func<T, long>? _millsOf;
     private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _sourced = (rows, _) => rows;
     private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _attributed = (rows, _) => rows;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _held = (rows, _) => rows;
+    private bool _holdsAll = true;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>>? _discovered;
 
     public V4RecordTable(
         string dataType,
         Type model,
         V4RecordKind kind,
         Expression<Func<NocturneDbContext, DbSet<T>>> set,
+        Func<T, object> toModel,
         Func<string, Expression<Func<T, bool>>> ownedBy,
         Func<string, IReadOnlyList<Expression<Func<T, bool>>>> ownedParts,
+        Func<string, Expression<Func<T, bool>>> keyedBy,
         Expression<Func<T, string?>> source,
         Expression<Func<T, DateTime>>? eventTime,
-        Func<IQueryable<T>, CancellationToken, Task<DateTime?>> newestStamp,
+        Func<IQueryable<T>, CancellationToken, Task<DateTime?>>? newestStamp,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? buckets,
         Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? writerBuckets)
         : base(typeof(T), V4RecordTables.MemberName(set), dataType, model, kind)
@@ -688,13 +832,20 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         Source = source;
         _ownedBy = ownedBy;
         _ownedParts = ownedParts;
+        _keyedBy = keyedBy;
+        ToModel = toModel;
         _buckets = buckets;
         _writerBuckets = writerBuckets;
         TimedTable = eventTime is null ? null : new TimedRecordTable<T>(this, eventTime);
-        LastModifiedAsync = (db, ct) => newestStamp(Described(db), ct);
+        LastModifiedAsync = newestStamp is null
+            ? (_, _) => throw new InvalidOperationException($"{typeof(T).Name} keeps no update stamp.")
+            : (db, ct) => newestStamp(Described(db), ct);
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
+
+    /// <summary>A row as the model it is served as.</summary>
+    public Func<T, object> ToModel { get; }
 
     /// <summary>
     /// Counts the table's rows by the record <paramref name="recordKey"/> names, together with the other
@@ -710,8 +861,11 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public V4RecordTable<T> ReadByMills(Expression<Func<T, long>> mills)
     {
         _mills = mills;
+        _millsOf = mills.Compile();
         return this;
     }
+
+    public override string? MillsName => _mills is null ? null : V4RecordTables.MemberName(_mills);
 
     private IQueryable<T> Since(IQueryable<T> rows, DateTime? since)
     {
@@ -724,7 +878,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             return rows.Where(e => EF.Property<DateTime>(e, time) >= from);
         }
 
-        var mills = V4RecordTables.MemberName(_mills);
+        var mills = MillsName!;
         var fromMills = new DateTimeOffset(from, TimeSpan.Zero).ToUnixTimeMilliseconds();
         return rows.Where(e => EF.Property<long>(e, mills) >= fromMills);
     }
@@ -758,6 +912,26 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public V4RecordTable<T> ShowingOnly(Expression<Func<T, bool>> shown)
     {
         _shownOnly = shown;
+        _isShown = shown.Compile();
+        return this;
+    }
+
+    /// <summary>Leaves the rows out that <paramref name="held"/> does not keep, for a set whose other rows are parts of other records.</summary>
+    public V4RecordTable<T> Holding(Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> held)
+    {
+        (_held, _holdsAll) = (held, false);
+        return this;
+    }
+
+    private IQueryable<T> Rows(NocturneDbContext db) => _held(Set(db), db);
+
+    /// <summary>
+    /// Reads the buckets over <paramref name="rows"/> in place of the rows <see cref="Holding"/> keeps, for rows whose
+    /// status another table counts that has no buckets.
+    /// </summary>
+    public V4RecordTable<T> DiscoveredIn(Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> rows)
+    {
+        _discovered = rows;
         return this;
     }
 
@@ -775,13 +949,23 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     /// <summary>
+    /// Lets a reader of the table see only the rows <paramref name="readable"/> keeps, for a table whose rows need
+    /// different read scopes.
+    /// </summary>
+    public V4RecordTable<T> ReadableWhere(Func<ReadableRecords, Expression<Func<T, bool>>> readable)
+    {
+        _readableWhere = readable;
+        return this;
+    }
+
+    /// <summary>
     /// The rows a read shows: none deduplication marked a copy of another
     /// (<see cref="ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged{TEntity}"/>), and only those
     /// <see cref="ShowingOnly"/> keeps.
     /// </summary>
     public IQueryable<T> Shown(NocturneDbContext db)
     {
-        var rows = Set(db).ExcludeDuplicatesWhereFlagged();
+        var rows = Rows(db).ExcludeDuplicatesWhereFlagged();
         return _shownOnly is null ? rows : rows.Where(_shownOnly);
     }
 
@@ -791,21 +975,21 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     /// of its rows and nothing else.
     /// </summary>
     public IQueryable<T> Described(NocturneDbContext db) =>
-        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : _sourced(Set(db), db);
+        db.IsShareContext && PartlyShared ? Rows(db).Where(_ => false) : _sourced(Rows(db), db);
 
     public override bool PartlyShared => IsPartlyShared;
 
     private static readonly bool IsPartlyShared =
         typeof(T).GetCustomAttribute<TableAttribute>() is { } table && ShareDataCategories.SharedRowsFor(table.Name) is not null;
 
-    public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
+    public IQueryable<T> Owned(NocturneDbContext db, string by) => Rows(db).Where(_ownedBy(by));
 
     /// <summary>
     /// The rows of <see cref="Owned"/> whose source the reader may know (<see cref="WithholdingSources"/>), as disjoint
     /// parts, each read off its own index.
     /// </summary>
     public IReadOnlyList<IQueryable<T>> OwnedParts(NocturneDbContext db, string by) =>
-        [.. _ownedParts(by).Select(part => _attributed(Set(db), db).Where(part))];
+        [.. _ownedParts(by).Select(part => _attributed(Rows(db), db).Where(part))];
 
     /// <summary>What a read of the source's rows covers: <see cref="OwnedParts"/> unioned.</summary>
     public IQueryable<T> ReadOwned(NocturneDbContext db, string by) =>
@@ -813,32 +997,77 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     /// <summary>The rows <paramref name="selector"/> names, a source's read as <see cref="ReadOwned"/> reads them.</summary>
     public IQueryable<T> Selected(NocturneDbContext db, RecordSelector selector) =>
-        Set(db).Selected(selector, _ownedParts);
+        Rows(db).Selected(selector, _ownedParts);
 
     /// <summary>
     /// The rows <paramref name="selector"/> names, tested on each row, for a query correlated with
     /// another row: a union of <see cref="OwnedParts"/> there would be rebuilt for every row it is tested for.
     /// </summary>
     public IQueryable<T> SelectedPerRow(NocturneDbContext db, RecordSelector selector) =>
-        Set(db).Where(SourceFilter.For(selector, _ownedBy));
+        Rows(db).Where(SourceFilter.For(selector, _ownedBy));
 
     public override Task<List<SourceBucket>> BucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
         _buckets is null
             ? Task.FromResult(new List<SourceBucket>())
-            : _buckets(DataType, _sourced(Set(db), db), windowStart, last24HoursDate, ct);
+            : _buckets(DataType, _sourced(_discovered?.Invoke(Set(db), db) ?? Rows(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, _sourced(shownOnly ? Shown(db) : Set(db), db), windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, _sourced(_discovered?.Invoke(Set(db), db) ?? (shownOnly ? Shown(db) : Rows(db)), db), windowStart, last24HoursDate, ct);
+
+    /// <remarks>
+    /// A row is never updated before it is inserted, so the bound on <c>SysUpdatedAt</c> drops no row. It is there
+    /// for the index: <c>(tenant_id, sys_updated_at, id)</c> then reads only what changed since. A table without that
+    /// index has one on <c>(tenant_id, sys_created_at)</c>.
+    /// </remarks>
+    public override async Task<IReadOnlyList<ArrivedRecord>> LatestArrivalsAsync(
+        NocturneDbContext db, RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct)
+    {
+        var rows = _attributed(Rows(db).AsNoTracking(), db);
+        if (_readableWhere is not null)
+            rows = rows.Where(_readableWhere(readable));
+
+        rows = origin switch
+        {
+            RecordOrigin.Credentials c => rows.Where(SourceFilter.WrittenBy<T>(c.GrantIds)),
+            RecordOrigin.Handle h => rows.Where(_keyedBy(h.Key)).Where(e =>
+                e.WriterGrantId == null
+                || !db.OAuthGrants.Any(g => g.Id == e.WriterGrantId && OAuthGrantTypes.Connections.Contains(g.GrantType))),
+            _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null),
+        };
+
+        // The rows of one save share their stamp, so the time of the record decides which of a batch are the last.
+        var time = _mills is null ? V4RecordTables.MemberName(ReadByEventTime.EventTime) : V4RecordTables.MemberName(_mills);
+        var latest = await rows
+            .Where(e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysUpdatedAt)) >= arrivedSince
+                && EF.Property<DateTime>(e, nameof(ISystemCreated.SysCreatedAt)) >= arrivedSince)
+            .OrderByDescending(e => EF.Property<DateTime>(e, nameof(ISystemCreated.SysCreatedAt)))
+            .ThenByDescending(e => EF.Property<object>(e, time))
+            .ThenByDescending(e => e.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+
+        return [.. latest.Select(e => new ArrivedRecord(e.Id, EventTimeOf(e), ArrivedAt(e), HiddenBy(e), ToModel(e)))];
+    }
+
+    private static DateTime ArrivedAt(T row) => ((ISystemCreated)row).SysCreatedAt;
+
+    private DateTime EventTimeOf(T row) =>
+        _millsOf is not null ? _millsOf(row).ToUtcDateTime() : ReadByEventTime.EventTimeOf(row);
+
+    private RecordHiddenReason? HiddenBy(T row) =>
+        row is IDuplicateFlagged { IsDuplicate: true } ? RecordHiddenReason.CopyOfAnother
+        : _isShown?.Invoke(row) == false ? RecordHiddenReason.OtherStreamUsed
+        : null;
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {
         Expression<Func<string>> value = () => by;
         var matches = Expression.Lambda<Func<T, bool>>(Expression.Equal(Source.Body, value.Body), Source.Parameters);
-        return _attributed(Set(db), db).Where(matches).AnyAsync(ct);
+        return _attributed(Rows(db), db).Where(matches).AnyAsync(ct);
     }
 
     public override Task<long> CountAsync(
@@ -850,7 +1079,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         if (_mills is null)
             return await ReadByEventTime.EdgeAsync(db, by, latest: true, ct);
 
-        var mills = V4RecordTables.MemberName(_mills);
+        var mills = MillsName!;
         return (await ReadOwned(db, by).MaxAsync(e => (long?)EF.Property<long>(e, mills), ct))?.ToUtcDateTime();
     }
 
@@ -881,7 +1110,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
                     Expression.LessThanOrEqual(order, Expression.Constant(0))),
                 handle.Parameters);
             var rows = Expression.Call(
-                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], ((IQueryable<T>)Set(db)).Expression, Expression.Quote(named));
+                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], Rows(db).Expression, Expression.Quote(named));
             var ordered = Expression.Call(
                 typeof(Queryable), nameof(Queryable.OrderBy), [typeof(T), typeof(string)], rows, Expression.Quote(handle));
             var names = Expression.Call(
@@ -919,7 +1148,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     internal static async Task<(int Count, IReadOnlyList<Guid> Kept)> DeleteMarkingAsync(
         NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
     {
-        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, holds: false, ct);
         return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
     }
 
@@ -941,6 +1170,50 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return [.. recent, .. temporary.Where(a => a.RequestedDurationMs > (now - a.Timestamp).TotalMilliseconds).Select(a => a.Id)];
     }
 
+    public override Task<int> CountEditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+            ? Selected(db, selector).CountAsync(e => EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null, ct)
+            : Task.FromResult(0);
+
+    public override async Task<IReadOnlyList<object>> WrittenBackAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, CancellationToken ct)
+    {
+        if (!typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)) || Deduplication is null)
+            return [];
+
+        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
+        var written = Selected(db, selector)
+            .Where(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)) != null);
+        var ids = await (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+                ? written.Where(e => EF.Property<DateTime>(e, time) >= since
+                    || EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
+                : written.Where(e => EF.Property<DateTime>(e, time) >= since))
+            .Select(e => e.Id)
+            .ToArrayAsync(ct);
+        return await Deduplication.LiveModelsAsync(db, ids, ct);
+    }
+
+    public override Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        Selected(db, selector).IncludingDeleted()
+            .CountAsync(e => e.DeletedAt != null && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), ct);
+
+    public override Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        Selected(db, selector).AnyAsync(ct);
+
+    public override async Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
+    {
+        var id = SourceFilter.RecordIdNameOf<T>();
+        var named = ReadOwned(db, by).Where(e => EF.Property<string>(e, id).StartsWith(idPrefix));
+        if (MillsName is { } mills)
+            return [.. (await named.Select(e => EF.Property<long>(e, mills) / MillsPerDay).Distinct().ToListAsync(ct))
+                .Select(day => (day * MillsPerDay).ToUtcDateTime())];
+
+        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
+        return await named.Select(e => EF.Property<DateTime>(e, time).Date).Distinct().ToListAsync(ct);
+    }
+
+    private const long MillsPerDay = 24 * 60 * 60 * 1000;
+
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct)
@@ -951,7 +1224,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     public override Task<int> PurgeAsync(NocturneDbContext db, string by, ISet<Guid> reopened, CancellationToken ct) =>
-        Set(db).PurgeAsync(_ownedBy(by), reopened, ct);
+        _holdsAll
+            ? Set(db).PurgeAsync(_ownedBy(by), reopened, ct)
+            : throw new NotSupportedException($"A hard delete would take the rows of {Name} that the table leaves out too.");
 }
 
 /// <summary>
@@ -961,6 +1236,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 internal abstract class TimedRecordTable(V4RecordTable table)
 {
     public V4RecordTable Table { get; } = table;
+
+    /// <summary>The property that holds the event time.</summary>
+    public abstract string EventTimeName { get; }
 
     /// <summary>
     /// The source's count and the part of it from <paramref name="last24Hours"/> on, with its latest
@@ -983,9 +1261,14 @@ internal sealed class TimedRecordTable<T>(V4RecordTable<T> table, Expression<Fun
 {
     private readonly string _eventTimeName = V4RecordTables.MemberName(eventTime);
 
+    public override string EventTimeName => _eventTimeName;
+
     public new V4RecordTable<T> Table => table;
 
     public Expression<Func<T, DateTime>> EventTime => eventTime;
+
+    /// <summary>When the event of a row in memory happened.</summary>
+    public Func<T, DateTime> EventTimeOf { get; } = eventTime.Compile();
 
     public override async Task<SourceTypeStats> ExtentAsync(
         NocturneDbContext db, string by, DateTime last24Hours, CancellationToken ct)
@@ -1081,7 +1364,6 @@ internal sealed class DeduplicatedTable<T>(
     TimedRecordTable<T> timed,
     Expression<Func<T, DateTime>> createdAt,
     Func<T, MatchCriteria> criteria,
-    Func<T, object> toModel,
     Func<T, SpanEnd>? spanEnd,
     Func<NocturneDbContext, DbSet<T>, RecordType, int, CancellationToken, IAsyncEnumerable<DisagreeingRow[]>> pages,
     Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> touch,
@@ -1128,7 +1410,7 @@ internal sealed class DeduplicatedTable<T>(
         NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         ids.Length == 0
             ? []
-            : [.. (await Table.Set(ctx).AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct)).Select(toModel)];
+            : [.. (await Table.Set(ctx).AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct)).Select(Table.ToModel)];
 
     /// <summary>Whether v1 and v3 never serve a live row; null when they serve every one.</summary>
     public Func<T, bool>? NeverServed { get; } = neverServed?.Compile();

@@ -61,6 +61,14 @@ describe("transformChartData", () => {
     expect(transformChartData(noLimits).iobMissingSettings).toEqual([]);
   });
 
+  it("carries the categories the server left out, and none when it names none", () => {
+    expect(
+      transformChartData({ ...noLimits, withheldCategories: ["treatments.read"] })
+        .withheldCategories
+    ).toEqual(["treatments.read"]);
+    expect(transformChartData(noLimits).withheldCategories).toEqual([]);
+  });
+
   it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {
     const missing = [MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
     expect(

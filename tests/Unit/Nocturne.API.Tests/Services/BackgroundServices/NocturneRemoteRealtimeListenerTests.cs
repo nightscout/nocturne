@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
@@ -623,7 +625,7 @@ public class NocturneRemoteRealtimeListenerTests
             Url = remote.Urls.Single(),
             AccessToken = "test-token",
         });
-        var clock = new FakeTimeProvider();
+        var clock = new TimerObservingClock();
         var sut = NewService(
             BuildServiceProvider(db, loader: loader), new ListLogger<NocturneRemoteConnectorBackgroundService>(), clock);
         await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
@@ -632,15 +634,89 @@ public class NocturneRemoteRealtimeListenerTests
         loader.Config.Enabled = false;
         seen.Clear();
         Volatile.Write(ref isSilent, true);
+        bool IsLimit(TimerSpec timer) => timer.DueTime == sut.ConnectTimeout;
+        var limitsBefore = clock.Created(IsLimit);
         var stopping = atShutdown
             ? InvokeStopRealtimeListenersAsync(sut)
             : InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         await Eventually.UntilAsync("the remote to be told of the end", () => seen.Any(r => r.Method != "GET"));
+        // The remote can hear of the end before the service has put its limit on the clock.
+        await clock.WaitForCreatedAsync(limitsBefore + 1, IsLimit, "the service to limit its wait for the end");
         stopping.IsCompleted.Should().BeFalse();
         clock.Advance(sut.ConnectTimeout);
 
         await stopping.WaitAsync(Eventually.DefaultPatience);
         HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Two remotes do not answer the end. Both are told at once, a third site's listener stops, or starts,
+    /// meanwhile, and one limit on the clock ends both.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoppingListeners_RemotesThatDoNotAnswerTheEnd_ShareOneLimitAndHoldNoOtherSite(bool atShutdown)
+    {
+        ConcurrentQueue<SeenRequest>[] seen = [new(), new()];
+        var isSilent = false;
+        await using var silentA = await StartRemoteAsync(
+            seen[0], HttpTransportType.LongPolling, silent: _ => Volatile.Read(ref isSilent));
+        await using var silentB = await StartRemoteAsync(
+            seen[1], HttpTransportType.LongPolling, silent: _ => Volatile.Read(ref isSilent));
+        await using var answering = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var answeringId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite()
+            .SeedTenant(Guid.NewGuid(), "silent-a")
+            .SeedTenant(answeringId, "answering")
+            .SeedTenant(Guid.NewGuid(), "silent-b");
+        var urls = new Dictionary<string, string>
+        {
+            ["silent-a"] = silentA.Urls.Single(),
+            ["silent-b"] = silentB.Urls.Single(),
+            ["answering"] = answering.Urls.Single(),
+        };
+        var clock = new TimerObservingClock();
+        var sut = NewService(BuildServiceProvider(db, urls: urls), new ListLogger<NocturneRemoteConnectorBackgroundService>(), clock);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        var connections = HubConnections(sut);
+        connections.Should().HaveCount(3);
+
+        if (!atShutdown)
+        {
+            // Tracked for tenants the active list does not hold, as those deactivated since they connected are.
+            foreach (var id in connections.Keys.Where(id => id != answeringId).ToList())
+            {
+                connections.TryRemove(id, out var connection);
+                connections[Guid.NewGuid()] = connection!;
+            }
+
+            connections.TryRemove(answeringId, out var ended);
+            await ended!.DisposeAsync();
+            urls["silent-a"] = urls["silent-b"] = urls["answering"];
+        }
+
+        foreach (var requests in seen)
+            requests.Clear();
+        Volatile.Write(ref isSilent, true);
+        bool IsLimit(TimerSpec timer) => timer.DueTime == sut.ConnectTimeout;
+        var limitsBefore = clock.Created(IsLimit);
+        var stopping = atShutdown
+            ? InvokeStopRealtimeListenersAsync(sut)
+            : InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync(
+            "both silent remotes to be told of the end and the other site to be done",
+            () => seen.All(requests => requests.Any(r => r.Method != "GET"))
+                && (atShutdown ? connections.IsEmpty : connections.Count == 3));
+        // The remotes can hear of the end before the service has put its limits on the clock.
+        await clock.WaitForCreatedAsync(
+            limitsBefore + (atShutdown ? 3 : 5), IsLimit, "the service to limit each wait for the end, and each connect");
+        stopping.IsCompleted.Should().BeFalse();
+        clock.Advance(sut.ConnectTimeout);
+
+        await stopping.WaitAsync(Eventually.DefaultPatience);
+        connections.Should().HaveCount(atShutdown ? 0 : 3);
+        await InvokeStopRealtimeListenersAsync(sut);
     }
 
     /// <summary>
@@ -810,7 +886,7 @@ public class NocturneRemoteRealtimeListenerTests
 
         await InvokeStopRealtimeListenersAsync(sut);
 
-        logger.Entries.Should().Contain(e => e.Message.Contains("Error disconnecting SignalR client"));
+        logger.Entries.Should().Contain(e => e.Message.Contains("Error disposing a"));
         HubConnections(sut).Should().BeEmpty();
     }
 
@@ -1808,6 +1884,7 @@ public class NocturneRemoteRealtimeListenerTests
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
         services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
+        services.AddSingleton<IConnectorSignInNotices>(new RecordingSignInNotices());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
         if (urls != null)

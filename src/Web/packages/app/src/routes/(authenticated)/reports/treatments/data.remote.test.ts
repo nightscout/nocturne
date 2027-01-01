@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { Bolus, CarbIntake, StateSpan } from "#lib/api/index.js";
 
 const boluses: Bolus[] = [
@@ -17,6 +17,10 @@ const temporaryTargets: StateSpan[] = [{ id: "t-1", startMills: 8_000 }];
 
 const deletedFrom = vi.hoisted(() => vi.fn<(client: string, id: string) => Promise<void>>());
 const deletes = (client: string) => (id: string) => deletedFrom(client, id);
+
+const access = vi.hoisted(() => ({ share: false }));
+const refusedToShare = <T>(answer: Promise<T>) =>
+  access.share ? Promise.reject(Object.assign(new Error("Unauthorized"), { status: 401 })) : answer;
 
 const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"] as const;
 
@@ -39,12 +43,16 @@ vi.mock("$app/server", () => ({
         bolus: { ...client("bolus", boluses), delete: deletes("bolus") },
         carbIntake: { ...client("carbs", carbIntakes), delete: deletes("carbIntake") },
         bGCheck: { ...client("bgCheck", bgChecks), delete: deletes("bGCheck") },
-        note: { ...client("note", notes), delete: deletes("note") },
+        note: {
+          ...client("note", notes),
+          ...(access.share && { getAll: async () => ({ data: [], withheld: true }) }),
+          delete: deletes("note"),
+        },
         deviceEvent: { ...client("deviceEvent", []), delete: deletes("deviceEvent") },
         basalInjection: { ...client("basalInjection", []), delete: deletes("basalInjection") },
         stateSpans: {
-          getOverrides: () => page(overrides),
-          getTemporaryTargetRuns: () => Promise.resolve(temporaryTargets),
+          getOverrides: () => refusedToShare(page(overrides)),
+          getTemporaryTargetRuns: () => refusedToShare(Promise.resolve(temporaryTargets)),
           deleteStateSpan: deletes("stateSpans"),
         },
       },
@@ -85,6 +93,7 @@ describe("Treatment Log data", () => {
         basalInjections: unknown[];
         overrides: StateSpan[];
         temporaryTargets: StateSpan[];
+        withheld: string[];
         dateRange: { from: string; to: string; dayCount: number };
       }>
     )();
@@ -97,6 +106,7 @@ describe("Treatment Log data", () => {
     expect(data.basalInjections).toEqual([]);
     expect(data.overrides).toEqual(overrides);
     expect(data.temporaryTargets).toEqual(temporaryTargets);
+    expect(data.withheld).toEqual([]);
     expect(data.dateRange).toEqual({
       from: "2026-01-01T00:00:00.000Z",
       to: "2026-01-03T23:59:59.999Z",
@@ -124,6 +134,25 @@ describe("Treatment Log data", () => {
       ]);
     }
   );
+});
+
+describe("Treatment Log data on a public share", () => {
+  beforeEach(() => {
+    access.share = true;
+  });
+  afterEach(() => {
+    access.share = false;
+  });
+
+  it("serves the records that are shared and names the kinds that are not", async () => {
+    const data = await (getTreatmentsData as unknown as () => Promise<Record<string, unknown[]>>)();
+
+    expect(data.boluses).toHaveLength(2);
+    expect(data.notes).toEqual([]);
+    expect(data.overrides).toEqual([]);
+    expect(data.temporaryTargets).toEqual([]);
+    expect(data.withheld).toEqual(["note", "override", "temporaryTarget"]);
+  });
 });
 
 describe("Treatment Log delete", () => {

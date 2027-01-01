@@ -1,0 +1,18 @@
+import { planFragment, planHasStep, type PlanProductId } from "@nocturne/app/constants/setup-plan";
+import { setUpBy, type Plan } from "./plan.js";
+
+/**
+ * The products of the plan for the setup of Nocturne, each once. It leaves out what another one
+ * covers, and is empty when the setup has no step for any of them.
+ */
+export function planProducts({ chapters }: Plan, siteReady: boolean): PlanProductId[] {
+  const ids = chapters.flatMap(({ steps }) => steps.flatMap(setUpBy));
+  return planHasStep(ids, siteReady) ? [...new Set(ids)] : [];
+}
+
+/**
+ * The end of the link that opens the setup of Nocturne with the plan. It is only for the button to
+ * the person's own site: not for a code, another link or an event.
+ */
+export const linkedPlan = (ids: readonly PlanProductId[]) =>
+  ids.length > 0 ? planFragment(ids) : "";

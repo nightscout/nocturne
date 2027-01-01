@@ -113,10 +113,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        var primary = await _canonicalGlucose.GetPrimaryAsync(currentTime.ToUtcDateTime(), cancellationToken);
-        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken), primary);
-        await ClassifyCurrentReadingAsync(response, currentTime, readsTherapyProfile, cancellationToken);
-        await FillCurrentDeltaAsync(response, primary, cancellationToken);
+        var primary = await FillGlucoseAsync(response, hours, currentTime, readsTherapyProfile, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         var onBoard = await CalculateIobCobAsync(response, cancellationToken);
@@ -172,11 +169,32 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (await _canonicalGlucose.GetPrimaryAsync(now.ToUtcDateTime(), cancellationToken) is { } primary)
             return MapPrimaryToGlucoseReading(primary);
 
-        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest)
+        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest || !newest.HasGlucose())
             return null;
         var reading = MapEntryToGlucoseReading(newest);
         reading.Delta = null;
         return reading;
+    }
+
+    /// <inheritdoc />
+    public async Task<V4GlucoseReading?> GetClassifiedReadingAsync(
+        bool readsTherapyProfile, CancellationToken cancellationToken = default)
+    {
+        var response = new V4SummaryResponse();
+        await FillGlucoseAsync(
+            response, hours: 0, _time.GetUtcNow().ToUnixTimeMilliseconds(), readsTherapyProfile, cancellationToken);
+        return response.Current;
+    }
+
+    /// <summary>Fills the glucose of <paramref name="response"/>, and returns the reading of the primary CGM when that is it.</summary>
+    private async Task<SensorGlucose?> FillGlucoseAsync(
+        V4SummaryResponse response, int hours, long currentTime, bool readsTherapyProfile, CancellationToken cancellationToken)
+    {
+        var primary = await _canonicalGlucose.GetPrimaryAsync(currentTime.ToUtcDateTime(), cancellationToken);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken), primary);
+        await ClassifyCurrentReadingAsync(response, currentTime, readsTherapyProfile, cancellationToken);
+        await FillCurrentDeltaAsync(response, primary, cancellationToken);
+        return primary;
     }
 
     /// <summary>
@@ -207,7 +225,9 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <paramref name="primary"/>, or without one the newest of <paramref name="entries"/>, as the current reading
-    /// and the entries before it as the history.
+    /// and the entries before it as the history. A reading without a value is stored as 0 and is in neither. When it is
+    /// the newest there is no current reading: a null value in one would make an installed widget drop the whole
+    /// summary, and an older reading is not the current one.
     /// </summary>
     private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries, SensorGlucose? primary)
     {
@@ -218,7 +238,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                 primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
             // A history that ran on past the current reading would draw a line back in time.
             response.History = entries
-                .Where(e => e.Mills < primary.Mills)
+                .Where(e => e.Mills < primary.Mills && e.HasGlucose())
                 .OrderBy(e => e.Mills)
                 .Select(MapEntryToGlucoseReading)
                 .ToList();
@@ -231,10 +251,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
 
         var currentEntry = entries.First();
-        response.Current = MapEntryToGlucoseReading(currentEntry);
+        response.Current = currentEntry.HasGlucose() ? MapEntryToGlucoseReading(currentEntry) : null;
 
         response.History = entries
-            .Where(e => e.Id != currentEntry.Id)
+            .Where(e => e.Id != currentEntry.Id && e.HasGlucose())
             .OrderBy(e => e.Mills)
             .Select(MapEntryToGlucoseReading)
             .ToList();
@@ -257,7 +277,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Every member classifies against the tenant's rules, as the People page does.
         try
         {
-            var thresholds = _categoryReadContext.IsShare
+            var bounds = _categoryReadContext.IsShare
                 ? _statusClassifier.Defaults
                 : await _statusClassifier.ResolveThresholdsAsync(
                     await _alertRepository.GetEnabledRulesAsync(cancellationToken),
@@ -268,8 +288,9 @@ public class WidgetSummaryService : IWidgetSummaryService
                 current.Sgv,
                 current.Mills.ToUtcDateTime(),
                 lastReadingAt: null,
-                thresholds,
+                bounds,
                 currentTime.ToUtcDateTime());
+            var thresholds = bounds.Thresholds;
             response.Thresholds = new V4GlucoseThresholds
             {
                 UrgentLow = thresholds.UrgentLow,

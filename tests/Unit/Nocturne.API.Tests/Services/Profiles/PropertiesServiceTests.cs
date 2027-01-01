@@ -223,7 +223,7 @@ public class PropertiesServiceTests
     private PropertiesService ServiceWithBudget(int maxMiB) =>
         ServiceWithBudget(new DbSizeOptions { MaxMiB = maxMiB });
 
-    private PropertiesService ServiceWithBudget(DbSizeOptions budget) =>
+    private PropertiesService ServiceWithBudget(DbSizeOptions budget, TimeProvider? time = null) =>
         new(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -239,9 +239,37 @@ public class PropertiesServiceTests
             new OpenApsService(),
             _statusExtras.Object,
             _glucoseUnits.Object,
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             Options.Create(budget)
         );
+
+    [Theory]
+    [InlineData(15 * 60_000, true)]
+    [InlineData(15 * 60_000 + 1, false)]
+    [InlineData(16 * 60_000, false)]
+    public async Task Direction_IsLeftOutOnceTheNewestReadingIsMoreThan15MinutesOld(long ageMills, bool served)
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 6, 11, 12, 0, 0, TimeSpan.Zero));
+        var newest = time.GetUtcNow().ToUnixTimeMilliseconds() - ageMills;
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData
+            {
+                Sgvs =
+                [
+                    new Entry { Type = "sgv", Mills = newest, Mgdl = 120, Direction = "SingleUp" },
+                    new Entry { Type = "sgv", Mills = newest + ageMills + DeviceClockSkew.ToleranceMs + 60_000, Mgdl = 130, Direction = "Flat" },
+                ],
+            });
+
+        var result = await ServiceWithBudget(new DbSizeOptions(), time)
+            .GetPropertiesAsync(["bgnow", "direction"], CancellationToken.None);
+
+        result.ContainsKey("direction").Should().Be(served, "a reading dated further ahead than a clock may run is not the one now");
+        if (served)
+            ((Dictionary<string, object?>)result["direction"])["value"].Should().Be("SingleUp");
+        result.Should().ContainKey("bgnow", "the reading itself is served whatever its age");
+    }
 
     [Fact]
     public async Task GetPropertiesAsync_WithSpecificNames_ReturnsOnlyRequestedProperties()

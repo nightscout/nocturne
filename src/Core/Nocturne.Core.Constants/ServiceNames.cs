@@ -145,6 +145,8 @@ public static class ServiceNames
         /// </summary>
         public const string PostgresUsername = "postgres-username";
 
+        public const string PostgresDatabase = "postgres-database";
+
         /// <summary>
         /// Parameter name for the PostgreSQL superuser password.
         /// </summary>

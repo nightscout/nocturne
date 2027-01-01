@@ -10,7 +10,7 @@
     setMembershipRequestSettings,
     getPendingRequests,
   } from "#lib/api/generated/membershipRequests.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   const canManage = $derived(
@@ -19,12 +19,11 @@
 
   const settingsQuery = $derived(canManage ? getMembershipRequestSettings() : null);
   const pendingQuery = $derived(canManage ? getPendingRequests() : null);
-  retainQuery(() => settingsQuery);
-  retainQuery(() => pendingQuery);
 
   let pendingAllow = $state<boolean | null>(null);
   const allow = $derived(pendingAllow ?? settingsQuery?.current?.allowRequests ?? false);
-  const pendingCount = $derived(pendingQuery?.current?.length ?? 0);
+  const settingsRead = $derived(settingsQuery?.current !== undefined);
+  const pendingCount = $derived(pendingQuery?.current?.length);
 
   let busy = $state(false);
   let errorMessage = $state<string | null>(null);
@@ -65,13 +64,22 @@
           <p class="mt-2 text-sm text-destructive">{errorMessage}</p>
         {/if}
       </div>
-      <Switch
-        checked={allow}
-        disabled={busy}
-        onCheckedChange={(v: boolean) => setAllow(v)}
-        aria-label="Membership requests"
-      />
+      {#if settingsRead}
+        <Switch
+          checked={allow}
+          disabled={busy}
+          onCheckedChange={(v: boolean) => setAllow(v)}
+          aria-label="Membership requests"
+        />
+      {/if}
     </div>
+    {#if !settingsRead && settingsQuery?.error}
+      <ReadFailed
+        compact
+        message="Could not load the setting for membership requests."
+        query={settingsQuery}
+      />
+    {/if}
 
     {#if allow}
       <div
@@ -80,7 +88,9 @@
         <Info class="h-3.5 w-3.5 shrink-0" />
         <span>
           Approved requests join with the role you choose at review.
-          <strong class="font-medium text-foreground">{pendingCount} pending right now.</strong>
+          {#if pendingCount !== undefined}
+            <strong class="font-medium text-foreground">{pendingCount} pending right now.</strong>
+          {/if}
         </span>
       </div>
     {/if}

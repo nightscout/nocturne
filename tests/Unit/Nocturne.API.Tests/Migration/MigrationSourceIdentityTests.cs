@@ -45,6 +45,7 @@ public class MigrationSourceIdentityTests
         {
             ["MIGRATION_MODE"] = "Api",
             ["MIGRATION_NS_URL"] = TokenUrl,
+            [Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstanceKey] = "test-instance-key",
         })
         .Build();
 
@@ -59,6 +60,12 @@ public class MigrationSourceIdentityTests
             .AddSingleton(AccountLinkRoutes.Off)
             .AddScoped<ITenantAccessor, HttpContextTenantAccessor>()
             .AddActiveTenantSnapshot()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstanceKey] = "test-instance-key",
+                })
+                .Build())
             .AddScoped<INotificationV1Service>(sp => RecordingNotifications(
                 sp.GetRequiredService<ITenantAccessor>(), notifiedTenants ?? []))
             .BuildServiceProvider();
@@ -122,7 +129,7 @@ public class MigrationSourceIdentityTests
         await using var scope = provider.CreateAsyncScope();
         await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         var source = await db.MigrationSources.SingleAsync();
-        source.SourceIdentifier.Should().Be(HashUtils.Sha256Hex(SiteBase));
+        source.SourceIdentifier.Should().Be(MigrationJob.ApiSourceIdentifier(SiteBase, "test-instance-key"));
         source.NightscoutUrl.Should().Be(ShownUrl);
         (await db.MigrationRuns.SingleAsync()).SourceDescription.Should().Be(ShownUrl);
     }
@@ -157,6 +164,41 @@ public class MigrationSourceIdentityTests
         sources.Should().HaveCount(2).And.OnlyContain(s => s.NightscoutUrl == ShownUrl);
         (await service.GetHistoryAsync(tenant.TenantId)).Should().HaveCount(2)
             .And.OnlyContain(r => r.SourceDescription == ShownUrl);
+    }
+
+    [Fact]
+    public async Task The_history_tells_the_runs_of_the_saved_site_from_those_of_another_on_its_host()
+    {
+        var (service, provider) = CreateService();
+        await using var owned = provider;
+        var tenant = Tenant();
+        var first = await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid/s3cr3t");
+        var second = await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid/0th3r");
+
+        var history = await service.GetHistoryAsync(tenant.TenantId, "https://EXAMPLE-nightscout.invalid/0th3r/?token=new");
+        history.Select(run => (run.Id, run.IsFromSavedNightscout)).Should().Equal((second.Id, true), (first.Id, false));
+
+        (await service.GetHistoryAsync(tenant.TenantId, "https://never-imported.invalid"))
+            .Should().OnlyContain(run => run.IsFromSavedNightscout == false);
+        (await service.GetHistoryAsync(tenant.TenantId)).Should().OnlyContain(run => run.IsFromSavedNightscout == null);
+    }
+
+    [Fact]
+    public async Task The_history_does_not_say_of_a_MongoDB_run_that_it_is_of_another_site()
+    {
+        var (service, provider) = CreateService();
+        await using var owned = provider;
+        var tenant = Tenant();
+        await StartAndSettleAsync(service, tenant, "https://example-nightscout.invalid");
+        await using (var scope = provider.CreateAsyncScope())
+        await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            (await db.MigrationRuns.SingleAsync()).Mode = nameof(MigrationMode.MongoDb);
+            await db.SaveChangesAsync();
+        }
+
+        (await service.GetHistoryAsync(tenant.TenantId, "https://example-nightscout.invalid"))
+            .Should().ContainSingle().Which.IsFromSavedNightscout.Should().BeNull();
     }
 
     [Fact]
@@ -353,7 +395,7 @@ public class MigrationSourceIdentityTests
         await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
         {
             var source = await db.MigrationSources.SingleAsync();
-            source.SourceIdentifier.Should().Be(HashUtils.Sha256Hex(SiteBase));
+            source.SourceIdentifier.Should().Be(MigrationJob.ApiSourceIdentifier(SiteBase, "test-instance-key"));
             source.NightscoutUrl.Should().Be(ShownUrl);
         }
 

@@ -4,12 +4,12 @@ import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements
 import { type VariantProps, tv } from "tailwind-variants";
 
 export const buttonVariants = tv({
-  base: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-all focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  base: "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-all focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
       destructive:
-        "bg-destructive shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60 text-white",
+        "bg-destructive shadow-xs hover:bg-destructive/90 dark:bg-destructive/60 text-white",
       outline:
         "bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 border",
       secondary: "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80",
@@ -42,6 +42,8 @@ export const buttonVariants = tv({
       menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground",
       // Over a full-screen display whose background the theme does not own, e.g. a clock face.
       overlay: "text-white/80 hover:bg-white/10 hover:text-white",
+      // On a coloured surface, in its text colour, e.g. the menu button on the glucose field.
+      "on-color": "hover:bg-current/10",
       // A colour the theme does not own, e.g. an admin-configured sign-in provider. Pass
       // it as `brand`; the foreground has to be chosen for contrast by whoever owns the colour.
       brand:
@@ -55,6 +57,8 @@ export const buttonVariants = tv({
       xs: "h-7 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
       sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5 pointer-coarse:h-11",
       lg: "h-10 rounded-md px-6 has-[>svg]:px-4 pointer-coarse:h-11",
+      // default, for a label too long for one line of a phone: it wraps and the button grows.
+      wrap: "h-auto min-h-9 shrink px-4 py-1.75 whitespace-normal has-[>svg]:px-3 pointer-coarse:min-h-11",
       // A marketing call to action: lg, set in body-size type.
       cta: "h-10 rounded-md px-6 text-base has-[>svg]:px-4 pointer-coarse:h-11",
       // Full-screen alarm and emergency actions: a touch target read at a glance.

@@ -43,7 +43,9 @@ Select a category to open its own page:
   a real glucose change is unlikely to cause.
 - **CGM comparison**: how far apart two sensors read over the same period.
 - **Rejected uploads**: records that an uploader or a connector sent and that
-  Nocturne could not store, or could store only in part, with their number.
+  Nocturne did not store, or stored only in part, with their number. Either
+  Nocturne could not store a value in them, or the upload was not allowed to
+  make the change.
 
 ### Gaps and late data
 

@@ -14,18 +14,19 @@
  * yields `{}` for no issues, so the lookup misses and the `?.map` short-circuits. Callers have to
  * be written against that. A form built with `form()`'s arguments submits; see `remoteForm`.
  *
- * Not mirrored: reactivity beyond overrides, form state and `deferredQuery`'s settle, and
- * per-argument caching. Adding or releasing an override, settling a `deferredQuery`, or the
- * settling of a `refresh` that `remoteQuery`'s `live` names, re-renders whatever read `current`;
- * the getters otherwise read a snapshot rather than a signal, so nothing else re-renders when a
- * pending resource settles. A test that needs a value on screen builds the resource with
- * `remoteQuery`, which is settled before the first read and re-reads its source on every access,
- * keeping whatever reactivity that source has, or with `deferredQuery` when the answer arrives
- * mid-test.
+ * Not mirrored: reactivity beyond a command's `pending`, overrides, form state and
+ * `deferredQuery`'s settle, and per-argument caching. Adding or releasing an override, settling a
+ * `deferredQuery`, or the settling of a `refresh` that `remoteQuery`'s `live` names, re-renders
+ * whatever read `current`; the getters otherwise read a snapshot rather than a signal, so nothing
+ * else re-renders when a pending resource settles. A test that needs a value on screen builds the
+ * resource with `remoteQuery`, which is settled before the first read and re-reads its source on
+ * every access, keeping whatever reactivity that source has, or with `deferredQuery` when the
+ * answer arrives mid-test.
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
 import type { DateInfo } from "#lib/hooks/resource-context.svelte.js";
+import { PendingCount } from "./pending-count.svelte";
 
 export interface RemoteQueryStub<T> extends PromiseLike<T> {
   readonly current: T | undefined;
@@ -41,11 +42,9 @@ export type RemoteCommandCall<T> = Promise<T> & {
   updates: (...queries: unknown[]) => RemoteCommandCall<T>;
 };
 
-// `pending` is a getter on the framework's wrapper and a plain property here.
-// Nothing writes it from outside, so the count a component reads is the same.
 export interface RemoteCommandStub<T> {
   (arg?: unknown): RemoteCommandCall<T>;
-  pending: number;
+  readonly pending: number;
   updated: unknown[][];
 }
 
@@ -314,20 +313,22 @@ export function contextQuery<T>(
 }
 
 export function remoteCommand<T>(fn: (arg?: unknown) => T | Promise<T>): RemoteCommandStub<T> {
+  const pending = new PendingCount();
+
   function invoke(arg?: unknown): RemoteCommandCall<T> {
-    stub.pending++;
+    pending.current++;
 
     const call: RemoteCommandCall<T> = Object.assign(
       (async () => {
         try {
           return await fn(arg);
         } finally {
-          stub.pending--;
+          pending.current--;
         }
       })(),
       {
         updates: (...queries: unknown[]) => {
-          stub.updated.push(queries);
+          updated.push(queries);
           for (const query of queries) {
             if (overrideReleases.has(query as () => void)) {
               void call.then(query as () => void, query as () => void);
@@ -341,12 +342,12 @@ export function remoteCommand<T>(fn: (arg?: unknown) => T | Promise<T>): RemoteC
     return call;
   }
 
-  const stub: RemoteCommandStub<T> = Object.assign(invoke, {
-    pending: 0,
-    updated: [],
-  });
+  const updated: unknown[][] = [];
 
-  return stub;
+  return Object.defineProperties(invoke, {
+    pending: { get: () => pending.current },
+    updated: { value: updated },
+  }) as RemoteCommandStub<T>;
 }
 
 /** The props kit's `as()` gives a control, without the form id it suffixes onto the name. */

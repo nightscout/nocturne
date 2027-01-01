@@ -23,8 +23,11 @@ public class RecordingRecordChanges : IRecordChangePublisher
     {
         lock (_gate)
             _batches.Add(batch);
-        return Task.CompletedTask;
+        return Failure is { } failure ? Task.FromException(failure()) : Task.CompletedTask;
     }
+
+    /// <summary>What each announcement fails with, after the write it is of has committed.</summary>
+    public Func<Exception>? Failure { get; set; }
 
     public void Clear()
     {

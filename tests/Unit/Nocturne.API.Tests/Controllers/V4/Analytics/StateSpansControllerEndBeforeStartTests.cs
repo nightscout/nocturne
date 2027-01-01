@@ -62,6 +62,7 @@ public class StateSpansControllerEndBeforeStartTests
         _service.Setup(s => s.UpdateStateSpanAsync(
                 "s1",
                 It.Is<StateSpan>(span => span.StartTimestamp == Eleven && span.EndTimestamp == Ten),
+                It.IsAny<IReadOnlySet<StateSpanCategory>>(),
                 WriteOrigin.Live,
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new StateSpanEndsBeforeStartException(Eleven, Ten));
@@ -77,9 +78,9 @@ public class StateSpansControllerEndBeforeStartTests
         _service.Setup(s => s.GetStateSpanByIdAsync("s1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise, StartTimestamp = Ten });
         StateSpan? written = null;
-        _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .Callback((string _, StateSpan span, WriteOrigin _, CancellationToken _) => written = span)
-            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((string _, StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => written = span)
+            .ReturnsAsync((string _, StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => span);
 
         var result = await Controller().UpdateStateSpan("s1", new UpdateStateSpanRequest { EndMills = Mills(Eleven) });
 

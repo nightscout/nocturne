@@ -29,8 +29,8 @@ public class StoredSyncKeyGuardTests
     private static readonly string[] Allowed =
     [
         // Each hands its write to HealthSeriesUpsertPlan, which calls it inside the rule.
-        $"{Repositories}/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
-        $"{Repositories}/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
+        $"{Repositories}/ActivityRecordRepository.cs: ActivityRecordRepository.WriteOnceAsync",
+        $"{Repositories}/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertOnceAsync",
         // An upsert matches the row by the sync key the model carries, so the write leaves that key as it was.
         // ReplaceChangedAsync names the row by its old key and moves it onto the model's, which no other row holds.
         $"{Repositories}/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.WriteSyncUpsert",
@@ -40,7 +40,7 @@ public class StoredSyncKeyGuardTests
     {
         var compilation = RepoCompilation.Under("src");
         return MemberUses.Of(RepoSources.Under(Repositories)
-            .Where(source => Writers.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            .Where(source => source.MayName(Writers))
             .Select(source => OutsideTheRule(compilation, source.Tree)));
     });
 
