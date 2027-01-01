@@ -102,6 +102,14 @@ export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
 }
 
+/** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
+export const noWayDetail = (fromNightscout: boolean) =>
+  fromNightscout ? "Only through Nightscout" : "No way to Nocturne yet";
+
+/** What the lines and the words of the picture mean. */
+export const legendText = () =>
+  "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";
+
 /** Why a chapter has nothing to do now. */
 export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
   if (status === "needs-answer") return "It needs an answer first.";

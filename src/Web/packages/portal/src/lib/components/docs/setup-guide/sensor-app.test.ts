@@ -1,12 +1,19 @@
 import * as catalog from "osaid-compatibility-matrix";
+import type { AlgorithmId, Device } from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers, selectedOptions, withAnswer } from "./answers.js";
 import { matrix as today, readMatrix, type Matrix } from "./matrix.js";
-import { pictureOf } from "./picture.svelte.js";
-import { planFor } from "./plan.js";
-import { SENSOR_ACCOUNT, SENSOR_APPS, onlyPhone, type ProductId } from "./products.js";
+import { pictureOf, pictureText } from "./picture.svelte.js";
+import { planFor, systemOptions } from "./plan.js";
+import {
+  SENSOR_ROUTE,
+  SENSOR_ACCOUNT,
+  SENSOR_APPS,
+  onlyPhone,
+  type ProductId,
+} from "./products.js";
 import { MAKER_APP, NO_APP, question } from "./questions.svelte.js";
-import type { Answers } from "./types.js";
+import type { Answers, PictureNode } from "./types.js";
 
 /** The matrix with the apps of its sensors, in the shape that its main gets later. */
 const APPS_OF: Partial<Record<string, { app: string; note?: string }[]>> = {
@@ -225,11 +232,15 @@ describe("the picture", () => {
     const reading = readAnswers({ ...G7, ...answers });
     return pictureOf(reading, { ...G7, ...answers }, planOf(reading, []));
   };
+  const way = (answers: Answers) => {
+    const { sends } = picture(answers);
+    return pictureText({ sends, shows: [] });
+  };
 
   it("has the app between the sensor and Nocturne", () => {
-    const { sends, through } = picture({ app: ["zukka"] });
-    expect(sends[0]).toMatchObject({ id: "app", title: "Zukka", needs: ["zukka"] });
-    expect(through.map(({ id }) => id)).toEqual(["sensor"]);
+    const { sends } = picture({ app: ["zukka"] });
+    expect(sends[0]).toMatchObject({ id: "reader", title: "Zukka", needs: ["zukka"] });
+    expect(sends[0].behind?.map(({ id }) => id)).toEqual(["sensor"]);
   });
 
   it("says that a receiver sends nothing, and not when another source has the glucose", () => {
@@ -245,24 +256,145 @@ describe("the picture", () => {
 
   it("has no empty place for glucose that an app brings", () => {
     const { sends } = picture({ glucose: [], app: ["zukka"] });
-    expect(sends.map(({ id }) => id)).toEqual(["app"]);
+    expect(sends.map(({ id }) => id)).toEqual(["reader"]);
   });
 
-  it("does not change for the app of the maker", () => {
-    expect(picture({ app: [MAKER_APP] })).toEqual(picture({}));
+  it("has the app of the maker when it sends the readings to an account", () => {
+    expect(way({ app: [MAKER_APP] })).toBe("Dexcom G7, then App from Dexcom, then Nocturne.");
+    // Before the answer, nobody knows the app, and nobody checked each sensor.
+    expect(way({})).toBe("Dexcom G7, then Nocturne.");
+    expect(way({ glucose: ["dexcom-one-plus"], app: [MAKER_APP] })).toBe(
+      "Dexcom ONE+: No way to Nocturne yet."
+    );
   });
 
-  it("leaves out an app that another system stands in for", () => {
-    const loop = { insulin: ["pump"], pump: ["omnipod-dash"], runner: ["loop"] };
-    expect(picture({ ...loop, app: ["zukka"] })).toEqual(picture(loop));
-    const own = {
-      glucose: ["guardian-4"],
-      insulin: ["pump"],
-      pump: ["minimed-780g"],
-      runner: ["SmartGuard"],
+  const run = (pump: string, runner: string) => ({
+    insulin: ["pump"],
+    pump: [pump],
+    runner: [runner],
+  });
+
+  it("keeps the app that a system gets the glucose from", () => {
+    const libre = { glucose: ["libre3-plus"], phone: ["android"], app: ["juggluco"] };
+    expect(way({ ...libre, ...run("omnipod-dash", "aaps") })).toBe(
+      "Libre 3 Plus, then Juggluco, then AndroidAPS, then Nocturne. " +
+        "Omnipod DASH, then AndroidAPS, then Nocturne."
+    );
+    expect(way({ ...libre, ...run("omnipod-dash", "by-hand") })).toBe(
+      "Libre 3 Plus, then Juggluco, then Nocturne. Omnipod DASH, then Nocturne."
+    );
+    // Loop gets a G7 from the app of Dexcom on the same phone.
+    expect(way({ app: [MAKER_APP], ...run("omnipod-dash", "loop") })).toContain(
+      "Dexcom G7, then App from Dexcom, then Loop, then Nocturne."
+    );
+  });
+
+  it("leaves out an app when the system reads the sensor itself", () => {
+    for (const app of [MAKER_APP, "zukka"]) {
+      const g6 = { glucose: ["dexcom-g6"], app: [app], ...run("omnipod-dash", "loop") };
+      expect(way(g6), app).toContain("Dexcom G6, then Loop, then Nocturne.");
+    }
+    const own = { glucose: ["guardian-4"], ...run("minimed-780g", "SmartGuard") };
+    for (const app of [MAKER_APP, "xdrip"]) {
+      expect(way({ ...own, app: [app] }), app).toBe(
+        "Guardian 4, then MiniMed 780G, then Nocturne."
+      );
+    }
+    expect(
+      way({ glucose: ["libre3-plus"], app: ["juggluco"], ...run("twiist", "twiist Loop") })
+    ).toBe("Libre 3 Plus, then twiist, then Nocturne.");
+  });
+
+  it("has the app of the maker before a system only when the matrix says so", () => {
+    const first = (glucose: string, pump: string, runner: string) =>
+      way({ glucose: [glucose], app: [MAKER_APP], ...run(pump, runner) }).split(". ")[0];
+    expect(first("libre3-plus", "omnipod-dash", "trio")).toContain(
+      "then App from Abbott, then Trio"
+    );
+    for (const [glucose, runner] of [
+      ["dexcom-g7", "aaps"],
+      ["libre3-plus", "aaps"],
+      ["guardian-4", "loop"],
+      ["eversense-365", "trio"],
+      ["libre2", "loop"],
+      ["dexcom-g7", "iaps"],
+    ]) {
+      expect(first(glucose, "omnipod-dash", runner), `${glucose} ${runner}`).not.toContain(
+        "App from"
+      );
+    }
+  });
+
+  it("keeps a selected app when only one version of the sensor needs none", () => {
+    expect(way({ glucose: ["libre2"], app: ["zukka"], ...run("omnipod-dash", "loop") })).toContain(
+      "Libre 2, then Zukka, then Loop, then Nocturne."
+    );
+  });
+
+  it("does not say that data gets to Nocturne when no way is known", () => {
+    expect(way({ ...run("medtrum-nano", "TouchCare") })).toContain(
+      "Medtrum Nano: No way to Nocturne yet."
+    );
+    expect(way({ ...run("equil", "by-hand") })).toContain("Equil: No way to Nocturne yet.");
+    // Nightscout can have it.
+    const moving = way({ glucose: ["dexcom-one-plus"], start: ["nightscout"] });
+    expect(moving).toBe("Dexcom ONE+: Only through Nightscout. Nightscout, then Nocturne.");
+    // A question that is open says nothing about a way.
+    expect(way({ insulin: ["pump"], pump: ["equil"] })).toContain("Equil, then Nocturne.");
+  });
+
+  it("knows that a pump reads its sensor before a person says what runs the pump", () => {
+    const open = { glucose: ["guardian-4"], app: [MAKER_APP], insulin: ["pump"] };
+    expect(way({ ...open, pump: ["minimed-780g"] })).toBe(
+      "Guardian 4, then MiniMed 780G, then Nocturne."
+    );
+  });
+
+  it("keeps the app when Nightscout still has to stay", () => {
+    const moving = { start: ["nightscout"], app: ["zukka"] };
+    const expected = "Dexcom G7, then Zukka, then Nocturne. Nightscout, then Nocturne.";
+    expect(way(moving)).toContain(expected);
+    expect(way({ ...moving, who: ["helper"] })).toContain(expected);
+    expect(way({ ...moving, places: ["computer"], displays: ["windows-tray"] })).toContain(
+      expected
+    );
+  });
+
+  it("does not send what a person enters through a system", () => {
+    const text = way({ glucose: ["meter"], ...run("omnipod-dash", "loop") });
+    expect(text).toContain("Omnipod DASH, then Loop, then Nocturne.");
+    expect(text).toContain("A meter with test strips: You enter the values.");
+  });
+
+  it("has more parts behind only the first part of a row, which the lines need", () => {
+    const check = (nodes: readonly PictureNode[]) => {
+      for (const node of nodes.slice(1)) expect(node.behind ?? []).toEqual([]);
+      for (const node of nodes) check(node.behind ?? []);
     };
-    expect(picture({ ...own, app: ["xdrip"] })).toEqual(picture(own));
+    for (const { id } of today.sensors) {
+      for (const pump of today.pumps) {
+        for (const { id: system } of systemOptions(pump.id)) {
+          for (const app of [[], [MAKER_APP], ["zukka"]]) {
+            check(picture({ glucose: [id], app, ...run(pump.id, system) }).sends);
+          }
+        }
+      }
+    }
   });
+});
+
+it("knows how a system gets the glucose of a sensor as the matrix says it", () => {
+  const ITSELF = /reads the (smart )?transmitter|enter the transmitter ID/;
+  const MAKER = /reads from the Dexcom (G7|ONE) app|Dexcom G7 class|through LibreLinkUp/i;
+  for (const [system, routes] of Object.entries(SENSOR_ROUTE)) {
+    const fromMatrix = catalog.sensors.flatMap((sensor: Device) => {
+      const { status, note = "" } = sensor.compat?.[system as AlgorithmId] ?? {};
+      if (status === "no") return [];
+      if (ITSELF.test(note)) return [[sensor.id, "itself"]];
+      return MAKER.test(note) ? [[sensor.id, "maker-app"]] : [];
+    });
+    expect(routes, system).toEqual(Object.fromEntries(fromMatrix));
+  }
 });
 
 it("shows the selected app as the answer", () => {

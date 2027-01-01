@@ -17,6 +17,8 @@
   class={cn(
     "relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg text-muted-foreground",
     node.empty ? "border border-dashed border-muted-foreground/50 bg-background" : "bg-muted",
+    // A printer leaves out the background.
+    !node.logo && "print:border print:border-foreground/40",
     size === "sm" && "size-8",
     size === "default" && "size-10",
     size === "lg" && "size-12",

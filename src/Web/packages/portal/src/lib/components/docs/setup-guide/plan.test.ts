@@ -408,6 +408,32 @@ describe("what runs the pump", () => {
   });
 });
 
+describe("the sources of a plan", () => {
+  const sources = (more: Partial<Selections>) =>
+    planFor({ ...SITE, sensor: "dexcom-g7", ...more }).sources;
+
+  it("are who brings the glucose and the insulin", () => {
+    expect(sources({})).toEqual({ glucose: "dexcom", insulin: undefined });
+    expect(sources({ pump: "tslim-x2", system: "Control-IQ" })).toEqual({
+      glucose: "dexcom",
+      insulin: "tandem",
+    });
+    // One app brings both.
+    expect(sources({ pump: "omnipod-dash", system: "loop" })).toEqual({
+      glucose: "loop",
+      insulin: "loop",
+    });
+    expect(sources({ pump: "omnipod-dash" })).toEqual({ glucose: "dexcom", insulin: undefined });
+  });
+
+  it("stay the same while the move from Nightscout waits", () => {
+    const waits = { start: "nightscout", handOver: true, products: ["zukka"] } as const;
+    const plan = planFor({ ...SITE, sensor: "dexcom-g7", ...waits });
+    expect(chapter(plan, "glucose").status).toBe("not-yet");
+    expect(plan.sources.glucose).toBe("zukka");
+  });
+});
+
 describe("one live path", () => {
   it("is all there is when several selections carry glucose", () => {
     const plan = planFor({

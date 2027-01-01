@@ -33,7 +33,14 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, misfitTitle, phoneText, waitText } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    coveredText,
+    legendText,
+    misfitTitle,
+    phoneText,
+    waitText,
+  } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -190,8 +197,7 @@
 
 {#snippet legend()}
   <p class="mt-6 text-xs text-muted-foreground">
-    A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived
-    yet.
+    {legendText()}
   </p>
 {/snippet}
 
