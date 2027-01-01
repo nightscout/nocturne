@@ -53,7 +53,8 @@ async function guestVisit(page: string, permissions: string[]) {
   const request = new Request(url, { headers: { "x-forwarded-host": url.host } });
   const locals = {
     ...(await guestLocals(permissions)),
-    signInAddress: () => signInAddressForRequest({ url, request, isRemoteRequest: false }),
+    signInAddress: () =>
+      signInAddressForRequest({ url, request, isRemoteRequest: false, isDataRequest: false }),
   };
   return { url, request, locals } as never;
 }
@@ -68,7 +69,8 @@ function signedOutVisit(page: string, guestLinkExpired = false) {
     isAuthenticated: false,
     user: null,
     guestLinkExpired,
-    signInAddress: () => signInAddressForRequest({ url, request, isRemoteRequest: false }),
+    signInAddress: () =>
+      signInAddressForRequest({ url, request, isRemoteRequest: false, isDataRequest: false }),
   };
   return { url, request, locals } as never;
 }
