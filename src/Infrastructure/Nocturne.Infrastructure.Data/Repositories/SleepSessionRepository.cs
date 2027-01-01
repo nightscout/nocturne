@@ -273,7 +273,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             return answer ?? SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
-        await lease.WroteAsync(_changes, typeof(SleepSession));
+        await lease.WroteAsync(_changes, [upserted]);
         return upserted;
     }
 
@@ -378,7 +378,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             return SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
         if (updated is not null)
-            await lease.WroteAsync(_changes, typeof(SleepSession));
+            await lease.WroteAsync(_changes, [updated]);
         return updated;
     }
 

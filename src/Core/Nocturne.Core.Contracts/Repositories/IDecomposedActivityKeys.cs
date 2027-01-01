@@ -24,6 +24,19 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <summary>
+    /// Those of <paramref name="ids"/>, legacy ids or uuids of rows, whose live activity upstream holds, as it accepted a send
+    /// of it.
+    /// </summary>
+    /// <param name="ids">The ids asked for.</param>
+    /// <param name="orPulledFrom">
+    /// When given, those whose source is that connector too, whose upstream they came from, and those upstream held until a
+    /// delete took the document away: a restored one goes there again.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlySet<string>> GetHeldUpstreamAsync(
+        IReadOnlyCollection<string> ids, string? orPulledFrom = null, CancellationToken ct = default);
+
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
     /// <remarks>
     /// A heart rate, step count or sleep session row is among them only once it keeps something of write-back:

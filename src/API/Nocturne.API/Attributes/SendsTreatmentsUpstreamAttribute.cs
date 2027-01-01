@@ -4,7 +4,7 @@ using Nocturne.Core.Contracts.Treatments;
 namespace Nocturne.API.Attributes;
 
 /// <summary>
-/// Marks a V4 controller whose writes reach records v1 and v3 serve as treatments. What an action wrote goes upstream
+/// Marks a V4 controller whose writes reach records v1 and v3 serve as treatments or activities. What an action wrote goes upstream
 /// once it ends, also when it failed after a write committed (<see cref="IV4TreatmentWrites"/>).
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]

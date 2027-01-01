@@ -55,6 +55,13 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         return result;
     }
 
+    private async Task<IReadOnlyList<TModel>> NamedAsync(DbContextLease lease, IReadOnlyList<TModel> records, bool wrote)
+    {
+        if (wrote)
+            await lease.WroteAsync(_changes, records);
+        return records;
+    }
+
     /// <summary><see cref="PersonEdits.AgainAsync{TRow, TResult}"/>, unless the write is part of a caller's unit, whose transaction the first try ended.</summary>
     private Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write) =>
         _unit is null ? PersonEdits.AgainAsync<TEntity, T>(write) : write();
@@ -159,7 +166,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
         }
 
-        return await AnnouncedAsync(lease, plan.Writes.Select(w => ToDomain(w.Answer)).ToList(), written > 0);
+        return await NamedAsync(lease, plan.Writes.Select(w => ToDomain(w.Answer)).ToList(), written > 0);
     }
 
     /// <inheritdoc />
@@ -178,7 +185,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         PersonEdits.Write(entity, db.AuditContext, () => entity.EditKeepingSyncKey(() => Apply(entity, update)));
         // The new time may be before the caller's history clamp, which PostgreSQL checks the updated row against.
         var written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
-        return await AnnouncedAsync(lease, ToDomain(entity), written > 0);
+        return (await NamedAsync(lease, [ToDomain(entity)], written > 0))[0];
     }
 
     /// <inheritdoc />

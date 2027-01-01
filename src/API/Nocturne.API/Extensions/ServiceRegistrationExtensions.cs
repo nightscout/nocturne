@@ -929,6 +929,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ServedRowChanges>();
         services.AddScoped<ServedFoodNames>();
         services.AddScoped<V4TreatmentWrites>();
+        services.AddScoped<V4ActivityWrites>();
         services.AddScoped<V4TreatmentChanges>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
         services.AddScoped<IV4TreatmentWrites>(sp => sp.GetRequiredService<V4TreatmentChanges>());
