@@ -239,6 +239,18 @@
   --lane-color: var(--chart-5);
 }
 
+/* Keeps the color of a small mark that says something by its color alone, such as the key of a chart: forced
+   colors remove it from HTML and leave it in the SVG of the chart. On a part of its own: text, borders and
+   the focus outline on the same element would keep the colors of the theme too. */
+@utility color-key {
+  forced-color-adjust: none;
+}
+
+/* LayerChart's own dot beside a value in a tooltip. */
+.lc-tooltip-item-color {
+  @apply color-key;
+}
+
 /* Marks what is pressed, chosen or open where forced colors remove the fill that says so. They remove
    a gradient too, and a fill in a system color would need words and icons that fit on it. */
 @utility system-mark {

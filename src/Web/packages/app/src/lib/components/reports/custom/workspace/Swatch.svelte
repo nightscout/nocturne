@@ -21,6 +21,7 @@
 <span
   class={[
     "inline-block shrink-0",
+    swatch.kind !== "none" && "color-key",
     texture
       ? "size-3 rounded-xs bg-(image:--hatch) bg-size-(--hatch-size)"
       : "size-2.5 rounded-full",

@@ -236,7 +236,7 @@
                       >
                         <li class="flex items-center gap-1.5">
                           <span
-                            class="h-0.5 w-4 rounded-full bg-(--line)"
+                            class="h-0.5 w-4 rounded-full bg-(--line) color-key"
                             style:--line={
                               selectedGoal.color
                                 ? `var(--${selectedGoal.color})`

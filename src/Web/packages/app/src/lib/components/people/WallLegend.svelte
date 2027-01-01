@@ -10,7 +10,7 @@
   const { people }: Props = $props();
 
   const bounds = $derived(sharedThresholds(people));
-  const swatch = "size-[0.75em] shrink-0 rounded-sm";
+  const swatch = "size-[0.75em] shrink-0 rounded-sm color-key";
 </script>
 
 <div class="flex flex-wrap items-center gap-x-5 gap-y-1" data-testid="wall-legend">

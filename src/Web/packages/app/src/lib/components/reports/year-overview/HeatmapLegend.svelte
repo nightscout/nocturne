@@ -108,7 +108,7 @@
         <div class="flex items-center gap-3" data-testid="color-focus-collapsed">
           {@render metricSelect()}
           <span
-            class="h-2.5 min-w-0 flex-1 rounded-sm bg-(image:--scale-gradient)"
+            class="h-2.5 min-w-0 flex-1 rounded-sm bg-(image:--scale-gradient) color-key"
             style:--scale-gradient={scaleGradient(scale)}
             data-testid="collapsed-scale"
             role="img"
@@ -160,7 +160,7 @@
     <div class="hidden space-y-1.5 text-xs text-muted-foreground print:block">
       <span class="text-sm font-medium text-foreground">{metricLabel}</span>
       <span
-        class="block h-3.5 w-full rounded-sm bg-(image:--scale-gradient)"
+        class="block h-3.5 w-full rounded-sm bg-(image:--scale-gradient) color-key"
         style:--scale-gradient={scaleGradient(scale)}
         role="img"
         aria-label={`${metricLabel} color scale`}

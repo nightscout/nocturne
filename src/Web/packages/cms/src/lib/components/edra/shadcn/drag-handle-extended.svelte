@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '@nocturne/ui/ui/button';
+	import { cn } from '@nocturne/ui/utils';
 	import * as DropdownMenu from '@nocturne/ui/ui/dropdown-menu';
 	import TextAlignCenter from '@lucide/svelte/icons/text-align-center';
 	import Clipboard from '@lucide/svelte/icons/clipboard';
@@ -175,7 +176,7 @@
 									else editor.chain().setNodeSelection(currentNodePos).setColor(color.value).run();
 								}}
 							>
-								<span class="text-(--swatch)" style:--swatch={color.value}
+								<span class={cn('text-(--swatch)', color.value && 'color-key')} style:--swatch={color.value}
 									>{strings.toolbar.color.templateCharacter}</span
 								>
 								<span class="capitalize">{color.label}</span>
@@ -200,7 +201,7 @@
 											.run();
 								}}
 							>
-								<span class="size-4 rounded-full border bg-(--swatch)" style:--swatch={color.value}
+								<span class={cn('size-4 rounded-full border bg-(--swatch)', color.value && 'color-key')} style:--swatch={color.value}
 								></span>
 								<span class="capitalize">{color.label}</span>
 							</DropdownMenu.Item>

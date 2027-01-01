@@ -35,13 +35,14 @@
 						<span
 							class={cn(
 								'flex size-full items-center justify-center gap-0.5 rounded-md',
-								currentColor && 'text-(--text-colour)',
-								currentHighlight && 'bg-(--highlight-tint)'
+								currentHighlight && 'color-key bg-(--highlight-tint) forced-colors:text-system-text'
 							)}
 							style:--text-colour={currentColor}
 							style:--highlight-tint={currentHighlight && `${currentHighlight}75`}
 						>
-							<span>{strings.toolbar.color.templateCharacter}</span>
+							<span class={cn(currentColor && 'color-key text-(--text-colour)')}
+								>{strings.toolbar.color.templateCharacter}</span
+							>
 							<ChevronDown class="text-muted-foreground size-2!" />
 						</span>
 					</Button>
@@ -72,7 +73,7 @@
 								.run();
 					}}
 				>
-					{strings.toolbar.color.templateCharacter}
+					<span class={cn(color.value && 'color-key')}>{strings.toolbar.color.templateCharacter}</span>
 				</Toggle>
 			{/each}
 		</div>
@@ -90,7 +91,13 @@
 							editor.chain().focus().unsetHighlight().run();
 						else editor.chain().focus().toggleHighlight({ color: color.value }).run();
 					}}
-					>{strings.toolbar.color.templateCharacter}
+				>
+					<span
+						class={cn(
+							color.value &&
+								'color-key forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-[inherit] forced-colors:bg-inherit forced-colors:text-system-text'
+						)}>{strings.toolbar.color.templateCharacter}</span
+					>
 				</Toggle>
 			{/each}
 		</div>

@@ -23,7 +23,7 @@
 
 <span
   class={[
-    "relative inline-block size-5 shrink-0 rounded-full border-2 border-foreground/70 bg-(--swatch) shadow-sm focus-within:ring-4 focus-within:ring-ring focus-within:outline-hidden",
+    "relative inline-block size-5 shrink-0 rounded-full border-2 border-foreground/70 bg-(--swatch) after:absolute after:inset-0 after:rounded-full after:bg-(--swatch) after:color-key shadow-sm focus-within:ring-4 focus-within:ring-ring focus-within:outline-hidden",
     className,
   ]}
   style:--swatch={color}
@@ -33,7 +33,7 @@
     type="color"
     aria-label={label}
     title={label}
-    class="absolute inset-0 size-full cursor-pointer opacity-0"
+    class="absolute inset-0 z-1 size-full cursor-pointer opacity-0"
     onpointerdown={prime}
     onfocus={prime}
     oninput={(event) => onChange(event.currentTarget.value)}

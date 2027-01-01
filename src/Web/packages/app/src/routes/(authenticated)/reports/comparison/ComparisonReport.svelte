@@ -283,7 +283,7 @@
           <div>
             <div class="mb-2 flex items-center gap-2">
               <span
-                class="inline-block h-2 w-2 rounded-full bg-(--dot)"
+                class="inline-block h-2 w-2 rounded-full bg-(--dot) color-key"
                 style:--dot={cfg.color}
               ></span>
               <Input
@@ -339,12 +339,12 @@
     <Card.Content class="space-y-4 p-4 @md:p-6 print:space-y-2 print:p-4">
       <div class="flex flex-wrap items-center gap-3 border-b border-border pb-3 print:hidden">
         <span class="inline-flex items-center gap-2 text-sm font-medium">
-          <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground"></span>
+          <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground color-key"></span>
           {committed.a.label}
         </span>
         <span class="text-sm text-muted-foreground">vs</span>
         <span class="inline-flex items-center gap-2 text-sm font-medium">
-          <span class="inline-block h-2 w-2 rounded-full bg-glucose-in-range"></span>
+          <span class="inline-block h-2 w-2 rounded-full bg-glucose-in-range color-key"></span>
           {committed.b.label}
         </span>
         <span class="ml-auto text-xs text-muted-foreground tabular-nums">

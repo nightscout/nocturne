@@ -7,7 +7,7 @@
 </script>
 
 <span
-  class={cn("size-2.5 shrink-0 rounded-full bg-(--cohort)", className)}
+  class={cn("size-2.5 shrink-0 rounded-full bg-(--cohort) color-key", className)}
   style:--cohort={cohortBands(index).median}
   aria-hidden="true"
 ></span>

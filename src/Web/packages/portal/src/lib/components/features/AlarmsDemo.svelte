@@ -300,7 +300,7 @@
               />
               <span
                 data-testid="rule-status-pip"
-                class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) transition-colors duration-200 {r.active
+                class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) color-key transition-colors duration-200 {r.active
                   ? 'bg-(--severity)'
                   : 'bg-transparent'}"
                 class:opacity-50={r.disabled}
@@ -334,7 +334,7 @@
                 class:opacity-30={r.disabled}
               >
                 <span
-                  class="inline-block h-2 w-2 shrink-0 rounded-full transition-colors duration-200"
+                  class="inline-block h-2 w-2 shrink-0 rounded-full color-key transition-colors duration-200"
                   class:bg-status-normal={r.leafTrue}
                   class:bg-muted-foreground={!r.leafTrue}
                   class:opacity-30={!r.leafTrue}
@@ -527,7 +527,7 @@
             {@const isResolved = ev.kind === "auto_resolved"}
             <div class="flex items-center gap-3 px-3 py-2">
               <span
-                class="size-2 rounded-full shrink-0 bg-(--severity)"
+                class="size-2 rounded-full shrink-0 bg-(--severity) color-key"
                 style:--severity={isResolved ? "var(--glucose-in-range)" : severityVar(ev.severity)}
               ></span>
               <span class="text-xs text-muted-foreground tabular-nums w-12 shrink-0">

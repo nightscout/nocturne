@@ -631,7 +631,9 @@
                     {#if eHbA1cPoint}
                       <div class="grid grid-cols-[1fr_auto] items-center gap-x-4">
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
-                          <span class="h-2 w-2 shrink-0 rounded-full bg-foreground"></span>
+                          <span
+                            class="h-2 w-2 shrink-0 rounded-full bg-foreground color-key"
+                          ></span>
                           <span>{a1cLabel(true)}</span>
                         </span>
                         <span class="font-mono font-medium tabular-nums">
@@ -646,7 +648,7 @@
                       <div class="grid grid-cols-[1fr_auto] items-center gap-x-4">
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
                           <span
-                            class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground"
+                            class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground color-key"
                           ></span>
                           <span>Lab result</span>
                         </span>
@@ -671,7 +673,7 @@
           {#each zoneBands as band (band.key)}
             <div class="flex items-center gap-1.5" data-testid="ehba1c-zone-key">
               <span
-                class="inline-block h-1 w-5 rounded-full bg-(--zone-color)"
+                class="inline-block h-1 w-5 rounded-full bg-(--zone-color) color-key"
                 style:--zone-color={band.swatch}
               ></span>
               <span>{band.label} ({formatZoneRange(band)})</span>
@@ -694,7 +696,7 @@
           {#if labChartPoints.length > 0}
             <div class="flex items-center gap-1.5">
               <span
-                class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground"
+                class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground color-key"
               ></span>
               <span>Lab result (not included in the calculation)</span>
             </div>
