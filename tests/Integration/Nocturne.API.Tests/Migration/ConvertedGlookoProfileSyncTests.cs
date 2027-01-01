@@ -37,7 +37,8 @@ public class ConvertedGlookoProfileSyncTests(ApiIntegrationTestFixture fixture, 
         await SyncAsync(Answer(Band), GlucoseUnit.MgDl);
         await ConvertAsync();
         var converted = await RowsAsync();
-        converted["target_range_schedules"].Should().Contain("\"Low\": 400").And.NotContain("5.5");
+        foreach (var bound in new[] { "Low", "High" })
+            Entries(converted["target_range_schedules"], bound).Should().Contain(400).And.NotContain(5.5);
 
         await SyncAsync(Answer(Band), GlucoseUnit.Mmol);
 
@@ -53,8 +54,8 @@ public class ConvertedGlookoProfileSyncTests(ApiIntegrationTestFixture fixture, 
         await SyncAsync(Answer([6]), GlucoseUnit.Mmol);
 
         var rows = await RowsAsync();
-        rows["target_range_schedules"].Should().Contain("\"Low\": 108").And.NotContain("\"Low\": 99");
-        rows["sensitivity_schedules"].Should().Contain("\"Value\": 108").And.NotContain("\"Value\": 99");
+        Entries(rows["target_range_schedules"], "Low").Should().Contain(108).And.NotContain(99);
+        Entries(rows["sensitivity_schedules"], "Value").Should().Contain(108).And.NotContain(99);
     }
 
     [Fact]
@@ -135,6 +136,11 @@ public class ConvertedGlookoProfileSyncTests(ApiIntegrationTestFixture fixture, 
         var body = await (await AuthenticatedClient.GetAsync($"/api/v3/profile/history/{since}")).Content.ReadAsStringAsync();
         return [.. JsonDocument.Parse(body).RootElement.GetProperty("result").EnumerateArray()];
     }
+
+    /// <summary>The <paramref name="field"/> of each schedule entry in <paramref name="rows"/>. The text of a row also holds the times it was stored.</summary>
+    private static List<double> Entries(string rows, string field) =>
+        [.. rows.Split('\n').SelectMany(row => JsonDocument.Parse(row).RootElement.GetProperty("entries_json").EnumerateArray())
+            .Select(entry => entry.GetProperty(field).GetDouble())];
 
     private async Task<Dictionary<string, string>> RowsAsync()
     {
