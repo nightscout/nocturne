@@ -73,8 +73,12 @@
   );
   /** An account that is the only one with glucose stays on until another one has it. */
   const turnOffFirst = $derived(guide.stillOn.some(({ glucose }) => glucose === undefined));
-  const connectLater = $derived(leftAccounts.filter(({ later }) => later));
-  const coveredAccounts = $derived(leftAccounts.filter(({ later }) => !later));
+  const connectLater = $derived(
+    leftAccounts.filter(({ later, lacksGlucose }) => later || lacksGlucose)
+  );
+  const coveredAccounts = $derived(
+    leftAccounts.filter((account) => !connectLater.includes(account))
+  );
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
@@ -471,7 +475,9 @@
 
     {#if connectLater.length > 0}
       <section class="mt-10" aria-labelledby="map-connect-later">
-        <h2 id="map-connect-later" class="text-lg font-semibold">Connect later</h2>
+        <h2 id="map-connect-later" class="text-lg font-semibold">
+          {connectLater.some(({ later }) => later) ? "Connect later" : "Only for the glucose"}
+        </h2>
         <dl class="mt-3 space-y-3">
           {#each connectLater as account (account.what)}
             <div data-left-off>

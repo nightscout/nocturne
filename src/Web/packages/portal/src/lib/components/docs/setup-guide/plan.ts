@@ -172,6 +172,8 @@ export interface Plan {
     readonly by: readonly ProductId[];
     /** The one of them that has the doses. */
     readonly doses: ProductId;
+    /** Nightscout had the glucose, it is off, and no other source has it. */
+    readonly lacksGlucose?: true;
     /** The part that turns Nightscout off connects it. */
     readonly later: boolean;
   }[];
