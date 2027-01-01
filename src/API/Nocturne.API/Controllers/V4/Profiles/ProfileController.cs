@@ -464,7 +464,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// caller who can answer: it needs the scope to write therapy settings.
     /// </summary>
     [HttpGet("raw-mmol")]
-    [RequireDeclaredWriteScope]
+    [RequireScope(Scope.TherapyReadWrite)]
     [RemoteQuery]
     // Never cached, as GetProfileSummary: an answer must clear the list at once.
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
