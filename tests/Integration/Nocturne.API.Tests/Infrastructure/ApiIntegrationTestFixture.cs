@@ -333,7 +333,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Truncates the data tables and removes every tenant but the seeded one, for a clean slate
+    /// Empties the data tables and removes every tenant but the seeded one, for a clean slate
     /// between tests, then restores the <see cref="ApiSecret"/> grant.
     /// </summary>
     public async Task CleanupDatabaseAsync()
@@ -347,28 +347,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         await using var conn = new NpgsqlConnection(database.SuperuserConnectionString);
         await conn.OpenAsync();
 
-        // Refuse a stale list outright: a table dropped from the schema otherwise fails every
-        // test with the same error, far from its cause.
-        await using (var check = conn.CreateCommand())
-        {
-            check.CommandText = "SELECT t FROM unnest(@tables) AS t WHERE to_regclass('public.' || t) IS NULL";
-            check.Parameters.AddWithValue("tables", DataTables);
-            var missing = new List<string>();
-            await using (var reader = await check.ExecuteReaderAsync())
-            {
-                while (await reader.ReadAsync())
-                    missing.Add(reader.GetString(0));
-            }
-
-            if (missing.Count > 0)
-                throw new InvalidOperationException($"{nameof(DataTables)} names tables the schema no longer has: {string.Join(", ", missing)}");
-        }
-
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = $"TRUNCATE TABLE {string.Join(", ", DataTables)} CASCADE";
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await TableCleanup.EmptyAsync(conn, DataTables);
 
         await conn.ExecuteAsync("DELETE FROM tenants WHERE id <> @id", ("id", TenantId));
 
