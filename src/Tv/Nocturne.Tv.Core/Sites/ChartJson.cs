@@ -22,8 +22,9 @@ internal sealed record ChartAnswer : IReadFromJson
     public ChartHappening[]? DeviceEventMarkers { get; init; }
     public long? LastPumpSyncMills { get; init; }
 
+    /// <param name="until">When the site was asked, in its milliseconds.</param>
     /// <param name="at">The time by the clock of the TV of one in the milliseconds of the site.</param>
-    public TreatmentChart ToChart(Func<long, DateTimeOffset> at)
+    public TreatmentChart ToChart(long until, Func<long, DateTimeOffset> at)
     {
         DateTimeOffset? End(long? mills) => mills is { } end ? at(end) : null;
         ChartSpan[] Spans(ChartTime[]? spans) => [.. (spans ?? []).Select(s => new ChartSpan(at(s.StartMills), End(s.EndMills), s.Label(), s.Color ?? ""))];
@@ -48,6 +49,7 @@ internal sealed record ChartAnswer : IReadFromJson
                     at(e.Time), e.Renewal == "PumpBattery" ? "Battery" : e.Renewal ?? e.EventType ?? "Device", e.Color ?? "")),
             ],
             PumpSyncedAt = End(LastPumpSyncMills),
+            KnownUntil = at(until),
         };
     }
 }

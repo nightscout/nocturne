@@ -13,8 +13,8 @@ public sealed record PhoneAnswer(string? Problem, string? Next);
 
 /// <summary>
 /// A page that the TV itself serves on the home network, so that the address of a site is entered on a phone and not
-/// with the remote. Its own address has a secret that only the QR code on the screen tells, and it is there only while that
-/// is shown.
+/// with the remote. Its own address has a secret that only the QR code on the screen tells. It ends when the TV leaves that
+/// page, and after 10 minutes at the latest: the app is not told when someone leaves it with the Home button.
 /// </summary>
 /// <remarks>
 /// The .NET of the TV has no web server that it is sure to come with. This one answers one request for each

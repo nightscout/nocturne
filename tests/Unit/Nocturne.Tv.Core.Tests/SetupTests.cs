@@ -148,7 +148,7 @@ public class SetupTests : IDisposable
         OpenSettings();
 
         string.Join(", ", Settings.Select(r => r.Label)).Should().Be(rows);
-        On.Should().Be("Critical");
+        On.Should().Be("Warning and critical");
         Main.People.Should().HaveCount(people, "every glucose stays in sight");
     }
 
@@ -171,7 +171,7 @@ public class SetupTests : IDisposable
         OpenSettings();
 
         Press(RemoteKey.Left);
-        On.Should().Be("Critical");
+        On.Should().Be("Warning and critical");
         Press(RemoteKey.Back);
         On.Should().Be("Settings");
         Press(RemoteKey.Ok, RemoteKey.Right);
@@ -276,6 +276,40 @@ public class SetupTests : IDisposable
         _actions.Linked.Should().HaveCount(1);
         Choose("OK");
         On.Should().Be("Settings");
+    }
+
+    [Fact]
+    public void A_TV_whose_link_ended_while_it_asked_again_is_connected_anew()
+    {
+        var link = LinkTo("alex") with { Name = "Alexandra" };
+        _actions.Linked.Add(link);
+        _actions.Followed.Add(Followed(link.Person, "Alexandra") with { MayChart = false });
+        OnAfter(RemoteKey.Right).Should().Be("Show insulin and carbs");
+        Press(RemoteKey.Ok);
+        RunUntil("Scan to log in");
+
+        _actions.Linked.Clear();
+        _actions.Followed.Clear();
+        _actions.Approved.SetResult();
+        RunUntil("Connected");
+
+        _actions.Replaced.Should().BeEmpty();
+        _actions.Linked.Should().ContainSingle().Which.Name.Should().Be("Alexandra");
+        Page.Text.Should().Contain("shows alerts from alex.example.test");
+    }
+
+    [Theory]
+    [InlineData(AlertSeverity.Warning)]
+    [InlineData(AlertSeverity.Critical)]
+    public void A_key_that_is_held_changes_no_setting(AlertSeverity from)
+    {
+        _actions.Settings = _actions.Settings with { From = from };
+        FollowPeople("Alex");
+
+        Press(RemoteKey.Ok, RemoteKey.Ok, RemoteKey.Ok);
+
+        Main.Focus.Should().Be(SetupFocus.Panel);
+        _actions.Settings.From.Should().Be(from);
     }
 
     [Fact]
@@ -490,6 +524,21 @@ public class SetupTests : IDisposable
             Page.Title.Should().Be("Nocturne address");
         else
             On.Should().Be("Connect to Nocturne");
+        await FluentActions.Awaiting(() => Phone.GetAsync(address)).Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task A_code_that_nobody_used_stops_working()
+    {
+        _actions.HasPhonePage = true;
+        var setup = new SetupScreen(_actions, _posted.Add, scanFor: TimeSpan.FromMilliseconds(50));
+        setup.Press(RemoteKey.Ok);
+        var address = ((SetupPage)setup.View).Scan;
+
+        _posted.TryTake(out var expire, TimeSpan.FromSeconds(20)).Should().BeTrue();
+        expire!();
+
+        ((SetupPage)setup.View).Title.Should().Be("Not connected");
         await FluentActions.Awaiting(() => Phone.GetAsync(address)).Should().ThrowAsync<HttpRequestException>();
     }
 

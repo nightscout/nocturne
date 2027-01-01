@@ -83,6 +83,44 @@ public class ChartPicturesTests
         Texts(drawing).Should().Equal(["Mode", "Automatic"], "the other has no room for its name");
     }
 
+    [Theory]
+    [InlineData(2.0 / 60, 690, 690)]
+    [InlineData(2, 450, 650)]
+    [InlineData(7, null, 150)]
+    public void Nothing_goes_on_after_the_site_was_last_asked(double hours, int? known, int last)
+    {
+        var chart = new TreatmentChart
+        {
+            Basal = [new BasalStep(Ago(20), 2, 1, BasalKind.Temporary)], PumpModes = [new ChartSpan(Ago(20), null, "", "pump-mode-automatic")],
+            Overrides = [new ChartSpan(Ago(20), Now.AddHours(1), "", "chart-1")], Targets = [new TemporaryTarget(Ago(20), null, 140, 150)], KnownUntil = Ago(hours),
+        };
+        int[] Rows(Picture picture, int x) => [.. Enumerable.Range(0, 600).Where(y => picture.At(x, y) != Colors.Page.Rgb)];
+
+        var (basal, mode, goal) = (Draw(chart, ChartPart.Basal).Picture, Draw(chart, ChartPart.PumpModes).Picture, Draw(chart, ChartPart.Overrides).Picture);
+
+        var given = On(Colors.Page.Rgb, Colors.Chart.TemporaryBasal, 0.8);
+        var automatic = Colors.Page.Rgb.Towards(Colors.Chart.Modes.Automatic.Color, 0.6);
+        if (known is { } x)
+        {
+            basal.At(x, 30).Should().Be(given);
+            mode.At(x, 16).Should().Be(automatic);
+        }
+
+        if (known == last)
+            return;
+        Enumerable.Range(last - 20, 40).Select(at => basal.At(at, 30)).Should().NotContain(given).And.Contain(c => c != Colors.Page.Rgb, "it is hatched");
+        Enumerable.Range(last - 20, 40).Select(at => mode.At(at, 16)).Should().NotContain(automatic);
+        Rows(goal, last).Should().OnlyContain(y => y < 40, "only the lane is there");
+    }
+
+    [Fact]
+    public void A_pump_that_was_not_heard_of_for_the_whole_chart_says_so()
+    {
+        var chart = new TreatmentChart { Basal = [new BasalStep(Ago(8), 1, 1, BasalKind.Scheduled)], PumpSyncedAt = Ago(7) };
+
+        Texts(Draw(chart, ChartPart.Basal)).Should().Contain("No pump sync");
+    }
+
     [Fact]
     public void Insulin_points_down_and_carbs_up_with_the_amounts_that_fit()
     {

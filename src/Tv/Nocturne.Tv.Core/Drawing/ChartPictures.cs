@@ -146,6 +146,11 @@ public static class ChartPictures
         /// <summary>How long ago the pump may have told what it did and its basal still count as known.</summary>
         private static readonly TimeSpan SyncedWithin = TimeSpan.FromMinutes(10);
 
+        /// <summary>How old the chart may be and still count as of now. It is asked for once a minute.</summary>
+        private static readonly TimeSpan CurrentFor = TimeSpan.FromMinutes(3);
+
+        /// <summary>Where what goes on ends: it is not known to go on after the site was last asked.</summary>
+        private readonly DateTimeOffset _known = now - chart.KnownUntil > CurrentFor ? chart.KnownUntil : now;
         private readonly DateTimeOffset _start = now.AddHours(-GlucoseGraph.Hours);
         private readonly List<ChartText> _texts = [];
 
@@ -188,6 +193,16 @@ public static class ChartPictures
 
         private bool IsInside(DateTimeOffset at) => at >= _start && at <= now;
 
+        /// <summary>The end of something, or of what is known of it.</summary>
+        private DateTimeOffset EndOf(DateTimeOffset? to) => to is { } end && end < _known ? end : _known;
+
+        /// <summary>Marks the time of which nothing is known.</summary>
+        private void AddUnknown(double top, double bottom)
+        {
+            if (_known < now)
+                picture.Hatch(X(_known), top, plot.Right, bottom, 8 * scale, scale, theme.Chart.UnknownBasal with { Opacity = 0.6 }, falling: true);
+        }
+
         private double X(DateTimeOffset at) =>
             plot.Across(Math.Max(0, Math.Min(1, (at - _start).TotalHours / GlucoseGraph.Hours)));
 
@@ -202,11 +217,11 @@ public static class ChartPictures
             var graph = GlucoseGraph.Of(panel.History!, now, theme);
             if (Shows(ChartPart.Overrides))
             {
-                foreach (var target in chart.Targets)
+                foreach (var target in chart.Targets.Where(t => EndOf(t.To) > t.From))
                 {
                     var (high, low) = (track.Down(graph.Top(target.High)), track.Down(graph.Top(target.Low)));
                     // A target of one value has no height of its own.
-                    picture.Box(X(target.From), high - scale, X(target.To ?? now), low + scale, theme.Chart.Override with { Opacity = 0.35 });
+                    picture.Box(X(target.From), high - scale, X(EndOf(target.To)), low + scale, theme.Chart.Override with { Opacity = 0.35 });
                 }
             }
 
@@ -274,8 +289,8 @@ public static class ChartPictures
             for (var i = 0; i < chart.Basal.Count; i++)
             {
                 var step = chart.Basal[i];
-                var end = i + 1 < chart.Basal.Count ? chart.Basal[i + 1].At : now;
-                if (end <= _start || step.At >= now)
+                var end = EndOf(i + 1 < chart.Basal.Count ? chart.Basal[i + 1].At : null);
+                if (end <= _start || step.At >= _known)
                     continue;
                 var (left, right) = (X(step.At), X(end));
                 if (step.Rate is not { } rate)
@@ -295,9 +310,16 @@ public static class ChartPictures
             }
 
             AddSchedule(Y);
-            if (chart.PumpSyncedAt is { } synced && now - synced > SyncedWithin && IsInside(synced))
+            AddUnknown(top, bottom);
+            if (chart.PumpSyncedAt is { } synced && now - synced > SyncedWithin)
             {
                 picture.Hatch(X(synced), top, plot.Right, bottom, 8 * scale, scale / 2, new Ink(theme.Muted.Rgb, 0.4));
+                if (!IsInside(synced))
+                {
+                    _texts.Add(new ChartText("No pump sync", plot.Left + 10, bottom - 14, TextSide.Start, Small, theme.Text.Rgb));
+                    return;
+                }
+
                 picture.Dashes(new Place(X(synced), top), new Place(X(synced), bottom), 4 * scale, 3 * scale, scale, theme.Muted);
                 var label = new ChartText("Last pump sync", X(synced) + 10, bottom - 14, TextSide.Start, Small, theme.Text.Rgb);
                 _texts.Add(label.X + label.Width > plot.Right ? label with { X = X(synced) - 10, Side = TextSide.End } : label);
@@ -312,8 +334,8 @@ public static class ChartPictures
                 var (first, scheduled) = (chart.Basal[i], chart.Basal[i].Scheduled);
                 while (i + 1 < chart.Basal.Count && chart.Basal[i + 1].Scheduled == scheduled)
                     i++;
-                var end = i + 1 < chart.Basal.Count ? chart.Basal[i + 1].At : now;
-                if (scheduled is { } rate)
+                var end = EndOf(i + 1 < chart.Basal.Count ? chart.Basal[i + 1].At : null);
+                if (scheduled is { } rate && end > first.At)
                     picture.Dashes(new Place(X(first.At), y(rate)), new Place(X(end), y(rate)), 4 * scale, 4 * scale, scale, new Ink(theme.Muted.Rgb, 0.8));
             }
         }
@@ -331,11 +353,11 @@ public static class ChartPictures
         {
             Name(name, top, top + LaneHeight);
             picture.Box(plot.Left, top, plot.Right, top + LaneHeight, new Ink(theme.Row.Rgb, 0.5));
-            var inside = spans.Where(s => (s.To ?? now) > _start && s.From < now).OrderBy(s => s.From).ToList();
+            var inside = spans.Where(s => EndOf(s.To) > _start && s.From < _known).OrderBy(s => s.From).ToList();
             for (var i = 0; i < inside.Count; i++)
             {
                 var span = inside[i];
-                var (left, right) = (X(span.From), X(span.To ?? now));
+                var (left, right) = (X(span.From), X(EndOf(span.To)));
                 // One that begins during another covers it: a suspension is above the mode it suspends.
                 var color = theme.Page.Rgb.Towards(ColorOf(span.Color).Color, opacity);
                 picture.Box(left, top + 2, Math.Max(left + 2, right - 2), top + LaneHeight - 2, new Ink(color));
@@ -344,6 +366,8 @@ public static class ChartPictures
                 if (label.Width + 16 <= room)
                     _texts.Add(label);
             }
+
+            AddUnknown(top + 2, top + LaneHeight - 2);
         }
 
         /// <summary>Text that can be read on <paramref name="color"/>.</summary>

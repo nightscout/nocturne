@@ -72,6 +72,10 @@ public sealed class SetupScreen
     private const string TooManyTries = "There were too many tries. Wait a few minutes, then try again.";
     private const string AskForCharts = "Show insulin and carbs";
 
+    /// <summary>How long the code to enter an address on a phone works.</summary>
+    private static readonly TimeSpan ScanFor = TimeSpan.FromMinutes(10);
+
+    private readonly TimeSpan _scanFor;
     private readonly ISetupActions _actions;
     private readonly Action<Action> _post;
 
@@ -101,7 +105,11 @@ public sealed class SetupScreen
     private Guid? _about;
     private Setting _setting;
 
-    public SetupScreen(ISetupActions actions, Action<Action> post) => (_actions, _post) = (actions, post);
+    /// <param name="actions">What the screen can have done.</param>
+    /// <param name="post">Runs an action on the thread that draws.</param>
+    /// <param name="scanFor">How long the code to enter an address on a phone works, if not <see cref="ScanFor"/>.</param>
+    public SetupScreen(ISetupActions actions, Action<Action> post, TimeSpan? scanFor = null) =>
+        (_actions, _post, _scanFor) = (actions, post, scanFor ?? ScanFor);
 
     private enum Opened
     {
@@ -386,8 +394,9 @@ public sealed class SetupScreen
                 GoRight(shown);
                 break;
             case RemoteKey.Ok:
-                var first = _viewed is null ? Setting.Critical : Setting.Rename;
-                Open(Opened.Settings, shown, first);
+                // On what is set already: a second press of OK, as of a key that is held, then changes nothing.
+                Open(Opened.Settings, shown,
+                    _viewed is not null ? Setting.Rename : _actions.Settings.From == AlertSeverity.Critical ? Setting.Critical : Setting.Warning);
                 break;
             case RemoteKey.Back when _viewed is not null:
                 (_viewed, _focus) = (null, SetupFocus.Person);
@@ -518,6 +527,32 @@ public sealed class SetupScreen
         pairing.Token.Register(page.Dispose);
         Go(() => new Page("Scan to connect", "Your phone has to be on the same network as this TV.", [("Enter the address here", EnterHere)], Close)
         { Scan = page.Address });
+        _ = ExpireAsync(page, pairing);
+    }
+
+    /// <summary>
+    /// Ends the page on the phone when nobody used it. Someone who leaves the TV with its Home button does not tell the app,
+    /// and the code would work for as long as the app runs.
+    /// </summary>
+    private async Task ExpireAsync(PhonePage phone, CancellationTokenSource stop)
+    {
+        try
+        {
+            await Task.Delay(_scanFor, stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        phone.Dispose();
+        Show(stop, () =>
+        {
+            if (_page?.Invoke().Scan != phone.Address)
+                return;
+            Close();
+            Go(() => Message("Not connected", "The QR code expired. Start again to get a new one."));
+        });
     }
 
     private void EnterHere()
@@ -657,25 +692,27 @@ public sealed class SetupScreen
             var (outcome, link) = await _actions.WaitForPairingAsync(pairing, stop.Token).ConfigureAwait(false);
             Show(stop, () =>
             {
-                if (link is not null && inPlaceOf is not null)
+                // The old link can have ended while the code was up. Then there is none to replace.
+                var replaces = link is not null && inPlaceOf is not null && _actions.LinkOf(inPlaceOf.Person) is not null;
+                if (link is not null && replaces)
                 {
-                    _actions.Replace(link with { Person = inPlaceOf.Person, Name = inPlaceOf.Name });
+                    _actions.Replace(link with { Person = inPlaceOf!.Person, Name = inPlaceOf.Name });
                     _focus = SetupFocus.Settings;
                 }
                 else if (link is not null)
                 {
-                    _actions.Follow(link);
+                    _actions.Follow(inPlaceOf is null ? link : link with { Name = inPlaceOf.Name });
                     (_panel, _focus, _person) = (Opened.Nothing, SetupFocus.Person, link.Person);
                 }
 
                 Go(() => outcome switch
                 {
-                    PairingOutcome.Connected when inPlaceOf is not null => link?.MayChart == false
+                    PairingOutcome.Connected when replaces => link?.MayChart == false
                         ? Message("Only the glucose", "The person who approved this TV may not see insulin and carbs. Ask someone who can to approve it.")
                         : Message("Connected", "This TV now shows insulin and carbs too."),
                     PairingOutcome.Connected when mayAcknowledge && link?.MayAcknowledge == false => Message(
-                        "Connected", "This TV now shows alerts over what is playing. It cannot acknowledge them, because the person who approved it may not."),
-                    PairingOutcome.Connected => Message("Connected", "This TV now shows alerts over what is playing."),
+                        "Connected", $"This TV now shows alerts from {link.Address.Host} over what is playing. It cannot acknowledge them, because the person who approved it may not."),
+                    PairingOutcome.Connected => Message("Connected", $"This TV now shows alerts from {link?.Address.Host} over what is playing."),
                     PairingOutcome.Refused => Message("Not connected", "The request was refused."),
                     PairingOutcome.NotAllowed => Message(
                         "Not connected", "The person who approved this TV may not see alerts. Ask someone who can to approve it."),

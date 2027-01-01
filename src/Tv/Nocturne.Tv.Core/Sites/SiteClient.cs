@@ -227,11 +227,12 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
                 HttpMethod.Get, $"/api/v4/chartdata/dashboard?startTime={from}&endTime={until}&intervalMinutes=5&includeHealthSeries=false", null, ct)
                 .ConfigureAwait(false);
             answer.EnsureSuccessStatusCode();
-            var chart = (await SiteJson.ReadAsync<ChartAnswer>(answer).ConfigureAwait(false)).ToChart(at);
+            var chart = (await SiteJson.ReadAsync<ChartAnswer>(answer).ConfigureAwait(false)).ToChart(until, at);
             _chart = (chart, clock());
             return chart;
         }
-        catch (Exception ex) when (ex is JsonException || SitePairing.IsNetworkFailure(ex, ct))
+        // A time that is out of range is an overflow or an argument that is.
+        catch (Exception ex) when (ex is JsonException or OverflowException or ArgumentOutOfRangeException || SitePairing.IsNetworkFailure(ex, ct))
         {
             return _chart is { } last && clock() - last.At < KeepChart ? last.Chart : null;
         }

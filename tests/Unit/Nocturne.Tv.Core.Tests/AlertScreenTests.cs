@@ -440,6 +440,40 @@ public class AlertScreenTests
         After(0).Cards.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_warning_over_art_is_back_after_its_site_was_out_of_reach(bool stillArt)
+    {
+        _screen.ArtMode = true;
+        var alert = Alert(AlertSeverity.Warning);
+        Show(alert);
+        for (var i = 0; i < 17; i++)
+            After(60);
+        _screen.View(_now).Cards.Should().BeEmpty();
+
+        _screen.ArtMode = stillArt;
+        CardsOf(Show(alert)).Should().Equal(alert.Key);
+        After(20).Cards.Should().HaveCount(stillArt ? 1 : 0);
+    }
+
+    [Fact]
+    public void Someone_new_comes_after_the_others_and_leaves_them_their_colors()
+    {
+        var (a, b, c, d) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var screen = new AlertScreen(new AlertScreenSettings());
+        foreach (var person in new[] { a, b, c })
+            screen.Follow(person, "Someone", _now);
+        screen.UpdateGlucose(b, Reading("6.7") with { Theme = Theme.Of("classic", null) }, _now);
+
+        screen.Unfollow(a);
+        screen.Follow(d, "Someone", _now);
+        screen.UpdateGlucose(d, Reading("6.7") with { Theme = Theme.Nocturne }, _now);
+
+        screen.People(_now).Select(p => p.Person).Should().Equal(b, c, d);
+        screen.Theme.Should().Be(Theme.Of("classic", null));
+    }
+
     [Fact]
     public void A_critical_alert_over_art_still_becomes_a_pill_after_a_minute()
     {

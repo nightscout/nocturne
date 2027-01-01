@@ -59,6 +59,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(15);
 
     private readonly Dictionary<Guid, Person> _people = [];
+    private int _followedBefore;
     private readonly List<ScreenRequest> _requests = [];
     private readonly List<Ended> _ended = [];
     private readonly Dictionary<RemoteKey, DateTimeOffset> _heldUntil = [];
@@ -82,7 +83,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         if (_people.TryGetValue(person, out var known))
             known.Name = name;
         else
-            _people[person] = new Person { Name = name, LastContact = now, HiddenBefore = [.. hidden ?? []] };
+            _people[person] = new Person { Place = _followedBefore++, Name = name, LastContact = now, HiddenBefore = [.. hidden ?? []] };
     }
 
     public bool Follows(Guid person) => _people.ContainsKey(person);
@@ -94,12 +95,12 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             : [];
 
     /// <summary>
-    /// The people the TV follows, and whether it has contact with the site of each. After the TV was off or asleep
+    /// The people the TV follows, in the order they were added, and whether it has contact with the site of each. After the TV was off or asleep
     /// it has none until the site answers again: <paramref name="now"/> can have stood still, so what was read
     /// before looks minutes old when it is from last night.
     /// </summary>
     public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
-        [.. _people.Select(p => Follow(p.Key, p.Value, now))];
+        [.. _people.OrderBy(p => p.Value.Place).Select(p => Follow(p.Key, p.Value, now))];
 
     private FollowedPerson Follow(Guid key, Person person, DateTimeOffset now)
     {
@@ -125,7 +126,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// The colors of the app's own screen, as chosen for the first person whose site said them. All people have the
     /// same: a color that is low for one of them and high for the next would be misread.
     /// </summary>
-    public Theme Theme => _people.Values.Select(p => p.Theme).FirstOrDefault(t => t is not null) ?? Theme.Nocturne;
+    public Theme Theme => _people.Values.OrderBy(p => p.Place).Select(p => p.Theme).FirstOrDefault(t => t is not null) ?? Theme.Nocturne;
 
     /// <summary>Stops following a person and takes their alerts off the screen.</summary>
     public void Unfollow(Guid person) => _people.Remove(person);
@@ -247,8 +248,11 @@ public sealed class AlertScreen(AlertScreenSettings settings)
                     }
                 }
 
-                if (Waits(tracked, now))
+                // One that waited and whose time passed in an outage was not there to be seen, so it has its time again.
+                var waits = Waits(tracked, now);
+                if (waits || (tracked.Waiting && now - tracked.CardSince >= SmallCardFor))
                     tracked.CardSince = now;
+                tracked.Waiting = waits;
                 var critical = tracked.Alert.Severity == AlertSeverity.Critical;
                 if (now - tracked.CardSince < (critical ? LargeCardFor : SmallCardFor))
                     cards.Add((person, tracked));
@@ -381,15 +385,15 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         return requests;
     }
 
+    /// <summary>Whether a small card that is up stays for someone to come and see it.</summary>
+    private bool Waits(Tracked tracked, DateTimeOffset now) =>
+        ArtMode && tracked.Alert.Severity != AlertSeverity.Critical && (tracked.Waiting || now - tracked.CardSince < SmallCardFor);
+
     /// <summary>
     /// Whether an alert has a place on the screen. Hiding one lasts until it ends, and for that time a less
     /// serious alert of the same person stays away. Another critical one still appears: a hidden "No data"
     /// must not keep back an "Urgent low".
     /// </summary>
-    /// <summary>Whether a small card that is up stays for someone to come and see it.</summary>
-    private bool Waits(Tracked tracked, DateTimeOffset now) =>
-        ArtMode && tracked.Alert.Severity != AlertSeverity.Critical && now - tracked.CardSince < SmallCardFor;
-
     private bool Shows(Person person, Tracked tracked)
     {
         var alert = tracked.Alert;
@@ -438,6 +442,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
     private sealed class Person
     {
+        /// <summary>Their place among the others. A dictionary gives someone new the place of someone who went.</summary>
+        public required int Place { get; init; }
         public required string Name { get; set; }
         public required DateTimeOffset LastContact { get; set; }
         public DateTimeOffset AskedAt { get; set; } = DateTimeOffset.MinValue;
@@ -461,6 +467,9 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     {
         public required TvAlert Alert { get; set; }
         public DateTimeOffset? CardSince { get; set; }
+
+        /// <summary>Whether its card waited over art when it was last on the screen.</summary>
+        public bool Waiting { get; set; }
         public bool SoundAsked { get; set; }
         public bool Drawn { get; set; }
         public bool Sounded { get; set; }

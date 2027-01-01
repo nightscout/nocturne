@@ -94,6 +94,9 @@ public sealed record TreatmentChart
     /// <summary>A new sensor, infusion site, reservoir or battery.</summary>
     public IReadOnlyList<ChartEvent> Changes { get; init; } = [];
 
+    /// <summary>When the site was asked for it. What went on then is not known to have gone on since.</summary>
+    public DateTimeOffset KnownUntil { get; init; } = DateTimeOffset.MaxValue;
+
     /// <summary>When the pump last told the site what it did, or null when that is not known.</summary>
     public DateTimeOffset? PumpSyncedAt { get; init; }
 
