@@ -263,6 +263,31 @@ it("says all that comes after the installation on the page of Oracle Cloud", () 
   expect(page).toContain("To remove everything");
 });
 
+it("says on the install script page how to connect: the console first, and then ssh", () => {
+  show("/docs/installation/install-script");
+  const help = all("details").find((el) =>
+    oneLine(el).startsWith("How to connect to your server")
+  )!;
+  const words = oneLine(help);
+  expect(words.indexOf("console of your hosting company")).toBeGreaterThan(0);
+  expect(words.indexOf("ssh root@")).toBeGreaterThan(
+    words.indexOf("console of your hosting company")
+  );
+  for (const line of [
+    "Windows: Open the Start menu, type PowerShell",
+    "Mac: Press Cmd + Space, type Terminal",
+    "Linux: Open the list of apps, type Terminal",
+  ]) {
+    expect(words).toContain(line);
+  }
+  expect(help.querySelector("[role=radio]")).toBeNull();
+});
+
+it("says which computer can run the commands of the Kubernetes guide", () => {
+  show("/docs/installation/kubernetes");
+  expect(oneLine(document.body)).toContain("On Windows, run the commands in WSL.");
+});
+
 it("says which types of Home Assistant can install the app", () => {
   show("/docs/installation/home-assistant");
   expect(oneLine(document.body)).toContain("Home Assistant Core cannot install apps.");

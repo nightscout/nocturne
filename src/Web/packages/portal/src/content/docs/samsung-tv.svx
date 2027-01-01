@@ -179,8 +179,7 @@ contains the number of your TV (the DUID), so it works on your TV and not on oth
 7. Select the DUID of your TV in the list. If the list is empty, connect the TV first.
 8. Select **Create**, and sign in with your Samsung account.
 
-The certificate is in the folder
-<ComputerText code windows="SamsungCertificate\nocturne-tv" macos="SamsungCertificate/nocturne-tv" linux="SamsungCertificate/nocturne-tv" />
+The certificate is in the folder <ComputerText code windows="SamsungCertificate\nocturne-tv" macos="SamsungCertificate/nocturne-tv" linux="SamsungCertificate/nocturne-tv" />
 in your user folder. Keep a copy of this folder and its password in a safe place. You need the same author certificate
 to update the app.
 
@@ -190,15 +189,14 @@ Do not send these files to other people.
 
 1. Download the
    [source code of Nocturne](https://github.com/nightscout/nocturne/archive/refs/heads/main.zip).
-2. Extract the file into a new folder, such as
-   <ComputerText code windows="C:\nocturne" macos="~/nocturne" linux="~/nocturne" />.
+2. Extract the file into a new folder, such as <ComputerText code windows="C:\nocturne" macos="~/nocturne" linux="~/nocturne" />.
 
 Open <ComputerText windows="PowerShell" macos="Terminal" linux="Terminal" />, and go to the
-folder that contains `global.json`:
+folder that contains `global.json`.
 
 <ComputerOnly on={["windows"]}>
 
-<OpenTerminal on="windows" />
+<p><OpenTerminal on="windows" /> Then enter this command:</p>
 
 ```powershell
 cd C:\nocturne\nocturne-main
@@ -208,7 +206,7 @@ cd C:\nocturne\nocturne-main
 
 <ComputerOnly on={["macos"]}>
 
-<OpenTerminal on="macos" />
+<p><OpenTerminal on="macos" /> Then enter this command:</p>
 
 ```bash
 cd ~/nocturne/nocturne-main
@@ -218,7 +216,7 @@ cd ~/nocturne/nocturne-main
 
 <ComputerOnly on={["linux"]}>
 
-<OpenTerminal on="linux" />
+<p><OpenTerminal on="linux" /> Then enter this command:</p>
 
 ```bash
 cd ~/nocturne/nocturne-main
@@ -266,8 +264,7 @@ dotnet build src/Tv/Nocturne.Tv -c Release "-p:AuthorPath=$cert/author.p12" "-p:
 
 </ComputerOnly>
 
-The last lines say **Build succeeded**. The app is a file that ends in `.tpk`, in the folder
-<ComputerText code windows="src\Tv\Nocturne.Tv\bin\Release\tizen90" macos="src/Tv/Nocturne.Tv/bin/Release/tizen90" linux="src/Tv/Nocturne.Tv/bin/Release/tizen90" />.
+The last lines say **Build succeeded**. The app is a file that ends in `.tpk`, in the folder <ComputerText code windows="src\Tv\Nocturne.Tv\bin\Release\tizen90" macos="src/Tv/Nocturne.Tv/bin/Release/tizen90" linux="src/Tv/Nocturne.Tv/bin/Release/tizen90" />.
 
 If the text contains "signed with Default Certificates", the app is not signed for your TV.
 Enter all the commands again in the same window.
@@ -492,8 +489,7 @@ the app with it. Then:
 
 1. Do [step 4](#4-create-a-certificate-for-your-tv) again with a new profile name, such as
    `nocturne-tv-2`. The extension does not accept the same name again.
-2. Do [step 5](#5-build-the-app) again. In the command that starts with
-   <ComputerText code windows="$cert" macos="cert" linux="cert" />, replace `nocturne-tv` with the
+2. Do [step 5](#5-build-the-app) again. In the command that starts with <ComputerText code windows="$cert" macos="cert" linux="cert" />, replace `nocturne-tv` with the
    new name. If you do not, the app gets the expired certificate again.
 3. Do [step 6](#6-install-it-on-the-tv) again.
 

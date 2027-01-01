@@ -15,9 +15,9 @@
 </script>
 
 {#if choice.shows(values)}
-  <div>
+  <div class={choice.current === null ? "[&>p+*]:mt-0" : undefined}>
     {#if choice.current === null}
-      <p class="not-prose mt-6 mb-0 text-sm font-semibold text-muted-foreground">{label}</p>
+      <p class="not-prose mt-6 mb-2 text-sm font-semibold text-muted-foreground">{label}</p>
     {/if}
     {@render children()}
   </div>

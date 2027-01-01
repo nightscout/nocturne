@@ -80,6 +80,11 @@ describe("the Samsung TV page", () => {
     for (const other of SYSTEMS.filter((name) => name !== system)) {
       for (const words of OWN_WORDS[other]) expect(text()).not.toContain(words);
     }
+    // A component at the start of a line of markdown would cut its sentence in two paragraphs.
+    const titles = all("[role=note] > p");
+    for (const paragraph of all("p").filter((el) => !titles.includes(el))) {
+      expect(paragraph.textContent!.trim()).toMatch(/[.:?]$/);
+    }
     if (system !== "windows") {
       expect(text()).not.toMatch(/PowerShell|sdb\.exe|\\/);
       expect(text()).toContain("Open Terminal, and go to");
