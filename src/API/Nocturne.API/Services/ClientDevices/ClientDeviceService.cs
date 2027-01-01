@@ -27,6 +27,7 @@ public class ClientDeviceService : IClientDeviceService
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly IOAuthGrantRepository _grants;
+    private readonly IOAuthGrantService _grantService;
     private readonly ITenantMembershipRepository _members;
     private readonly IRelayChannelGate _relay;
     private readonly IAlertDeliveryService _deliveries;
@@ -36,6 +37,7 @@ public class ClientDeviceService : IClientDeviceService
     /// <summary>Initializes a new instance of the <see cref="ClientDeviceService"/> class.</summary>
     /// <param name="contexts">Opens the context each operation reads and writes device registrations on.</param>
     /// <param name="grants">The grants devices registered under, for the app name a device is shown with.</param>
+    /// <param name="grantService">Ends the grant of an alert screen that its owner removes.</param>
     /// <param name="members">The members a rule's channels go to, for the level its alert is sent at.</param>
     /// <param name="relay">Whether a rule's relayed channels deliver, for the level its alert is sent at.</param>
     /// <param name="deliveries">Records that a device took an alert.</param>
@@ -44,6 +46,7 @@ public class ClientDeviceService : IClientDeviceService
     public ClientDeviceService(
         INocturneDbContextFactory contexts,
         IOAuthGrantRepository grants,
+        IOAuthGrantService grantService,
         ITenantMembershipRepository members,
         IRelayChannelGate relay,
         IAlertDeliveryService deliveries,
@@ -52,6 +55,7 @@ public class ClientDeviceService : IClientDeviceService
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _grantService = grantService ?? throw new ArgumentNullException(nameof(grantService));
         _members = members ?? throw new ArgumentNullException(nameof(members));
         _relay = relay ?? throw new ArgumentNullException(nameof(relay));
         _deliveries = deliveries ?? throw new ArgumentNullException(nameof(deliveries));
@@ -134,9 +138,13 @@ public class ClientDeviceService : IClientDeviceService
     /// <summary>
     /// Updates an existing device row after confirming it belongs to the caller. An install id is
     /// unique per tenant but not per subject, so this guards against one member re-registering — and
-    /// thereby hijacking — another member's device.
+    /// thereby hijacking — another member's device. An alert screen keeps its install id for as long as its
+    /// grant, and pairs again under a new one. So another grant that registers it is another app, which would
+    /// silence the screen until the screen registers again.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The install id belongs to a different subject.</exception>
+    /// <exception cref="ConflictRefusedException">
+    /// The install id belongs to a different subject, or to an alert screen under another grant.
+    /// </exception>
     private async Task<ClientDeviceDto> UpdateExistingAsync(
         NocturneDbContext db,
         ClientDeviceEntity existing,
@@ -150,6 +158,12 @@ public class ClientDeviceService : IClientDeviceService
         {
             throw new ConflictRefusedException(
                 $"Install id '{request.InstallId}' is already registered to another user.");
+        }
+
+        if (DeviceKinds.IsAlertScreen(existing.Kind) && existing.GrantId is { } screenGrant && screenGrant != grantId)
+        {
+            throw new ConflictRefusedException(
+                $"Install id '{request.InstallId}' is already registered to an alert screen with its own access.");
         }
 
         Apply(existing, subjectId, request, capabilities, grantId);
@@ -218,9 +232,11 @@ public class ClientDeviceService : IClientDeviceService
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(
+    public async Task<DeviceRemoval> DeleteAsync(
         Guid deviceId,
         Guid subjectId,
+        Guid? callerGrantId,
+        bool isAccountHolder,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -228,18 +244,30 @@ public class ClientDeviceService : IClientDeviceService
             .FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (device is null || device.SubjectId != subjectId)
         {
-            return false;
+            return DeviceRemoval.NotFound;
+        }
+
+        if (DeviceKinds.IsAlertScreen(device.Kind) && device.GrantId is { } grantId)
+        {
+            if (!isAccountHolder && callerGrantId != grantId)
+            {
+                return DeviceRemoval.NeedsAccountHolder;
+            }
+
+            await _grantService.RevokeGrantAsync(grantId, cancellationToken);
+            return DeviceRemoval.Removed;
         }
 
         db.ClientDevices.Remove(device);
         await db.SaveChangesAsync(cancellationToken);
-        return true;
+        return DeviceRemoval.Removed;
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
+    public async Task<IReadOnlyList<DeviceActionIntent>?> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
+        bool readsAlerts = false,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -254,6 +282,9 @@ public class ClientDeviceService : IClientDeviceService
         }
 
         var deviceCaps = new HashSet<string>(device.Capabilities);
+        var screen = DeviceKinds.IsAlertScreen(device.Kind);
+        if (screen && !readsAlerts)
+            return null;
 
         // EndedAt > now admits test fires: AlertDeliveryService.TestFireAsync gives a
         // device_action test excursion a short future end so it appears here for the window
@@ -267,8 +298,8 @@ public class ClientDeviceService : IClientDeviceService
             .OfCondition(includeTest: true)
             .NotEndedBy(e => e.EndedAt, now)
             .Where(e => e.AlertRule!.IsEnabled
-                && e.AlertRule.Channels.Any(c =>
-                    c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind))
+                && (screen || e.AlertRule.Channels.Any(c =>
+                    c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind)))
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(cancellationToken);
 
@@ -319,19 +350,25 @@ public class ClientDeviceService : IClientDeviceService
             }
 
             var reached = forDevice.Where(c => c.FromLevel <= sentAt).ToList();
-            if (reached.Count == 0)
+            var requested = reached.Count > 0;
+            if (!requested && (!screen || !readsAlerts || e.Instances.Any(i => i.IsTest)))
             {
                 continue;
             }
 
-            var effective = reached
-                .SelectMany(c => DeviceCapabilities.ParseRequestedCapabilities(c.Metadata))
+            var effective = (requested
+                    ? reached.SelectMany(c => DeviceCapabilities.ParseRequestedCapabilities(c.Metadata))
+                    : [DeviceCapabilities.Notify])
                 .Distinct()
                 .Where(deviceCaps.Contains)
                 .ToList();
 
             // A mute is the owner's own acknowledgement, so their devices read it as one.
-            var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
+            // An alert screen shows an info alert its rule asks for, so the acknowledgement such an alert
+            // gets with its send is no answer there.
+            var acknowledged = mutedByOwner.Contains(e.Id)
+                || (e.AcknowledgedAt is not null
+                    && !(screen && e.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy));
             var unresolved = e.Instances.Where(i => i.ResolvedAt == null).ToList();
             var snoozed = unresolved.Any(i => AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
             var silenced = e.SilencedAt is not null
@@ -344,6 +381,7 @@ public class ClientDeviceService : IClientDeviceService
                 RuleName = e.AlertRule!.Name,
                 Severity = AlertRuleMapper.Readable(e.AlertRule.Severity),
                 TargetKind = device.Kind,
+                RequestedByRule = requested,
                 Capabilities = effective,
                 Acknowledged = acknowledged,
                 StartedAt = e.StartedAt,
@@ -365,7 +403,8 @@ public class ClientDeviceService : IClientDeviceService
 
     /// <summary>
     /// Records the latest send of each alert the device now alerts for as delivered, when it was recorded as
-    /// <see cref="DeviceActionProvider.NotConnected"/> or has no outcome yet. A device that was away, or one
+    /// <see cref="DeviceActionProvider.NotConnected"/> or <see cref="DeviceActionProvider.RateLimited"/>, or has no
+    /// outcome yet. A device that was away, or one
     /// that polls because its live connection failed, takes the alert here. Nothing that fails or is slow
     /// here keeps the alert from the device: the next snapshot records it.
     /// </summary>
@@ -382,7 +421,8 @@ public class ClientDeviceService : IClientDeviceService
             var unrecorded = await db.AlertDeliveries
                 .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
                     && (d.Status == "pending"
-                        || (d.Status == "failed" && d.LastError == DeviceActionProvider.NotConnected))
+                        || (d.Status == "failed" && (d.LastError == DeviceActionProvider.NotConnected
+                            || d.LastError == DeviceActionProvider.RateLimited)))
                     && opened.Contains(d.AlertInstance!.AlertExcursionId)
                     && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
                 .Select(d => d.Id)
@@ -424,7 +464,7 @@ public class ClientDeviceService : IClientDeviceService
         var now = _time.GetUtcNow().UtcDateTime;
         entity.SubjectId = subjectId;
         entity.Kind = request.Kind;
-        entity.Label = request.Label;
+        entity.Label = request.Label ?? entity.Label;
         entity.Capabilities = capabilities;
         entity.GrantId = grantId;
         entity.LastSeenAt = now;

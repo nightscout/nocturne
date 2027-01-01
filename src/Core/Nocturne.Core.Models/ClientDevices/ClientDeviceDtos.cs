@@ -20,7 +20,10 @@ public class RegisterDeviceRequest
     [MaxLength(32)]
     public string Kind { get; set; } = string.Empty;
 
-    /// <summary>User-facing label for this install (e.g. "Rhys's Pixel"). Optional.</summary>
+    /// <summary>
+    /// User-facing label for this install (e.g. "Rhys's Pixel"). Without one, a device registered before keeps the
+    /// label it has.
+    /// </summary>
     [MaxLength(255)]
     public string? Label { get; set; }
 
@@ -106,6 +109,9 @@ public class DeviceCapabilityCatalog
 {
     /// <summary>Targetable device kinds (e.g. <c>companion</c>, <c>prelude</c>).</summary>
     public List<string> Kinds { get; set; } = [];
+
+    /// <summary>The kinds that show alerts but never count as reaching a person (e.g. <c>tv</c>).</summary>
+    public List<string> AlertScreenKinds { get; set; } = [];
 
     public List<DeviceCapabilityInfo> Capabilities { get; set; } = [];
 }

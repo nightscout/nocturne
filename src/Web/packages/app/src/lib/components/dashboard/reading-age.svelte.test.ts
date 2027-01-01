@@ -22,6 +22,7 @@ const store = reactiveFields({
   currentReservoir: null,
   readFailed: () => false,
   readRefused: () => false,
+  awaitsFirstRead: () => false,
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({

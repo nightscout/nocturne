@@ -1,11 +1,13 @@
 import { onMount } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 
-const MOBILE_BREAKPOINT = 768;
-
+/**
+ * Whether the window is narrower than Tailwind's `md`. In rem as `md` is, since a media query in
+ * rem follows the default font size of the browser, and one in px does not.
+ */
 export class IsMobile extends MediaQuery {
   constructor() {
-    super(`max-width: ${MOBILE_BREAKPOINT - 0.02}px`);
+    super("width < 48rem");
   }
 }
 

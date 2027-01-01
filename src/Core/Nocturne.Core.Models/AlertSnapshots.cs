@@ -58,7 +58,11 @@ public record AlertRuleChannelSnapshot(
     DateTime? StopsAt = null,
     Guid? RecipientSubjectId = null,
     int FromLevel = 0,
-    bool SendsFollowUps = false);
+    bool SendsFollowUps = false)
+{
+    /// <inheritdoc cref="Nocturne.Core.Models.Alerts.ChannelDestinations.IsAlertScreen"/>
+    public bool IsAlertScreen => Nocturne.Core.Models.Alerts.ChannelDestinations.IsAlertScreen(ChannelType, Destination);
+}
 
 /// <summary>
 /// A channel that carries a signing secret, with the name of the rule it belongs to.

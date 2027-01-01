@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -184,7 +185,7 @@ public sealed class ExternalNotificationService(
 
         logger.LogInformation(
             "{SenderKind} {SenderId} withdrew notice {Key} from {Count} members of tenant {TenantId}",
-            sender.KindName, sender.Id, key, withdrawn, tenant.TenantId);
+            sender.KindName, sender.Id, LogText.Sanitize(key), withdrawn, tenant.TenantId);
 
         return ExternalNotificationOutcome<ExternalNotificationWithdrawResult>.Done(
             new ExternalNotificationWithdrawResult(withdrawn));

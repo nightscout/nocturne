@@ -129,7 +129,7 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
             tenantId,
             excursionId,
             (Context.User ?? new ClaimsPrincipal()).ResolveAcknowledger(acknowledgedBy),
-            new AlertAcknowledgementAuthority(authorization.OwnSubjectId, authorization.Scopes),
+            new AlertAcknowledgementAuthority(authorization.OwnSubjectId, authorization.Scopes) { GrantId = authorization.Source?.GrantId },
             broadcast: true,
             Context.ConnectionAborted,
             Origin);

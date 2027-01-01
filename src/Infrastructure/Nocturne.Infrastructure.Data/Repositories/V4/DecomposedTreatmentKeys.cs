@@ -1004,6 +1004,25 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlySet<Guid>> GetRowsWithASentCopyAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Guid>>(
+            async token =>
+            {
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], token);
+                var sent = (await KeptSendsAsync(db, [.. links.Select(l => l.RecordId).Union(rowIds)], deleted: false, byPerson: null, token))
+                    .Where(send => WriteBackFingerprint.SendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+                var groups = links.Where(l => sent.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+                return rowIds.Where(id => sent.Contains(id) || links.Any(l => l.RecordId == id && groups.Contains(l.CanonicalId))).ToHashSet();
+            },
+            ct);
+    }
+
     private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
@@ -1093,6 +1112,44 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
                 ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    if (await table.IdsUnderAsync(db, [], [rowId], deleted: false, token) is [var (_, legacyId)])
+                        return legacyId;
+                }
+
+                return null;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyDictionary<Guid, Type>>(
+            async token =>
+            {
+                var rows = new Dictionary<Guid, Type>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    foreach (var (id, _) in await table.IdsUnderAsync(db, forms, [], deleted: false, token))
+                        rows[id] = table.Model;
+                }
+
+                return rows;
+            },
             ct);
     }
 

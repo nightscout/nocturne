@@ -37,7 +37,9 @@
   const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const trend = $derived(shownTrend(glucose, isStale));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
-  const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
+  const isLoading = $derived(
+    value === null && (realtimeStore?.awaitsFirstRead("glucose") ?? false)
+  );
   const readingText = $derived(
     glucoseReadingText(
       glucose,

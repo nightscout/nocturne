@@ -133,7 +133,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Entry spec endpoint requested with spec: {Spec} from {RemoteIpAddress}",
-            spec,
+            LogText.Sanitize(spec),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -155,11 +155,11 @@ public class EntriesController : ControllerBase
 
             if (entry is null)
             {
-                _logger.LogDebug("Entry with ID {Id} not found", spec);
+                _logger.LogDebug("Entry with ID {Id} not found", LogText.Sanitize(spec));
                 return EntriesResult([]);
             }
 
-            _logger.LogDebug("Found entry with ID: {Id}", spec);
+            _logger.LogDebug("Found entry with ID: {Id}", LogText.Sanitize(spec));
             return EntriesResult(found);
         }
 
@@ -185,7 +185,7 @@ public class EntriesController : ControllerBase
         _logger.LogDebug(
             "Found {Count} entries of type: {Type}",
             entriesArray.Length,
-            spec
+            LogText.Sanitize(spec)
         );
         return EntriesResult(entriesArray);
     }
@@ -228,9 +228,9 @@ public class EntriesController : ControllerBase
         _logger.LogInformation(
             "Entries endpoint requested with count: {Count}, type: {Type}, dateString: {DateString}, format: {Format} from {RemoteIpAddress}",
             count,
-            type,
-            dateString,
-            format,
+            LogText.Sanitize(type),
+            LogText.Sanitize(dateString),
+            LogText.Sanitize(format),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -623,7 +623,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Update entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -659,7 +659,7 @@ public class EntriesController : ControllerBase
 
         if (updatedEntry == null)
         {
-            _logger.LogDebug("Entry with ID {Id} not found for update", id);
+            _logger.LogDebug("Entry with ID {Id} not found for update", LogText.Sanitize(id));
             return NotFound(
                 new
                 {
@@ -670,7 +670,7 @@ public class EntriesController : ControllerBase
             );
         }
 
-        _logger.LogDebug("Successfully updated entry with ID: {Id}", id);
+        _logger.LogDebug("Successfully updated entry with ID: {Id}", LogText.Sanitize(id));
         return Ok(updatedEntry.ToV1Response());
     }
 
@@ -703,7 +703,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Delete entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -738,7 +738,7 @@ public class EntriesController : ControllerBase
 
         var deleted = await _entryService.DeleteEntryAsync(id, cancellationToken);
 
-        _logger.LogDebug("Deleted entry with ID {Id}: {Deleted}", id, deleted);
+        _logger.LogDebug("Deleted entry with ID {Id}: {Deleted}", LogText.Sanitize(id), deleted);
         return Ok(LegacyDeleteStatus.For(deleted ? 1 : 0));
     }
 

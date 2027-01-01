@@ -11,6 +11,8 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Middleware;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -126,6 +128,25 @@ public class TenantSetupMiddlewareTests : IDisposable
         var properties = logger.WarningEvents.Should().ContainSingle().Which.Properties;
         properties.Should().Contain("MemberCount", 2);
         properties.Keys.Should().NotContain(key => key.Contains("Passkey") || key.Contains("Oidc"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refused_request_writes_no_line_break_of_its_path_to_the_log(bool recovery)
+    {
+        var members = new Mock<ITenantMembershipRepository>();
+        members
+            .Setup(m => m.ReadSetupGateAsync(_tenantId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(recovery ? new SetupGate(HasCredentials: true, RecoveryMode: true) : null);
+        members.Setup(m => m.ListOrphanedMembersAsync(_tenantId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var logger = new ListLogger<TenantSetupMiddleware>();
+        var ctx = new DefaultHttpContext { Request = { Path = "/api/a\nb" }, Response = { Body = new MemoryStream() } };
+
+        await new TenantSetupMiddleware(_ => Task.CompletedTask, logger, TimeProvider.System)
+            .InvokeAsync(ctx, _tenantAccessor, members.Object, _noInstanceKey);
+
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("Path=/api/a b");
     }
 
     [Fact]

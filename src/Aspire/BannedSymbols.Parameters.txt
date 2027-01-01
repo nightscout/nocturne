@@ -1,0 +1,2 @@
+M:Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter(Aspire.Hosting.IDistributedApplicationBuilder,System.String,System.String,System.Boolean,System.Boolean);Use AddStackParameter: Aspire ignores the configuration for a parameter that is given a value.
+M:Aspire.Hosting.ParameterResourceBuilderExtensions.AddParameter(Aspire.Hosting.IDistributedApplicationBuilder,System.String,System.Func{System.String},System.Boolean,System.Boolean);Use AddStackParameter: Aspire ignores the configuration for a parameter that is given a value.

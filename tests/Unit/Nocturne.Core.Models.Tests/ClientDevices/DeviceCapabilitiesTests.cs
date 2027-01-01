@@ -97,8 +97,12 @@ public class DeviceCapabilitiesTests
         // server can push intents to, not a local-engine kind it suppresses at runtime.
         var catalog = DeviceCapabilities.BuildCatalog();
 
-        catalog.Kinds.Should().Equal(DeviceKinds.Companion, DeviceKinds.Prelude);
+        catalog.Kinds.Should().Equal(DeviceKinds.Companion, DeviceKinds.Tv, DeviceKinds.Prelude);
     }
+
+    [Fact]
+    public void BuildCatalog_names_the_kinds_that_never_count_as_reaching_a_person() =>
+        DeviceCapabilities.BuildCatalog().AlertScreenKinds.Should().Equal(DeviceKinds.Tv);
 
     [Fact]
     public void BuildCatalog_lists_all_kinds()

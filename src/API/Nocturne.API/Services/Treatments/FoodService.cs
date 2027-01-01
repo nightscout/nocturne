@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Uploads;
@@ -89,7 +90,7 @@ public class FoodService : IFoodService
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug(
             "Getting food records with find: {Find}, count: {Count}, skip: {Skip}",
-            find,
+            LogText.Sanitize(find),
             count,
             skip
         );
@@ -103,7 +104,7 @@ public class FoodService : IFoodService
     )
     {
         // Stryker disable once Statement,String : a debug trace line, not behaviour
-        _logger.LogDebug("Getting food record by ID: {Id}", id);
+        _logger.LogDebug("Getting food record by ID: {Id}", LogText.Sanitize(id));
         return await _food.GetFoodByIdAsync(id, cancellationToken);
     }
 
@@ -418,7 +419,7 @@ public class FoodService : IFoodService
             food.AsWholeDocument();
 
         // Stryker disable once Statement,String : a debug trace line, not behaviour
-        _logger.LogDebug("Updating food record with ID: {Id}", id);
+        _logger.LogDebug("Updating food record with ID: {Id}", LogText.Sanitize(id));
 
         await UnstorableText.RefuseEditAsync(food, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
         var updatedFood = await NamingAsync(() => _food.UpdateFoodAsync(id, food, cancellationToken), cancellationToken);
@@ -427,7 +428,7 @@ public class FoodService : IFoodService
         {
             await _events.OnUpdatedAsync(updatedFood, cancellationToken);
             // Stryker disable once Statement,String : a debug trace line, not behaviour
-            _logger.LogDebug("Successfully updated food record with ID: {Id}", id);
+            _logger.LogDebug("Successfully updated food record with ID: {Id}", LogText.Sanitize(id));
         }
 
         return updatedFood;
@@ -440,7 +441,7 @@ public class FoodService : IFoodService
     private async Task<bool> DeleteAsync(string id, IUpstreamDeletion<Food>? upstream, CancellationToken cancellationToken)
     {
         // Stryker disable once Statement,String : a debug trace line, not behaviour
-        _logger.LogDebug("Deleting food record with ID: {Id}", id);
+        _logger.LogDebug("Deleting food record with ID: {Id}", LogText.Sanitize(id));
 
         var existing = await _food.GetFoodByIdAsync(id, cancellationToken);
         // The caller may name the food by its row or by the id v3 serves, and it goes upstream under neither.
@@ -454,7 +455,7 @@ public class FoodService : IFoodService
         {
             await _events.OnDeletedAsync(existing, cancellationToken);
             // Stryker disable once Statement,String : a debug trace line, not behaviour
-            _logger.LogDebug("Successfully deleted food record with ID: {Id}", id);
+            _logger.LogDebug("Successfully deleted food record with ID: {Id}", LogText.Sanitize(id));
         }
 
         return deleted;
@@ -467,7 +468,7 @@ public class FoodService : IFoodService
     )
     {
         // Stryker disable once Statement,String : a debug trace line, not behaviour
-        _logger.LogDebug("Bulk deleting food records matching: {Find}", find);
+        _logger.LogDebug("Bulk deleting food records matching: {Find}", LogText.Sanitize(find));
 
         var deletedCount = await NamingAsync(() => _food.BulkDeleteFoodAsync(find, cancellationToken), cancellationToken);
 

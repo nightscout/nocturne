@@ -35,7 +35,8 @@ env:
 
 jobs:
   regenerate:
-    runs-on: ubuntu-latest
+    # The Playwright of the workspace has no Chromium for a newer Ubuntu.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: write

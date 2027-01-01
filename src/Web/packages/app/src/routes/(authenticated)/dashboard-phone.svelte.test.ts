@@ -79,6 +79,7 @@ import {
 } from "#lib/stores/appearance-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { dashboardPageData } from "#lib/test-fixtures/dashboard-page-data.js";
+import { setDefaultFont } from "#lib/test-utils/default-font.js";
 import {
   anyMotion,
   downAndUp,
@@ -240,15 +241,20 @@ afterEach(async () => {
 });
 
 const SCREENS = [
-  [320, 568],
-  [390, 844],
-  [600, 900],
-  [767, 1024],
-  [667, 375],
+  [320, 568, 16],
+  [390, 844, 16],
+  [600, 900, 16],
+  [767, 1024, 16],
+  [667, 375, 16],
+  [1151, 800, 24],
 ] as const;
 
-describe.each(SCREENS)("the dashboard at %i x %i px", (width, height) => {
-  beforeEach(() => page.viewport(width, height));
+describe.each(SCREENS)("the dashboard at %i x %i px, default font %i px", (width, height, font) => {
+  beforeEach(async () => {
+    await setDefaultFont(font);
+    await page.viewport(width, height);
+  });
+  afterEach(() => setDefaultFont(16));
 
   it("starts with the field, and has the chart directly below it and all else after that", async () => {
     await dashboard();

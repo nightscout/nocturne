@@ -56,6 +56,7 @@
   import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
+  import { remToPx } from "#lib/utils/rem.js";
   import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { writePlotSize } from "./plot-size";
 
@@ -149,12 +150,12 @@
   let plotWidth = $state(0);
   let plotHeight = $state(0);
 
-  // Narrower than 672px (@2xl), the card drops its chrome (container queries, so the chart is
+  // Narrower than @2xl, the card drops its chrome (container queries, so the chart is
   // never remounted) and the axis gutters narrow, so the chart can use the full width. Until
   // the card is measured, the viewport stands in for its width.
   let cardWidth = $state(0);
   const isMobile = new IsMobile();
-  const compact = $derived(cardWidth > 0 ? cardWidth < 672 : isMobile.current);
+  const compact = $derived(cardWidth > 0 ? cardWidth < remToPx(42) : isMobile.current);
   const print = new PrintMode();
 
   // The Nightscout theme draws cgm-remote-monitor's focus and context charts: no card chrome,

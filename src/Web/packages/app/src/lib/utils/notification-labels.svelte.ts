@@ -15,6 +15,19 @@ import { metadataNumber, metadataText } from "./notification-metadata.js";
 import { pluralFor } from "./plural-for.js";
 import { isStringEnumMember } from "./type-guards.js";
 
+const keyInRecords = (key?: string) =>
+  key
+    ? `The API key ${key} was in the text of old records. Nocturne removed it there. Make a new key and delete this one.`
+    : "An API key was in the text of old records. Nocturne removed it there. Make a new key and delete the old one.";
+
+const memberKeyInRecords = (key?: string) =>
+  key
+    ? `The API key ${key} of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete this one.`
+    : "The API key of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete the old one.";
+
+const checkApiTokens = () =>
+  "An API token made or read with the old key still works after that, so check the API tokens in Connections too.";
+
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
 // convention strings live on the frontend). This maps those keys to human text.
@@ -120,6 +133,11 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MuteForMe]: "Mute for me",
   [NotificationLabel.Accept]: "Accept",
   [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.ApiKeyInRecords]: "Replace an API key",
+  [NotificationLabel.ApiKeyInRecordsSubtitle]: keyInRecords(),
+  [NotificationLabel.ApiKeyInRecordsMemberSubtitle]: memberKeyInRecords(),
+  [NotificationLabel.ApiKeyInRecordsFullAccessSubtitle]: `${keyInRecords()} ${checkApiTokens()}`,
+  [NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle]: `${memberKeyInRecords()} ${checkApiTokens()}`,
   [NotificationLabel.RotateApiKey]: "Rotate your API key",
   [NotificationLabel.RotateApiKeySubtitle]:
     "Your API key has full access. Create a key for each device, and give each key only the access that it needs.",
@@ -246,6 +264,14 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       const requester = metadataText(metadata, "requesterName");
       return requester && `Membership request from ${requester}`;
     }
+    case NotificationLabel.ApiKeyInRecordsSubtitle:
+      return keyInRecords(metadataText(metadata, "keyName"));
+    case NotificationLabel.ApiKeyInRecordsMemberSubtitle:
+      return memberKeyInRecords(metadataText(metadata, "keyName"));
+    case NotificationLabel.ApiKeyInRecordsFullAccessSubtitle:
+      return `${keyInRecords(metadataText(metadata, "keyName"))} ${checkApiTokens()}`;
+    case NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle:
+      return `${memberKeyInRecords(metadataText(metadata, "keyName"))} ${checkApiTokens()}`;
     case NotificationLabel.MealMatchSuggested:
       return mealMatchText(values);
     case NotificationLabel.KeyRefusedSubtitle:

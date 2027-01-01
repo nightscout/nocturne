@@ -6,7 +6,7 @@ namespace Nocturne.Core.Models.Alerts;
 /// <summary>What was done to an alarm, as its timeline records it.</summary>
 /// <remarks>
 /// That someone saw an alarm is its receipts' record (<c>alert_excursion_receipts</c>), which the
-/// timeline reads beside these.
+/// timeline reads beside these, and that an alert screen showed it is <c>alert_showings</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertExcursionEventKind>))]
 public enum AlertExcursionEventKind

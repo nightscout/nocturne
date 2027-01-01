@@ -2,6 +2,7 @@
 const KIND_LABELS = new Map<string, string>([
   ["companion", "Companion"],
   ["prelude", "Prelude"],
+  ["tv", "TV"],
 ]);
 
 /**
