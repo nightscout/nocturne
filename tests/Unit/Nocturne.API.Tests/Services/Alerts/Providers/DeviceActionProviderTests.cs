@@ -225,7 +225,7 @@ public class DeviceActionProviderTests
             var outcome = await provider.SendAsync(
                 DeviceKinds.Companion, Payload(Tenant), Notify, default);
             outcome.Should().Be(
-                i < DeviceActionProvider.MaxNudgesPerWindow ? DeviceActionOutcome.Sent : DeviceActionOutcome.NotConnected,
+                i < DeviceActionProvider.MaxNudgesPerWindow ? DeviceActionOutcome.Sent : DeviceActionOutcome.RateLimited,
                 "an over-budget alert reaches a connected device only with its next snapshot");
         }
 

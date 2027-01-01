@@ -422,3 +422,13 @@ describe("AppSidebar", () => {
     });
   });
 });
+
+describe("the collapsed sidebar", () => {
+  it("names each entry that shows only its icon", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(Harness, { user: MEMBER, open: false });
+
+    await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Dashboard")).toBeVisible();
+  });
+});

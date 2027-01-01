@@ -158,7 +158,8 @@ internal sealed class AlertReplayService(
     /// <summary>
     /// The rules whose opening goes to no channel outside the app
     /// (<see cref="ChannelDestinations.ReachesOutsideApp"/>), by the channels they have now. Replay sends no
-    /// re-notification, so a channel above the level of the opening does not count.
+    /// re-notification, so a channel above the level of the opening does not count. Nor does an alert screen,
+    /// as in <see cref="AlertSendLevel.SentAt"/>.
     /// </summary>
     private async Task<IReadOnlySet<Guid>> UndeliveredAsync(IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct)
     {
@@ -170,7 +171,7 @@ internal sealed class AlertReplayService(
             .Select(r => r.Id)
             .Where(id =>
             {
-                var own = channels.GetValueOrDefault(id) ?? [];
+                var own = (channels.GetValueOrDefault(id) ?? []).Where(c => !c.IsAlertScreen).ToList();
                 return !own.Any(c => c.FromLevel == own.Min(o => o.FromLevel)
                                      && ChannelDestinations.ReachesOutsideApp(c.ChannelType));
             })

@@ -247,6 +247,11 @@ describe("meals page, for a viewer in another time zone", () => {
     expect(asked.meals.at(-1)).toEqual(day);
     expect(asked.suggestions.at(-1)).toEqual(day);
 
+    const foods = page.getByRole("button", { name: /^Show the foods of the meal at 7:13\sAM$/ });
+    await expect.element(foods).toHaveAttribute("aria-expanded", "false");
+    await foods.click();
+    await expect.element(foods).toHaveAttribute("aria-expanded", "true");
+
     await page.getByRole("button", { name: "4.0U" }).click();
     await expect.element(page.getByText(/^7:13\sAM$/).nth(1)).toBeVisible();
   });

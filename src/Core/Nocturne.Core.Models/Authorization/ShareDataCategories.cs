@@ -234,6 +234,7 @@ public static class ShareDataCategories
             ["sleep_biometric_samples"] = new("sleep_sessions", "sleep_session_id"),
             ["alert_excursion_mutes"] = new("alert_excursions", "alert_excursion_id"),
             ["alert_excursion_events"] = new("alert_excursions", "alert_excursion_id"),
+            ["alert_showings"] = new("alert_excursions", "alert_excursion_id"),
             ["alert_deliveries"] = new("alert_instances", "alert_instance_id"),
             ["wrapped_link_images"] = new("wrapped_links", "link_id"),
         };

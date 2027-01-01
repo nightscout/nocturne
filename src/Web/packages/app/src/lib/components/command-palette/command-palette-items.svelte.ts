@@ -20,20 +20,14 @@ import type { Component } from "svelte";
 import Activity from "@lucide/svelte/icons/activity";
 import Apple from "@lucide/svelte/icons/apple";
 import Bell from "@lucide/svelte/icons/bell";
-import Building from "@lucide/svelte/icons/building";
-import MailPlus from "@lucide/svelte/icons/mail-plus";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import CirclePlus from "@lucide/svelte/icons/circle-plus";
 import Clock from "@lucide/svelte/icons/clock";
 import Cpu from "@lucide/svelte/icons/cpu";
 import Droplet from "@lucide/svelte/icons/droplet";
-import FileSearch from "@lucide/svelte/icons/file-search";
 import House from "@lucide/svelte/icons/house";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
-import Link from "@lucide/svelte/icons/link";
-import Palette from "@lucide/svelte/icons/palette";
 import Pill from "@lucide/svelte/icons/pill";
-import Plug from "@lucide/svelte/icons/plug";
 import Plus from "@lucide/svelte/icons/plus";
 import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 import Ruler from "@lucide/svelte/icons/ruler";
@@ -47,15 +41,15 @@ import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
 import MapPin from "@lucide/svelte/icons/map-pin";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-import User from "@lucide/svelte/icons/user";
-import UserPlus from "@lucide/svelte/icons/user-plus";
-import Users from "@lucide/svelte/icons/users";
-import UsersRound from "@lucide/svelte/icons/users-round";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
 import ZoomIn from "@lucide/svelte/icons/zoom-in";
 import type { StatusPills } from "#lib/stores/status-pills.svelte.js";
-import { filterTenantlessNav } from "#lib/navigation/tenantless-navigation.js";
+import {
+  settingsGroups,
+  type CataloguedSettingsLink,
+} from "#lib/navigation/settings-navigation.svelte.js";
+import { servedWithoutSite, type PageScope } from "#lib/navigation/page-scope.js";
 
 export type CommandPaletteGroup =
   | "stats"
@@ -73,8 +67,10 @@ export interface CommandPaletteItem {
   keywords?: string[];
   icon?: Component;
   shortcut?: string;
-  /** Scope required to see this item (e.g. "audit.read"). */
-  scope?: string;
+  /** Scopes of which the viewer must hold at least one to see this item (e.g. "audit.read"). */
+  anyScope?: readonly string[];
+  /** What the page behind the item belongs to; the site when absent. */
+  pageScope?: PageScope;
   /** Shown only to a platform administrator. */
   platformAdmin?: boolean;
   /** Not offered to the demo visitor, whom the API refuses on the page behind it. */
@@ -115,7 +111,10 @@ const ENGLISH_PALETTE_KEYWORDS = {
   pageInvitePeople: ["invite", "sign up", "new site", "new tenant", "platform admin"],
   pageAdministration: ["administration", "identity providers", "oidc", "sso", "bots", "telegram"],
   pageAccessRequests: ["access requests", "join", "approve", "pending users"],
+  settingsConnectorCursors: ["connector cursors", "sync again", "reset"],
   settingsAccount: ["account", "email", "password"],
+  settingsNotifications: ["notifications", "bell", "messages"],
+  settingsSetup: ["setup", "checklist", "guide"],
   settingsTeams: ["teams", "managers", "invite a manager"],
   settingsProfile: ["profile", "name", "avatar"],
   settingsAppearance: ["appearance", "theme", "dark mode", "light mode"],
@@ -220,7 +219,13 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     pageAccessRequests: ["access requests", "join", "approve", "pending users"],
     // @wc-include
+    settingsConnectorCursors: ["connector cursors", "sync again", "reset"],
+    // @wc-include
     settingsAccount: ["account", "email", "password"],
+    // @wc-include
+    settingsNotifications: ["notifications", "bell", "messages"],
+    // @wc-include
+    settingsSetup: ["setup", "checklist", "guide"],
     // @wc-include
     settingsTeams: ["teams", "managers", "invite a manager"],
     // @wc-include
@@ -342,6 +347,87 @@ function darkModeState(): string {
   return scheme === "dark" ? "On" : scheme === "light" ? "Off" : "System";
 }
 
+interface PaletteSettingsEntry {
+  /**
+   * Pinned and recent ids persist in local storage, and one that no longer matches an item is
+   * dropped from a person's pins without a word, so an id stays when its page moves on.
+   */
+  id: string;
+  keywords: PaletteKeywordKey;
+  /** The name of the entry where another entry already has the title of the page. */
+  label?: string;
+}
+
+/** What the palette adds to each page of the settings catalogue, by its href. */
+function paletteSettingsEntries(): Record<string, PaletteSettingsEntry> {
+  return {
+    "/settings/account": { id: "settings-account", keywords: "settingsAccount" },
+    "/settings/appearance": { id: "settings-appearance", keywords: "settingsAppearance" },
+    "/settings/notifications": {
+      id: "settings-notifications",
+      keywords: "settingsNotifications",
+      label: "Notification settings",
+    },
+    "/settings/teams": { id: "settings-teams", keywords: "settingsTeams" },
+    "/settings/integrations/chat": {
+      id: "settings-integrations",
+      keywords: "settingsIntegrations",
+    },
+    "/setup": { id: "settings-setup", keywords: "settingsSetup" },
+    "/settings/site": { id: "settings-site", keywords: "settingsSite" },
+    "/settings/patient": { id: "settings-patient", keywords: "settingsPatient" },
+    "/settings/profile": {
+      id: "settings-profile",
+      keywords: "settingsProfile",
+      label: "Profiles",
+    },
+    "/settings/data-quality": {
+      id: "settings-data-quality",
+      keywords: "settingsDataQuality",
+      label: "Data quality settings",
+    },
+    "/settings/connectors": { id: "settings-connectors", keywords: "settingsConnectors" },
+    "/settings/members": {
+      id: "settings-sharing-privacy",
+      keywords: "settingsSharingPrivacy",
+    },
+    "/settings/audit": { id: "settings-audit", keywords: "settingsAudit" },
+    "/settings/admin": { id: "page-administration", keywords: "pageAdministration" },
+    "/settings/admin/tenants": { id: "page-tenants", keywords: "pageTenants" },
+    "/settings/admin/invites": { id: "page-invite-people", keywords: "pageInvitePeople" },
+    "/settings/access-requests": { id: "page-access-requests", keywords: "pageAccessRequests" },
+    "/settings/admin/connector-cursors": {
+      id: "settings-connector-cursors",
+      keywords: "settingsConnectorCursors",
+    },
+  };
+}
+
+/** The settings catalogue as palette entries. */
+function settingsItems(words: Partial<Record<PaletteKeywordKey, string[]>>): CommandPaletteItem[] {
+  const entries = paletteSettingsEntries();
+  return settingsGroups().flatMap((group) =>
+    group.links.flatMap((link: CataloguedSettingsLink): CommandPaletteItem[] => {
+      const entry = entries[link.href];
+      if (!entry) return [];
+      return [
+        {
+          id: entry.id,
+          label: entry.label ?? link.title,
+          group: "settings",
+          keywords: paletteKeywords(entry.keywords, words),
+          icon: link.icon,
+          href: link.href,
+          anyScope: link.anyScope,
+          pageScope: link.pageScope,
+          platformAdmin: group.id === "platform",
+          needsTeamReads: link.needsTeamReads,
+        },
+      ];
+    })
+  );
+}
+
 /**
  * Built per call so the labels and words are read in the current locale: wuchale translates strings
  * inside a function on each call, and a module-level constant only once.
@@ -415,6 +501,7 @@ export function paletteItems(
       keywords: paletteKeywords("pageDashboard", words),
       icon: House,
       href: "/",
+      pageScope: "person",
     },
     {
       id: "page-food",
@@ -439,7 +526,7 @@ export function paletteItems(
       keywords: paletteKeywords("pageNotes", words),
       icon: StickyNote,
       href: "/notes",
-      scope: "treatments.read",
+      anyScope: ["treatments.read"],
     },
     {
       id: "page-calendar",
@@ -480,7 +567,7 @@ export function paletteItems(
       keywords: paletteKeywords("pageTrackers", words),
       icon: Timer,
       href: "/trackers",
-      scope: "alerts.read",
+      anyScope: ["alerts.read"],
     },
     {
       id: "page-body-sites",
@@ -489,79 +576,11 @@ export function paletteItems(
       keywords: paletteKeywords("pageBodySites", words),
       icon: MapPin,
       href: "/sites",
-      scope: "devices.read",
-    },
-    {
-      id: "page-tenants",
-      label: "All tenants",
-      group: "settings",
-      keywords: paletteKeywords("pageTenants", words),
-      icon: Building,
-      href: "/settings/admin/tenants",
-      platformAdmin: true,
-    },
-    {
-      id: "page-invite-people",
-      label: "Invite people",
-      group: "settings",
-      keywords: paletteKeywords("pageInvitePeople", words),
-      icon: MailPlus,
-      href: "/settings/admin/invites",
-      platformAdmin: true,
-    },
-    {
-      id: "page-administration",
-      label: "Administration",
-      group: "settings",
-      keywords: paletteKeywords("pageAdministration", words),
-      icon: Shield,
-      href: "/settings/admin",
-      platformAdmin: true,
-    },
-    {
-      id: "page-access-requests",
-      label: "Access requests",
-      group: "settings",
-      keywords: paletteKeywords("pageAccessRequests", words),
-      icon: UserPlus,
-      href: "/settings/access-requests",
-      platformAdmin: true,
+      anyScope: ["devices.read"],
     },
 
     // ─── Settings ────────────────────────────────────────────────────────
-    {
-      id: "settings-account",
-      label: "Account",
-      group: "settings",
-      keywords: paletteKeywords("settingsAccount", words),
-      icon: User,
-      href: "/settings/account",
-    },
-    {
-      id: "settings-teams",
-      label: "Teams",
-      group: "settings",
-      keywords: paletteKeywords("settingsTeams", words),
-      icon: UsersRound,
-      href: "/settings/teams",
-      needsTeamReads: true,
-    },
-    {
-      id: "settings-profile",
-      label: "Profile",
-      group: "settings",
-      keywords: paletteKeywords("settingsProfile", words),
-      icon: User,
-      href: "/settings/profile",
-    },
-    {
-      id: "settings-appearance",
-      label: "Appearance",
-      group: "settings",
-      keywords: paletteKeywords("settingsAppearance", words),
-      icon: Palette,
-      href: "/settings/appearance",
-    },
+    ...settingsItems(words),
     {
       id: "settings-alerts",
       label: "Alerts",
@@ -569,7 +588,8 @@ export function paletteItems(
       keywords: paletteKeywords("settingsAlerts", words),
       icon: TriangleAlert,
       href: "/alerts",
-      scope: "alerts.read",
+      pageScope: "site",
+      anyScope: ["alerts.read"],
     },
     {
       id: "settings-grants",
@@ -578,15 +598,8 @@ export function paletteItems(
       keywords: paletteKeywords("settingsGrants", words),
       icon: Shield,
       href: "/settings/grants",
-      scope: "sharing.manage",
-    },
-    {
-      id: "settings-connectors",
-      label: "Connectors",
-      group: "settings",
-      keywords: paletteKeywords("settingsConnectors", words),
-      icon: Plug,
-      href: "/settings/connectors",
+      pageScope: "site",
+      anyScope: ["sharing.manage"],
     },
     {
       id: "settings-migration",
@@ -595,35 +608,8 @@ export function paletteItems(
       keywords: paletteKeywords("settingsMigration", words),
       icon: RefreshCw,
       href: "/settings/migration",
-      scope: "*",
-    },
-    {
-      id: "settings-site",
-      label: "Site details",
-      group: "settings",
-      keywords: paletteKeywords("settingsSite", words),
-      icon: Building,
-      href: "/settings/site",
-      scope: "tenant.settings",
-    },
-    {
-      // Kept while the label and href moved on: pinned and recent ids persist in local storage,
-      // and one that no longer matches an item is dropped from a user's pins without a word.
-      id: "settings-integrations",
-      // The parent /settings/integrations has no page of its own; only this child does.
-      label: "Chat accounts",
-      group: "settings",
-      keywords: paletteKeywords("settingsIntegrations", words),
-      icon: Link,
-      href: "/settings/integrations/chat",
-    },
-    {
-      id: "settings-data-quality",
-      label: "Data quality",
-      group: "settings",
-      keywords: paletteKeywords("settingsDataQuality", words),
-      icon: Shield,
-      href: "/settings/data-quality",
+      pageScope: "site",
+      anyScope: ["*"],
     },
     {
       id: "settings-therapy",
@@ -632,31 +618,7 @@ export function paletteItems(
       keywords: paletteKeywords("settingsTherapy", words),
       icon: Stethoscope,
       href: "/settings/therapy",
-    },
-    {
-      id: "settings-patient",
-      label: "Patient",
-      group: "settings",
-      keywords: paletteKeywords("settingsPatient", words),
-      icon: User,
-      href: "/settings/patient",
-    },
-    {
-      id: "settings-sharing-privacy",
-      label: "Sharing & privacy",
-      group: "settings",
-      keywords: paletteKeywords("settingsSharingPrivacy", words),
-      icon: Users,
-      href: "/settings/members",
-    },
-    {
-      id: "settings-audit",
-      label: "Audit",
-      group: "settings",
-      keywords: paletteKeywords("settingsAudit", words),
-      icon: FileSearch,
-      href: "/settings/audit",
-      scope: "audit.read",
+      pageScope: "site",
     },
     {
       id: "settings-support",
@@ -665,6 +627,7 @@ export function paletteItems(
       keywords: paletteKeywords("settingsSupport", words),
       icon: LifeBuoy,
       href: "/settings/support",
+      pageScope: "site",
     },
     {
       id: "page-community",
@@ -673,6 +636,7 @@ export function paletteItems(
       keywords: paletteKeywords("pageCommunity", words),
       icon: HeartHandshake,
       href: "/community",
+      pageScope: "site",
     },
     {
       id: "page-translations",
@@ -681,6 +645,7 @@ export function paletteItems(
       keywords: paletteKeywords("pageTranslations", words),
       icon: Languages,
       href: "/community",
+      pageScope: "site",
     },
 
     // ─── Quick Settings ──────────────────────────────────────────────────
@@ -752,10 +717,7 @@ function reportItems(viewer: ReportViewer): CommandPaletteItem[] {
     }));
 }
 
-/**
- * The entries a host can actually use. Narrowed on a tenantless host from the same list of hrefs
- * the sidebar narrows from, rather than a second one. See tenantless-navigation.
- */
+/** The entries a host can actually use: a tenantless host has none of the pages of a site. */
 export function paletteItemsFor(
   tenantless: boolean,
   viewer: ReportViewer,
@@ -763,7 +725,7 @@ export function paletteItemsFor(
   stats: PaletteStatValues = {}
 ): CommandPaletteItem[] {
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
-  return tenantless ? filterTenantlessNav(all) : all;
+  return tenantless ? all.filter((item) => servedWithoutSite(item.pageScope)) : all;
 }
 
 /**

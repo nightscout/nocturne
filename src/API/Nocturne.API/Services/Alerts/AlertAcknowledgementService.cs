@@ -28,7 +28,7 @@ namespace Nocturne.API.Services.Alerts;
 /// Answering an alert is also seeing it, so the member who answered gets a receipt
 /// (<see cref="AlertReceiptService"/>) whoever calls this, also for a mute and for an alert that was
 /// answered already, but not for an answer from before the alert was sent again. The system, a clock
-/// face and a credential with no member get none.
+/// face, an alert screen and a credential with no member get none.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -94,14 +94,17 @@ internal sealed class AlertAcknowledgementService(
         Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var screen = await AlertScreenActor.OfScopeAsync(db, ct);
+        var actor = screen ?? AlertExcursionEventLog.ActorOf(db.AuditContext);
+        acknowledgedBy = screen?.Label ?? acknowledgedBy;
         var written = await db.ExecuteInTransactionJudgedByCommitAsync(
-            token => WriteAcknowledgeAllAsync(db, tenantId, acknowledgedBy, origin, token),
+            token => WriteAcknowledgeAllAsync(db, tenantId, acknowledgedBy, actor, origin, token),
             standsWithoutCheck: w => w.Acknowledged.Count == 0,
             ct: ct);
         if (written.Answered.Count == 0)
             return [];
 
-        await RecordSeenAsync(written.Answered, AlertExcursionEventLog.ActorOf(db.AuditContext));
+        await RecordSeenAsync(written.Answered, actor);
 
         if (written.Acknowledged.Count > 0)
         {
@@ -122,7 +125,8 @@ internal sealed class AlertAcknowledgementService(
         HashSet<Guid> Answered, List<AlertExcursionEntity> Acknowledged, int InstanceCount, DateTime At);
 
     private async Task<AcknowledgeAllWrite> WriteAcknowledgeAllAsync(
-        NocturneDbContext db, Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
+        NocturneDbContext db, Guid tenantId, string acknowledgedBy, AlertActor actor, AcknowledgementOrigin? origin,
+        CancellationToken ct)
     {
         await HoldOpenExcursionsAsync(db, tenantId, excursionId: null, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -157,7 +161,6 @@ internal sealed class AlertAcknowledgementService(
             .GroupBy(i => i.AlertExcursionId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var actor = AlertExcursionEventLog.ActorOf(db.AuditContext);
         var newlyAcknowledged = new List<AlertExcursionEntity>();
         foreach (var excursion in excursions)
         {
@@ -201,14 +204,23 @@ internal sealed class AlertAcknowledgementService(
         AcknowledgementOrigin? origin = null)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var screen = await AlertScreenActor.OfGrantAsync(db, caller.GrantId, ct);
+        if (screen is not null)
+        {
+            if (!Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
+                throw new AlertScreenOnlyShowsException();
+            acknowledgedBy = screen.Label!;
+        }
+
+        var actor = screen ?? ActorOf(db, caller, acknowledgedBy);
         var forEveryone = await AcknowledgesForEveryoneAsync(db.TenantId, caller, ct);
         var written = await db.ExecuteInTransactionJudgedByCommitAsync(
-            token => WriteAnswerAsync(db, tenantId, excursionId, acknowledgedBy, caller, forEveryone, origin, token),
+            token => WriteAnswerAsync(db, tenantId, excursionId, acknowledgedBy, caller, actor, forEveryone, origin, token),
             standsWithoutCheck: w => !w.Saved,
             ct: ct);
 
         if (written.Outcome is AlertAcknowledgementOutcome.Acknowledged or AlertAcknowledgementOutcome.Muted)
-            await RecordSeenAsync([excursionId], ActorOf(db, caller, acknowledgedBy));
+            await RecordSeenAsync([excursionId], actor);
 
         if (written is { Outcome: AlertAcknowledgementOutcome.Muted, Excursion: { } muted })
         {
@@ -249,6 +261,7 @@ internal sealed class AlertAcknowledgementService(
         Guid excursionId,
         string acknowledgedBy,
         AlertAcknowledgementAuthority caller,
+        AlertActor actor,
         bool forEveryone,
         AcknowledgementOrigin? origin,
         CancellationToken ct)
@@ -304,7 +317,7 @@ internal sealed class AlertAcknowledgementService(
             .ToListAsync(ct);
 
         ApplyAcknowledgement(
-            db, excursion, instances, acknowledgedBy, origin, ActorOf(db, caller, acknowledgedBy), now);
+            db, excursion, instances, acknowledgedBy, origin, actor, now);
 
         try
         {
@@ -354,7 +367,8 @@ internal sealed class AlertAcknowledgementService(
     /// credential or, failing that, on the membership behind it, so false for a caller with neither
     /// the scope nor a subject, such as a share. The membership is resolved as an
     /// interactive login would be, because a device grant is deliberately narrower than its
-    /// member and must not demote an owner's acknowledgement to a mute.
+    /// member and must not demote an owner's acknowledgement to a mute. An alert screen is the exception
+    /// (<see cref="IsScreenThatOnlyShowsAsync"/>).
     /// </remarks>
     public async Task<bool> AcknowledgesForEveryoneAsync(
         Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct)
@@ -362,7 +376,7 @@ internal sealed class AlertAcknowledgementService(
         if (Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
             return true;
 
-        if (caller.SubjectId is not { } subjectId)
+        if (caller.SubjectId is not { } subjectId || await IsScreenThatOnlyShowsAsync(tenantId, caller, ct))
             return false;
 
         var membership = await memberService.GetMemberAccessAsync(subjectId, tenantId, ct);
@@ -370,6 +384,17 @@ internal sealed class AlertAcknowledgementService(
             return false;
 
         return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> IsScreenThatOnlyShowsAsync(
+        Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct)
+    {
+        if (caller.GrantId is null || Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
+            return false;
+
+        await using var db = await CreateContextForAsync(tenantId, ct);
+        return await AlertScreenActor.OfGrantAsync(db, caller.GrantId, ct) is not null;
     }
 
     /// <remarks>

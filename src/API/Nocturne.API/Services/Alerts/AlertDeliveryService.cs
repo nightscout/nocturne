@@ -272,7 +272,8 @@ internal sealed class AlertDeliveryService(
 
         var watched = deliveries.Any(d => IsChat(d.Row.ChannelType))
             && relayWatch.IsWatched(payload.Severity, await rules.GetScopeOfInstanceAsync(alertInstanceId, ct));
-        foreach (var (delivery, channel) in deliveries)
+        // The channels go out one after another, and an alert screen may not hold up one that reaches a person.
+        foreach (var (delivery, channel) in deliveries.OrderBy(d => d.Channel.IsAlertScreen))
         {
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
             if (watched && IsChat(delivery.ChannelType) && tenantAccessor.Context is { } tenant)
@@ -1243,6 +1244,8 @@ internal sealed class AlertDeliveryService(
                     Providers.DeviceActionOutcome.Unconfirmed => SendOutcome.Unsettled,
                     Providers.DeviceActionOutcome.NotConnected =>
                         SendOutcome.Failed(Providers.DeviceActionProvider.NotConnected),
+                    Providers.DeviceActionOutcome.RateLimited =>
+                        SendOutcome.Failed(Providers.DeviceActionProvider.RateLimited),
                     Providers.DeviceActionOutcome.NotSetUp =>
                         SendOutcome.Failed(Providers.DeviceActionProvider.NotSetUp),
                     _ => SendOutcome.Failed("The device_action channel names no known device kind"),

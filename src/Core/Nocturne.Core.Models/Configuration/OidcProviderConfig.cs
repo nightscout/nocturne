@@ -56,9 +56,6 @@ public class OidcProviderConfig
     /// </summary>
     public List<string> Scopes { get; set; } = [];
 
-    /// <summary>Default <see cref="Nocturne.Core.Models.Authorization.Role"/> names to assign to new users from this provider.</summary>
-    public List<string> DefaultRoles { get; set; } = ["readable"];
-
     /// <summary>Whether this provider is enabled for login.</summary>
     public bool IsEnabled { get; set; } = true;
 

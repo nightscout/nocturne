@@ -51,4 +51,12 @@ public enum AlertTimelineEntryKind
     /// <summary>Someone recorded that they saw it (a receipt). It changes nothing about the alarm.</summary>
     [EnumMember(Value = "seen"), JsonStringEnumMemberName("seen")]
     Seen,
+
+    /// <summary>An alert screen, such as a TV, drew it. It does not say that anyone was there to see it.</summary>
+    [EnumMember(Value = "shown"), JsonStringEnumMemberName("shown")]
+    Shown,
+
+    /// <summary>It reached no device of a kind its rule sends to, and none has taken it since.</summary>
+    [EnumMember(Value = "undelivered"), JsonStringEnumMemberName("undelivered")]
+    Undelivered,
 }

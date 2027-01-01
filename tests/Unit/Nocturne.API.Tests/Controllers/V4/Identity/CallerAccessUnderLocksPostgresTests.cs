@@ -520,12 +520,15 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
                 "access-request-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending),
                 AccessRequestTenantId: s.Tenant), Ct);
         var request = await StartAsync(s, s.Caller);
+        request.HttpContext.RequestServices = TestRequestServices.Build(clamped: false, also: services => services
+            .AddSingleton<TimeProvider>(_clock).AddActiveSubjects()
+            .AddSingleton<ITenantMemberService>(new TenantMemberService(Members(s.Tenant), _clock)));
         var controller = new AccessRequestController(
             Subjects(s.Tenant), Mock.Of<ISubjectDeletion>(),
             new AccessRequestService(
-                Subjects(s.Tenant), Members(s.Tenant), Mock.Of<ITenantRepository>(), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
+                Subjects(s.Tenant), Members(s.Tenant), new TenantRepository(Contexts(s.Tenant)), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
                 TestDirectMembership.Build(Contexts(s.Tenant), _clock)),
-            SettableTenantAccessor.Resolved(s.Tenant), Mock.Of<ITenantRepository>(), NullLogger<AccessRequestController>.Instance)
+            Roles(s), NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = request,
         };

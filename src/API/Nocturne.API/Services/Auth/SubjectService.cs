@@ -82,7 +82,6 @@ public class SubjectService : ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null,
         OidcAccountName? accountName = null,
         string? upstreamProvider = null
     )
@@ -113,7 +112,6 @@ public class SubjectService : ISubjectService
                 new NewSubject(
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
-                    RoleNames: defaultRoles?.ToList(),
                     OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, accountName, upstreamProvider),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
                 CancellationToken.None));

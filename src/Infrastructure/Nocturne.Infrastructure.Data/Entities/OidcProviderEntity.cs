@@ -93,10 +93,11 @@ public class OidcProviderEntity : IEntityTimestamped
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Default roles to assign to users from this provider (stored as JSON array)
+    /// Read by nothing here. An older version that serves beside this one reads it as the global roles of a new
+    /// account, so the column stays until a later release drops it, with a default an insert can leave it to.
     /// </summary>
     [Column("default_roles", TypeName = "jsonb")]
-    public List<string> DefaultRoles { get; set; } = new() { "readable" };
+    public string DefaultRoles { get; private set; } = "[]";
 
     /// <summary>
     /// Whether this provider is enabled and available for authentication

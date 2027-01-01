@@ -1,9 +1,11 @@
 import {
   AlertActorKind,
   AlertTimelineEntryKind,
+  AlertUndeliveredReason,
   type AlertReceiptResponse,
   type AlertTimelineEntryResponse,
 } from "@nocturne/api-client";
+import { deviceKindLabel } from "#lib/utils/device-kind-labels.js";
 import { formatClock, formatDayTime, formatList } from "#lib/utils/formatting.js";
 
 /** How an alarm's receipts and timeline name who did something, from the name the server gives. */
@@ -19,6 +21,9 @@ export function actorName(
     case AlertActorKind.Clock:
       // @wc-include
       return `${name || "Clock"} (clock)`;
+    case AlertActorKind.Screen:
+      // @wc-include
+      return `${name || "TV"} (screen)`;
     case AlertActorKind.App:
       return name ? `${name} (app)` : "An app";
     case AlertActorKind.Credential:
@@ -94,7 +99,25 @@ export function timelineEntryText(
       return entry.supersededBy
         ? `Not silenced by "${entry.supersededBy}", because no channel of that alert works`
         : "Not silenced by an alert that replaces this one, because no channel of that alert works";
+    case AlertTimelineEntryKind.Shown:
+      if (!entry.actorName)
+        return entry.soundPlayed ? "Shown on a TV, with sound" : "Shown on a TV, without sound";
+      return entry.soundPlayed
+        ? `Shown on ${entry.actorName}, with sound`
+        : `Shown on ${entry.actorName}, without sound`;
+    case AlertTimelineEntryKind.Undelivered: {
+      const device = deviceKindLabel(entry.undeliveredTo ?? undefined);
+      switch (entry.undeliveredReason) {
+        case AlertUndeliveredReason.NotSetUp:
+          return `Not delivered to a ${device}: none is set up for this alert`;
+        case AlertUndeliveredReason.RateLimited:
+          return `Not delivered to a ${device}: there were too many alerts in one minute`;
+        default:
+          return `Not delivered to a ${device}: none that can show it was connected`;
+      }
+    }
     default:
-      return `Seen by ${actor}`;
+      if (entry.actorKind !== AlertActorKind.Screen) return `Seen by ${actor}`;
+      return entry.actorName ? `Seen at ${entry.actorName}` : "Seen at a TV";
   }
 }
