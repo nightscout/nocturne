@@ -33,6 +33,8 @@
              Roslyn. Here the parser only reads test sources, and EF Core's design-time package
              already pulls 5.0.0 in transitively, so anything older is a version conflict. -->
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
+        <!-- For the guards that compile src: the core of the TV app draws its QR code with it. -->
+        <PackageReference Include="QRCoder" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\API\Nocturne.API\Nocturne.API.csproj" />

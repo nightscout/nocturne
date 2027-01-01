@@ -160,8 +160,22 @@
     );
   });
 
-  const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
-  const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
+  const catalogQuery = getCapabilityCatalog();
+  const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
+
+  function isAlertScreen(c: Pick<ChannelDef, "channelType" | "destination">): boolean {
+    return (
+      c.channelType === ChannelType.DeviceAction &&
+      catalog?.alertScreenKinds?.includes(c.destination ?? "") === true
+    );
+  }
+
+  const onlyOnScreens = $derived(channels.length > 0 && channels.every(isAlertScreen));
+
+  // As on the server, a screen is not a channel that reaches anyone.
+  const reachingChannels = $derived(channels.filter((c) => !isAlertScreen(c)));
+  const hasNonRelayChannel = $derived(reachingChannels.some((c) => !isRelayed(c.channelType)));
+  const allOnRelay = $derived(reachingChannels.length > 0 && !hasNonRelayChannel);
 
   /**
    * The server refuses a rule that needs a channel off the relay first when every channel at the
@@ -174,7 +188,8 @@
   }
 
   const lacksNonRelayFirst = $derived(
-    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(channels)
+    relayRequirement === RelayChannelRequirement.NonRelayFirst &&
+      firstLevelOnRelay(reachingChannels)
   );
 
   /**
@@ -184,12 +199,9 @@
   function needsNonRelayFirst(type: ChannelType): boolean {
     return (
       relayRequirement === RelayChannelRequirement.NonRelayFirst &&
-      firstLevelOnRelay([...channels, { channelType: type }])
+      firstLevelOnRelay([...reachingChannels, { channelType: type }])
     );
   }
-
-  const catalogQuery = getCapabilityCatalog();
-  const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
 
   /** Until the API has answered, no platform is called not linked. */
   function isLinked(opt: ChannelMetaEntry): boolean {
@@ -598,6 +610,19 @@
       <span>
         All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to
         the fallback channels.
+      </span>
+    </p>
+  {/if}
+
+  {#if onlyOnScreens}
+    <p
+      class="flex items-start gap-1.5 text-xs text-status-warning"
+      data-testid="screens-only-warning"
+    >
+      <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>
+        This alert goes only to a TV, which can be off or muted. Add a channel that reaches a
+        person.
       </span>
     </p>
   {/if}

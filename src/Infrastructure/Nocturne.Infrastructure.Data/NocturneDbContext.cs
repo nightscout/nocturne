@@ -578,6 +578,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AlertExcursionReceiptEntity> AlertExcursionReceipts { get; set; }
 
+    public DbSet<AlertShowingEntity> AlertShowings { get; set; }
+
     public DbSet<AlertInstanceEntity> AlertInstances { get; set; }
 
     public DbSet<AlertDeliveryEntity> AlertDeliveries { get; set; }

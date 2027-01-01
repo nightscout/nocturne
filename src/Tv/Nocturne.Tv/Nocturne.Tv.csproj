@@ -1,0 +1,28 @@
+<Project Sdk="Tizen.NET.Sdk/1.2.1">
+
+    <!-- Not in nocturne.sln: it builds only with Samsung's SDK package, and signs with a certificate only its owner has. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>tizen90</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <TizenNetPackageVersion>9.0.0.16760</TizenNetPackageVersion>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- The versions the server uses are too new for the TV, see Nocturne.Tv.Core. -->
+        <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Nocturne.Tv.Core\Nocturne.Tv.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- QRCoder brings these for pictures and a payment format that the app does not use. They are newer than the
+             TV's own, which it loads in place of any the app brings, so they stay out of the package. -->
+        <PackageReference Include="System.Drawing.Common" VersionOverride="5.0.3" ExcludeAssets="all" />
+        <PackageReference Include="System.Text.Encoding.CodePages" VersionOverride="5.0.0" ExcludeAssets="all" />
+        <PackageReference Include="System.Runtime.CompilerServices.Unsafe" VersionOverride="5.0.0" ExcludeAssets="all" />
+    </ItemGroup>
+
+</Project>

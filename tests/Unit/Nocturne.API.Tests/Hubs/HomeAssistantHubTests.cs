@@ -538,12 +538,13 @@ public class HomeAssistantHubTests
     public async Task Acknowledge_judges_the_authorization_the_connection_was_admitted_on_not_the_raw_request()
     {
         var excursionId = Guid.NewGuid();
-        var admittedSubject = Guid.NewGuid();
+        var (admittedSubject, grant) = (Guid.NewGuid(), Guid.NewGuid());
         var service = Decides(excursionId, "Kitchen", AlertAcknowledgementOutcome.Muted);
         var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite], acknowledgementService: service.Object);
         HubAuthorizationState.Grant(connection.Context, new HubAuthorization(
             Tenant, new HashSet<string> { Scope.DeviceNotify }, HubCredentialKind.Subject, admittedSubject,
-            HistoryClamped: false));
+            HistoryClamped: false)
+        { Source = new HubCredentialSource(AuthType.OAuthAccessToken, admittedSubject, grant, new HashSet<string>(), LimitTo24Hours: false, ExpiresAt: null) });
 
         await connection.Hub.Acknowledge(excursionId, "Kitchen");
 
@@ -553,7 +554,7 @@ public class HomeAssistantHubTests
                 excursionId,
                 "Kitchen",
                 It.Is<AlertAcknowledgementAuthority>(a =>
-                    a.SubjectId == admittedSubject && a.GrantedScopes.SetEquals(new[] { Scope.DeviceNotify })),
+                    a.SubjectId == admittedSubject && a.GrantId == grant && a.GrantedScopes.SetEquals(new[] { Scope.DeviceNotify })),
                 true,
                 It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
