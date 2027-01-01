@@ -374,11 +374,15 @@ describe("the picture of the setup", () => {
     expect(titles(guide)[2]).toEqual(["loopfollow", "clock"]);
   });
 
-  it.each(["loop", "rockit"])("puts the devices behind the app that runs the pump: %s", (app) => {
+  it.each([
+    // Loop takes the readings of the app, and nobody knows it for Rockit.
+    ["loop", "reader"],
+    ["rockit", "sensor"],
+  ])("puts the devices behind the app that runs the pump: %s", (app, first) => {
     const guide = answered();
     expect(titles(guide).slice(0, 2)).toEqual([["sensor"], ["reader", "pump"]]);
     guide.answer("runner", [app]);
-    expect(titles(guide).slice(0, 2)).toEqual([["reader", "pump"], ["app"]]);
+    expect(titles(guide).slice(0, 2)).toEqual([[first, "pump"], ["app"]]);
   });
 
   it("says what a person enters", () => {

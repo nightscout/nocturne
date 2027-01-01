@@ -100,6 +100,9 @@ export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
 }
 
+/** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
+export const noWayDetail = () => "No way to Nocturne yet";
+
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>
   "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";

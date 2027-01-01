@@ -5,7 +5,7 @@
   import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
   import { guide } from "./guide.svelte.js";
-  import { rowsOf, type PictureRow } from "./picture.svelte.js";
+  import { rowsOf } from "./picture.svelte.js";
   import NodeTile from "./NodeTile.svelte";
   import type { Connection } from "./progress.js";
   import { voice, type Asker } from "./questions.svelte.js";
@@ -44,15 +44,10 @@
   const STEP_MS = 500;
   /** The line of the part behind which each row stands, and the place of the row itself. */
   const LINE = ["left-6", "left-18", "left-30"];
-  const INDENT = ["pl-13", "pl-25", "pl-37"];
+  // On a small phone, the third step is shorter, so that a name has room.
+  const INDENT = ["pl-13", "pl-25", "pl-33 sm:pl-37"];
+  const BRANCH = ["w-7", "w-7", "w-3 sm:w-7"];
 
-  /** What the line below a row is for: each part above it, or the parts behind one other part. */
-  function carried({ node, depth, beside }: PictureRow): { on: boolean; fresh: boolean } {
-    // The parts behind an app are connected with that app.
-    if (depth > 1) return { on: beside.some(isOn), fresh: beside.some(isLit) };
-    const above = beside.slice(0, beside.indexOf(node) + 1);
-    return { on: isAnyOn(above), fresh: isFirst(above) };
-  }
   type Draw = "left" | "right" | "down";
   const HIDDEN: Record<Draw, (rest: number) => string> = {
     left: (rest) => `inset(0 0 0 ${rest}%)`,
@@ -128,7 +123,7 @@
   {#each rows as row (row.node.id)}
     {@const { node, depth, beside, to } = row}
     {@const at = LINE[depth - 1]}
-    {@const { on, fresh } = carried(row)}
+    {@const above = beside.slice(0, beside.indexOf(node) + 1)}
     {@const after = (deepest - depth) * STEP_MS}
     <li
       class={["relative flex min-h-14 items-center gap-3 print:min-h-11", INDENT[depth - 1]]}
@@ -139,15 +134,15 @@
         beside[0] === node
           ? `${at} top-[calc(50%+0.75rem)] bottom-0 border-l-2`
           : `${at} inset-y-0 border-l-2`,
-        on,
-        fresh,
+        isAnyOn(above),
+        isFirst(above),
         "down"
       )}
       {@render line(
         after,
-        `${at} top-1/2 h-3 w-7 rounded-tl-xl border-l-2 border-t-2`,
-        depth > 1 ? on : isOn(node),
-        depth > 1 ? fresh : isLit(node),
+        `${at} top-1/2 h-3 ${BRANCH[depth - 1]} rounded-tl-xl border-l-2 border-t-2`,
+        isOn(node),
+        isLit(node),
         "left"
       )}
       <NodeTile {node} />

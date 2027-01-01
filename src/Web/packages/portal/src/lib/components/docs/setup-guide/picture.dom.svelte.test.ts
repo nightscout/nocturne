@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { close, press, show, text } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
@@ -6,6 +6,7 @@ import PictureStrip from "./PictureStrip.svelte";
 import PlanMap from "./PlanMap.svelte";
 import { copyFragment, readCopy } from "./plan-copy.js";
 import QuestionScreen from "./QuestionScreen.svelte";
+import SetupPicture from "./SetupPicture.svelte";
 import type { QuestionId } from "./types.js";
 
 const WAY = ["Libre 3 Plus", "Juggluco", "Omnipod DASH", "AndroidAPS"];
@@ -83,6 +84,83 @@ describe("the picture of a setup with an app between the sensor and the system",
     // Nightscout and one of the screens have no room.
     expect(strip.textContent).toContain("+1");
   });
+});
+
+describe("the lines", () => {
+  const rows = () => [...document.querySelectorAll("ul[aria-label='A picture of your setup'] li")];
+  /** For each part: is its own branch solid, and the line below it. */
+  const solid = () =>
+    Object.fromEntries(
+      rows().map((row) => {
+        const lines = [...row.querySelectorAll(":scope > .border-brand")];
+        const isBranch = (line: Element) => line.className.includes("rounded-");
+        return [
+          row.querySelector(".font-medium")!.textContent!.trim(),
+          [lines.some(isBranch), lines.some((line) => !isBranch(line))],
+        ];
+      })
+    );
+  const finishAll = () => {
+    guide.reachMap();
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+  };
+  const drawn = () => {
+    show(SetupPicture, { status: true });
+    return solid();
+  };
+
+  it("are dashed before the reading, and solid from the sensor to the last screen after it", () => {
+    answer();
+    for (const lines of Object.values(drawn())) expect(lines).toEqual([false, false]);
+    finishAll();
+    const after = drawn();
+    for (const name of [...WAY, "Clock"]) expect(after[name], name).toEqual([true, true]);
+  });
+
+  it("stay dashed for the sensor that the person did not name", () => {
+    answer({ glucose: [], app: [] });
+    finishAll();
+    const after = drawn();
+    expect(after.Glucose).toEqual([false, false]);
+    expect(after["Omnipod DASH"]).toEqual([true, true]);
+  });
+
+  it("are solid for a pump that sends to its own account", () => {
+    answer({ pump: ["tslim-x2"], runner: ["Control-IQ"] });
+    finishAll();
+    expect(drawn()["t:slim X2"]).toEqual([true, true]);
+  });
+
+  it("draw from the sensor to Nocturne", () => {
+    answer();
+    finishAll();
+    const delays: [string, number][] = [];
+    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(function (
+      this: Element,
+      _,
+      options
+    ) {
+      // Svelte waits with an animation of its own before the one of the line.
+      const delay = typeof options === "object" ? Number(options.duration) : 0;
+      const name = this.closest("li")?.querySelector(".font-medium")?.textContent?.trim();
+      if (this.classList.contains("border-brand")) delays.push([name ?? "", delay]);
+      return { cancel() {}, currentTime: 0 } as unknown as Animation;
+    });
+    show(SetupPicture, { lit: ["aaps", "nocturne", "clock"], sequence: true });
+    animate.mockRestore();
+    const at = (name: string) => delays.find(([other]) => other === name)![1];
+    expect(at("Libre 3 Plus")).toBeLessThan(at("Juggluco"));
+    expect(at("Juggluco")).toBeLessThan(at("AndroidAPS"));
+    expect(at("AndroidAPS")).toBeLessThan(at("Clock"));
+  });
+});
+
+it("says on paper what is connected, because the paper has no color", () => {
+  answer();
+  guide.reachMap();
+  for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+  show(OnePage, {});
+  expect(pictures()[0][0]).toBe("Libre 3 Plus Connected Sends to Juggluco");
 });
 
 it("prints no name in the picture when the person hides it", async () => {

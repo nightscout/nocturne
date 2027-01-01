@@ -780,13 +780,28 @@ export const SYSTEM_PRODUCTS = {
 } as const satisfies Record<AlgorithmId, UploaderId>;
 
 /**
- * The sensors that a system reads itself, without the app of the maker or another app, from the
- * notes of the matrix.
+ * How a system gets the glucose of a sensor, from the notes of the matrix: it reads the sensor
+ * `itself`, or it takes the readings of the `maker-app`. A missing sensor has another way or none.
+ * A way for only one version of a sensor is missing too, because the guide does not ask for it.
  */
-export const READS_SENSOR: Readonly<Record<AlgorithmId, readonly SensorId[]>> = {
-  loop: ["dexcom-g6", "libre2", "libre2-plus", "eversense-e3", "eversense-365"],
-  trio: ["dexcom-g6", "libre2", "libre2-plus"],
-  aaps: [],
+export const SENSOR_ROUTE: Readonly<
+  Record<AlgorithmId, Partial<Record<SensorId, "itself" | "maker-app">>>
+> = {
+  loop: {
+    "dexcom-g6": "itself",
+    "dexcom-g7": "maker-app",
+    "dexcom-one-plus": "maker-app",
+    "libre3-plus": "maker-app",
+    "eversense-e3": "itself",
+    "eversense-365": "itself",
+  },
+  trio: {
+    "dexcom-g6": "itself",
+    "dexcom-g7": "maker-app",
+    "dexcom-one-plus": "maker-app",
+    "libre3-plus": "maker-app",
+  },
+  aaps: {},
 };
 
 /** The AID apps that Nocturne takes uploads from and the matrix does not list. */

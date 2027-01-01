@@ -8,11 +8,10 @@
 
   /** A phone shows this many logos without an overlap, and the whole way of the glucose. */
   const SENDS = 4;
-  const SHOWS = 3;
 
   const sends = $derived(rowsOf(guide.picture.sends).map(({ node }) => node));
   const shows = $derived(guide.picture.shows);
-  const showsFit = $derived(sends.length < SENDS ? SHOWS : 1);
+  const showsFit = $derived(sends.length < SENDS - 1 ? 3 : sends.length < SENDS ? 2 : 1);
   const hasParts = $derived([...sends, ...shows].some((node) => !node.empty));
 
   /** The logo of a new answer goes one time from its card to its place in the picture. */
