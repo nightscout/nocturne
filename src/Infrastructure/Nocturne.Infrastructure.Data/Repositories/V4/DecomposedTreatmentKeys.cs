@@ -1138,12 +1138,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, token);
                 var live = await LiveAmongAsync(db, links, token);
                 var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
+                var stayed = await StayedKeysAsync(db, [.. live], token, leftBehind: false);
                 return
                 [
                     .. from @group in links.Where(link => live.Contains(link.RecordId)).GroupBy(link => link.CanonicalId)
                     where !@group.Any(IsPulled)
                     from shown in @group
-                    where shown.IsPrimary && DataSources.IsConnector(shown.DataSource) && !sends[shown.RecordId].Any(WriteBackFingerprint.OwnSendAccepted)
+                    where shown.IsPrimary && DataSources.IsConnector(shown.DataSource)
+                        && !stayed.ContainsKey(shown.RecordId) && !sends[shown.RecordId].Any(WriteBackFingerprint.OwnSendAccepted)
                     from copy in @group
                     where !DataSources.IsConnector(copy.DataSource)
                     select new CopyBehindAConnectors(shown.RecordId, copy.RecordId, sends[copy.RecordId].Any(WriteBackFingerprint.SendAccepted)),

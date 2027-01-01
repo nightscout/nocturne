@@ -1021,14 +1021,14 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [InlineData("a pulled copy", null)]
     public async Task A_dose_is_hidden_behind_a_connectors(string group, bool? isSent)
     {
-        var pump = BolusFrom(DataSources.TandemConnector, "pump-1", kept: group == "the pump's has a document" ? Sent : null);
-        var app = BolusFrom("app", "app-1", kept: group switch
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: group == "the pump's has a document" ? Sent : null);
+        var app = (BolusEntity)BolusFrom("app", "app-1", kept: group switch
         {
             "the app's was not sent" => null,
             "the app's went in the document of its meal" => WriteBackFingerprint.OnlyCarried + Sent,
             _ => Sent,
         });
-        var third = BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
+        var third = (BolusEntity)BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
         await StoreAsync(pump, app, third);
         await LinkAsync("bolus", [.. group == "the app's is shown" ? new[] { app, pump } : [pump, app], .. group == "a pulled copy" ? new[] { third } : []]);
         await using (var db = Context())
@@ -1051,8 +1051,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     public async Task A_dose_of_a_meal_is_found_behind_a_connectors_by_the_other_half(bool withTheirMeals)
     {
         var meal = Guid.CreateVersion7();
-        var pump = BolusFrom(DataSources.TandemConnector, "pump-1", kept: null);
-        var app = BolusFrom("app", "app-1");
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: null);
+        var app = (BolusEntity)BolusFrom("app", "app-1");
         app.CorrelationId = meal;
         var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = meal };
         await StoreAsync(pump, app, carbs);

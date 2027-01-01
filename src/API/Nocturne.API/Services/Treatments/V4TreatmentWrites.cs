@@ -236,10 +236,10 @@ internal sealed class V4TreatmentWrites(
         await TakeSentCopiesAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
-        (rows, var behind, var shownNotes) = await AsShownAsync(rows, changes, ct);
+        (rows, var behind) = await AsShownAsync(rows, changes, ct);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
-        var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), behind, changes, ct);
+        var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), behind.Keys.ToHashSet(), changes, ct);
         var hidden = rows.Where((row, at) => served[at] is null && IsMainDose(row)).Select(row => row.Id).ToHashSet();
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
@@ -258,7 +258,19 @@ internal sealed class V4TreatmentWrites(
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
                 [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
-            shownNotes.GetValueOrDefault(document.Rows.Select(r => r.Id).FirstOrDefault(shownNotes.ContainsKey))?.ServeOn(document.Treatment);
+            foreach (var row in document.Rows)
+            {
+                if (behind.GetValueOrDefault(row.Id) is not { } shown)
+                    continue;
+                document.Treatment.Notes = shown.Notes ?? document.Treatment.Notes;
+                if (row.Model == typeof(CarbIntake))
+                {
+                    document.Treatment.FoodType = shown.FoodType ?? document.Treatment.FoodType;
+                    document.Treatment.Fat = shown.Fat ?? document.Treatment.Fat;
+                    document.Treatment.Protein = shown.Protein ?? document.Treatment.Protein;
+                }
+            }
+
             document.Treatment.GoesUnderItsId = document.Rows.Any(r => changes.OnItsOwnDocument.ContainsKey(r.Id));
             document.Treatment.IsHalfOfItsId =
                 rows.Any(r => (connectors.Contains(r.Id) || hidden.Contains(r.Id)) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
@@ -509,14 +521,14 @@ internal sealed class V4TreatmentWrites(
     /// its document is to hold. The connector's, which then goes in no other, and what is stored under its id are noted as
     /// <see cref="V4TreatmentChanges.HeldElsewhere"/> once the copy was sent.
     /// </summary>
-    /// <returns>The rows, the hidden ones among them, and the note reads show with each of those.</returns>
-    private async Task<(IReadOnlyList<Row> Rows, IReadOnlySet<Guid> Behind, IReadOnlyDictionary<Guid, NoteBeside> Notes)> AsShownAsync(
+    /// <returns>The rows, and by the id of each hidden one the treatment reads show in its place.</returns>
+    private async Task<(IReadOnlyList<Row> Rows, IReadOnlyDictionary<Guid, Treatment?> Behind)> AsShownAsync(
         IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
     {
         var copies = await sentRecords.GetCopiesBehindConnectorsAsync(
             [.. rows.Where(IsMainDose).Select(row => row.Id)], ct: ct);
         if (copies.Count == 0)
-            return (rows, new HashSet<Guid>(), new Dictionary<Guid, NoteBeside>());
+            return (rows, new Dictionary<Guid, Treatment?>());
 
         var sent = copies.Where(copy => copy.IsSent).Select(copy => copy.Shown).ToHashSet();
         var keys = rows.Where(row => sent.Contains(row.Id)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
@@ -526,13 +538,13 @@ internal sealed class V4TreatmentWrites(
             changes.Written.TryRemove(held.Id, out _);
         }
 
-        var shown = (await StoredAsync([.. copies.Select(copy => copy.Shown).Distinct()], ct)).ToDictionary(row => row.Id);
-        var behind = copies.Where(copy => shown.ContainsKey(copy.Shown)).ToDictionary(copy => copy.Copy, copy => shown[copy.Shown]);
-        var notes = (await StoredUnderAsync([.. shown.Values.Select(row => row.LegacyId).OfType<string>().Distinct()], ct))
-            .Where(row => row.Record is Note).ToLookup(row => row.Key, row => NoteBeside.Of((Note)row.Record), StringComparer.Ordinal);
+        var shown = await StoredAsync([.. copies.Select(copy => copy.Shown).Distinct()], ct);
+        var behind = shown.Zip(await ServedAsync(shown, ct))
+            .Join(copies, dose => dose.First.Id, copy => copy.Shown, (dose, copy) => (copy.Copy, Dose: dose.First, Served: dose.Second))
+            .ToDictionary(copy => copy.Copy);
         return (
-            [.. rows.Select(row => behind.TryGetValue(row.Id, out var other) ? As(row, other) : row)], behind.Keys.ToHashSet(),
-            behind.Where(copy => notes.Contains(copy.Value.Key)).ToDictionary(copy => copy.Key, copy => notes[copy.Value.Key].First()));
+            [.. rows.Select(row => behind.TryGetValue(row.Id, out var other) ? As(row, other.Dose) : row)],
+            behind.ToDictionary(copy => copy.Key, copy => copy.Value.Served));
 
         static Row As(Row row, Row shown)
         {
@@ -540,21 +552,21 @@ internal sealed class V4TreatmentWrites(
             switch (record, shown.Record)
             {
                 case (Bolus bolus, Bolus other):
-                    bolus.Insulin = other.Insulin;
+                    (bolus.Insulin, bolus.Programmed, bolus.Unabsorbed) = (other.Insulin, other.Programmed, other.Unabsorbed);
+                    (bolus.Duration, bolus.InsulinType) = (other.Duration ?? bolus.Duration, other.InsulinType ?? bolus.InsulinType);
                     break;
                 case (CarbIntake carbs, CarbIntake other):
                     carbs.Carbs = other.Carbs;
+                    (carbs.AbsorptionTime, carbs.CarbTime) = (other.AbsorptionTime ?? carbs.AbsorptionTime, other.CarbTime ?? carbs.CarbTime);
+                    (carbs.FatGrams, carbs.ProteinGrams) = (other.FatGrams ?? carbs.FatGrams, other.ProteinGrams ?? carbs.ProteinGrams);
                     break;
                 default:
                     return row;
             }
 
-            foreach (var field in ((IPersonEditable)shown.Record).EditedFields ?? [])
-            {
-                if (row.Model.GetProperty(field) is { CanWrite: true } edited)
-                    edited.SetValue(record, edited.GetValue(shown.Record));
-            }
-
+            // Two reports of one dose are some seconds apart, and those would take the halves of its meal apart.
+            if ((shown.Record as V4RecordBase)!.Timestamp is var at && (at - record.Timestamp).Duration() > DuplicateMatchingWindow.Width)
+                record.Timestamp = at;
             return V4TreatmentChanges.RowOf(record) ?? row;
         }
     }
@@ -1059,6 +1071,7 @@ internal sealed class V4TreatmentWrites(
             List<int> beside = [.. Enumerable.Range(0, rows.Count).Where(at => IsLeftOf(bolus, rows[at]) && (whole[at]?.Insulin is null || whole[at]!.RecordId == bolus.Id))];
             if (beside.Exists(at => IsCarbsOfItsId(rows[at])))
                 beside.RemoveAll(at => rows[at].Model == typeof(CarbIntake) && !IsCarbsOfItsId(rows[at]));
+            var hasCarbsOfAnotherTime = beside.RemoveAll(at => rows[at].Model == typeof(CarbIntake) && behind.Contains(rows[at].Id) && rows[at].Mills != bolus.Mills) > 0;
             if (LegacyTreatmentTables.AssembleWritten([.. beside.Select(at => rows[at].Record).OfType<IV4Record>()])
                     .Find(treatment => Carries(treatment, bolus)) is not { } document)
                 continue;
@@ -1067,7 +1080,7 @@ internal sealed class V4TreatmentWrites(
             if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase) && !await IsInNoDocumentAsync(bolus))
             {
                 var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
-                if (meal.Count < 2 && !hasLostAHalf && !IsWrittenAsShown(bolus) && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
+                if (meal.Count < 2 && !hasLostAHalf && !hasCarbsOfAnotherTime && !IsWrittenAsShown(bolus) && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
                     continue;
 
                 if (!await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
@@ -1119,9 +1132,9 @@ internal sealed class V4TreatmentWrites(
             if (!isSent && !await IsInNoDocumentAsync(carbs))
                 continue;
 
-            // A bolus that has other carbs leaves these to a document of their own.
+            // A bolus that has other carbs, or another time, leaves these to a document of their own.
             var bolus = Enumerable.Range(0, rows.Count).FirstOrDefault(
-                at => rows[at].Model == typeof(Bolus) && IsLeftOf(carbs, rows[at]) && whole[at] is { Insulin: not null, CarbsRecordId: null }, -1);
+                at => rows[at].Model == typeof(Bolus) && IsLeftOf(carbs, rows[at]) && rows[at].Mills == carbs.Mills && whole[at] is { Insulin: not null, CarbsRecordId: null }, -1);
             if (bolus < 0 && isSent && !IsWrittenAsShown(carbs)
                 && !changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(carbs, gone)))
                 continue;

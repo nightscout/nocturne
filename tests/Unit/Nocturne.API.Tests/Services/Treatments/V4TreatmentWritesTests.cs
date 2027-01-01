@@ -39,6 +39,8 @@ public class V4TreatmentWritesTests
     /// <summary>The rows of which Nocturne sent neither the dose nor a copy.</summary>
     private readonly HashSet<Guid> _neverSent = [];
 
+    private readonly List<CopyBehindAConnectors> _behind = [];
+
     private readonly RecentWrites _recent = new(TimeProvider.System);
 
     /// <summary>What another write does while the first document is on its way.</summary>
@@ -100,7 +102,7 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
                 new TreatmentReadBack([.. rows.Select(row => Guid.Parse(row.Created.Id!)).Select(id => _hidden.Contains(id) ? null : _servedOtherwise.GetValueOrDefault(id) ?? ServedAs(id))], new HashSet<Guid>()));
         _sent.Setup(s => s.GetCopiesBehindConnectorsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(_behind);
         _sent.Setup(s => s.GetRowsOnlyTheirDocumentHoldsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid>());
         _sent.Setup(s => s.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -578,12 +580,17 @@ public class V4TreatmentWritesTests
         var carbs = Carbs(null);
         var shown = new CarbIntake
         {
-            Id = Guid.CreateVersion7(), LegacyId = "pump-1", DataSource = DataSources.TandemConnector, Timestamp = At.AddMinutes(2), Carbs = 40,
-            AbsorptionTime = 180, CarbTime = 10, EditedFields = [nameof(CarbIntake.Carbs), nameof(CarbIntake.AbsorptionTime)],
+            Id = Guid.CreateVersion7(),
+            LegacyId = "pump-1",
+            DataSource = DataSources.GlookoConnector,
+            Timestamp = At.AddSeconds(20),
+            Carbs = 40,
+            AbsorptionTime = 180,
         };
         _hidden.Add(carbs.Id);
-        _sent.Setup(s => s.GetCopiesBehindConnectorsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new CopyBehindAConnectors(shown.Id, carbs.Id, IsSent: true)]);
+        _servedOtherwise[_bolus.Id] = new Treatment { Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Insulin = 4, Mills = _bolus.Mills };
+        _upstream.Setup(u => u.HoldsAnothersAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _behind.Add(new CopyBehindAConnectors(shown.Id, carbs.Id, IsSent: true));
 
         var changes = Collecting();
         Wrote(changes, shown);
@@ -591,8 +598,7 @@ public class V4TreatmentWritesTests
 
         _updates.Should().ContainSingle();
         var sent = _updates[0];
-        (sent.RecordId, sent.Insulin, sent.CarbsRecordId, sent.Carbs, sent.AbsorptionTime, sent.CarbTime).Should()
-            .Be((_bolus.Id, 4, carbs.Id, 40, 180, carbs.CarbTime));
+        (sent.RecordId, sent.Insulin, sent.CarbsRecordId, sent.Carbs, sent.AbsorptionTime).Should().Be((_bolus.Id, 4, carbs.Id, 40, 180));
         sent.Mills.Should().Be(_bolus.Mills);
     }
 
@@ -627,8 +633,12 @@ public class V4TreatmentWritesTests
         { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
         _servedOtherwise[_bolus.Id] = new Treatment
         {
-            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
-            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
+            Id = _bolus.Id.ToString(),
+            RecordId = _bolus.Id,
+            Mills = _bolus.Mills,
+            EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId,
+            Insulin = _bolus.Insulin,
         };
         await SendAsync(carbs, changes);
 
@@ -962,7 +972,10 @@ public class V4TreatmentWritesTests
 
     private static DeviceEvent SiteChange(string? source = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = At, EventType = DeviceEventType.SiteChange, DataSource = source,
+        Id = Guid.CreateVersion7(),
+        Timestamp = At,
+        EventType = DeviceEventType.SiteChange,
+        DataSource = source,
     };
 
     /// <summary>No repository reports the event of a site that was written on its own, so the site alone has it sent.</summary>

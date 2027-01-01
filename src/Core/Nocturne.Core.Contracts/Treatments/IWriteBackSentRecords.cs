@@ -189,7 +189,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// Each live record a person or an app gave, in the duplicate groups of <paramref name="rowIds"/>, that reads hide behind
     /// a connector's. The connector's is not sent, so the document of the other is that of the dose reads show. None of a
     /// group with a copy that the Nightscout connector pulled (<see cref="GetHeldCopyKeyAsync"/>), nor of one whose
-    /// connector's record has a document of its own.
+    /// connector's record has a document of its own, or one that stayed for it (<see cref="GetStayedDocumentsAsync"/>).
     /// </summary>
     /// <param name="rowIds">The rows.</param>
     /// <param name="withTheirMeals">Whether the boluses and the carbs of the meals of <paramref name="rowIds"/> are asked for too.</param>

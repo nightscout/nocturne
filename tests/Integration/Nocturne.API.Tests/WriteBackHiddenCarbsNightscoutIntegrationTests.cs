@@ -195,11 +195,11 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 30);
     }
 
-    /// <summary>What a person writes onto the connector's copy is on no record of the one that was sent.</summary>
+    /// <summary>What is written onto the connector's copy is on no record of the one that was sent.</summary>
     [Theory]
     [InlineData(null)]
     [InlineData(2d)]
-    public async Task ANoteAndATimeAddedToWhatThePumpReports_ReachTheDocumentOfTheDose(double? insulin)
+    public async Task ANoteAndAnAbsorptionTimeAddedToWhatThePumpReports_ReachTheDocumentOfTheDose(double? insulin)
     {
         await ReportCarbsFromPumpAsync(30);
         await SendHereAsync("v4", insulin, 30, 7);
@@ -212,5 +212,28 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         ((string?)held["notes"]).Should().Be("lunch");
         Number(held, "absorptionTime").Should().Be(240);
         await AssertTotalAsync(insulin ?? 0, 30);
+    }
+
+    [Theory]
+    [InlineData("v1 POST", 2d, false)]
+    [InlineData("v4", null, false)]
+    [InlineData("v4", 2d, false)]
+    [InlineData("v4", 2d, true)]
+    public async Task AnotherTimeOfWhatThePumpReports_ReachesTheDocumentOfTheDose(string over, double? insulin, bool isTheBolusReportedToo)
+    {
+        if (isTheBolusReportedToo)
+            await ReportFromPumpAsync(2);
+        await ReportCarbsFromPumpAsync(30);
+        await SendHereAsync(over, insulin, 30, 7);
+        var later = _at.AddMinutes(3);
+
+        var carbs = (await StoredByAsync(thePump: true)).Carbs!.Value;
+        var row = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{Carbs}/{carbs}"))!.AsObject();
+        row["timestamp"] = Iso(later);
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", row);
+
+        await AssertTotalAsync(insulin ?? 0, 30);
+        var held = (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => Number(d, "carbs") > 0).Subject;
+        DateTimeOffset.Parse((string)held["created_at"]!).Should().Be(later);
     }
 }
