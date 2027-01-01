@@ -3,6 +3,7 @@ import { goto } from "$app/navigation";
 import { close, control, opened, press, show, text, type } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
+import { readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import { MORE_SOURCES, product, type ProductId } from "./products.js";
 import QuestionScreen from "./QuestionScreen.svelte";
@@ -120,6 +121,20 @@ describe("a finished plan from before the question", () => {
     expect(guide.done).toEqual(done);
     // Another changed answer does not lead to it.
     expect(guide.after("places")).toBeNull();
+  });
+
+  it("opens from a link of then, with every finished step", () => {
+    // Made with the guide of commit 3f860e5173: Dexcom G7 and t:slim X2, all done.
+    const old =
+      "#copy=plan&who=self&start=new&glucose=dexcom-g7&phone=iphone&app=maker-app&insulin=pump&pump=tslim-x2&runner=Control-IQ&places=bed&displays=clock&people=family&hosting=hosted&done=a0u2y8.09sbg4.c6itzc.32sne9.hiwedz.93tucd.6zqes5.7ofxp3.ee8hu0.el0bji.fwcdir.503k2e.5ql5mx.ek9nyd&end=3kx3f9";
+    guide.adopt(readCopy(old)!);
+    expect(guide.done).toHaveLength(14);
+    expect(guide.open).toEqual(["more"]);
+    expect(guide.complete).toBe(true);
+    const before = [...guide.done];
+    guide.answer("more", ["myfitnesspal"]);
+    expect(guide.done).toEqual(before);
+    expect(guide.next?.id).toBe("more-data");
   });
 });
 
