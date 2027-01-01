@@ -180,10 +180,16 @@ export function shortListText({ phone }: PhoneReason): string {
   return phone === "iphone" ? "This list has no Android apps." : "This list has no iPhone apps.";
 }
 
-export const selectOther = (many: boolean) => (many ? "Select other apps" : "Select another app");
+/**
+ * For a plan where what runs the pump is an app for another phone. The guide never asks to change
+ * it.
+ */
+export const keepRunnerText = () =>
+  "Select what runs the pump now. Do not change what runs the pump because of this guide. Talk to the care team first.";
 
 /** For a plan with an app that is for another phone than the one that the person selected. */
-export const misfitTitle = () => "The apps and the phone do not match";
+export const misfitTitle = (many: boolean) =>
+  many ? "The apps and the phone do not match" : "The app and the phone do not match";
 
 /** What to say about a plan that can need a phone, while the person has none. */
 export const phoneText = () =>

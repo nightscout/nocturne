@@ -21,7 +21,7 @@
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
   import PhoneNote from "./PhoneNote.svelte";
-  import { misfitNotes } from "./phone-notes.js";
+  import { misfitNotes, runnerNote } from "./phone-notes.js";
   import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
@@ -33,14 +33,7 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import {
-    chapterTitle,
-    coveredText,
-    misfitTitle,
-    phoneText,
-    selectOther,
-    waitText,
-  } from "./text.svelte.js";
+  import { chapterTitle, coveredText, misfitTitle, phoneText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -248,10 +241,13 @@
         data-misfit
       >
         <p class="text-sm text-muted-foreground">Next</p>
-        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">{misfitTitle()}</h2>
+        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
+          {misfitTitle(guide.misfits.length > 1)}
+        </h2>
         {#each misfits as { reason, text } (reason.about)}
           <div class="mt-3"><PhoneNote {reason} {text} oneOfTwo={misfits.length > 1} /></div>
         {/each}
+        {#if runnerNote(guide.misfits)}<p class="mt-3">{runnerNote(guide.misfits)}</p>{/if}
         {#if guide.done.length > 0}
           <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
         {/if}
@@ -260,7 +256,7 @@
           class="mt-5"
           onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
         >
-          {selectOther(guide.misfits.length > 1)}
+          Check your answers
         </Button>
       </section>
     {:else if next}

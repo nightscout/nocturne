@@ -20,7 +20,7 @@ import QuestionScreen from "./QuestionScreen.svelte";
 import { questionText } from "./question-text.svelte.js";
 import SetupGuide from "./SetupGuide.svelte";
 import StepScreen from "./StepScreen.svelte";
-import { chapterTitle } from "./text.svelte.js";
+import { chapterTitle, keepRunnerText } from "./text.svelte.js";
 import type { QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -78,11 +78,11 @@ describe("a list for one phone", () => {
   it("leads to the phone, which is the one of the person who looks for the last list", async () => {
     answer({ who: ["caregiver"], viewer: ["android"], displays: [] });
     ask("displays");
-    await press("Change the phone");
+    await press("Change this answer");
     answer({ phone: ["none"], runner: [] });
     ask("runner");
     expect(shown("[data-phone-note]")).toContain("No phone shows the readings");
-    await press("Change the phone");
+    await press("Change this answer");
     expect(opened()).toEqual(["viewer", "phone"]);
   });
 });
@@ -184,8 +184,8 @@ describe("a plan with an app for another phone", () => {
     const said = shown("[data-misfit]");
     expect(said).toContain("Loop and LoopFollow are only for an iPhone.");
     expect(document.querySelector("#map-next")).toBeNull();
-    await press("Select other apps");
-    await press("Change the phone");
+    await press("Check your answers");
+    await press("Change this answer");
     expect(opened()).toEqual(["runner", "phone"]);
   });
 
@@ -308,7 +308,7 @@ describe("the way back from the question about the phone", () => {
     answer({ runner: [] });
     guide.answer("phone", ["android"]);
     ask("runner");
-    await press("Change the phone");
+    await press("Change this answer");
     ask("phone");
     await press("An iPhone");
     await press("Continue");
@@ -382,5 +382,90 @@ describe("the phone of a person who looks", () => {
     expect(guide.misfits).toEqual([]);
     expect(guide.complete).toBe(true);
     expect(guide.done).toEqual(done);
+  });
+});
+
+describe("the words about what runs the pump", () => {
+  const places: [string, () => void][] = [
+    ["the card on the plan", () => show(PlanMap, {})],
+    ["the note on the question", () => ask("runner")],
+    ["the welcome back page", () => show(WelcomeBack, {})],
+    ["the printed page", () => show(OnePage, {})],
+  ];
+  const planned = (more: Partial<Record<QuestionId, string[]>>, phone: string) => {
+    answer(more);
+    guide.reachMap();
+    guide.answer("phone", [phone]);
+  };
+  const count = () => text().split(keepRunnerText()).length - 1;
+
+  it("are the ones that the guide must say", () => {
+    expect(keepRunnerText()).toBe(
+      "Select what runs the pump now. Do not change what runs the pump because of this guide. Talk to the care team first."
+    );
+  });
+
+  it.each(places)("are one time in %s, for Loop and an Android phone", (_, open) => {
+    planned({}, "android");
+    open();
+    expect(count()).toBe(1);
+  });
+
+  it.each(places)("are one time in %s, without a phone", (_, open) => {
+    planned({ displays: [] }, "none");
+    expect(guide.question("runner").options.map(({ id }) => id)).toEqual(["by-hand"]);
+    open();
+    expect(count()).toBe(1);
+  });
+
+  it("are in no place when only an app to look at the glucose does not fit", () => {
+    planned({ runner: ["by-hand"] }, "android");
+    expect(guide.misfits.map(({ option }) => option.id)).toEqual(["loopfollow"]);
+    for (const [name, open] of [...places, ["displays", () => ask("displays")] as const]) {
+      open();
+      expect(text(), name).not.toMatch(/runs the pump now|because of this guide|care team first/);
+    }
+  });
+
+  it("stay while a person searches for the app, and describe the answers", async () => {
+    planned({}, "android");
+    ask("runner");
+    await press("Search");
+    await type("input[type=search]", "loop");
+    expect(document.querySelector("[data-misfit]")).toBeNull();
+    expect(count()).toBe(1);
+    await type("input[type=search]", "");
+    const group = document.querySelector("[role=radiogroup]")!;
+    const described = group
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id)!.textContent)
+      .join(" ");
+    expect(described).toContain("Loop is only for an iPhone.");
+    expect(described).toContain(keepRunnerText());
+  });
+
+  it("never ask for another app on the plan, and name one app as one", () => {
+    planned({ displays: [] }, "android");
+    show(PlanMap, {});
+    expect(control("Check your answers")).toBeDefined();
+    expect(text()).not.toMatch(/Select (another|other) app/);
+    expect(document.querySelector("#map-misfit")!.textContent).toBe(
+      "The app and the phone do not match"
+    );
+    guide.answer("displays", ["loopfollow"]);
+    show(PlanMap, {});
+    expect(document.querySelector("#map-misfit")!.textContent).toBe(
+      "The apps and the phone do not match"
+    );
+  });
+
+  it("say which answer each link changes when there are two", async () => {
+    planned({ who: ["caregiver"], viewer: ["android"] }, "android");
+    show(PlanMap, {});
+    expect(control("Change this answer")).toBeUndefined();
+    await press("Change the answer about the phone that shows the readings");
+    await press("Change the answer about your own phone");
+    expect(opened()).toEqual(["phone", "viewer"]);
   });
 });
