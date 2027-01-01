@@ -107,6 +107,9 @@
     axisTicks,
   }: Props = $props();
 
+  /** The size of an unsmoothed point, as a part of a shown one's. */
+  const UNSMOOTHED_SHARE = 0.8;
+
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
 
@@ -147,6 +150,10 @@
     return drawnLoneRuns;
   });
   const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
+
+  const unsmoothedData = $derived(
+    ctx.legend?.unsmoothed ? drawnData.filter((d) => d.unsmoothed !== undefined) : []
+  );
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(
@@ -242,6 +249,19 @@
 {/snippet}
 
 <ChartClipPath>
+  {#if unsmoothedData.length > 0}
+    <!-- Behind the line and hollow, so that a shown value is told from it without color. -->
+    <Circle
+      data={unsmoothedData}
+      key={(d) => d.time.getTime()}
+      cx={(d) => d.time}
+      cy={(d) => glucoseScale(d.unsmoothed)}
+      r={pointRadius * UNSMOOTHED_SHARE}
+      data-testid="unsmoothed-point"
+      class="fill-none stroke-foreground opacity-45 [stroke-width:1]"
+    />
+  {/if}
+
   {#if !showLine}
     <!-- Points only. -->
   {:else if line.mode === LineColorMode.Single}

@@ -294,6 +294,14 @@ public class Entry : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OutsideSensorRange { get; set; }
 
+    /// <summary>
+    /// The <see cref="V4.SensorGlucose.UnsmoothedBehindMgdl"/> of a stored <c>sgv</c>, for the live event that the web app
+    /// draws from. No Nightscout response holds it, and an upload that names it is not read.
+    /// </summary>
+    [JsonPropertyName("unsmoothedBehindMgdl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? UnsmoothedBehindMgdl { get; set; }
+
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
 

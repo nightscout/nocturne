@@ -44,6 +44,20 @@ export function glucoseTooltipRow(
   return { label: chart.labels.glucose, value: readingValue(chart, hovered), color: hovered.color };
 }
 
+/** What the sensor read where the pointer is, when the glucose row names the smoothed value. */
+export function unsmoothedTooltipRow(
+  chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits" | "format" | "legend">,
+  hovered: GlucosePoint | ForecastLinePoint
+): TooltipRow | undefined {
+  if (!chart.legend?.unsmoothed || isForecast(hovered) || hovered.unsmoothed === undefined) return;
+  if (chart.view.finders.isInvalidReading(hovered)) return;
+  return {
+    label: chart.labels.unsmoothed,
+    value: readingValue(chart, { sgv: hovered.unsmoothed }),
+    color: "var(--muted-foreground)",
+  };
+}
+
 /** The fingerstick reading near `time`, written as the glucose row is. */
 export function bgCheckTooltipRow(
   chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits" | "format">,

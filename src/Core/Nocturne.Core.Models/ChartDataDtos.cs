@@ -334,6 +334,10 @@ public class GlucosePointDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SensorRangeSide? OutsideSensorRange { get; set; }
 
+    /// <inheritdoc cref="SensorGlucose.UnsmoothedBehindMgdl"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? UnsmoothedBehindMgdl { get; set; }
+
     /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
     internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
         series.SelectMany(s => s).Max(p => (double?)p.Sgv);

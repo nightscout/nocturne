@@ -44,6 +44,7 @@
     chartPointColorMode,
     chartPointColor,
     chartShowPoints,
+    chartShowUnsmoothed,
     chartAreaMode,
     chartAreaOpacity,
     chartAlwaysShowPatterns,
@@ -1108,6 +1109,23 @@
             This only affects values where both smoothed and unsmoothed readings are present.
             "Default" uses the value as reported by the data source.
           </p>
+
+          <div class="flex items-center justify-between gap-4">
+            <div class="space-y-0.5">
+              <Label for="show-unsmoothed">Show unsmoothed points</Label>
+              <p class="text-sm text-muted-foreground">
+                When the chart shows the smoothed value, it also draws what the sensor read as a faint
+                point.
+              </p>
+            </div>
+            <Switch
+              id="show-unsmoothed"
+              checked={chartShowUnsmoothed.current}
+              onCheckedChange={(checked: boolean) => {
+                chartShowUnsmoothed.current = checked;
+              }}
+            />
+          </div>
 
           <Separator />
 

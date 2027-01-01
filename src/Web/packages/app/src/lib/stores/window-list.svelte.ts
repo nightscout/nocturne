@@ -470,7 +470,8 @@ function drawnAlike(a: Entry, b: Entry): boolean {
     a.mills === b.mills &&
     (a.sgv ?? a.mgdl) === (b.sgv ?? b.mgdl) &&
     canonicalDirection(a.direction) === canonicalDirection(b.direction) &&
-    (a.outsideSensorRange ?? null) === (b.outsideSensorRange ?? null)
+    (a.outsideSensorRange ?? null) === (b.outsideSensorRange ?? null) &&
+    (a.unsmoothedBehindMgdl ?? null) === (b.unsmoothedBehindMgdl ?? null)
   );
 }
 

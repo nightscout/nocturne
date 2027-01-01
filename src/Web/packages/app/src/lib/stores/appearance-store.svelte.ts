@@ -797,6 +797,14 @@ export const chartShowPoints = new SyncedPref<boolean>(
   booleanPref
 );
 
+/** Whether a chart draws the unsmoothed value of a reading behind the smoothed one that it shows. */
+export const chartShowUnsmoothed = new SyncedPref<boolean>(
+  "nocturne-chart-show-unsmoothed",
+  true,
+  (p) => p.chart?.showUnsmoothed,
+  booleanPref
+);
+
 export const chartAreaMode = new SyncedPref<AreaMode>(
   "nocturne-chart-area-mode",
   ChartAreaMode.Off,
@@ -860,6 +868,7 @@ export function collectPreferences(): UserDisplayPreferences {
       pointColorMode: chartPointColorMode.stored,
       pointColor: chartPointColor.stored,
       showPoints: chartShowPoints.stored,
+      showUnsmoothed: chartShowUnsmoothed.stored,
       areaMode: chartAreaMode.stored,
       areaOpacity: chartAreaOpacity.stored,
       alwaysShowPatterns: chartAlwaysShowPatterns.stored,
