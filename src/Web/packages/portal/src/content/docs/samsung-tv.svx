@@ -365,12 +365,15 @@ To see the full graph of one person, select the person and press **OK**.
 
 <Callout type="warning" title="Test the TV before you use it as one of your alarms">
 
-  In these situations, alerts may not come up on your TV. Do a [test](/docs/alerts/testing) in
-  each of them:
+  In these situations, alerts may not come up on your TV. [Send a test alert](/docs/alerts/building-rules#testing-a-rule)
+  in each of them:
 
-  - With HDMI: a console or a set-top box is playing.
-  - For a whole night: the app runs until the morning.
-  - After a power cut: the power of the TV comes back.
+  - With HDMI: while a console or a set-top box is playing.
+  - For a whole night: in the morning, before you open the app again.
+  - After a power cut: when the TV has its power again.
+
+  The TV shows a test alert only if the rule has the channel **Device** with **TV** selected.
+  It shows it for a maximum of 90 seconds.
 
 </Callout>
 
@@ -541,7 +544,10 @@ approve the TV. Select **Show insulin and carbs** if the app shows it.
 After a power cut, open **Nocturne** once and make sure that it shows the glucose.
 
 **I want to test the alerts.**
-See [Testing rules](/docs/alerts/testing). Do this before you depend on a new rule.
+Open a rule that has the channel **Device** with **TV** selected, and
+[send a test alert](/docs/alerts/building-rules#testing-a-rule). Test alerts of other rules do
+not show on the TV. To see when a rule starts an alert, see [Testing rules](/docs/alerts/testing).
+Do this before you depend on a new rule.
 
 ## Privacy
 

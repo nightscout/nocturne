@@ -140,6 +140,18 @@ describe("the Samsung TV page", () => {
     expect(writeText.mock.calls.map(([copied]) => copied)).toEqual(COMMANDS[system]);
   });
 
+  it("sends a person to the test that reaches the TV, and says which rules can do it", () => {
+    show();
+    const links = all("a").filter((el) => /^send a test alert$/i.test(el.textContent!));
+    expect(links.map((el) => el.getAttribute("href"))).toEqual([
+      "/docs/alerts/building-rules#testing-a-rule",
+      "/docs/alerts/building-rules#testing-a-rule",
+    ]);
+    expect(text()).toContain(
+      "The TV shows a test alert only if the rule has the channel Device with TV selected."
+    );
+  });
+
   it("keeps its warnings, and says what to do", () => {
     show();
     for (const words of [

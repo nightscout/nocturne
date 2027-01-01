@@ -6,10 +6,11 @@ const sources = import.meta.glob<string>(
   [
     "../../../content/docs/**/*.svx",
     "../../../routes/docs/**/*.svelte",
-    "./**/*.svelte",
-    "./install/**/*.ts",
+    "./**/*.{svelte,svx,ts}",
     "!./**/*.test.ts",
-    "!./setup-guide/**",
+    "!./untested-notes.ts",
+    // Their texts still say it.
+    "!./setup-guide/{questions,steps,text}.svelte.ts",
   ],
   { eager: true, query: "?raw", import: "default" }
 );
@@ -22,6 +23,8 @@ describe("the docs", () => {
       "content/docs/installation/kubernetes.svx",
       "routes/docs/installation/docker-compose/+page.svelte",
       "./install/install-script/ConnectServer.svelte",
+      "./setup-guide/install-steps.svelte.ts",
+      "./known-client-reasons.ts",
     ]) {
       expect(files).toContain(file);
     }
@@ -49,6 +52,14 @@ describe("untestedNotes", () => {
     "The commands are untested.",
     "We do not know if it works.",
     "It is not known if it works.",
+    "We have not tested it.",
+    "This has not been tested.",
+    "It was never tried.",
+    "We have not tried other models.",
+    "Nobody has run it on a Mac yet.",
+    "Nobody, so far, tried it.",
+    "Nobody can say if it works.",
+    "We could not check this.",
   ])("finds %j", (text) => {
     expect(untestedNotes(text)).not.toEqual([]);
   });
@@ -61,6 +72,11 @@ describe("untestedNotes", () => {
     "It may not work on every model.",
     "also when it is not known if the message arrived",
     "A rule that is not checked at this time",
+    "The domain is not verified yet.",
+    "a passkey that you have not confirmed yet",
+    "Make sure that nobody knows the password.",
+    "// Nobody tried this",
+    "<!-- Nobody tried\n this -->",
   ])("leaves %j alone", (text) => {
     expect(untestedNotes(text)).toEqual([]);
   });
