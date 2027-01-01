@@ -1029,14 +1029,46 @@ internal sealed class V4TreatmentWrites(
             bool IsCarbsOfItsId(Row row) => row.Model == typeof(CarbIntake) && row.Key == bolus.Key;
         }
 
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var carbs = rows[i];
+            if (whole[i] is not null || carbs.Model != typeof(CarbIntake) || changes.HeldElsewhere.ContainsKey(carbs.Id))
+                continue;
+
+            var withItsMeal = await IsInTheDocumentOfItsBolusAsync(carbs);
+            if (!withItsMeal && !await IsInNoDocumentAsync(carbs))
+                continue;
+
+            // A bolus that has other carbs leaves these to a document of their own.
+            var bolus = Enumerable.Range(0, rows.Count).FirstOrDefault(
+                at => rows[at].Model == typeof(Bolus) && IsLeftOf(carbs, rows[at]) && whole[at] is { Insulin: not null, CarbsRecordId: null }, -1);
+            if (bolus < 0 && withItsMeal && !changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(carbs, gone)))
+                continue;
+
+            List<int> meal = [.. Enumerable.Range(0, rows.Count).Where(at => at == i || (bolus < 0
+                ? whole[at] is null && rows[at].Key == carbs.Key && !IsHalf(rows[at])
+                : whole[at]?.Id == whole[bolus]!.Id))];
+            if (LegacyTreatmentTables.AssembleWritten([.. meal.Select(at => rows[at].Record).OfType<IV4Record>()])
+                    .Find(treatment => Carries(treatment, carbs)) is not { } document)
+                continue;
+            foreach (var at in meal)
+                whole[at] = document;
+        }
+
         return whole;
 
-        async Task<bool> IsInNoDocumentAsync(Row bolus) =>
+        async Task<bool> IsInNoDocumentAsync(Row row) =>
             changes is { Touched: null, OnlySent: false, SentAgain.Count: 0 }
-            && !DataSources.IsNightscoutConnector(bolus.DataSource)
-            && !(await sentRecords.GetConnectorsOwnRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
-            && !(await sentRecords.GetRowsWithASentCopyAsync([bolus.Id], ct)).Contains(bolus.Id)
-            && (await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not { } held || await to.HoldsAsync(held, ct) == false);
+            && !DataSources.IsNightscoutConnector(row.DataSource)
+            && !(await sentRecords.GetConnectorsOwnRowsAsync([row.Id], ct)).Contains(row.Id)
+            && !(await sentRecords.GetRowsWithASentCopyAsync([row.Id], ct)).Contains(row.Id)
+            && (await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is not { } held || await to.HoldsAsync(held, ct) == false);
+
+        async Task<bool> IsInTheDocumentOfItsBolusAsync(Row carbs) =>
+            (await sentRecords.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id)
+            && (await sentRecords.GetStayedDocumentsAsync([carbs.Id], ct)).Count == 0
+            && (rows.Any(row => row.Model == typeof(Bolus) && row.Key == carbs.Key)
+                || !(await sentRecords.GetRowsInTheirDocumentAsync([carbs.Id], ct)).Contains(carbs.Id));
 
         async Task<bool> IsInTheDocumentOfItsMealAsync(Row bolus, Guid? carbs)
         {

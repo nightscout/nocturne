@@ -1111,8 +1111,24 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await using var db = await contexts.CreateAsync(ct);
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
-                ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
+                ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId)
+                ?? await KeyOfCopySentForConnectorAsync(db, recordId, token),
             ct);
+    }
+
+    /// <summary>
+    /// The key of the live copy whose document holds the dose of a connector's record, which has none of its own, since a
+    /// connector's record is not sent until a person changes it.
+    /// </summary>
+    private static async Task<string?> KeyOfCopySentForConnectorAsync(NocturneDbContext db, Guid recordId, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [recordId], ct);
+        if (!links.Any(link => link.RecordId == recordId && DataSources.IsConnector(link.DataSource) && !IsPulled(link)))
+            return null;
+
+        var sent = (await KeptSendsAsync(db, [.. links.Select(link => link.RecordId).Distinct()], deleted: false, byPerson: null, ct))
+            .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).OrderBy(send => send.Id).ToList();
+        return sent.Exists(send => send.Id == recordId) ? null : sent.FirstOrDefault()?.Key;
     }
 
     /// <inheritdoc />
