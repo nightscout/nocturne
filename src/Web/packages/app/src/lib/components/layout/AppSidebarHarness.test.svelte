@@ -11,12 +11,14 @@
     currentSlug = null,
     baseDomain = null,
     tenantTargets = [],
+    open = true,
   }: {
     user?: AuthUser | null;
     isGuestSession?: boolean;
     currentSlug?: string | null;
     baseDomain?: string | null;
     tenantTargets?: TenantSwitcherTarget[];
+    open?: boolean;
   } = $props();
 
   // The glucose widget reads the store from context.
@@ -29,6 +31,6 @@
   }));
 </script>
 
-<Sidebar.Provider>
+<Sidebar.Provider {open}>
   <AppSidebar {user} {isGuestSession} {currentSlug} {baseDomain} {tenantTargets} />
 </Sidebar.Provider>
