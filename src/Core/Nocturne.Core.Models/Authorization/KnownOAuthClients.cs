@@ -250,6 +250,9 @@ public static class KnownOAuthClients
             TypicalScopes =
             [
                 Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.DevicesRead,
+                Scope.TherapyRead,
                 Scope.AlertsRead,
                 Scope.DeviceNotify,
             ],
