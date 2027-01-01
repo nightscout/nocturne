@@ -26,7 +26,8 @@ export function needText(
     "gluroo-secret": "The Gluroo Global Connect secret",
     "nightscout-secret": "The address and the API secret of the Nightscout site",
     "app-shows-glucose": `${product} on the phone, and it shows the glucose`,
-    "other-nocturne-token": "The address of the other Nocturne site and an access token from it",
+    "other-nocturne-token":
+      "The address of the other Nocturne site, and a person who can sign in there",
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
     "oura-export": "A data export from Oura",
@@ -108,7 +109,7 @@ export const noWayDetail = (fromNightscout: boolean) =>
 
 /** For a search for a service that no question offers, because it ends. */
 export const endingText = ({ name, instead }: { name: string; instead: string }) =>
-  `${name} is not in this guide, because its service ends. The date can be different in each country. ${instead} takes its place. When CamAPS FX runs the pump, the plan connects ${instead}.`;
+  `The service of ${name} ends, so the guide does not connect it. The date can be different in each country. ${instead} takes its place. If CamAPS FX runs the pump, select it in the question about the pump, and the plan connects ${instead}.`;
 
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>

@@ -336,7 +336,7 @@ function displays({ places, viewerPhone }: Asker) {
 function addsText(id: (typeof MORE_SOURCES)[number]): string {
   const texts: Record<typeof id, string> = {
     "nightscout-uploader": "An Android app that sends the glucose of a sensor",
-    tidepool: "Glucose, finger sticks, bolus insulin and carbs. They can be hours late.",
+    tidepool: "Glucose, finger sticks, bolus insulin and carbs. The data can be hours late.",
     gluroo: "Glucose, finger sticks, bolus insulin, carbs and notes",
     nocturneremote: "The data of another Nocturne site, such as sleep and heart rate",
     myfitnesspal: "The food that you log, to add to meals with carbs",

@@ -1164,7 +1164,6 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: [
       "Sign in at membership.ouraring.com/data-export and ask for a data export. Oura can need some hours to make it.",
       "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”.",
-      "Nocturne gets no new data by itself. To add newer days later, import a new export.",
     ],
     device: "here",
     action: connectorAction(product),

@@ -143,6 +143,19 @@ describe("what else a person uses", () => {
     expect(part({ ...open, runner: ["Control-IQ"] })!.status).toBe("to-do");
   });
 
+  it("waits while the plan still asks for the glucose", () => {
+    // Tandem Source has the glucose hours late, so the plan asks for the sensor.
+    const late = { ...pump("tslim-x2", "Control-IQ"), glucose: [], phone: ["android"] };
+    for (const id of ["nightscout-uploader", "gluroo"]) {
+      const waits = part({ ...late, more: [id] })!;
+      expect([waits.status, waits.asks, waits.steps]).toEqual(["needs-answer", ["sensor"], []]);
+      expect(planned({ ...late, more: [id] }).covered).toEqual(planned(late).covered);
+    }
+    // An app for another phone reads the sensor.
+    const unfit = { phone: ["android"], app: ["zukka"], more: ["nightscout-uploader"] };
+    expect(part(unfit)!.asks).toEqual(["app"]);
+  });
+
   it("connects no second app for the glucose, and says who sends it", () => {
     const uploader = { phone: ["android"], more: ["nightscout-uploader"] };
     expect(part(uploader)).toBeUndefined();

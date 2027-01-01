@@ -420,7 +420,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   /** The first source of each kind of data. What a person adds comes after the other parts. */
   const brings = new Map<DataKind, ProductId>();
   for (const [kind, by] of [
-    ["glucose", glucose.by],
+    ["glucose", glucoseBy],
     ["insulin", insulin.by],
     ["carbs", carbs.by],
   ] as const) {
@@ -428,12 +428,17 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   }
   const moreApps = more.filter((id) => product(id).role === "app");
   const moreAccounts = more.filter((id) => product(id).role === "account");
+  // The plan can have a way for the glucose and still ask for a better one, or for what runs the pump.
+  // Until then, nobody knows what the others must leave off.
+  const openGlucose = glucose.by !== null && glucoseBy === null ? (glucoseDraft?.asks ?? []) : [];
+  const moreAsks = unique<Question>([
+    ...(moreAccounts.length > 0 || (moreApps.length > 0 && !fromNightscout) ? openGlucose : []),
+    ...(moreAccounts.length > 0 && pump && !system ? (["system"] as const) : []),
+  ]);
   /** Who already has the glucose of an app. Nightscout has it until that app moves. */
-  const glucoseFrom = brings.get("glucose") ?? (fromNightscout ? "nightscout" : undefined);
-  const [connectedApp] = glucoseFrom ? [] : moreApps;
+  const glucoseFrom = glucoseBy ?? (fromNightscout ? "nightscout" : undefined);
+  const [connectedApp] = glucoseFrom || openGlucose.length > 0 ? [] : moreApps;
   if (connectedApp) brings.set("glucose", connectedApp);
-  // Without what runs the pump, nobody knows yet what an account must leave off.
-  const accountsWait = moreAccounts.length > 0 && pump !== undefined && !system;
 
   function stepsOfAccount(id: ProductId): PlanStep[] {
     const { carries } = product(id);
@@ -448,13 +453,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   }
 
   function moreDataChapter(): Draft | null {
-    const accounts = accountsWait ? [] : moreAccounts;
+    const accounts = moreAsks.length > 0 ? [] : moreAccounts;
     const connects = [...(connectedApp ? [connectedApp] : []), ...accounts, ...extras];
-    if (connects.length === 0 && !accountsWait) return null;
+    if (connects.length === 0 && moreAsks.length === 0) return null;
     return {
       ...chapterOf("more-data", connects),
       steps: connects.flatMap((id) => (accounts.includes(id) ? stepsOfAccount(id) : stepsOf(id))),
-      ...(accountsWait ? { status: "needs-answer", asks: ["system"] } : {}),
+      ...(moreAsks.length > 0 ? { status: "needs-answer", asks: moreAsks } : {}),
     };
   }
 
