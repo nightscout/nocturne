@@ -305,6 +305,37 @@ describe("what people write and read in a chat", () => {
     expectLineWithoutWords("[discord] Discord signature verification failed");
   });
 
+  it("is not logged from the status text that WhatsApp cannot show", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: true }))
+    );
+    const whatsapp = adapterOf("whatsapp");
+    Reflect.set(whatsapp, "resolveTypingTargetMessageId", async () => "m");
+
+    await whatsapp.startTyping("whatsapp:7001002003:7654321", WORDS);
+
+    expectLineWithoutWords("WhatsApp typing indicator ignores custom status text");
+  });
+
+  it.each([
+    "blocks",
+    "bodyPrefix",
+    "bodyPreview",
+    "content",
+    "data",
+    "emoji",
+    "fallbackText",
+    "filename",
+    "initialText",
+    "status",
+    "text",
+  ])("is not logged under %s", (name) => {
+    createChatLogger("x").warn("m", { [name]: WORDS });
+
+    expectLineWithoutWords(name);
+  });
+
   it("is not logged from a whole event, a list, or a field with a new name", () => {
     createChatLogger("x").warn("m", {
       body: { event: { text: WORDS } },

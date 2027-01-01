@@ -2,9 +2,9 @@ import type { Logger } from "chat";
 import { createLogger } from "./logger.js";
 
 /**
- * The fields that the chat library and its adapters log, and that hold no part of a message. A text
- * under any other name is left out: an adapter logs a message, a card or a request under many
- * names, and a new version can add one.
+ * The fields of the chat adapters' log lines that hold no part of a message, apart from the name of
+ * a command. A text under any other name is left out: an adapter logs a message, a card or a
+ * request under many names, and a new version can add one.
  */
 const FIELDS_WITHOUT_CONTENT = new Set([
   "action",
@@ -51,7 +51,6 @@ const FIELDS_WITHOUT_CONTENT = new Set([
   "publicKeySuffix",
   "reason",
   "retry_reason",
-  "status",
   "teamId",
   "threadId",
   "threadTs",
