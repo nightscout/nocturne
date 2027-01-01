@@ -571,7 +571,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>
     /// The app sends the meal to both sites. The edit goes onto the document it sent to Nightscout, beside which Nightscout
-    /// has the one Nocturne sent, if it did.
+    /// has the one Nocturne sent, if it did, until the edit.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -595,7 +595,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await EditCarbsAsync(await OneV4Async(Carbs), 40);
 
-        (await HeldAsync()).Should().BeEquivalentTo([.. held.Skip(1), (2d, 40d)]);
+        (await HeldAsync()).Should().Equal((2, 40));
     }
 
     /// <summary>Another copy of the dose is stored first, which reads serve in place of the one of the next meal.</summary>
