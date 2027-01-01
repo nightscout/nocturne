@@ -81,8 +81,8 @@
       {#if showGuestCode}
         <Card.Title class="text-2xl font-bold">Enter your guest code</Card.Title>
         <Card.Description>
-          Enter the code you were given to view health data. The code works once. This device stays
-          signed in for 48 hours.
+          Enter the code you were given to view health data. The code works once. Access stops 48
+          hours after the code was made.
         </Card.Description>
       {:else}
         <Card.Title class="text-2xl font-bold">Welcome to Nocturne</Card.Title>

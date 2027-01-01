@@ -161,6 +161,9 @@ public class Entry : ProcessableDocumentBase
     /// </summary>
     public double GlucoseMgdl() => Mgdl != 0 ? Mgdl : Sgv ?? 0;
 
+    /// <summary>Whether <see cref="GlucoseMgdl"/> is a glucose value: an upload without one is stored as 0.</summary>
+    public bool HasGlucose() => GlucoseMgdl() > 0;
+
     /// <summary>
     /// Direction of glucose trend as string for legacy compatibility
     /// Common values: Flat, SingleUp, DoubleUp, SingleDown, DoubleDown, FortyFiveUp, FortyFiveDown

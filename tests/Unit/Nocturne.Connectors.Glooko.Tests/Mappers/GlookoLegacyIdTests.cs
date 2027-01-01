@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -796,7 +797,7 @@ public class GlookoLegacyIdTests
                 "data":[{"segmentStart":0.0,"duration":24.0,"value":0.8}]}}]}}}}}
             """)!;
 
-        new GlookoProfileMapper(Source, NullLogger.Instance).TransformDeviceSettingsToProfiles(settings)
+        new GlookoProfileMapper(Source, NullLogger.Instance).TransformDeviceSettingsToProfiles(settings, GlucoseUnit.MgDl)
             .Single().Id.Should().Be("glooko_1768003200000");
     }
 

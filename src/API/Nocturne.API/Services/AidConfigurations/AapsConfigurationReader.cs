@@ -43,8 +43,10 @@ internal static class AapsConfigurationReader
     }
 
     /// <param name="document">The settings document.</param>
-    /// <param name="receivedAt">The time of a document that names no <c>signedAt</c>.</param>
+    /// <param name="receivedAt">When a document that names no <c>srvModified</c> was written.</param>
     /// <remarks>
+    /// A report is dated by <c>signedAt</c>, but never later than the server took the document: a phone whose clock runs
+    /// ahead cannot have written it later.
     /// The document's own <c>date</c> is the time it was first created, which later writes keep. The document names no
     /// insulin, so the configuration has none.
     /// </remarks>
@@ -81,7 +83,7 @@ internal static class AapsConfigurationReader
         return configuration.IsEmpty
             ? null
             : new(
-                SignedAt(signed) ?? receivedAt, AidConfigurationSource.SettingsDocument,
+                ReportedAt(signed, document, receivedAt), AidConfigurationSource.SettingsDocument,
                 ColumnText.DeviceOrApp(document.App), configuration);
     }
 
@@ -94,6 +96,14 @@ internal static class AapsConfigurationReader
 
         using var parsed = JsonDocument.Parse(StorableText.RepairJsonEscapes(signed.GetString()!));
         return parsed.RootElement.Clone();
+    }
+
+    private static DateTime ReportedAt(JsonElement signed, Settings document, DateTime receivedAt)
+    {
+        var written = document.SrvModified is { } mills && mills > 0 && RepresentableInstant.Holds(mills)
+            ? mills.ToUtcDateTime()
+            : receivedAt;
+        return SignedAt(signed) is { } at && at < written ? at : written;
     }
 
     private static DateTime? SignedAt(JsonElement signed) => Member(signed, "signedAt") switch

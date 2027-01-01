@@ -183,9 +183,20 @@ public enum ConnectorSyncReason
     GlookoGlucoseUnitUnknown,
 
     /// <summary>
+    /// The sensitivities and targets of the newest pump settings were left out: Glooko named no glucose unit, or they
+    /// are impossible in the one it named.
+    /// </summary>
+    GlookoSettingsUnitUnknown,
+
+    /// <summary>
     /// The account signed in, but Glooko names another person as its current patient, so nothing is stored.
     /// </summary>
     GlookoOtherPatient,
+
+    /// <summary>
+    /// Glooko accepted the credentials but asks for a two-factor code, which the connector cannot give.
+    /// </summary>
+    GlookoTwoFactorRequired,
 
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,

@@ -17,6 +17,7 @@ public static class SourceDataTypes
     public const string BolusCalculations = "BolusCalculations";
     public const string Notes = "Notes";
     public const string DeviceEvents = "DeviceEvents";
+    public const string DeviceAlarms = "DeviceAlarms";
     public const string StateSpans = "StateSpans";
     public const string TempBasals = "TempBasals";
     public const string BasalInjections = "BasalInjections";
@@ -62,6 +63,9 @@ public sealed record WriterBucket(
     int CountLast24Hours,
     DateTime Latest,
     DateTime Oldest);
+
+/// <summary>The label a person gave the token that sends the readings of one <c>Device</c>.</summary>
+public sealed record DeviceTokenLabel(string Device, string Label);
 
 /// <summary>Sensor glucose inside a discovery window from one <c>Device</c>.</summary>
 /// <param name="DataSource">The greatest data source among its rows, or null when none carries one.</param>

@@ -14,7 +14,7 @@
     glucoseUnits,
     hiddenLegacyFallbacks,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { directionGlyph, shownDirection } from "@nocturne/ui/glucose";
+  import { directionGlyph } from "@nocturne/ui/glucose";
   import StatusPill from "#lib/components/status-pills/StatusPill.svelte";
   import IOBPill from "#lib/components/status-pills/IOBPill.svelte";
   import COBPill from "#lib/components/status-pills/COBPill.svelte";
@@ -43,7 +43,7 @@
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { trackUnwashedFill } from "./glucose-tile-wash-state.svelte";
   import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
@@ -59,9 +59,11 @@
      * minor pills on the right, at every width.
      */
     layout?: "default" | "nightscout";
+    /** Leaves out the reading, and the Log event button that floats on a phone. */
+    withoutReading?: boolean;
   }
 
-  let { showPills = true, layout = "default" }: ComponentProps = $props();
+  let { showPills = true, layout = "default", withoutReading = false }: ComponentProps = $props();
 
   const realtimeStore = getRealtimeStore();
   const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
@@ -99,13 +101,11 @@
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  // The trend of a stale reading is dropped: it describes a reading that is no longer current.
-  const displayBgDelta = $derived(
-    value === null || isStale ? "" : formatGlucoseDelta(rawBgDelta, units)
-  );
+  const trend = $derived(shownTrend(glucose, isStale));
+  const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
-  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  // Below this width the field speaks the reading, or in the Nightscout theme the mobile header.
   const isMobile = new IsMobile();
   const readingText = $derived(
     glucoseReadingText(
@@ -152,10 +152,7 @@
   // ---- Nightscout layout ----
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const arrow = $derived(
-    value === null || direction === null || isStale ? "" : directionGlyph(direction)
-  );
+  const arrow = $derived(trend?.direction == null ? "" : directionGlyph(trend.direction));
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
@@ -206,7 +203,6 @@
 {/snippet}
 
 {#if layout === "nightscout"}
-  <h1 class="sr-only">Nocturne</h1>
   <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
@@ -268,7 +264,7 @@
             <PumpValuePill
               value="{realtimeStore.currentReservoir.toFixed(1)}U"
               label="Pump"
-              atMills={realtimeStore.pumpValuesMills}
+              atMills={realtimeStore.reservoirMills}
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}
@@ -300,11 +296,10 @@
     </div>
   </div>
 {:else}
-  <!-- Desktop only: on mobile, MobileHeader carries the reading. -->
+  <!-- A narrow page has the rail below in place of this row. -->
   <div class="@container">
-    <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
-      {#if !readingInWidget}
+      {#if !readingInWidget && !withoutReading}
         <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
             <GlucoseUnavailable
@@ -351,7 +346,9 @@
       </StatusRail>
 
       <div class="ml-auto flex shrink-0 items-center gap-4">
-        <LogEventButton />
+        {#if !withoutReading}
+          <LogEventButton />
+        {/if}
         <div class="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
           <Clock class="size-4" aria-hidden="true" />
           {formattedLocalTime}

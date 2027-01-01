@@ -187,9 +187,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>The app sends its dose again, which is another dose than the one the pump has corrected.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADoseSentAgainAfterThePumpCorrectedItsOwn_IsInNightscoutBesideThePumps(bool correctionRefused)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADoseSentAgainAfterThePumpCorrectedItsOwn_IsInNightscoutBesideThePumps(bool correctionRefused, bool thenEdited)
     {
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
         await ReportFromPumpAsync("Correction Bolus");
@@ -198,12 +199,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             _upstream.Refuses = _ => true;
         (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
         _upstream.Refuses = null;
-        if (correctionRefused)
+        if (thenEdited)
             await EditAsync(Treatments, 4);
 
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
 
-        var ofThePump = correctionRefused ? 4d : 3d;
+        var ofThePump = thenEdited ? 4d : 3d;
         (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(ofThePump, 0d), (2d, 0d)]);
         (await HeldAsync()).Should().BeEquivalentTo([(ofThePump, 0d), (2d, 0d)]);
     }
@@ -232,10 +233,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>
     /// Another app reports the dose the pump corrected, before Nightscout answers again. The pump then takes its report
-    /// back, and what is left is the dose of that app.
+    /// back, and what is left is the dose of that app. Or the first app sends its own again, and each dose is there once.
     /// </summary>
-    [Fact]
-    public async Task ADoseAPumpWithdrawsAfterALostCorrection_LeavesTheOtherAppsAlone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoseAPumpWithdrawsAfterALostCorrection_LeavesTheOtherAppsAlone(bool sentAgain)
     {
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
         await ReportFromPumpAsync("Correction Bolus");
@@ -245,6 +248,13 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
         _upstream.Refuses = null;
         (await StoredAsync(Treatments)).Should().ContainSingle();
+        if (sentAgain)
+        {
+            await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
+            (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(3d, 0d), (2d, 0d)]);
+            (await HeldAsync()).Should().BeEquivalentTo([(3d, 0d), (2d, 0d)]);
+            return;
+        }
 
         (await PublishingAsync(p => p.Treatments.DeleteBolusesAsync(Pump, new HashSet<string> { "pump-copy" }))).Should().Be(1);
 

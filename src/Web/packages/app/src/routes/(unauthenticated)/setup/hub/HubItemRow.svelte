@@ -9,9 +9,17 @@
   import { alertsProblemLabel, alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import TherapySettingGapList from "#lib/setup-hub/TherapySettingGapList.svelte";
 
-  let { item, voice }: { item: SetupHubItem; voice: PatientVoice } = $props();
+  interface Props {
+    item: SetupHubItem;
+    voice: PatientVoice;
+    /** The person's plan has something in it. */
+    planned?: boolean;
+  }
+
+  let { item, voice, planned = false }: Props = $props();
 
   const view = $derived(setupHubItems()[item.key!]);
   const done = $derived(item.state === SetupHubItemState.Done);
@@ -40,6 +48,9 @@
     <span data-drop-obstacle class="text-sm text-muted-foreground">
       {view.description(voice)}
     </span>
+    {#if planned}
+      <span data-drop-obstacle class="mt-1"><PlanBadge /></span>
+    {/if}
     {#if item.alertsProblem}
       <span data-drop-obstacle class="text-sm text-warning" data-testid="alerts-problem">
         {alertsProblemText(item.alertsProblem)}

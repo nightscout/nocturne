@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "name": "doubt-hold-bound-close-drops-the-answer",
+  "description": "a hold that reaches its bound closes the excursion, which is not the temporary basal's doing",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-06T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "tracker_close_elapsed_hysteresis",
+      "now": "2026-01-06T12:05:00Z"
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-06T12:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-06T12:10:00Z",
+        "last_reading_at": "2026-01-06T12:10:00Z",
+        "active_temp_basal_unknown": true
+      }
+    }
+  ]
+}

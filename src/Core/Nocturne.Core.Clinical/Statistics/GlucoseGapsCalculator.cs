@@ -48,7 +48,7 @@ public static class GlucoseGapsCalculator
                 report.NotKnown.Add(new GlucoseTimeSpan { StartMills = known[i].End.ToMills(), EndMills = until.ToMills() });
         }
 
-        var credit = GlucoseCoverage.Credit([.. shown.Select(s => s.Reading)], new Dictionary<Guid, double>());
+        var credit = GlucoseCoverage.Credit([.. shown.Select(s => s.Reading)]).ToList();
         var atTheTime = shown.Where(s => s.AtTheTime).Select(s => s.Reading).ToHashSet(ReferenceEqualityComparer.Instance);
         report.CoverageNowPercent = GlucoseCoverage.Percent(credit.Select(c => (c.Start, c.End)), [(from, end)]);
         report.CoverageAtTheTimePercent = GlucoseCoverage.Percent(

@@ -252,7 +252,7 @@ public class EversenseConnectorServiceTests
     [InlineData(null, ConnectorSyncReason.EversenseFollowsSeveral)]
     [InlineData("  ", ConnectorSyncReason.EversenseFollowsSeveral)]
     [InlineData("someone-else@example.com", ConnectorSyncReason.PatientNotFound)]
-    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyWithNames(
+    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyAndNamesNobody(
         string? patientUsername, ConnectorSyncReason expected)
     {
         // Arrange

@@ -42,6 +42,23 @@ internal static class StateSpanWriteScopeGuard
         Enum.GetValues<StateSpanCategory>().Where(c => Scope.Satisfies(grantedScopes, RequiredWriteScope(c))).ToHashSet();
 
     /// <summary>
+    /// Why an uploaded record was left out in favour of the span of <paramref name="stored"/> its id names
+    /// (<see cref="Core.Contracts.Repositories.StateSpanUpsert.Kept"/>), for the owner. It names no time or value, as
+    /// whoever may read it need not be allowed to read the span.
+    /// </summary>
+    public static string KeptReason(StateSpanCategory stored)
+    {
+        var span = stored switch
+        {
+            StateSpanCategory.DataExclusion => "a data exclusion",
+            StateSpanCategory.PumpMode => "a pump mode",
+            StateSpanCategory.PumpConnectivity => "a pump connection status",
+            _ => "a time span of another kind",
+        };
+        return $"This record is now stored as {span}, and an upload cannot change that. The stored span was kept.";
+    }
+
+    /// <summary>
     /// Returns the first write scope the caller is missing across
     /// <paramref name="categories"/>, or <see langword="null"/> when all are satisfied. An update
     /// that moves a span between categories passes both, so the caller needs write access to the

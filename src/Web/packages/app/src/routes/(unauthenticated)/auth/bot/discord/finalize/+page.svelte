@@ -6,11 +6,10 @@
   import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import {
     confirmDiscordLink,
     confirmRelayDiscordLink,
@@ -37,7 +36,6 @@
   const claimQuery = $derived(
     page.data.isAuthenticated && claim && !relayState ? getDiscordLinkClaim(claim) : null
   );
-  retainQuery(() => claimQuery);
   // The API reads a relayed claim only for the person's own sign-in, so a handed-off session is
   // asked to sign in before it is read.
   const relayQuery = $derived(
@@ -45,7 +43,6 @@
       ? getRelayDiscordClaim({ claim, state: relayState })
       : null
   );
-  retainQuery(() => relayQuery);
   const relayed = $derived(relayQuery?.current);
   const installedGuild = $derived(relayed?.purpose === "install" ? relayed : null);
   const pending = $derived.by(() => {
@@ -134,7 +131,7 @@
   {:else if retryReason}
     <h1 class="text-2xl font-bold">Could not open the link</h1>
     <p class="text-destructive max-w-md" role="alert">{retryReason}</p>
-    <RetryLinkButton query={readQuery} />
+    <RetryButton query={readQuery} />
   {:else if pending === null || readQuery?.error}
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>
     <p class="text-destructive max-w-md">

@@ -25,6 +25,33 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// </remarks>
 public static class DecomposedTreatmentTables
 {
+    /// <summary>
+    /// Locks the live spans stored under <paramref name="legacyIds"/>, and the copies deduplicated with them, to the
+    /// commit, and returns those that are no treatment's, since a person moved them out of
+    /// <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/>. A delete of the treatments' spans runs
+    /// after it, in the same transaction, and spares them.
+    /// </summary>
+    /// <remarks>Past the writer's history clamp, which can hide a copy the delete takes, and links before rows, as every delete locks them.</remarks>
+    public static Task<Guid[]> LockSpansAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        return db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                await db.PlanForEachArrayAsync(legacyIds.Length, token);
+                var named = await db.StateSpans.Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)).Select(s => s.Id).ToArrayAsync(token);
+                if (named.Length == 0)
+                    return [];
+
+                await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, named, token);
+                Guid[] ids = [.. named, .. await DuplicateGroupPrimaries.GroupMatesAsync(db, RecordType.StateSpan, named, token)];
+                await db.PlanForEachArrayAsync(ids.Length, token);
+                await StateSpanRepository.LockRowsAsync(db, ids, token);
+                return await db.StateSpans.Where(s => ids.Contains(s.Id) && !categories.Contains(s.Category)).Select(s => s.Id).ToArrayAsync(token);
+            }, ct);
+    }
+
     public static IReadOnlyList<DecomposedTreatmentTable> All { get; } =
     [
         Table<Bolus, BolusEntity>(db => db.Boluses, ObservationWindow.InWindow, BolusMapper.ToEntity, BolusMapper.ToDomainModel),
@@ -180,6 +207,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The rows stored under <paramref name="legacyIdForms"/>, deleted ones included.</summary>
+    internal abstract IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -227,6 +257,16 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// </summary>
     internal abstract Task<List<KeptSend>> KeptSendsAsync(
         NocturneDbContext db, Guid[] rowIds, bool deleted, bool? byPerson, CancellationToken ct);
+
+    /// <summary>The live rows of this table under <paramref name="legacyIds"/> that hold a send upstream accepted.</summary>
+    internal abstract Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
+
+    /// <summary>
+    /// The live, or deleted, rows of this table under <paramref name="legacyIds"/> or among <paramref name="rowIds"/>, each
+    /// with its legacy id.
+    /// </summary>
+    internal abstract Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct);
 
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
@@ -321,6 +361,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).AsNoTracking();
+        if (rows is IQueryable<BolusCalculationEntity> calculations)
+            return await CalculationsAsync(db, calculations, ct);
+
         var keyed = rows is IQueryable<TempBasalEntity> temps
             ? temps.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, e.SyncIdentifier, IsExtendedBolus = e.ExtendedBolusRate != null })
             : IsSyncKeyed
@@ -328,6 +371,22 @@ internal sealed class DecomposedTreatmentTable<T>(
             : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null, IsExtendedBolus = false });
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier, e.IsExtendedBolus))];
+    }
+
+    private async Task<List<StoredGroupRow>> CalculationsAsync(
+        NocturneDbContext db, IQueryable<BolusCalculationEntity> rows, CancellationToken ct)
+    {
+        var calculations = (await rows.ToListAsync(ct)).ConvertAll(BolusCalculationMapper.ToDomainModel);
+        if (calculations.Count == 0)
+            return [];
+
+        Guid?[] ids = [.. calculations.Select(c => (Guid?)c.Id)];
+        var boluses = (await db.Boluses.AsNoTracking().Where(b => ids.Contains(b.BolusCalculationId)).ToListAsync(ct))
+            .ConvertAll(BolusMapper.ToDomainModel);
+        return calculations.ConvertAll(c => new StoredGroupRow(
+            Model, c.LegacyId!, c.CorrelationId, c.DataSource, SyncIdentifier: null,
+            IsUploadedCalculation: TreatmentUploadedEventType.For(
+                c, boluses.Find(b => b.BolusCalculationId == c.Id && b.LegacyId == c.LegacyId)) is not null));
     }
 
     internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
@@ -427,6 +486,16 @@ internal sealed class DecomposedTreatmentTable<T>(
         rowsOf(db).Add(row);
     }
 
+    internal override IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms) =>
+        rowsOf(db).IncludingDeleted()
+            .Where(e => e.LegacyId != null && legacyIdForms.Contains(e.LegacyId))
+            .Select(e => new TreatmentRowLife
+            {
+                LegacyId = e.LegacyId!,
+                DeletedAt = e.DeletedAt,
+                ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            });
+
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
     {
@@ -507,6 +576,23 @@ internal sealed class DecomposedTreatmentTable<T>(
                 && (byPerson == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) == byPerson))
             .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
 
+    internal override Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.DeletedAt == null)
+            .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+
+    internal override Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct)
+    {
+        // A partial index holds the legacy ids of the live rows and another those of the deleted ones.
+        var rows = rowsOf(db).IncludingDeleted().AsNoTracking();
+        rows = deleted ? rows.Where(e => e.DeletedAt != null) : rows.Where(e => e.DeletedAt == null);
+        return db.LookUpPlannedForAsync(
+            legacyIds.Length,
+            token => rows.Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId)).ToListAsync(token),
+            ct);
+    }
+
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
     {
@@ -574,4 +660,14 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> BlockingRows(NocturneDbContext db) =>
         rowsOf(db).IncludingDeleted().WhereBlocksRecreation();
+}
+
+/// <summary>A row a treatment was stored as, when it was deleted, null for a live one, and whether a person did.</summary>
+internal sealed class TreatmentRowLife
+{
+    public required string LegacyId { get; init; }
+
+    public DateTime? DeletedAt { get; init; }
+
+    public bool ByUser { get; init; }
 }

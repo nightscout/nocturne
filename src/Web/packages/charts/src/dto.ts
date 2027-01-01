@@ -78,6 +78,8 @@ export interface BolusMarkerDto {
   time?: number;
   insulin?: number;
   treatmentId?: string | undefined;
+  /** The id of the record, which a click opens. */
+  recordId?: string | undefined;
   bolusType?: BolusType2;
   isOverride?: boolean;
   dataSource?: string | undefined;
@@ -91,6 +93,8 @@ export interface CarbMarkerDto {
   label?: string | undefined;
   mealPeriod?: MealPeriod | undefined;
   treatmentId?: string | undefined;
+  /** The id of the record, which a click opens. */
+  recordId?: string | undefined;
   isOffset?: boolean;
   dataSource?: string | undefined;
 }
@@ -100,6 +104,8 @@ export interface DeviceEventMarkerDto {
   eventType?: DeviceEventType;
   notes?: string | undefined;
   treatmentId?: string | undefined;
+  /** The id of the record, which a click opens. */
+  recordId?: string | undefined;
   color?: ChartColor;
   renewal?: LegacyConsumableKind | undefined;
   isInferred?: boolean;
@@ -117,6 +123,7 @@ export interface BgCheckMarkerDto {
   glucose?: number;
   glucoseType?: string | undefined;
   treatmentId?: string | undefined;
+  recordId?: string | undefined;
 }
 
 export interface ChartNoteDto {
@@ -203,6 +210,8 @@ export interface FluidMarkerDto {
 }
 
 export interface DashboardChartDataDto {
+  /** The read scopes of the categories the viewer's access left out. */
+  withheldCategories?: string[];
   iobSeries?: TimeSeriesPointDto[];
   cobSeries?: TimeSeriesPointDto[];
   basalSeries?: BasalPointDto[];

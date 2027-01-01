@@ -224,7 +224,7 @@
     {#snippet failed(error)}
       <Card variant="destructive">
         <CardContent class="flex items-center gap-3">
-          <AlertTriangle class="h-5 w-5 text-destructive" />
+          <AlertTriangle class="h-5 w-5 shrink-0 text-destructive" />
           <div>
             <p class="font-medium">Failed to load alerts</p>
             <p class="text-sm text-muted-foreground">
@@ -434,9 +434,7 @@
       </CardContent>
     </Card>
 
-    {#if usesFallback}
-      <RelayFallbackCard canEdit={canManageAlerts} />
-    {/if}
+    <RelayFallbackCard canEdit={canManageAlerts} used={usesFallback} />
 
     <!-- Lives here because it answers this page's "where you're notified". -->
     <Card>

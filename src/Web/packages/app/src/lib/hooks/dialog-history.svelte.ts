@@ -1,6 +1,7 @@
 import { pushState, replaceState } from "$app/navigation";
 import { withSearchParam } from "#lib/utils/url.js";
 import { page } from "$app/state";
+import { shownAddress } from "#lib/navigation/shown-address.js";
 
 /**
  * Reflects an open dialog in a URL search param so it can be reloaded or deep-linked. The owning
@@ -61,28 +62,31 @@ export function useDialogHistory(
   const key = `dialog:${crypto.randomUUID()}`;
 
   // Bookkeeping (plain, non-reactive): the effects react to `isOpen`,
-  // `page.state` and `page.url`, not to these flags.
+  // `page.state` and the shown address, not to these flags.
   // - `pushed`: we added a poppable history entry (close via history.back()).
   // - `adopted`: the dialog opened from a param already in the URL on load
   //   (deep link / reload), so there's no entry of ours to pop — close by
   //   stripping the param with replaceState instead.
   let pushed = false;
   let adopted = false;
-  // Whether the token has been seen in `page.state` / `page.url` since the push or adoption.
+  // Whether the token has been seen in `page.state` / the shown address since the push or adoption.
   // SvelteKit applies a pushed state after the effect that pushed it, so the effect below can
   // run in between and find the token absent; only a token that was present and then went is a
   // pop.
   let seen = false;
+  // Whether a close is still taking the token away, which SvelteKit does later: a dialog that opens
+  // meanwhile waits for it to go and pushes its own entry, rather than adopt the one that leaves.
+  let leaving = false;
 
   // Whether the token that represents "this dialog is open" is currently present.
   const present = () =>
-    param ? page.url.searchParams.get(param.name) != null : page.state[key] === true;
+    param ? shownAddress().searchParams.get(param.name) != null : page.state[key] === true;
 
   function push() {
     pushed = true;
     if (param) {
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL plus one param, already resolved
-      pushState(withSearchParam(page.url, param.name, param.value()), { ...page.state });
+      pushState(withSearchParam(shownAddress(), param.name, param.value()), { ...page.state });
     } else {
       pushState("", { ...page.state, [key]: true });
     }
@@ -93,12 +97,11 @@ export function useDialogHistory(
   $effect(() => {
     const open = isOpen();
     const here = present();
+    if (!here) leaving = false;
 
     if (open && !pushed && !adopted) {
       if (here) {
-        // An opaque key is this instance's own, so a token already present is the entry the
-        // last close is still popping: push once it has gone, rather than adopt it.
-        if (!param) return;
+        if (leaving) return;
         // Opened from a token already in the URL (deep link / reload).
         adopted = true;
         seen = true;
@@ -107,19 +110,20 @@ export function useDialogHistory(
       }
     } else if (!open && (pushed || adopted) && here) {
       seen = false;
+      leaving = true;
       if (pushed) {
         pushed = false;
         history.back();
       } else {
         adopted = false;
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
-        replaceState(withSearchParam(page.url, param!.name, null), { ...page.state });
+        replaceState(withSearchParam(shownAddress(), param!.name, null), { ...page.state });
       }
     }
   });
 
   // Close the dialog when the user pops our token (back button / gesture):
-  // SvelteKit reverts `page.state` / `page.url`, dropping it.
+  // SvelteKit reverts `page.state` / the shown address, dropping it.
   $effect(() => {
     const here = present();
     if (!(pushed || adopted)) return;

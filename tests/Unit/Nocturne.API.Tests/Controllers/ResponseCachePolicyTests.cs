@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Glucose;
+using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Controllers.V4.Treatments;
 using V1EntriesController = Nocturne.API.Controllers.V1.EntriesController;
@@ -23,7 +24,9 @@ public class ResponseCachePolicyTests
 {
     private static ResponseCacheAttribute CacheOn(Type controller, string action)
     {
-        var attribute = controller.GetMethod(action)!.GetCustomAttribute<ResponseCacheAttribute>();
+        var attribute = controller.GetMethods()
+            .Single(m => m.Name == action && !m.IsDefined(typeof(NonActionAttribute)))
+            .GetCustomAttribute<ResponseCacheAttribute>();
         attribute.Should().NotBeNull($"{controller.Name}.{action} declares a cache posture");
         return attribute!;
     }
@@ -54,6 +57,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(ProfileController), nameof(ProfileController.GetActiveSchedules))]
     [InlineData(typeof(PredictionController), nameof(PredictionController.GetProfileSnapshot))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetStats))]
+    [InlineData(typeof(ServicesController), nameof(ServicesController.GetLatestRecords))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetDeleted))]
     public void MutableReads_AreNeverStored(Type controller, string action)
     {

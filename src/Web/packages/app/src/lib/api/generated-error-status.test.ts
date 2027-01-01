@@ -5,6 +5,7 @@ import { error, isHttpError } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
+  errorAffectedUserCount,
   errorCode,
   errorFields,
   errorIssues,
@@ -141,6 +142,28 @@ const RATE_LIMIT_PROBLEM = {
   error_description: "Too many requests. Please try again later.",
 };
 const RATE_LIMIT_BODY = JSON.stringify(RATE_LIMIT_PROBLEM);
+
+describe("a refusal that counts the people it affects", () => {
+  const body = {
+    ...problemDetails(409, "Two people sign in only through this provider.", "Conflict"),
+    code: "would_lock_out_users",
+    affectedUserCount: 2,
+  };
+
+  it.each([
+    ["parsed", body],
+    ["unparsed", nswagApiException(409, JSON.stringify(body))],
+  ])("carries the number when the client left the body %s", async (_, thrown) => {
+    expect(errorAffectedUserCount(await crossTheBoundary(thrown))).toBe(2);
+  });
+
+  it("carries none when the body holds something else there", async () => {
+    const crossed = await crossTheBoundary({ ...body, affectedUserCount: "2" });
+
+    expect(errorAffectedUserCount(crossed)).toBeUndefined();
+    expect(errorCode(crossed)).toBe("would_lock_out_users");
+  });
+});
 
 describe("the status a generated remote function lets through", () => {
   it("forwards the addresses that a refused save has to approve", async () => {
@@ -308,6 +331,25 @@ describe("the status a generated remote function lets through", () => {
     expect(describeSubmitError(crossed, "Couldn't revoke the invite.")).toBe(
       "Cannot revoke an already-redeemed invite"
     );
+  });
+
+  it.each([
+    [400, "Bad Request"],
+    [409, "Conflict"],
+  ])("leaves the page its own sentence for a bare %i", async (status, title) => {
+    const { detail: _none, ...titled } = problemDetails(status, "", title);
+
+    for (const bare of [titled, { status }, nswagApiException(status, "")]) {
+      const crossed = await crossTheBoundary(bare);
+
+      expect(errorStatus(crossed)).toBe(status);
+      expect(describeSubmitError(crossed, "The entry is not saved.")).toBe(
+        "The entry is not saved."
+      );
+      expect(remoteErrorMessage(crossed, "The entry did not load.")).toBe(
+        "The entry did not load."
+      );
+    }
   });
 
   it("names the field a validation failure came from, not the summary above it", async () => {
@@ -792,6 +834,7 @@ describe("every typed error body a remote operation declares", () => {
 
   type RemoteOperation = {
     "x-remote-type"?: string;
+    requestBody?: { content?: Record<string, unknown> };
     responses?: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }>;
   };
 
@@ -799,12 +842,16 @@ describe("every typed error body a remote operation declares", () => {
   const READ_BY_A_STATUS_ARM = (code: string) =>
     /^[45]/.test(code) && code !== "401" && code !== "403";
 
+  /** The codegen sends a form itself and puts the status of the response on what it throws. */
+  const SENT_BY_FETCH = (operation: RemoteOperation) =>
+    "application/x-www-form-urlencoded" in (operation.requestBody?.content ?? {});
+
   function declaredErrorBodies(spec: Spec): { where: string; schema: string }[] {
     const found: { where: string; schema: string }[] = [];
 
     for (const [path, methods] of Object.entries(spec.paths)) {
       for (const [method, operation] of Object.entries(methods)) {
-        if (!operation?.["x-remote-type"]) continue;
+        if (!operation?.["x-remote-type"] || SENT_BY_FETCH(operation)) continue;
 
         for (const [code, response] of Object.entries(operation.responses ?? {})) {
           if (!READ_BY_A_STATUS_ARM(code)) continue;

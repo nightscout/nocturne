@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
+  import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import LateHydration from "#lib/components/shared/LateHydration.svelte";
@@ -10,6 +10,7 @@
   import { NotAvailable } from "#lib/components/shared/index.js";
   import { StatisticsPart } from "#lib/api/index.js";
   import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   // Toggle between today and 90-day average
   let showAverage = $state(false);
@@ -84,7 +85,7 @@
             {/if}
           </div>
           <span class="text-xs text-muted-foreground tabular-nums">
-            {formatNumber(totalReadings)} readings
+            {plural(totalReadings, ["# reading", "# readings"])}
           </span>
         </div>
 

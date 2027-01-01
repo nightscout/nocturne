@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tick } from "svelte";
 import { page as pageState } from "$app/state";
 import {
   ChartColor,
@@ -13,6 +14,8 @@ import {
   type CustomReportRunResponse,
   type GoalsResponse,
 } from "@nocturne/api-client";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import {
   CLINICIAN,
@@ -162,6 +165,7 @@ beforeEach(async () => {
   await page.viewport(1280, 900);
   pageState.data = { user: { subjectId: VIEWER } };
   pageState.url = new URL("http://localhost/goals");
+  pageState.shallow = null;
   goals.data = makeGoals(fourGoals());
   goals.error = undefined;
   trajectory.data = makeTrajectoryRun();
@@ -340,7 +344,7 @@ describe("the Goals page", () => {
   });
 
   it("opens on the goal the address names, and puts a goal the reader selects in the address", async () => {
-    pageState.url = new URL(`http://localhost/goals?goal=${CV}`);
+    livePage(`http://localhost/goals?goal=${CV}`);
     await render(GoalsPage);
 
     await expect.element(cell(/^CV/)).toHaveAttribute("aria-selected", "true");
@@ -348,7 +352,11 @@ describe("the Goals page", () => {
 
     await cell(/Time below range/).click();
     await expect.element(cell(/Time below range/)).toHaveAttribute("aria-selected", "true");
-    expect(pageState.url.searchParams.get("goal")).toBe(TBR);
+    await expect.poll(() => shownAddress().searchParams.get("goal")).toBe(TBR);
+
+    reloadPageData();
+    await tick();
+    await expect.element(cell(/Time below range/)).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens on the first goal when the address names a goal that is not in force", async () => {

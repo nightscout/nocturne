@@ -159,6 +159,12 @@ internal sealed class GlookoAccount
     /// <summary>Whether the store cannot list the carbs it holds between two times.</summary>
     public bool CarbRangeFails { get; set; }
 
+    /// <summary>The basal schedules the store holds from earlier syncs.</summary>
+    public List<BasalSchedule> StoredBasals { get; } = [];
+
+    /// <summary>Whether the store cannot say which basal schedules it holds.</summary>
+    public bool BasalLookupFails { get; set; }
+
     public Mock<IMealMatchLinker> Linker { get; } = new();
 
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
@@ -327,6 +333,13 @@ internal sealed class GlookoAccount
 
             if (method.Name == nameof(IMetadataPublisher.GetMealNamesAsStoredAsync))
                 return Task.FromResult<IReadOnlyDictionary<string, string>>(records!.Cast<string>().ToDictionary(name => name));
+
+            if (method.Name == nameof(IMetadataPublisher.GetStoredBasalSchedulesAsync))
+                return _account.BasalLookupFails
+                    ? Task.FromException<IReadOnlyList<BasalSchedule>>(new ConnectorStoreUnavailableException("down", new TimeoutException()))
+                    : Task.FromResult<IReadOnlyList<BasalSchedule>>([
+                        .. _account.StoredBasals.Where(basal => basal.DataSource == (string)args![0]!
+                            && ((IReadOnlyCollection<string>)args[1]!).Contains(basal.ProfileName))]);
 
             if (method.Name == nameof(IMetadataPublisher.GetTakenFoodEntryIdsAsync))
             {

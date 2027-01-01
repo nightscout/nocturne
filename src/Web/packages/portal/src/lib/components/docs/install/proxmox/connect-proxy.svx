@@ -1,0 +1,22 @@
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Only from '../Only.svelte';
+  import ProxyHelp from '../reverse-proxy/ProxyHelp.svelte';
+</script>
+
+### If your reverse proxy serves HTTPS
+
+Point your proxy at `http://<container IP address>:8080` for the domain, every
+subdomain of the domain, and every subdomain of `share` under the domain. Your proxy
+must keep the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host`
+headers. <Only on="page"><a href="/docs/installation/reverse-proxy">Bring your own reverse proxy</a> has configurations for nginx, Traefik and Caddy.</Only>
+
+<ProxyHelp />
+
+<Callout type="warning" title="Do not forward port 8080 from the internet">
+
+  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
+  Let only your proxy connect to it. In the container, port 8080 listens on every
+  address of the container. <Only on="page">To limit it to one address, set `PROXY_BIND`. See <a href="/docs/installation/proxmox#run-it-without-questions">Run it without questions</a>.</Only><Only on="setup-guide">To limit it to one address, put `PROXY_BIND=` and that address in front of the command of the installer.</Only>
+
+</Callout>

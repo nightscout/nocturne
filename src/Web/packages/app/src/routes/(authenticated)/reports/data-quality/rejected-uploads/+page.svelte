@@ -18,6 +18,7 @@
   import FileWarning from "@lucide/svelte/icons/file-warning";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import type { RejectedUpload } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const pageSize = 25;
   let offset = $state(0);
@@ -115,12 +116,12 @@
       <div class="space-y-1">
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
-          Records an uploader or a connector sent that Nocturne could not store, because a value in
-          them could not be stored as sent. Most uploaders show them as saved, but they are not in
-          your data. When the reason says that the rest of the treatment is stored, only the value
-          it names was not stored. A dose that was stored before stays as it was. Nocturne keeps a
-          copy of a treatment, with long text made shorter. For other records, Nocturne keeps only
-          the cause and the number of records.
+          Records an uploader or a connector sent that Nocturne did not store. Either a value in
+          them could not be stored as sent, or the upload was not allowed to make the change. Most
+          uploaders show them as saved, but they are not in your data. When the reason says that the
+          rest of the treatment is stored, only the value it names was not stored. A dose that was
+          stored before stays as it was. Nocturne keeps a copy of a treatment, with long text made
+          shorter. For other records, Nocturne keeps only the cause and the number of records.
         </p>
       </div>
     </div>
@@ -226,8 +227,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
-    a copy of what is listed. You cannot recover this list after you clear it. Uploads not on this
-    page are kept.
+    Remove {plural(rows.length, ["the # rejected upload", "the # rejected uploads"])} on this page?
+    Export them first to keep a copy of what is listed. You cannot recover this list after you clear
+    it. Uploads not on this page are kept.
   {/snippet}
 </ConfirmDialog>

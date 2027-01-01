@@ -54,12 +54,12 @@ internal static class ModelConventions
                 .HasFilter("deleted_at IS NULL");
         }
 
-        // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.All)
+        // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.Attributed)
         // and stats (StatsBySourceAsync, the same tables) read the rows only their Device names as ranges
         // of this index (SourceFilter.Parts). Without it each read goes through the tenant's rows of
         // that table, for every connector on every page load. Rows a connector writes usually carry
         // its id in both handles, so the ranges that leave out DataSource = Device are usually empty.
-        foreach (var entity in V4RecordTables.All
+        foreach (var entity in V4RecordTables.Attributed
                      .Select(t => t.Entity)
                      .Where(typeof(ISourcedEntity).IsAssignableFrom)
                      .Select(t => modelBuilder.Entity(t)))
@@ -154,17 +154,39 @@ internal static class ModelConventions
 
         // Every soft-deleted row, for the isValid:false upload paths, which ask whichever way a row
         // was deleted (GetDeletedLegacyIdsAsync, DecomposedTreatmentTable.DeletedAsync). Without it
-        // the lookup walks every tenant's deleted rows through ix_<table>_deleted_at: 133 ms and 49k
-        // buffers for 200 ids on a tenant of 1.5M sensor_glucose rows, 4% deleted, on an instance
-        // twice that. The tombstone index above cannot be widened to serve it: EF folds the
-        // tombstone arm of WhereBlocksRecreation to a bare deleted_by_user, which only the
-        // user-tombstone index's filter implies.
+        // the lookup walks the deleted rows, off an index that does not hold their legacy id: 133 ms and
+        // 49k buffers for 200 ids on a tenant of 1.5M sensor_glucose rows, 4% deleted, on an instance
+        // twice that, measured while that index held every tenant's rows. The tombstone index above
+        // cannot be widened to serve it: EF folds the tombstone arm of WhereBlocksRecreation to a bare
+        // deleted_by_user, which only the user-tombstone index's filter implies.
         foreach (var entity in DeletedLegacyIdLookupEntities.Select(t => modelBuilder.Entity(t)))
         {
             var name = $"ix_{entity.Metadata.GetTableName()}_tenant_legacy_id_deleted";
             entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(ILegacyIdentified.LegacyId)], name)
                 .HasDatabaseName(name)
                 .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_at IS NOT NULL");
+        }
+
+        // The lists of deleted rows, newest delete first. Two families, because neither serves the other's
+        // read: an index of the user's deletes lacks the rows ListDeleted also shows, and off an index of
+        // every deleted row the user's list fetches each row the system swept before it. For 9 user deletes
+        // behind 100k swept rows of one tenant that took 136 ms and 56k buffers, against 0.03 ms and 10.
+        // DeletedRowsReadEntities take the first family's index for its tenant and filter alone: their reads need no order.
+        foreach (var entity in DeletedListedEntities.Concat(DeletedRowsReadEntities).Select(t => modelBuilder.Entity(t)))
+        {
+            entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(ISoftDeletable.DeletedAt), nameof(IIdentified.Id))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_deleted_at")
+                .IsDescending(false, true, true)
+                .HasFilter("deleted_at IS NOT NULL");
+        }
+
+        foreach (var entity in UserDeletedListedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            var name = $"ix_{entity.Metadata.GetTableName()}_tenant_user_deleted_at";
+            entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(ISoftDeletable.DeletedAt), nameof(IIdentified.Id)], name)
+                .HasDatabaseName(name)
+                .IsDescending(false, true, true)
+                .HasFilter("deleted_by_user");
         }
 
         // A pull asks for a hash of live and deleted rows alike, so these are not partial on deleted_at.

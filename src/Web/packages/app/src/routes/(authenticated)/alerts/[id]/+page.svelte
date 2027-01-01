@@ -2,7 +2,7 @@
   import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
   import { toDayString } from "#lib/utils/date-range.js";
-  import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { goto } from "$app/navigation";
@@ -14,6 +14,7 @@
     getRules,
     getSettingOptions,
     updateRule,
+    keepChannel,
     deleteRule,
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
@@ -104,6 +105,7 @@
     passesDnd,
     buildBody,
     freshnessIssue,
+    hasUnreadState,
     markChannelsSaved,
     markSaved,
     renotifyIssue,
@@ -115,9 +117,11 @@
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
+  const reviewHref = $derived(chartTimeHref());
   const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
+  let keeping = $state(false);
   let deleting = $state(false);
   let testingSaved = $state(false);
   let testSent = $state(false);
@@ -131,12 +135,10 @@
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  // A stored channel that is removed and added again sends the same body, but only the answer to a
-  // save says whether it has stopped.
   const isDirty = $derived(
     savedBody === null ||
       JSON.stringify(buildBody(editor)) !== savedBody ||
-      editor.channels.some((c) => c.id === undefined)
+      hasUnreadState(editor.channels)
   );
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
@@ -288,6 +290,15 @@
     }
   }
 
+  async function keepStopped(channelId: string) {
+    keeping = true;
+    try {
+      return (await keepChannel({ ruleId, channelId })).channels;
+    } finally {
+      keeping = false;
+    }
+  }
+
   async function destroy(): Promise<void> {
     deleting = true;
     error = null;
@@ -424,7 +435,7 @@
         <Button
           type="button"
           onclick={requestSave}
-          disabled={saving || loading || !canSave}
+          disabled={saving || keeping || loading || !canSave}
           aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
         >
           {#if saving}
@@ -662,8 +673,8 @@
               severity={editor.severity}
               condition={editor.condition}
               renotify={editor.renotify}
-              {ruleId}
-              busy={saving}
+              onKeep={keepStopped}
+              busy={saving || keeping}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
@@ -901,12 +912,12 @@
                         <span class="sr-only">Acknowledged</span>
                       {/if}
                     </Button>
-                    {#if h.startedAt}
+                    {#if h.startedAt && reviewHref}
                       <Button
                         variant="ghost-muted"
                         size="icon-xs"
                         class="shrink-0"
-                        href={dayInReviewHref(new Date(h.startedAt))}
+                        href={reviewHref(new Date(h.startedAt))}
                         title="Open day in review"
                         aria-label="Open day in review"
                       >

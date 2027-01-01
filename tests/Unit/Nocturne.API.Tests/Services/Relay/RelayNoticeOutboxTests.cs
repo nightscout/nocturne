@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Chat;
@@ -50,9 +51,17 @@ public class RelayNoticeOutboxTests
         public HttpStatusCode Status { get; set; }
         public List<(string Path, JsonElement Body)> Received { get; } = [];
 
+        /// <summary>The signature of the latest request, and the one its body and timestamp have under "shared".</summary>
+        public (string? Sent, string? Expected) Signature { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Received.Add((request.RequestUri!.AbsolutePath, JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement));
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            Received.Add((request.RequestUri!.AbsolutePath, JsonDocument.Parse(body).RootElement));
+            var headers = request.Headers.Concat(request.Content.Headers).ToDictionary(h => h.Key, h => h.Value.Single());
+            Signature = headers.TryGetValue("X-Nocturne-Signature", out var sent)
+                ? (sent, WebhookSignature.Create("shared", body, long.Parse(headers["X-Nocturne-Timestamp"])))
+                : (null, null);
             return new HttpResponseMessage(Status);
         }
     }
@@ -110,13 +119,13 @@ public class RelayNoticeOutboxTests
             It.IsAny<string>(), It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.Is<Dictionary<string, object>>(m =>
                 m["channelType"].ToString() == channelType && m["destination"].ToString() == destination),
-            It.IsAny<CancellationToken>()), times);
+            It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), times);
 
     private void VerifyNobodyTold() =>
         _notifications.Verify(n => n.CreateNotificationUnlessActiveAsync(
             It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Fact]
     public async Task A_webhook_gets_a_message_of_its_own_kind_with_the_start_and_the_cause_and_no_glucose()
@@ -131,6 +140,26 @@ public class RelayNoticeOutboxTests
         body.GetProperty("Id").GetGuid().Should().Be((await RowsAsync()).Single().Id);
         body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("Kind", "Id", "TenantId", "Site", "Since", "Cause");
         Enum.GetNames<AlertPayloadKind>().Should().NotContain(Enum.GetNames<RelayNoticeKind>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_webhook_gets_it_signed_with_the_secret_it_has(bool hasSecret)
+    {
+        _channels =
+        [
+            Channel(ChannelType.Webhook, WebhookTestHarness.Url) with
+            {
+                Secret = hasSecret ? WebhookTestHarness.Encryption().Encrypt("shared") : null,
+            },
+        ];
+
+        await StopAsync("discord");
+
+        _webhook.Received.Should().ContainSingle();
+        (_webhook.Signature.Sent is not null).Should().Be(hasSecret);
+        _webhook.Signature.Sent.Should().Be(_webhook.Signature.Expected);
     }
 
     [Fact]
@@ -297,7 +326,7 @@ public class RelayNoticeOutboxTests
         var tell = _notifications.SetupSequence(n => n.CreateNotificationUnlessActiveAsync(
             It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()));
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()));
         tell.ThrowsAsync(new TimeoutException());
         tell.ReturnsAsync(true);
 
@@ -388,9 +417,9 @@ public class RelayNoticeOutboxTests
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback((string _, InAppNotificationType _, string _, string source, NotificationCategory? _, string? _, string? _,
-                Dictionary<string, object>? _, CancellationToken _) => raised = source)
+                Dictionary<string, object>? _, DateTime? _, CancellationToken _) => raised = source)
             .ReturnsAsync(true);
         await StopAsync();
         var row = (await RowsAsync()).Single();

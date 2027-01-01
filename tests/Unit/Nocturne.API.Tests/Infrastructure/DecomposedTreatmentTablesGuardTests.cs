@@ -28,7 +28,7 @@ public class DecomposedTreatmentTablesGuardTests
     public void OnlyTheTreatmentDecomposerNamesTheTablesInTheHost()
     {
         var scans = RepoSources.Under("src/API")
-            .Where(source => source.Path != Allowed && source.Text.Contains(TypeName, StringComparison.Ordinal))
+            .Where(source => source.Path != Allowed && source.MayName([TypeName]))
             .Select(source => (source.Path, Scan: Names(RepoCompilation.Api, source.Tree)))
             .ToList();
 

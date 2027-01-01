@@ -349,7 +349,13 @@
       </Button>
 
       <div class="flex items-center justify-center gap-2">
-        <Button variant="outline" size="icon" class="shrink-0" onclick={() => goToDayOffset(-1)}>
+        <Button
+          variant="outline"
+          size="icon"
+          class="shrink-0"
+          onclick={() => goToDayOffset(-1)}
+          aria-label="Previous day"
+        >
           <ChevronLeft class="h-4 w-4" />
         </Button>
         <div class="flex min-w-0 items-center justify-center gap-2 px-1 @2xl:min-w-[220px]">
@@ -358,7 +364,13 @@
             {dateDisplay}
           </span>
         </div>
-        <Button variant="outline" size="icon" class="shrink-0" onclick={() => goToDayOffset(1)}>
+        <Button
+          variant="outline"
+          size="icon"
+          class="shrink-0"
+          onclick={() => goToDayOffset(1)}
+          aria-label="Next day"
+        >
           <ChevronRight class="h-4 w-4" />
         </Button>
       </div>
@@ -450,25 +462,34 @@
               timeZone={loadedZone}
             />
           {/key}
-          <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
-          <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
-            <div>
-              <div class="text-muted-foreground">Total carbs</div>
-              <div class="font-medium tabular-nums">
-                {(summary?.totals?.food?.carbs ?? 0).toFixed(0)}g
+          <BasalScheduleNote
+            hours={delivery?.basalScheduleMissingHours}
+            withheldHours={delivery?.basalScheduleWithheldHours}
+          />
+          {#if delivery?.nothingRecorded}
+            <p class="m-0 text-sm text-muted-foreground">
+              No insulin and no carbs were recorded on this day.
+            </p>
+          {:else}
+            <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
+              <div>
+                <div class="text-muted-foreground">Total carbs</div>
+                <div class="font-medium tabular-nums">
+                  {(summary?.totals?.food?.carbs ?? 0).toFixed(0)}g
+                </div>
+              </div>
+
+              <div>
+                <div class="text-muted-foreground">Manual boluses</div>
+                <div class="font-medium tabular-nums">{delivery?.manualBolusCount ?? 0}</div>
+              </div>
+
+              <div>
+                <div class="text-muted-foreground">Automatic boluses</div>
+                <div class="font-medium tabular-nums">{delivery?.automaticBolusCount ?? 0}</div>
               </div>
             </div>
-
-            <div>
-              <div class="text-muted-foreground">Manual boluses</div>
-              <div class="font-medium tabular-nums">{delivery?.manualBolusCount ?? 0}</div>
-            </div>
-
-            <div>
-              <div class="text-muted-foreground">Automatic boluses</div>
-              <div class="font-medium tabular-nums">{delivery?.automaticBolusCount ?? 0}</div>
-            </div>
-          </div>
+          {/if}
         </Card.Content>
       </Card.Root>
     </div>

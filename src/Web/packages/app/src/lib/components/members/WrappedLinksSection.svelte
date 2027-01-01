@@ -12,9 +12,8 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { page } from "$app/state";
   import { deleteLink, getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -36,7 +35,6 @@
       satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
   const linksQuery = $derived(canManage && !signInRequired ? getLinks() : null);
-  retainQuery(() => linksQuery);
   const links = $derived(linksQuery?.current?.links ?? []);
   const failed = $derived(linksQuery?.current == null && !!linksQuery?.error);
 
@@ -88,9 +86,7 @@
     </div>
 
     {#if failed}
-      <p class="text-sm text-destructive" role="alert">
-        {remoteErrorMessage(linksQuery?.error, "Could not load the year in review links.")}
-      </p>
+      <ReadFailed compact message="Could not load the year in review links." query={linksQuery} />
     {/if}
     {#if deleteError}
       <p class="text-sm text-destructive" role="alert">{deleteError}</p>

@@ -1,3 +1,4 @@
+using System.Net;
 using FluentAssertions;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -141,6 +142,24 @@ public class LiveSummaryReadTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.Unauthorized, false)]
+    [InlineData(HttpStatusCode.BadGateway, false)]
+    [InlineData(null, false)]
+    public async Task A_read_the_server_refuses_is_told_from_a_lost_connection(HttpStatusCode? status, bool refused)
+    {
+        await using var h = new LiveSummaryHarness();
+        await h.ConnectAsync();
+        h.Reads.Clear();
+
+        h.Source.Answer = () => Task.FromException<string>(new HttpRequestException("no", null, status));
+        h.Live.RequestRead();
+        await h.AdvanceUntilAsync("the read to fail", () => h.Reads.Any(r => !r.Succeeded));
+
+        h.Reads.Should().OnlyContain(r => r.Refused == refused);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("null")]
     [InlineData("{}")]
@@ -261,6 +280,18 @@ public class LiveSummaryReadTests
         // The fourth wait is at least 15 seconds, less a step of the clock on either side.
         var starts = h.Source.Starts.Skip(before).ToList();
         (starts[4] - starts[3]).Should().BeGreaterThan(TimeSpan.FromSeconds(12));
+    }
+
+    [Fact]
+    public async Task A_reading_an_older_server_sends_without_a_value_is_no_reading()
+    {
+        await using var h = new LiveSummaryHarness();
+        h.Source.Answer = () => Task.FromResult(
+            """{"serverMills":1772366400000,"current":{"sgv":0,"mills":3}}""");
+
+        await h.ConnectAsync();
+
+        h.Live.LastRead!.Latest!.Summary.Current.Should().BeNull();
     }
 
     private static V4BasalStatus EndsAt(DateTimeOffset end) =>

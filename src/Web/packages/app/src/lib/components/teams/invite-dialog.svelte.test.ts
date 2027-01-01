@@ -17,6 +17,7 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
 }));
 
 import InviteDialog from "./InviteDialog.svelte";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { words } from "#lib/test-utils/words.js";
 
 const teamId = "11111111-1111-1111-1111-111111111111";
@@ -154,6 +155,32 @@ describe("InviteDialog", () => {
     await expect
       .element(page.getByLabelText("The link", { exact: true }))
       .toHaveValue("https://x.test/access?t=a");
+  });
+
+  it("says in plain words what a team that is given the Follower role can see", async () => {
+    await render(
+      InviteDialog,
+      props({ kind: "access", direct: true, roles: [...roles, followerRole] })
+    );
+
+    await page.getByLabelText("Role that the link suggests").click();
+    await page.getByRole("option", { name: "Follower" }).click();
+    await page.getByRole("button", { name: "What the team can see with this role" }).click();
+
+    await expect.element(page.getByTestId("invite-dialog")).toMatchTextContent(followerWords);
+  });
+
+  it("names what a team can also change with a role that has no words of its own", async () => {
+    await render(InviteDialog, props({ kind: "access", direct: true }));
+
+    await page.getByLabelText("Role that the link suggests").click();
+    await page.getByRole("option", { name: "Viewer" }).click();
+
+    await expect
+      .element(
+        page.getByRole("button", { name: "What the team can see and change with this role" })
+      )
+      .toBeVisible();
   });
 
   it("shows the refusal and stays on the fields when making fails", async () => {

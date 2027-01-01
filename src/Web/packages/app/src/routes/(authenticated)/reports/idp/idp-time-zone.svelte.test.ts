@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { TimeZoneUnavailableReason, type InsulinDeliveryStatistics } from "#lib/api/index.js";
 import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
@@ -37,11 +37,15 @@ import { words } from "#lib/test-utils/words.js";
 const NOTE = words("place each reading at the local time its device reported");
 const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
-function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
+function respond(
+  timeZoneUnavailableReason?: TimeZoneUnavailableReason,
+  insulinDeliveryStats: InsulinDeliveryStatistics = {},
+  readingCount = 0
+) {
   resource.current = {
-    readings: { data: [], pagination: { total: 0 } },
+    readings: { data: [], pagination: { total: readingCount } },
     hourlyDelivery: { hours: [], timeZoneUnavailableReason },
-    insulinDeliveryStats: {},
+    insulinDeliveryStats,
     activeSchedules: [],
     rangeAnalytics: {
       analysis: {
@@ -61,6 +65,16 @@ function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
 describe("insulin dosing profile report", () => {
   beforeEach(() => {
     resource.current = undefined;
+  });
+
+  it("gives no total for a period with nothing recorded", async () => {
+    respond(undefined, { tdd: 0, totalBasalPerDay: 0, nothingRecorded: true });
+    await render(IdpPage);
+
+    await expect
+      .element(page.getByText("No insulin and no carbs were recorded in this period."))
+      .toBeVisible();
+    await expect.element(page.getByText(/0\.0 U/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -85,6 +99,13 @@ describe("insulin dosing profile report", () => {
     await expect.element(page.getByText("0 readings")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
     await expect.element(page.getByText(BOLUS_HOURS)).not.toBeInTheDocument();
+  });
+
+  it("counts a single reading in the singular", async () => {
+    respond(undefined, {}, 1);
+    await render(IdpPage);
+
+    await expect.element(page.getByText("1 reading", { exact: true })).toBeVisible();
   });
 
   it("says the hourly bolus chart cannot be drawn instead of drawing it empty", async () => {

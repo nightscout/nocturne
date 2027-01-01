@@ -290,8 +290,7 @@
                 <p class="mt-2 text-muted-foreground">
                   Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59)
                   / 1.59. Based on mean glucose of {bgOr(stats?.mean)} {bgLabel()} over
-                  {dayCount}
-                  days.
+                  {plural(dayCount, ["# day", "# days"])}.
                 </p>
               </details>
             </div>

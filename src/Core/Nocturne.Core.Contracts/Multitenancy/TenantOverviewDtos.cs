@@ -39,6 +39,12 @@ public record TenantOverviewResponse(
     /// read under a filter for a goal not met. The list may grow by them on a later read, which a page makes soon.
     /// </summary>
     public int PeopleLeftOutPending { get; init; }
+
+    /// <summary>
+    /// The server's time of this answer in Unix milliseconds, so a page tells the ages in it by the server's clock.
+    /// 0 for a caller who has no people.
+    /// </summary>
+    public long ServerMills { get; init; }
 }
 
 /// <summary>A team whose flag rules a read judged, as a reason it gives names it.</summary>
@@ -73,9 +79,9 @@ public enum OverviewRuleSet
 /// <param name="Slug">The tenant's subdomain.</param>
 /// <param name="DisplayName">The name people see.</param>
 /// <param name="LastReadingAt">
-/// When the latest reading was taken; null when there is none the caller may read.
+/// When the latest reading with a value was taken, which is before a <paramref name="Latest"/> left out for having none; null when there is none the caller may read.
 /// </param>
-/// <param name="Latest">The latest reading, or null when there is none the caller may read or the read of the person failed.</param>
+/// <param name="Latest">The latest reading, or null when there is none the caller may read, it has no value or the read of the person failed.</param>
 /// <param name="Status">
 /// How the latest reading stands against <paramref name="Thresholds"/>, or that it is stale.
 /// </param>
@@ -170,10 +176,10 @@ public record TenantOverviewPoint(DateTime Timestamp, double Mgdl, bool StartsRu
 public record TenantOverviewTherapy(double Iob, bool IobKnown, double Cob, bool CobKnown);
 
 /// <summary>
-/// Latest pump snapshot values. Each is null when no snapshot reported it. <c>SnapshotAt</c> is when the
-/// values were true: the pump clock of the snapshot, or its upload time when it has none.
+/// Latest pump levels. Each is null when no snapshot reported it. <c>ReservoirAt</c> and <c>PumpBatteryAt</c> are when
+/// each was true: the pump clock of the snapshot it came from, or its upload time when it has none.
 /// </summary>
-public record TenantOverviewDevices(double? ReservoirUnits, int? PumpBatteryPercent, DateTime? SnapshotAt);
+public record TenantOverviewDevices(double? ReservoirUnits, DateTime? ReservoirAt, int? PumpBatteryPercent, DateTime? PumpBatteryAt);
 
 /// <summary>Why a person needs attention.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TenantOverviewAttentionKind>))]

@@ -10,7 +10,7 @@ namespace Nocturne.API.Controllers.V4.Platform;
 
 /// <summary>
 /// Point-in-time system events, such as alarms, warnings and info notices. List, read, create and
-/// delete events. A create with an <c>originalId</c> that already exists updates that event.
+/// delete events. A create with an <c>originalId</c> that already exists updates that event, and one a person deleted is refused.
 /// </summary>
 /// <seealso cref="ISystemEventRepository"/>
 [ApiController]
@@ -79,6 +79,7 @@ public class SystemEventsController : ControllerBase
     [HttpPost]
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(SystemEvent), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SystemEvent>> CreateSystemEvent(
         [FromBody] CreateSystemEventRequest request,
         CancellationToken cancellationToken = default)

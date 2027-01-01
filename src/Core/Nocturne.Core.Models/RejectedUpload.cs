@@ -25,7 +25,7 @@ public class RejectedUpload
 
     public int PayloadBytes { get; set; }
 
-    /// <summary>Why it could not be stored, the last time it was sent.</summary>
+    /// <summary>Why it was not stored, the last time it was sent.</summary>
     public string Reason { get; set; } = string.Empty;
 
     /// <summary>Where it came from: <c>api</c>, or the connector that fetched it.</summary>

@@ -12,26 +12,15 @@
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { shownDirection } from "@nocturne/ui/glucose";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
-  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
-  import {
-    formatGlucoseDelta,
-    getUnitLabel,
-    relativeAge,
-    time,
-    typedPercent,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, getUnitLabel, relativeAge, time } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
+  import { uploaderBattery } from "../uploader-battery.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import History from "@lucide/svelte/icons/history";
-  import BatteryCharging from "@lucide/svelte/icons/battery-charging";
-  import BatteryFull from "@lucide/svelte/icons/battery-full";
-  import BatteryLow from "@lucide/svelte/icons/battery-low";
-  import BatteryMedium from "@lucide/svelte/icons/battery-medium";
-  import BatteryWarning from "@lucide/svelte/icons/battery-warning";
   import Wifi from "@lucide/svelte/icons/wifi";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
 
@@ -47,9 +36,11 @@
   const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const directionInfo = $derived(direction === null ? null : getDirectionInfo(direction));
-  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  const trendShown = $derived(shownTrend(glucose, isStale));
+  const directionInfo = $derived(
+    trendShown?.direction == null ? null : getDirectionInfo(trendShown.direction)
+  );
+  // The field speaks the reading below this width, which this widget can be in for a moment.
   const isMobile = new IsMobile();
   const readingText = $derived(
     glucoseReadingText(
@@ -70,14 +61,6 @@
   }));
 
   const batteryStatusPromise = getCurrentBatteryStatus({ recentMinutes: 30 });
-
-  function batteryIcon(level: number | undefined) {
-    if (!level) return BatteryWarning;
-    if (level >= 95) return BatteryFull;
-    if (level >= 50) return BatteryMedium;
-    if (level >= 25) return BatteryLow;
-    return BatteryWarning;
-  }
 </script>
 
 {#snippet rangeWash()}
@@ -86,11 +69,10 @@
   {/if}
 {/snippet}
 
-<!-- Unit under the arrow, in the tile's own foreground. The trend is dropped while stale: it
-     describes a reading that is no longer current. -->
+<!-- Unit under the arrow, in the tile's own foreground. -->
 {#snippet trend()}
   <span class="flex flex-col items-center gap-1">
-    {#if !isStale && directionInfo}
+    {#if directionInfo}
       {@const DirectionIcon = directionInfo.icon}
       <DirectionIcon
         class="size-5 @[9rem]:size-6 @[12rem]:size-8 @[16rem]:size-10"
@@ -133,34 +115,29 @@
      dropped when empty (a stale reading with no battery report), so no blank gap sits under the
      tile. -->
 {#snippet details(battery: Awaited<typeof batteryStatusPromise> | undefined)}
-  {@const uploader =
-    battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
+  {@const uploader = uploaderBattery(battery)}
   {#if isLoading || !isStale || uploader}
     <div class="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      {#if glucose.value !== null && glucose.bgDelta !== null && !isStale}
+      {#if trendShown && trendShown.change !== null}
         <p class="flex items-baseline gap-1.5 tabular-nums">
-          <span class="font-medium">{formatGlucoseDelta(glucose.bgDelta, units)}</span>
+          <span class="font-medium">{formatGlucoseDelta(trendShown.change, units)}</span>
           <span class="text-xs text-muted-foreground">{unitLabel}</span>
         </p>
       {/if}
 
       {#if uploader}
-        {@const BatteryIcon = batteryIcon(uploader.level)}
+        {@const BatteryIcon = uploader.icon}
         <span
-          class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium {uploader.status ===
+          class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium {battery?.status ===
           'urgent'
             ? 'bg-destructive/20 text-destructive'
-            : uploader.status === 'warn'
+            : battery?.status === 'warn'
               ? 'bg-warning/20 text-warning'
               : 'bg-success/20 text-success'}"
         >
-          {#if uploader.min?.isCharging}
-            <BatteryCharging class="size-3" aria-hidden="true" />
-          {:else}
-            <BatteryIcon class="size-3" aria-hidden="true" />
-          {/if}
+          <BatteryIcon class="size-3" aria-hidden="true" />
           <span class="sr-only">Uploader battery</span>
-          {uploader.min?.battery != null ? typedPercent(uploader.min.battery) : uploader.display}
+          {uploader.text}
         </span>
       {/if}
     </div>

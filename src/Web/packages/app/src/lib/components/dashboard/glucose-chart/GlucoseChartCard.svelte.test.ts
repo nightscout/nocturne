@@ -1,20 +1,75 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { page as pageState } from "$app/state";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", async () => {
   const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
   return { getChartData: vi.fn(() => emptyChartDataQuery()) };
 });
+const lookup = vi.hoisted(() => vi.fn());
+const readEntries = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryById: lookup, getEntries: readEntries }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(() => remoteQuery(() => null)),
   getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
-import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
-import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import {
+  BasalDeliveryOrigin,
+  DeviceEventType,
+  Direction,
+  GlucoseUnit,
+  MealPeriod,
+} from "#lib/api/index.js";
+import {
+  colorTheme,
+  glucoseChartLookback,
+  glucoseUnits,
+} from "#lib/stores/appearance-store.svelte.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
+
+const mayWrite = () => {
+  pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+};
+afterEach(() => {
+  pageState.data = {};
+});
+
+describe("GlucoseChartCard access", () => {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+  it("names the insulin and carbs left out, and offers no button for them", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["treatments.read", "devices.read", "sleep.read"],
+        onready: () => {},
+      },
+    });
+
+    await expect
+      .element(page.getByText("Not available with your access: Insulin, Carbs", { exact: true }))
+      .toBeVisible();
+    for (const name of ["Basal", "IOB", "COB", "Bolus", "Carbs"])
+      await expect.element(button(name)).not.toBeInTheDocument();
+  });
+
+  it("names nothing else, and keeps the buttons that have data", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["devices.read", "sleep.read", "therapy.read"],
+        onready: () => {},
+      },
+    });
+
+    await expect.element(button("IOB")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+});
 
 describe("GlucoseChartCard inspection dialogs", () => {
   it("loads the glucose inspection dialog when a glucose point is first clicked", async () => {
@@ -51,11 +106,13 @@ describe("GlucoseChartCard inspection dialogs", () => {
   });
 
   describe("a click on the marker of a long-acting injection", () => {
+    beforeEach(mayWrite);
+
     const mills = Date.now() - 60 * 60 * 1000;
     const meal = { mills, correlationId: "meal" };
 
     async function clickMarker(
-      bolusMarkers: { time: number; insulin: number; treatmentId: string }[]
+      bolusMarkers: { time: number; insulin: number; treatmentId: string; recordId: string }[]
     ) {
       await render(Harness, {
         props: {
@@ -81,12 +138,136 @@ describe("GlucoseChartCard inspection dialogs", () => {
     });
 
     it("lists it beside the bolus recorded at its time", async () => {
-      await clickMarker([{ time: mills, insulin: 4, treatmentId: "b1" }]);
+      await clickMarker([{ time: mills, insulin: 4, treatmentId: "legacy", recordId: "b1" }]);
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();
       await expect.element(dialog.getByRole("button", { name: /Insulin/ })).toBeVisible();
     });
+  });
+
+  describe("a click on a marker by a person who may only read", () => {
+    const mills = Date.now() - 60 * 60 * 1000;
+    const meal = { mills, correlationId: "meal" };
+    const injection = { id: "i1", units: 18, dataSource: "a-pen", ...meal };
+    const bolus = { id: "b1", insulin: 4, ...meal };
+
+    async function clickMarker(name: string, props: object) {
+      pageState.data = { effectivePermissions: ["treatments.read"] };
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          onready: () => {},
+          onstore: (store: RealtimeStore) => {
+            store.boluses = [bolus];
+            store.basalInjections = [injection];
+          },
+          ...props,
+        },
+      });
+      await page.getByText(name, { exact: true }).click();
+      return page.getByRole("dialog");
+    }
+
+    it("opens the details of an injection, with the rest of its meal and no Edit button", async () => {
+      const dialog = await clickMarker("18.0U", {
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+      });
+
+      await expect
+        .element(dialog.getByRole("heading", { name: "Long-acting injection" }))
+        .toBeVisible();
+      await expect.element(dialog.getByText("18.00u basal")).toBeVisible();
+      await expect.element(dialog.getByText("Related entries")).toBeVisible();
+      await expect.element(dialog.getByText("4.00U", { exact: true })).toBeVisible();
+      expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+      expect(dialog.getByRole("textbox").elements()).toHaveLength(0);
+    });
+
+    it("returns to the details of the entry from the glucose details", async () => {
+      const dialog = await clickMarker("18.0U", {
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+      });
+      await dialog.getByRole("button", { name: "Glucose" }).click();
+      await dialog.getByRole("button", { name: "Treatments" }).click();
+
+      await expect
+        .element(dialog.getByRole("heading", { name: "Long-acting injection" }))
+        .toBeVisible();
+    });
+  });
+
+  it("lists the entries near a marker that the store does not hold, by the kind of each", async () => {
+    mayWrite();
+    const mills = Date.now() - 60 * 60 * 1000;
+    const injection = { kind: "basalInjection", data: { id: "i1", units: 18, mills } };
+    const bolus = { kind: "bolus", data: { id: "b1", insulin: 4, mills } };
+    lookup.mockReturnValue(remoteQuery(() => ({ entry: injection, correlated: [] })));
+    readEntries.mockReturnValue(remoteQuery(() => [bolus]));
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        basalInjectionMarkers: [{ id: "i1", time: mills, units: 18 }],
+        bolusMarkers: [{ time: mills, insulin: 4, treatmentId: "legacy", recordId: "b1" }],
+        carbMarkers: [{ time: mills - 10 * 60 * 1000, carbs: 40 }],
+        onready: () => {},
+        // One store serves every test of this file.
+        onstore: (store) => {
+          store.boluses = [];
+          store.basalInjections = [];
+        },
+      },
+    });
+
+    await page.getByText("18.0U", { exact: true }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /18\.00U Long-acting/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /4\.00U Insulin/ })).toBeVisible();
+    expect(readEntries).toHaveBeenCalledWith({ refs: [{ kind: "bolus", id: "b1" }] });
+  });
+
+  it("lists the bolus near the marker of a food eaten an hour after its meal", async () => {
+    mayWrite();
+    const start = Date.now() - 2 * 60 * 60 * 1000;
+    const eaten = start + 60 * 60 * 1000;
+    const carb = { treatmentId: "meal", recordId: "c1" };
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        carbMarkers: [
+          { time: start, carbs: 40, ...carb },
+          { time: eaten, carbs: 15, ...carb, isOffset: true },
+        ],
+        bolusMarkers: [
+          { time: start, insulin: 4, treatmentId: "early", recordId: "b1" },
+          { time: eaten + 60 * 1000, insulin: 2, treatmentId: "late", recordId: "b2" },
+        ],
+        onready: () => {},
+        onstore: (store) => {
+          store.carbIntakes = [{ id: "c1", carbs: 55, mills: start }];
+          store.boluses = [
+            { id: "b1", insulin: 4, mills: start },
+            { id: "b2", insulin: 2, mills: eaten + 60 * 1000 },
+          ];
+        },
+      },
+    });
+
+    const glyphs = await vi.waitFor(() => {
+      const found = page
+        .getByTestId("glucose-plot")
+        .element()
+        .querySelectorAll("polygon.opacity-90[fill='var(--carbs)']");
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    glyphs[1].parentElement!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /2\.00U/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /55g/ })).toBeVisible();
+    expect(dialog.getByRole("button", { name: /4\.00U/ }).elements()).toHaveLength(0);
   });
 
   it("drops its chrome below @2xl without redrawing the plot", async () => {
@@ -281,24 +462,137 @@ describe("GlucoseChartCard fingerstick reading", () => {
     await userEvent.click(point);
   }
 
+  const check = (minutesAgo: number, mgdl: number) => {
+    const time = Date.now() - minutesAgo * MINUTE;
+    return {
+      bgCheckMarkers: [{ time, glucose: mgdl, recordId: "f1" }],
+      onstore: (store: RealtimeStore) => {
+        store.bgChecks = [{ id: "f1", mgdl, glucose: mgdl, units: GlucoseUnit.MgDl, mills: time }];
+      },
+    };
+  };
+  const mayChange = (...permissions: string[]) => {
+    pageState.data = { effectivePermissions: permissions };
+  };
+  const props = { initiallyDeferred: false, onready: () => {} };
+
+  async function checkMarker() {
+    const plot = await plotReady();
+    return vi.waitFor(() => {
+      const found = plot.element().querySelector('polygon[points="0,-7 7,0 0,7 -7,0"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+  }
+
+  const clickCheck = async () =>
+    (await checkMarker()).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
   it.each([
-    ["mg/dl" as const, "250 mg/dL"],
-    ["mmol" as const, "13.9 mmol/L"],
-  ])("shows the check beside a clicked reading in %s", async (units, written) => {
+    ["mg/dl" as const, /250 mg\/dL/],
+    ["mmol" as const, /13\.9 mmol\/L/],
+  ])(
+    "lists the check beside a clicked reading once in %s, and opens it",
+    async (units, written) => {
+      glucoseUnits.current = units;
+      mayChange("glucose.readwrite");
+      try {
+        // Far above the readings, so its marker is not over the point the click lands on.
+        await render(Harness, { props: { ...props, ...check(9, 250) } });
+        await clickLatestReading(await plotReady());
+
+        const dialog = page.getByRole("dialog");
+        await expect.element(dialog.getByRole("button", { name: written })).toBeVisible();
+        expect(dialog.getByText(written).elements()).toHaveLength(1);
+        await dialog.getByRole("button", { name: written }).click();
+        await expect.element(dialog.getByLabelText(/^Glucose/)).toHaveValue(250);
+      } finally {
+        glucoseUnits.current = "mg/dl";
+      }
+    }
+  );
+
+  it.each(["nocturne", "nightscout"] as const)(
+    "opens the form of a check whose marker is clicked in the %s theme, for a person who may change it",
+    async (theme) => {
+      colorTheme.current = theme;
+      mayChange("glucose.readwrite");
+      try {
+        await render(Harness, { props: { ...props, ...check(20, 126) } });
+        await clickCheck();
+
+        await expect.element(page.getByRole("dialog").getByLabelText(/^Glucose/)).toHaveValue(126);
+      } finally {
+        colorTheme.current = "nocturne";
+      }
+    }
+  );
+
+  it("takes no click beside the plot for a check older than the window", async () => {
+    const windowMinutes = glucoseChartLookback.current * 60;
+    const at = (minutesAgo: number) => ({
+      time: Date.now() - minutesAgo * MINUTE,
+      glucose: 126,
+      recordId: `f${minutesAgo}`,
+    });
     await render(Harness, {
       props: {
-        initiallyDeferred: false,
-        glucoseUnits: units,
-        // Far above the readings, so its marker is not over the point the click lands on.
-        bgCheckMarkers: [{ time: Date.now() - 9 * MINUTE, glucose: 250 }],
-        onready: () => {},
+        ...props,
+        bgCheckMarkers: [at(windowMinutes + 5), at(windowMinutes - 15)],
       },
     });
-    await clickLatestReading(await plotReady());
+    const plot = await plotReady();
+    const [older, shown] = await vi.waitFor(() => {
+      const found = plot.element().querySelectorAll('polygon[points="0,-7 7,0 0,7 -7,0"]');
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    const under = (marker: Element) => {
+      const { left, top, width, height } = marker.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2);
+    };
 
-    const reading = page.getByRole("dialog").getByTestId("point-bg-check");
-    await expect.element(reading).toBeVisible();
-    await expect.element(reading).toMatchTextContent(written);
+    // The page takes no pointer until the dialog of an earlier test has gone.
+    await vi.waitFor(() => expect(under(shown)).toBe(shown));
+    expect(older.getBoundingClientRect().left).toBeGreaterThan(0);
+    expect(under(older)).not.toBe(older);
+  });
+
+  it.each([
+    ["may only read", "glucose.read"],
+    ["may change only treatments", "treatments.readwrite"],
+  ])("opens the details of a check whose marker is clicked by a person who %s", async (_, may) => {
+    mayChange(may);
+    await render(Harness, { props: { ...props, ...check(20, 126) } });
+    await clickCheck();
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/BG check/);
+    await expect.element(dialog.getByText("126 mg/dL")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+  });
+
+  it("lists the bolus and the check near a clicked check", async () => {
+    mayChange("glucose.readwrite", "treatments.readwrite");
+    const { onstore, ...drawn } = check(20, 126);
+    const time = Date.now() - 18 * MINUTE;
+    await render(Harness, {
+      props: {
+        ...props,
+        ...drawn,
+        bolusMarkers: [{ time, insulin: 3.5, recordId: "b1" }],
+        onstore: (store) => {
+          onstore(store);
+          store.boluses = [{ id: "b1", insulin: 3.5, mills: time }];
+        },
+      },
+    });
+    await clickCheck();
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /126 mg\/dL/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /3\.50U/ })).toBeVisible();
+    expect(dialog.getByRole("listitem").elements()).toHaveLength(2);
   });
 
   it.each([
@@ -343,14 +637,14 @@ describe("GlucoseChartCard fingerstick reading", () => {
     await render(Harness, {
       props: {
         initiallyDeferred: false,
-        bgCheckMarkers: [{ time: Date.now() - 40 * MINUTE, glucose: 126 }],
+        bgCheckMarkers: [{ time: Date.now() - 40 * MINUTE, glucose: 126, recordId: "f1" }],
         onready: () => {},
       },
     });
     await clickLatestReading(await plotReady());
 
-    await expect.element(page.getByRole("dialog")).toBeVisible();
-    await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/^\s*110\s+mg/);
   });
 
   describe("hovered where a reading is near", () => {
@@ -462,8 +756,8 @@ describe("GlucoseChartCard fingerstick reading", () => {
 describe("GlucoseChartCard details of the clicked point", () => {
   const ago = (minutes: number) => Date.now() - minutes * 60 * 1000;
 
-  /** Clicks the point nearest the right edge and opens one of the views the picker offers. */
-  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+  /** Clicks the point nearest the right edge. */
+  async function clickPoint(props: object) {
     await render(Harness, {
       props: { initiallyDeferred: false, glucoseUnits: "mg/dl", onready: () => {}, ...props },
     });
@@ -477,8 +771,14 @@ describe("GlucoseChartCard details of the clicked point", () => {
       return circle!;
     });
     await userEvent.click(point);
-    await page.getByRole("dialog").getByText(name, { exact: true }).click();
     return page.getByRole("dialog");
+  }
+
+  /** Opens one of the views that the picker offers at that point. */
+  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+    const dialog = await clickPoint(props);
+    await dialog.getByText(name, { exact: true }).click();
+    return dialog;
   }
 
   /** One amount at each reading's time, so the pointer is on a current one. */
@@ -547,6 +847,84 @@ describe("GlucoseChartCard details of the clicked point", () => {
       await expect.element(dialog.getByText(said)).toBeVisible();
     }
   );
+
+  it("opens the record behind a treatment from its details", async () => {
+    mayWrite();
+    const dialog = await openView("Treatment", {
+      bolusMarkers: [{ time: ago(8), insulin: 5, treatmentId: "upload1", recordId: "b1" }],
+      onstore: (store: RealtimeStore) => {
+        store.boluses = [{ id: "b1", insulin: 5, mills: ago(8) }];
+      },
+    });
+
+    await dialog.getByRole("button", { name: /Edit/ }).click();
+
+    await expect.element(page.getByRole("dialog").getByLabelText("Insulin (U)")).toHaveValue(5);
+  });
+
+  it("lists what is near the marker, not near the point or the meal, when a food eaten later is edited from its details", async () => {
+    mayWrite();
+    const carb = { treatmentId: "meal", recordId: "c1" };
+    const dialog = await openView("Treatment", {
+      carbMarkers: [
+        { time: ago(50), carbs: 40, ...carb },
+        { time: ago(14), carbs: 15, ...carb, isOffset: true },
+      ],
+      bolusMarkers: [{ time: ago(50), insulin: 4, treatmentId: "early", recordId: "b1" }],
+      deviceEventMarkers: [
+        {
+          time: ago(18),
+          eventType: DeviceEventType.SiteChange,
+          treatmentId: "site",
+          recordId: "d1",
+        },
+      ],
+      onstore: (store: RealtimeStore) => {
+        store.carbIntakes = [{ id: "c1", carbs: 55, mills: ago(50) }];
+        store.boluses = [{ id: "b1", insulin: 4, mills: ago(50) }];
+        store.deviceEvents = [{ id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(18) }];
+      },
+    });
+
+    await dialog.getByRole("button", { name: /Edit/ }).click();
+
+    await expect.element(dialog.getByRole("button", { name: /55g/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Device event/ })).toBeVisible();
+    expect(dialog.getByRole("button", { name: /4\.00U/ }).elements()).toHaveLength(0);
+  });
+
+  it("offers no edit in the treatment details to a person who may only read", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read"] };
+    const dialog = await openView("Treatment", {
+      bolusMarkers: [{ time: ago(8), insulin: 5, treatmentId: "upload1", recordId: "b1" }],
+      carbMarkers: [{ time: ago(8), carbs: 40, recordId: "c1" }],
+    });
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/5\.00U/);
+    expect(dialog.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "a person who may change only devices",
+      "devices.readwrite",
+      "Select data to inspect or an entry to edit.",
+    ],
+    ["a person who may only read", "devices.read", "Select data to inspect or an entry."],
+  ])("lists the site change near a point to %s", async (_, permission, said) => {
+    pageState.data = { effectivePermissions: [permission] };
+    const site = { id: "d1", eventType: DeviceEventType.SiteChange, mills: ago(8) };
+    const { eventType } = site;
+    const dialog = await clickPoint({
+      deviceEventMarkers: [{ time: ago(8), eventType, treatmentId: "upload1", recordId: "d1" }],
+      onstore: (store: RealtimeStore) => {
+        store.deviceEvents = [site];
+      },
+    });
+
+    await expect.element(dialog.getByText(said, { exact: true })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Device event/ })).toBeVisible();
+  });
 
   it("does not name a basal area that the legend hides", async () => {
     const dialog = await openView("Treatment", {

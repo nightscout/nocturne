@@ -33,7 +33,7 @@ public class ArrayInsertAllowlistTests
     {
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/BulkInsertExtensions.cs: BulkInsertExtensions.InsertUnblockedAsync"] =
             "the V4 records' bulk create, after its blocking filter",
-        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync"] =
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertOnceAsync"] =
             "the health series' new rows, after the sync-key and id matches",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.LinkChunkAsync"] =
             "the duplicate links of the records a bulk create inserted",
@@ -101,7 +101,7 @@ public class ArrayInsertAllowlistTests
         var spellings = Spellings(compilation);
 
         return MemberUses.Of(RepoSources.Src
-            .Where(source => member == "InsertByArraysAsync" || spellings.Any(spelling => source.Text.Contains(spelling, StringComparison.Ordinal)))
+            .Where(source => member == "InsertByArraysAsync" || source.MayName(spellings))
             .Select(source => compilation.MembersUsing(source, [member], symbol => Matches(symbol, member))));
     }
 

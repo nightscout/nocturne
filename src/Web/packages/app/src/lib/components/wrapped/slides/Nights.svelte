@@ -16,6 +16,7 @@
     storyView,
     weekdayDateText,
   } from "./story-format.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -77,7 +78,10 @@
       class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"
       style:--d="200ms"
     >
-      times your sensor probably read low from pressure at night.
+      {plural(count, [
+        "time your sensor probably read low from pressure at night.",
+        "times your sensor probably read low from pressure at night.",
+      ])}
     </p>
     <p
       data-card-note
@@ -158,8 +162,7 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      Each column is one hour of the day, with a sample of the readings from that hour. The calmest
-      is
+      The calmest hour is
       {hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}, while you were asleep.
     </p>
   </SlideBody>
@@ -177,7 +180,7 @@
         style:--top="{NIGHT.changesTop * 100}%"
       >
         <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
-          {numberText(changes.length)} changes to your insulin
+          {plural(changes.length, ["# change to your insulin", "# changes to your insulin"])}
         </span>
       </div>
       {@render nightAxis()}
@@ -187,8 +190,8 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      It changed course <strong>{numberText(changes.length)} times</strong> overnight. You woke up
-      at
+      It changed course <strong>{plural(changes.length, ["# time", "# times"])}</strong> overnight.
+      You woke up at
       {glucoseText(busy.wakeMgdl ?? 0, view.unit)}
       {view.unitLabel}.
     </p>

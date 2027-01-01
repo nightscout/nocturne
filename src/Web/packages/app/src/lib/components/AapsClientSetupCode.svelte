@@ -1,8 +1,7 @@
 <script lang="ts">
   import QRCode from "qrcode";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Label } from "#lib/components/ui/label/index.js";
-  import { Switch } from "#lib/components/ui/switch/index.js";
+  import TokenAccessSwitch from "#lib/components/connectors/TokenAccessSwitch.svelte";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import QrCode from "@lucide/svelte/icons/qr-code";
   import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
@@ -20,8 +19,11 @@
   /**
    * AAPSClient sends each command to its master as a document in the v3 `settings` collection,
    * which Nocturne guards with the therapy scope. That scope also covers the profiles: no narrower
-   * one exists.
+   * one exists. To pair with the PIN it lists the collection, and it gets the master's answers from
+   * the live stream of it. Both need `settings.admin`.
    */
+  const COMMAND_SCOPES = ["health.read", "therapy.readwrite", "settings.admin"];
+
   let allowCommands = $state(false);
   let qrDataUrl = $state<string | null>(null);
   let loading = $state(false);
@@ -34,7 +36,7 @@
     try {
       const result = await createGrant({
         label: "AAPSClient",
-        scopes: allowCommands ? ["health.read", "therapy.readwrite"] : ["health.read"],
+        scopes: allowCommands ? COMMAND_SCOPES : ["health.read"],
       });
       if (!result.token) throw new Error("No token in the response");
       // Error correction M, as AAPS draws its own code: the payload is long, and a denser code is harder to scan.
@@ -77,7 +79,8 @@
     </p>
     <p class="text-muted-foreground text-center text-sm">
       {#if allowCommands}
-        This phone can read your data and send commands to your AAPS phone.
+        This phone can read your data and send commands to your AAPS phone. It can also read the
+        pairing keys of all paired phones, and change and delete your therapy settings.
       {:else}
         This phone can only read your data.
       {/if}
@@ -87,18 +90,19 @@
       shown again.
     </p>
   {:else}
-    <div class="flex items-start justify-between gap-4">
-      <div class="space-y-0.5 min-w-0">
-        <Label for="aaps-client-commands">Let this phone send commands to your AAPS phone</Label>
-        <p class="text-muted-foreground text-sm">
-          After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary
-          target, or a profile switch. Your AAPS phone checks each command before it does it. The
-          API token can then also change the treatment profiles in Nocturne. When this is off, the
-          phone cannot pair and can only read your data.
-        </p>
-      </div>
-      <Switch id="aaps-client-commands" bind:checked={allowCommands} disabled={loading} />
-    </div>
+    <TokenAccessSwitch
+      label="Let this phone send commands to your AAPS phone"
+      scopes={COMMAND_SCOPES}
+      bind:checked={allowCommands}
+      disabled={loading}
+    >
+      After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target,
+      or a profile switch. Your AAPS phone checks each command before it does it. With its API
+      token, the phone can also read, change, and delete all Nightscout settings, including the
+      pairing keys of all paired phones. It can change and delete your profiles, and change your
+      patient record. When this is off, the phone cannot pair and can only read your data. Your AAPS
+      phone gets the commands only if its own API token allows it. Set that above Create API token.
+    </TokenAccessSwitch>
     <Button variant="outline" size="sm" onclick={makeCode} disabled={loading}>
       {#if loading}
         <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />

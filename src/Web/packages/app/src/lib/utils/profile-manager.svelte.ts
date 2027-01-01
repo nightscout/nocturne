@@ -1,5 +1,6 @@
 import { TherapySource, type TherapySettings } from "#lib/api/index.js";
 import { getActivationStatus } from "#lib/api/generated/profileActivations.generated.remote.js";
+import { held } from "#lib/api/held-query.svelte.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { getDataSourceDisplayName } from "./data-source-display.svelte.js";
 import {
@@ -31,7 +32,7 @@ export function activeProfileManager(
     return undefined;
   }
 
-  const profile = getActivationStatus(undefined).current?.profileInUse;
+  const profile = held(getActivationStatus(undefined)).current?.profileInUse;
   switch (profile?.source) {
     case undefined:
       return undefined;

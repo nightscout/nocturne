@@ -59,6 +59,9 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     ? $"Confirm you ate \"{food}\" {await WordTimeAsync(DateTimeOffset.FromUnixTimeMilliseconds((long)mills), ct)}"
                     : $"Confirm you ate \"{food}\"";
 
+            case NotificationLabel.ConnectorSignInNeeded:
+                return $"{Text(metadata, NotificationParameters.ConnectorName) ?? "A connector"} needs your action to sign in";
+
             default:
                 return label switch
                 {
@@ -82,6 +85,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.DosesUnread => "Nocturne could not read a dose",
                     NotificationLabel.BasalProgramUnread => "Nocturne could not read your basal program",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
+                    NotificationLabel.KeyRefused => "Nocturne refused a key",
                     _ => null,
                 };
         }
@@ -172,8 +176,14 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "A rate in the active basal program could not be read, so Nocturne uses an earlier version of it.",
             NotificationLabel.BasalProgramUnreadSubtitle =>
                 "A rate in the active basal program could not be read, so Nocturne has no basal rate for it.",
+            NotificationLabel.ConnectorSignInNeededSubtitle =>
+                "Nocturne gets no data from the connector until you act.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
+            NotificationLabel.KeyRefusedSubtitle when Flag(metadata, NotificationParameters.RefusedOnlyPausedMembers) =>
+                "An app or a device sends the key of a paused member, so its data does not arrive.",
+            NotificationLabel.KeyRefusedSubtitle =>
+                "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive.",
             _ => null,
         };
         return happened is null ? null : $"{happened} {Open}";

@@ -1,4 +1,5 @@
 import { Debounced } from "runed";
+import { held } from "#lib/api/held-query.svelte.js";
 
 /** The shape of a remote query used to check availability. */
 export interface AvailabilityQuery {
@@ -83,7 +84,7 @@ export function useAvailability(
       return { validating: true, error: null, valid: false, submittable: false };
     }
 
-    const result = check(current);
+    const result = held(check(current));
 
     // loading: request in flight; !current: result not populated yet
     if (result.loading || !result.current) {

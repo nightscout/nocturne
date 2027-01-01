@@ -6,6 +6,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import UserMinus from "@lucide/svelte/icons/user-minus";
+  import { ReadFailed } from "#lib/components/shared/index.js";
   import { FormError } from "#lib/forms/index.js";
   import {
     describeRemoteError,
@@ -17,6 +18,7 @@
   import TeamStaffList from "#lib/components/members/TeamStaffList.svelte";
   import TeamStaffRule from "#lib/components/members/TeamStaffRule.svelte";
   import TeamAccessEditForm from "#lib/components/members/TeamAccessEditForm.svelte";
+  import type { RolesQuery } from "#lib/components/members/RolesUnread.svelte";
   import { RULE_OWNER_APPROVES, RULE_TEAM_TRUSTED } from "#lib/teams/site-staff.svelte.js";
   import { formatList, formatMediumDate, formatMediumDateTime } from "#lib/utils/formatting.js";
   import {
@@ -45,9 +47,7 @@
      * load.
      */
     roles: TenantRoleDto[] | undefined;
-    /** The site's roles did not load. */
-    rolesFailed: boolean;
-    onRetryRoles: () => void;
+    rolesQuery?: RolesQuery | null;
     /** The caller reads only the last 24 hours, so the access they set must keep that limit. */
     limitForced: boolean;
     /** When the caller's direct access ends, which bounds the end they set. */
@@ -66,8 +66,7 @@
     canStop,
     canDecide,
     roles,
-    rolesFailed,
-    onRetryRoles,
+    rolesQuery,
     limitForced,
     callerAccessEndsAt,
     currentSubjectId,
@@ -191,7 +190,7 @@
 <div
   id={`team-${teamId}`}
   tabindex="-1"
-  class="scroll-mt-6 rounded-xl outline-none focus:ring-3 focus:ring-ring/50"
+  class="scroll-mt-6 rounded-xl outline-none focus:ring-3 focus:ring-ring"
   role="group"
   aria-label={team.teamName}
 >
@@ -277,13 +276,12 @@
         </div>
       </div>
 
-      {#if canDecide && !roles && rolesFailed}
-        <div class="space-y-2">
-          <FormError
-            issues="The roles of this site did not load, so you cannot change the access of this team."
-          />
-          <Button variant="outline" size="sm" onclick={onRetryRoles}>Try again</Button>
-        </div>
+      {#if canDecide && !roles && rolesQuery?.error}
+        <ReadFailed
+          compact
+          message="The roles of this site did not load, so you cannot change the access of this team."
+          query={rolesQuery}
+        />
       {/if}
 
       {#if canDecide && editing && roles}

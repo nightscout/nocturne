@@ -120,16 +120,31 @@ fn direction_arrow(direction: Option<&str>) -> &'static str {
     }
 }
 
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// For a summary from a server that does not send `staleAfterMills`.
+const DEFAULT_STALE_AFTER_MILLS: i64 = 12 * 60 * 1000;
+
+/// Whether the reading is too old to show as current. One with no time has no age to judge.
+fn is_stale(c: &CurrentBg) -> bool {
+    let limit = c
+        .stale_after_mills
+        .filter(|&served| served > 0)
+        .unwrap_or(DEFAULT_STALE_AFTER_MILLS);
+    c.mills > 0 && now_millis() - c.mills > limit
+}
+
 /// Human "N ago" from an epoch-millis reading time. Empty if `mills` is unset/in the future.
 fn age_label(mills: i64) -> String {
     if mills <= 0 {
         return String::new();
     }
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    let secs = (now_ms - mills) / 1000;
+    let secs = (now_millis() - mills) / 1000;
     if secs < 0 {
         String::new()
     } else if secs < 60 {
@@ -152,7 +167,9 @@ fn tooltip_text(current: Option<&CurrentBg>) -> String {
                 s.push_str(TRAY_UNIT);
             }
             // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
+            // A stale reading has no arrow: its trend is not the trend now.
             let arrow = match c.direction.as_deref() {
+                _ if is_stale(c) => "",
                 Some("Flat") if past_range.is_some() => "",
                 direction => direction_arrow(direction),
             };
@@ -374,6 +391,17 @@ pub fn update_tray<R: Runtime>(app: &AppHandle<R>, current: Option<&CurrentBg>) 
     render_icon(app, current, false);
 }
 
+/// Writes the tooltip of the last reading again, as its age and its arrow change without a new read.
+pub fn refresh_tooltip(app: &AppHandle) {
+    let last = match tray_state().lock() {
+        Ok(state) => state.last_reading.clone(),
+        Err(_) => return,
+    };
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(tooltip_text(last.as_ref())));
+    }
+}
+
 /// Renders the tile for `current` (`--` when `None`) and sets it as the tray icon. When `attention`
 /// is set, the tile uses the attention fill (the flash "on" frame) instead of the glucose-status
 /// color, keeping the value legible. A render failure leaves the existing icon.
@@ -493,23 +521,21 @@ pub fn clear<R: Runtime>(app: &AppHandle<R>) {
     stop_all_flashes(app);
 }
 
-/// Shows `current`, a reading of a link that may have ended while it was fetched, and returns whether
-/// `still_linked` held. The second check catches a link that ended during the paint: the credential is
-/// removed before [`clear`] paints, so one of the two always paints last.
+/// Shows a reading of a link that may have ended since the reading was fetched. The second check
+/// catches a link that ended during the paint: the credential is removed before [`clear`] paints, so
+/// one of the two always paints last.
 pub fn show_while_linked(
-    current: Option<&CurrentBg>,
     still_linked: impl Fn() -> bool,
-    mut paint: impl FnMut(Option<&CurrentBg>),
-) -> bool {
+    show: impl FnOnce(),
+    forget: impl FnOnce(),
+) {
     if !still_linked() {
-        return false;
+        return;
     }
-    paint(current);
-    if still_linked() {
-        return true;
+    show();
+    if !still_linked() {
+        forget();
     }
-    paint(None);
-    false
 }
 
 /// Stops every flash at once (all actuations withdrawn): clears the flashing set, retires the pulse
@@ -679,6 +705,23 @@ mod tests {
         assert!(t.contains('\u{2197}'));
     }
 
+    #[test]
+    fn tooltip_leaves_out_the_arrow_of_a_stale_reading() {
+        let aged = |minutes: i64, stale_after_mills: Option<i64>| CurrentBg {
+            direction: Some("SingleUp".to_string()),
+            mills: now_millis() - minutes * 60 * 1000 - 1000,
+            stale_after_mills,
+            ..reading(100.0)
+        };
+        let has_arrow = |bg: CurrentBg| tooltip_text(Some(&bg)).contains('\u{2191}');
+
+        assert!(has_arrow(aged(11, None)));
+        assert!(!has_arrow(aged(12, None)));
+        assert!(has_arrow(aged(19, Some(20 * 60 * 1000))));
+        assert!(!has_arrow(aged(20, Some(20 * 60 * 1000))));
+        assert!(tooltip_text(Some(&aged(40, None))).contains("40m ago"));
+    }
+
     fn past(side: &str, direction: &str) -> CurrentBg {
         CurrentBg {
             direction: Some(direction.to_string()),
@@ -774,34 +817,34 @@ mod tests {
         }
     }
 
-    /// The sgv of each paint, for a link that holds for the first `linked_checks` checks.
-    fn paints(linked_checks: usize) -> (bool, Vec<Option<f64>>) {
+    /// What is painted, for a link that holds for the first `linked_checks` checks.
+    fn paints(linked_checks: usize) -> Vec<&'static str> {
         let checks = std::cell::Cell::new(0);
-        let mut painted = Vec::new();
-        let shown = show_while_linked(
-            Some(&reading(120.0)),
+        let painted = std::cell::RefCell::new(Vec::new());
+        show_while_linked(
             || {
                 checks.set(checks.get() + 1);
                 checks.get() <= linked_checks
             },
-            |c| painted.push(c.map(|c| c.sgv_mgdl)),
+            || painted.borrow_mut().push("reading"),
+            || painted.borrow_mut().push("no data"),
         );
-        (shown, painted)
+        painted.into_inner()
     }
 
     #[test]
     fn a_reading_that_arrives_after_an_unlink_is_not_painted() {
-        assert_eq!(paints(0), (false, vec![]));
+        assert!(paints(0).is_empty());
     }
 
     #[test]
     fn an_unlink_during_the_paint_leaves_no_data_last() {
-        assert_eq!(paints(1), (false, vec![Some(120.0), None]));
+        assert_eq!(paints(1), ["reading", "no data"]);
     }
 
     #[test]
     fn a_linked_companion_paints_the_reading_once() {
-        assert_eq!(paints(usize::MAX), (true, vec![Some(120.0)]));
+        assert_eq!(paints(usize::MAX), ["reading"]);
     }
 
     // ── flash generation: (set, generation) must change atomically ───────────────────────

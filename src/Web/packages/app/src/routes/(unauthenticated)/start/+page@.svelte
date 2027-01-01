@@ -11,6 +11,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Fingerprint from "@lucide/svelte/icons/fingerprint";
   import Globe from "@lucide/svelte/icons/globe";
+  import ListChecks from "@lucide/svelte/icons/list-checks";
   import Lock from "@lucide/svelte/icons/lock";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import QRCode from "qrcode";
@@ -32,7 +33,7 @@
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
@@ -50,7 +51,6 @@
   } from "#lib/components/auth/passkey-errors.js";
   import { describeSubmitError } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { formatNumericDate } from "#lib/utils/formatting.js";
   import { createSlugAvailability } from "#lib/components/tenants/slug-availability.svelte.js";
 
@@ -58,7 +58,6 @@
   const token = $derived(page.url.searchParams.get("token") ?? "");
 
   const infoQuery = $derived(token ? getInfo(token) : undefined);
-  retainQuery(() => infoQuery);
   const info = $derived(infoQuery?.current);
   const baseDomain = $derived(info?.invite?.baseDomain ?? "");
 
@@ -282,7 +281,7 @@
         </h1>
         <p class="text-sm text-muted-foreground">{linkError}</p>
         {#if retryReason}
-          <RetryLinkButton query={infoQuery} class="mt-4" />
+          <RetryButton query={infoQuery} class="mt-4" />
         {/if}
       </div>
     </div>
@@ -592,6 +591,11 @@
                     <li class="flex gap-2.5">
                       <Smartphone class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />Use this
                       address, not {baseDomain}, in your apps.
+                    </li>
+                    <li class="flex gap-2.5">
+                      <ListChecks class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />If you
+                      made a plan with the setup guide, open its link again from the guide when you
+                      are on your new site. A plan does not move to a new site.
                     </li>
                   </ul>
                 </div>

@@ -5,7 +5,7 @@
     if (typeof fetch !== "function") return;
     var now = Date.now();
     var oneDayAgo = new Date(now - 86400000).toISOString();
-    var to = new Date(now).toISOString();
+    var to = new Date(now + 5 * 60000).toISOString();
     var glucoseFrom = new Date(now - 3 * 3600000).toISOString();
     var enc = encodeURIComponent;
     var range = function (path, limit) {

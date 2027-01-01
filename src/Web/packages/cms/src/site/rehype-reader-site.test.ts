@@ -31,6 +31,16 @@ describe("rehypeReaderSite", () => {
     expect(code).not.toContain("nocturne.example.com");
   });
 
+  it("shows the port only after https://, and not in a name for DNS or an installer", async () => {
+    const code = await render(
+      "```bash\nsudo BASE_DOMAIN=nocturne.example.com bash install.sh\ncurl https://nocturne.example.com/api\n```\n\n*.nocturne.example.com, https://nocturne.example.com"
+    );
+    expect(code).toMatch(/BASE_DOMAIN.*\$\{__readerSite\.shown\} .*install\.sh/);
+    expect(code).toContain("https://${__readerSite.shownAddress}/api");
+    expect(code).toContain("*.{__readerSite.shown}, ");
+    expect(code).toContain(">https://{__readerSite.shownAddress}</a>");
+  });
+
   it("interpolates the domain into a highlighted code block", async () => {
     const code = await render(
       '```yaml\nrule: "Host(`nocturne.example.com`) || HostRegexp(`^.+[.]nocturne[.]example[.]com$`)"\n```'
@@ -42,14 +52,14 @@ describe("rehypeReaderSite", () => {
 
   it("interpolates the domain into the code of a component", async () => {
     const code = await render("<Block code={`curl https://nocturne.example.com`} />");
-    expect(code).toContain("<Block code={`curl https://${__readerSite.shown}`} />");
+    expect(code).toContain("<Block code={`curl https://${__readerSite.shownAddress}`} />");
   });
 
   it("swaps the domain inside a component in the markdown", async () => {
     const code = await render(
       '<Callout title="Address">Use https://nocturne.example.com here.</Callout>'
     );
-    expect(code).toContain("https://{__readerSite.shown} here.");
+    expect(code).toContain("https://{__readerSite.shownAddress} here.");
   });
 
   it("imports the site into the page script, once", async () => {

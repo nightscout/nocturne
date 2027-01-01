@@ -32,6 +32,14 @@
     "heading": "Get involved",
     "alt": "Get involved, beside the commands that start Nocturne from its source"
   },
+  "/privacy": {
+    "heading": "What this site counts",
+    "alt": "What this site counts, beside a screenshot of Nocturne"
+  },
+  "/docs/setup-guide": {
+    "heading": "Your setup guide",
+    "alt": "Your setup guide, beside a screenshot of Nocturne"
+  },
   "/studio": {
     "heading": "Studio",
     "alt": "Studio, beside a screenshot of Nocturne"
@@ -93,6 +101,11 @@
     "heading": "Home Assistant",
     "line": "Installation",
     "alt": "Home Assistant, beside the logos of Home Assistant and Nocturne"
+  },
+  "/docs/installation/kubernetes": {
+    "heading": "Kubernetes",
+    "line": "Installation",
+    "alt": "Kubernetes, beside the logos of Kubernetes and Nocturne"
   },
   "/docs/installation/byo-postgres": {
     "heading": "Bring your own PostgreSQL",
@@ -476,6 +489,10 @@
     "heading": "Browser extension",
     "alt": "Browser extension, beside the popup of the browser extension"
   },
+  "/docs/pebble": {
+    "heading": "Pebble watchface",
+    "alt": "Pebble watchface, beside the Nocturne watchface for Pebble"
+  },
   "/docs/connecting-apps": {
     "heading": "App authorization with OAuth",
     "line": "Connecting apps",
@@ -522,5 +539,9 @@
   "/docs/browser-extension-privacy": {
     "heading": "Browser extension privacy policy",
     "alt": "Browser extension privacy policy, beside the settings of the browser extension"
+  },
+  "/docs/pebble-privacy": {
+    "heading": "Pebble watchface privacy policy",
+    "alt": "Pebble watchface privacy policy, beside the Nocturne watchface for Pebble"
   }
 }

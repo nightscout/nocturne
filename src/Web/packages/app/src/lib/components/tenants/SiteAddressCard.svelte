@@ -15,7 +15,6 @@
     changeSubdomain,
   } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { formatClock, formatNumericDate } from "#lib/utils/formatting.js";
   import { createSlugAvailability } from "./slug-availability.svelte.js";
@@ -30,7 +29,6 @@
   let { createdAt, isDemo = false }: Props = $props();
 
   const subdomainQuery = getSubdomain();
-  retainQuery(() => subdomainQuery);
   const subdomain = $derived(subdomainQuery.current);
 
   // The API refuses a change within an hour of the last one; until then the button says when.

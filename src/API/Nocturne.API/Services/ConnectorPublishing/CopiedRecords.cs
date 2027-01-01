@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -47,8 +48,10 @@ internal sealed class CopiedRecords(
     ITenantAccessor tenantAccessor,
     IDocumentProcessingService processing,
     ILogger<CopiedRecords> logger,
-    TreatmentTelling? telling = null)
-    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling), ICopiedRecords
+    TreatmentTelling? telling = null,
+    ServedDocuments? served = null,
+    ServedFoodNames? foodNames = null)
+    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling, treatments: treatments), ICopiedRecords
 {
     private readonly object[] _repositories =
     [
@@ -130,8 +133,10 @@ internal sealed class CopiedRecords(
 
     public async Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
-        await copiedRows.GetChangedByPersonAsync(
-            kind, source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+        kind == CopiedRowKind.DeviceStatus
+            ? []
+            : await copiedRows.GetChangedByPersonAsync(
+                kind, source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public async Task<IReadOnlySet<string>> GetHeldRowsAsync(
         CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
@@ -153,9 +158,17 @@ internal sealed class CopiedRecords(
 
         IReadOnlyList<CopiedRow> deleted;
         using (PushSystemAudit())
-            deleted = await copiedRows.DeleteUneditedAsync(
-                kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+        {
+            var auditedSince = await auditHorizon.CompleteSinceAsync(cancellationToken);
+            Task<IReadOnlyList<CopiedRow>> DeleteStoredAsync() =>
+                copiedRows.DeleteUneditedAsync(kind, source, keys, auditedSince, cancellationToken);
+            deleted = kind == CopiedRowKind.Food && foodNames is not null
+                ? await foodNames.AnnouncingFoodsAsync(DeleteStoredAsync, cancellationToken)
+                : await DeleteStoredAsync();
+        }
 
+        if (kind == CopiedRowKind.Food)
+            served?.Note(deleted.Select(row => named.GetValueOrDefault(row.Key)?.Id ?? row.Key));
         foreach (var row in deleted)
             if (named.TryGetValue(row.Key, out var food))
                 await foodEvents.OnDeletedAsync(food, CancellationToken.None);

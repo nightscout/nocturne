@@ -4,14 +4,7 @@
   import { plural } from "#lib/utils/plural.js";
   import ActiveProfileHeading from "./ActiveProfileHeading.svelte";
   import { hourStart } from "./hourly-patterns/hour-labels";
-  import {
-    bgEdges,
-    bgLabel,
-    formatNumericDate,
-    time,
-    timeStringToSeconds,
-    bgText,
-  } from "#lib/utils/formatting.js";
+  import { bgEdges, bgLabel, formatNumericDate, time, bgText } from "#lib/utils/formatting.js";
 
   interface Props {
     profiles: ActiveProfileSchedules[];
@@ -30,25 +23,18 @@
 
   const segmentColors = ["bg-blue-100 dark:bg-blue-900/40", "bg-blue-200 dark:bg-blue-800/40"];
 
-  function secondsOf(entry: { time?: string; timeAsSeconds?: number }): number {
-    return entry.timeAsSeconds ?? timeStringToSeconds(entry.time);
-  }
-
   function timeOfDay(seconds: number): string {
     return time(new Date(2000, 0, 1, 0, 0, seconds), { compact: true });
   }
 
-  function computeSegmentWidths<T extends { time?: string; timeAsSeconds?: number }>(
+  /** `entries` are a day in order from midnight, as the API sends them. */
+  function computeSegmentWidths<T extends { timeAsSeconds?: number }>(
     entries: T[] | undefined
   ): { entry: T; widthPercent: number; startSeconds: number }[] {
-    if (!entries || entries.length === 0) return [];
-
-    const sorted = [...entries].sort((a, b) => secondsOf(a) - secondsOf(b));
-
-    return sorted.map((entry, i) => {
-      const startSeconds = secondsOf(entry);
-      const nextSeconds = i < sorted.length - 1 ? secondsOf(sorted[i + 1]!) : SECONDS_IN_DAY;
-      const widthPercent = ((nextSeconds - startSeconds) / SECONDS_IN_DAY) * 100;
+    return (entries ?? []).map((entry, i, day) => {
+      const startSeconds = entry.timeAsSeconds ?? 0;
+      const endSeconds = day[i + 1]?.timeAsSeconds ?? SECONDS_IN_DAY;
+      const widthPercent = ((endSeconds - startSeconds) / SECONDS_IN_DAY) * 100;
       return { entry, widthPercent, startSeconds };
     });
   }

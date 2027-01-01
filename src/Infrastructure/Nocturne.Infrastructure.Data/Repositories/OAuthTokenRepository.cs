@@ -204,6 +204,8 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
+                var grantIds = await db.OAuthRefreshTokens.Where(t => t.Id == tokenId).Select(t => t.GrantId).ToArrayAsync(token);
+                await db.HoldGrantsAsync(grantIds, token);
                 var chain = await LockChainAsync(db, tokenId, token);
                 var ended = chain switch
                 {
@@ -211,11 +213,30 @@ public class OAuthTokenRepository : IOAuthTokenRepository
                     { ReplacementsAreUnused: true } => chain.Replacements.Select(r => r.Id).ToList(),
                     _ => new List<Guid>(),
                 };
-                return await db.OAuthRefreshTokens
+                var signedOut = await db.OAuthRefreshTokens
                     .Where(t => ended.Contains(t.Id) && t.RevokedAt == null)
                     .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), token) > 0;
+                if (!signedOut)
+                    return false;
+
+                await db.RemovePushTokensOfGrantsAsync(grantIds, token);
+                await db.SaveChangesAsync(token);
+                return true;
             },
             standsWithoutCheck: signedOut => !signedOut,
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RemovePushTokensAsync(Guid tenantId, Guid grantId, CancellationToken ct)
+    {
+        await using var db = await OpenForTenantAsync(tenantId, ct);
+        await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.RemovePushTokensOfGrantsAsync([grantId], token);
+                await db.SaveChangesAsync(token);
+            },
             ct: ct);
     }
 

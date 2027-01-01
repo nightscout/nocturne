@@ -52,6 +52,14 @@ test('no current reading sends nothing', () => {
   assert.equal(summary.toWatchMessage(null, GlucoseUnit.MgDl), null);
 });
 
+test('a reading an older server sends without a value is no reading', () => {
+  const current = { sgv: 0, direction: 'Flat', mills: NOW, status: 'UrgentLow' };
+  assert.equal(summary.toWatchMessage(response({ current }), GlucoseUnit.MgDl), null);
+
+  const history = [{ sgv: 0, mills: NOW - 5 * MINUTE }];
+  assert.deepEqual(summary.graphSlots(response({ history })).slice(-2), [0, 59]);
+});
+
 test('a server without the window or bounds falls back to the default and no band', () => {
   const message = summary.toWatchMessage(response({ staleAfterMills: undefined, thresholds: null }), GlucoseUnit.MgDl);
   assert.equal(message[Key.StaleAfter], 12 * 60);

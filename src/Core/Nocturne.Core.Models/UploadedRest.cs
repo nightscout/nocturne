@@ -34,13 +34,15 @@ public static class UploadedRest
     /// <summary>The key the fields are kept under.</summary>
     public const string Key = "uploadedRest";
 
+    /// <summary>The key, under <see cref="Key"/>, of the object that holds the fields.</summary>
+    public const string FieldsKey = "fields";
+
     /// <summary>
     /// The member Nocturne's answer to an upload carries when it did not store all of it. Never kept: a client that sends
     /// the answer back corrected would have it served for good.
     /// </summary>
     public const string RefusalMember = "nocturneError";
 
-    private const string FieldsKey = "fields";
     private const string DoseKey = "dose";
     private const string IsSmb = "isSMB";
 
@@ -197,6 +199,14 @@ public static class UploadedRest
             fields.Remove(IsAnnouncement);
     }
 
+    /// <summary>Whether <paramref name="record"/> holds the flag of an announcement.</summary>
+    public static bool HoldsAnnouncement(IReadOnlyDictionary<string, object?>? record) =>
+        Fields(record, dose: null) is { } rest && KeptField.Bool(rest, IsAnnouncement) == true;
+
+    /// <summary><paramref name="record"/> with the flag of an announcement, for a copy whose source gives no other field of the rest.</summary>
+    public static Dictionary<string, object?> KeepAnnouncement(Dictionary<string, object?>? record) =>
+        KeptField.Add(record, Key, KeptField.Add(null, FieldsKey, KeptField.Add(null, IsAnnouncement, true)))!;
+
     /// <summary>Serves the flag of an announcement that <paramref name="record"/>, one of the records of the treatment, holds.</summary>
     public static void RestoreAnnouncement(Treatment treatment, IReadOnlyDictionary<string, object?>? record)
     {
@@ -239,11 +249,11 @@ public static class UploadedRest
 
     /// <summary>
     /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
-    /// what <see cref="Keep"/> may keep, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
+    /// what <see cref="Keep"/> may keep, the credentials it was sent with, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
     /// </summary>
     internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
     [
-        .. (treatment.AdditionalProperties ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
+        .. (UploadedCredentials.AsSent(treatment, treatment.AdditionalProperties) ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
         new(InsulinType, treatment.InsulinType),
         new(IsBasalInsulin, treatment.IsBasalInsulin),
         new(BolusCalculatorResult, treatment.BolusCalculatorResult),

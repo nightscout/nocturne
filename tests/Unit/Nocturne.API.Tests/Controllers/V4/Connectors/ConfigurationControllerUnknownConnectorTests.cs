@@ -12,6 +12,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -55,6 +56,7 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             FixedOnlySite.Yes,
             NoPrivateOrigins.Instance,
@@ -193,6 +195,8 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
                 await _controller.SaveSecrets(connectorName, Password(), ct),
             nameof(ConfigurationController.VerifyCredentials) =>
                 (await _controller.VerifyCredentials(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
+            nameof(ConfigurationController.GetPeople) =>
+                (await _controller.GetPeople(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
             nameof(ConfigurationController.SetActive) => await SetActiveAsync(connectorName, true),
             nameof(ConfigurationController.AcceptOtherPerson) =>
                 await _controller.AcceptOtherPerson(connectorName, new AcceptOtherPersonRequest("person"), ct),

@@ -121,6 +121,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "api-key-rotation"), JsonStringEnumMemberName("api-key-rotation")]
     ApiKeyRotation,
 
+    /// <summary>Tells an owner that the site keeps refusing the key of an app: it is wrong, revoked or expired, or its member is paused.</summary>
+    [EnumMember(Value = "api-key-refused"), JsonStringEnumMemberName("api-key-refused")]
+    ApiKeyRefused,
+
     [EnumMember(Value = "alerts.deviceClockAhead"), JsonStringEnumMemberName("alerts.deviceClockAhead")]
     AlertsDeviceClockAhead,
 
@@ -129,6 +133,10 @@ public enum InAppNotificationType
 
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
+
+    /// <summary>Tells an owner that a connector gets no data until a person acts on its sign-in.</summary>
+    [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
+    ConnectorSignInNeeded,
 
     /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
     [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]

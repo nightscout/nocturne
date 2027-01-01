@@ -18,9 +18,11 @@ public partial class PostgresImagePinTests
     public static TheoryData<string> PinnedFiles => new(
         Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
         Path.Combine("deploy", "portainer", "docker-compose.yaml"),
+        Path.Combine("deploy", "helm", "nocturne", "values.yaml"),
         Path.Combine("e2e", "docker-compose.yml"),
         Path.Combine("scripts", "test-gate.sh"),
         Path.Combine("scripts", "squash-migrations.cs"),
+        Path.Combine("scripts", "test-helm-install.sh"),
         Path.Combine("tests", "README.md"),
         Path.Combine("tests", "Shared", "Nocturne.Tests.Shared", "Infrastructure", "TestImages.cs"),
         Path.Combine("src", "Web", "packages", "portal", "src", "routes", "docs", "installation", "docker-compose", "+page.svelte"),
@@ -28,7 +30,8 @@ public partial class PostgresImagePinTests
 
     // A host named postgres in a connection string or a service key is not an image. Whatever follows
     // the colon up to a blank, a quote or a backtick is the tag, so a variable or a digest is read whole.
-    [GeneratedRegex(@"(?<![\w@-])postgres:(?<tag>[^\s""'`]+)", RegexOptions.CultureInvariant)]
+    // Helm values name the repository and the tag on lines of their own.
+    [GeneratedRegex(@"(?:(?<![\w@-])postgres:|repository: postgres\s+tag: ""?)(?<tag>[^\s""'`]+)", RegexOptions.CultureInvariant)]
     private static partial Regex PostgresImage();
 
     private static bool IsPublished(string tag)
@@ -56,6 +59,8 @@ public partial class PostgresImagePinTests
     [InlineData("image: postgres:latest", "latest")]
     [InlineData("image: postgres:${PG_TAG:-17.6}", "${PG_TAG:-17.6}")]
     [InlineData("image: postgres:17.12@sha256:0123abcd", "17.12@sha256:0123abcd")]
+    [InlineData("    repository: postgres\n    tag: \"17-alpine\"", "17-alpine")]
+    [InlineData("    repository: postgres\r\n    tag: 17.12", "17.12")]
     public void AnImageReferenceIsReadWhole(string line, string tag)
         => PostgresImage().Match(line).Groups["tag"].Value.Should().Be(tag);
 

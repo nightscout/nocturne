@@ -389,7 +389,7 @@ merges it with `gh pr merge --merge --admin`.
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
-`web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
+`web-app-browser` read its generated client. `sdk-tolerant-models` (Java), `sdk-kotlin` and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
 `migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests and merge groups only) load

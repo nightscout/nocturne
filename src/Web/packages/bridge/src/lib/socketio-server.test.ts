@@ -900,7 +900,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
 
     expect(updates).toEqual([
       { delta: true, treatments: [] },
-      { delta: true, devicestatus: [] },
+      { delta: true, devicestatus: null },
     ]);
     await server.stop();
   });
@@ -1376,6 +1376,7 @@ describe("SocketIOServer loadRetro", () => {
       expect.objectContaining({
         "X-Forwarded-Host": "rhys.nocturne.run",
         "Cache-Control": "no-cache, no-store",
+        "User-Agent": "Nocturne-Bridge",
       })
     );
     await server.stop();

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
@@ -20,9 +21,10 @@ internal static class DeviceActionProviders
         INocturneDbContextFactory contexts,
         ISignalRBroadcastService broadcast,
         ClientDeviceConnections? connections = null,
-        TimeProvider? clock = null) =>
+        TimeProvider? clock = null,
+        ILogger<DeviceActionProvider>? logger = null) =>
         new(broadcast, contexts, connections ?? new ClientDeviceConnections(),
-            new MemoryCache(new MemoryCacheOptions()), NullLogger<DeviceActionProvider>.Instance, clock ?? TimeProvider.System);
+            new MemoryCache(new MemoryCacheOptions()), logger ?? NullLogger<DeviceActionProvider>.Instance, clock ?? TimeProvider.System);
 
     /// <summary>A provider with one Companion of <paramref name="tenant"/> registered and connected.</summary>
     public static DeviceActionProvider WithCompanion(

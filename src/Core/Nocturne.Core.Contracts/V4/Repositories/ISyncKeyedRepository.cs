@@ -29,7 +29,8 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
 
     /// <summary>
     /// <see cref="IV4Repository{T}.CreateAsync"/>, also reporting whether the write inserted a row or
-    /// updated in place the live row holding the same (DataSource, SyncIdentifier).
+    /// updated in place the live row holding the same (DataSource, SyncIdentifier), or left it as stored
+    /// (<see cref="SyncUpsert{TRecord}.LeftAsStored"/>).
     /// </summary>
     /// <exception cref="RecreationBlockedException">The key is held by a row the user deleted.</exception>
     Task<SyncUpsert<T>> UpsertAsync(T model, WriteOrigin origin, CancellationToken ct = default);
@@ -96,8 +97,11 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// that does not name exactly one row, whose row no longer holds the stored amount, or whose new key is held
     /// already, is left out and changes nothing.
     /// </summary>
-    /// <returns>The changed rows.</returns>
-    Task<IReadOnlyList<T>> ReplaceChangedAsync(
+    /// <returns>
+    /// The changed rows, all of them <see cref="BulkWrite{TRecord}.Updated"/>. An exception thrown after the commit carries
+    /// them (<see cref="CommittedWrite"/>).
+    /// </returns>
+    Task<BulkWrite<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
@@ -141,5 +145,8 @@ public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, do
 /// The outcome of <see cref="ISyncKeyedRepository{T}.UpsertAsync"/>: the persisted record and whether
 /// it was inserted rather than updated in place.
 /// </summary>
+/// <param name="Record">The persisted record, or the one sent where <paramref name="LeftAsStored"/>.</param>
+/// <param name="Created">Whether the record was inserted.</param>
+/// <param name="LeftAsStored">Whether nothing was written, since the writer's history clamp hides the stored record.</param>
 /// <typeparam name="TRecord">The V4 record type.</typeparam>
-public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created);
+public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created, bool LeftAsStored = false);

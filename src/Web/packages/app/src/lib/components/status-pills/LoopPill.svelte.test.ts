@@ -4,6 +4,7 @@ import { afterEach, describe, it, expect } from "vitest";
 import { LoopFailureKind } from "@nocturne/api-client";
 import { setGlucoseUnits, timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { LoopPillData } from "#lib/types/status-pills.js";
+import { readServerClock } from "#lib/stores/server-clock.svelte.js";
 import LoopPill from "./LoopPill.svelte";
 
 type LastEnacted = NonNullable<LoopPillData["lastEnacted"]>;
@@ -84,6 +85,13 @@ describe("LoopPill last enacted action", () => {
     await openPopover();
     await expect.element(page.getByText("Temp basal started")).toBeVisible();
     await expect.element(page.getByText("0.00U/h for 30 mins")).toBeVisible();
+  });
+
+  it("gives a duration of 1 minute in the singular", async () => {
+    await render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5, duration: 1 }) });
+
+    await openPopover();
+    await expect.element(page.getByText(/1\.50U\/h for 1 min(?!s)/)).toBeVisible();
   });
 
   it("states the rate alone when the duration is not known", async () => {
@@ -192,5 +200,33 @@ describe("LoopPill loop time", () => {
     await render(LoopPill, { data: { ...loop({}), lastLoopTime: at } });
 
     await expect.element(page.getByText(/2:30\s?PM/i)).toBeVisible();
+  });
+});
+
+describe("LoopPill on a device whose clock is wrong", () => {
+  const MINUTE = 60_000;
+
+  function serverAhead(minutes: number) {
+    const asked = Date.now();
+    readServerClock(asked + minutes * MINUTE, asked);
+  }
+
+  afterEach(() => serverAhead(0));
+
+  it.each([
+    [10, "slow"],
+    [-15, "fast"],
+  ])("gives the ages by the server's clock %d minutes ahead: %s", async (ahead) => {
+    serverAhead(ahead);
+    const minutesAgo = (minutes: number) => Date.now() + (ahead - minutes) * MINUTE;
+    await render(LoopPill, {
+      data: { ...loop({ time: minutesAgo(7), type: "cancel" }), lastLoopTime: minutesAgo(5) },
+      variant: "nightscout",
+    });
+
+    const pill = page.getByRole("button", { name: /AAPS/ });
+    await expect.element(pill).toMatchTextContent(/5\s*m ago/);
+    await pill.click();
+    await expect.element(page.getByText(/^7\s*m ago$/)).toBeVisible();
   });
 });

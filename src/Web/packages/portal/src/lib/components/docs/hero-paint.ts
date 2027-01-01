@@ -20,7 +20,8 @@ export interface HeroPaintOptions {
  * the artwork draws its baked reveal or still.
  *
  * It is due at once when the engine is already up (a client-side navigation) or under reduced
- * motion, where the artwork draws its finished still and there is no reveal to wait for.
+ * motion, where the artwork draws its finished picture and there is no reveal to wait for. A hero
+ * in a palette with no baked still then boots the engine for that picture.
  */
 export function heroPaintWhenDue(
   element: Element,

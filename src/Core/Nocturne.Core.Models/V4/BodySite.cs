@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
-/// Where on the body a <see cref="SitePlacement"/> went. The first 26 are AAPS's zones
+/// Where on the body a <see cref="SitePlacement"/> went. The zones are the 26 of AAPS
 /// (<c>TE.Location</c>), named on the wire exactly as AAPS names them, so its <c>location</c> string
 /// reads and writes back unchanged (<see cref="SiteWire"/>).
 /// </summary>
@@ -37,10 +37,6 @@ public enum BodySite
     [EnumMember(Value = "Side Left Upper Thigh"), JsonStringEnumMemberName("Side Left Upper Thigh")] SideLeftUpperThigh,
     [EnumMember(Value = "Side Right Lower Thigh"), JsonStringEnumMemberName("Side Right Lower Thigh")] SideRightLowerThigh,
     [EnumMember(Value = "Side Left Lower Thigh"), JsonStringEnumMemberName("Side Left Lower Thigh")] SideLeftLowerThigh,
-    [EnumMember(Value = "Front Right Forearm"), JsonStringEnumMemberName("Front Right Forearm")] FrontRightForearm,
-    [EnumMember(Value = "Front Left Forearm"), JsonStringEnumMemberName("Front Left Forearm")] FrontLeftForearm,
-    [EnumMember(Value = "Back Right Calf"), JsonStringEnumMemberName("Back Right Calf")] BackRightCalf,
-    [EnumMember(Value = "Back Left Calf"), JsonStringEnumMemberName("Back Left Calf")] BackLeftCalf,
 
     /// <summary>A zone no other member names, with the string it was given in <see cref="SitePlacement.RawBodySite"/>.</summary>
     [EnumMember(Value = "Other"), JsonStringEnumMemberName("Other")] Other,

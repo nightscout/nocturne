@@ -71,6 +71,8 @@ public class EndOnlyMembershipReadGuardTests
             "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Controllers/V4/Platform/RelayNoticeController.cs: RelayNoticeController.CallerIsOwnerAsync"] =
             "the caller's own membership, which the request's membership read has already recomputed",
+        ["src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.KindOfAsync"] =
+            "which words name a key the sign-in has already refused",
         ["src/API/Nocturne.API/Services/Identity/DirectMembership.cs: DirectMembership.ReplaceEndedAsync"] =
             "whether a row has ended and may be replaced; a due row that has not ended is still a member",
         ["src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.GetByIdAsync"] =
@@ -91,6 +93,8 @@ public class EndOnlyMembershipReadGuardTests
             "the direct reason's own end, which decides what the member may give, not whether the row is a member",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.ListAccessOfTenantAsync"] =
             "a team's access to a site, not a membership",
+        [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.LockAccessEditAsync"] =
+            "the end of a team's access that its editor saw, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.SitesOfAsync"] =
             "a team's access to a site, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.WithStaffWaitingLockedAsync"] =

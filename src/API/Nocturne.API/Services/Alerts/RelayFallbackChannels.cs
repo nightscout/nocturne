@@ -23,7 +23,8 @@ public interface IRelayFallbackChannels
     /// <summary>
     /// Replaces the channels. As in a rule (<see cref="AlertRuleChannelWriter.ToWritesAsync"/>), a destination that
     /// is typed in is stamped with <paramref name="saver"/> and stops when their access ends, and a channel already
-    /// set keeps the stamps it has.
+    /// set keeps the stamps it has. The secret of one is plaintext here and stored as ciphertext: null keeps the one
+    /// of the channel already set, unless two were, and a blank one removes it.
     /// </summary>
     /// <exception cref="MemberAccessChangedException">The saver was read as a member and is one no longer.</exception>
     Task SaveAsync(IReadOnlyList<RelayFallbackChannel> channels, CredentialMaker? saver, CancellationToken ct);
@@ -36,8 +37,11 @@ public interface IRelayFallbackChannels
 internal sealed class RelayFallbackChannels(
     ITenantAlertSettingsRepository settings,
     ITenantOwnerResolver owners,
+    ISecretEncryptionService encryption,
     TimeProvider clock) : IRelayFallbackChannels
 {
+    private readonly AlertRuleChannelWriter _writer = new(encryption);
+
     public async Task<IReadOnlyList<RelayFallbackChannel>> ReadAsync(CancellationToken ct) =>
         InUse(await settings.GetRelayFallbackChannelsAsync(ct));
 
@@ -47,24 +51,33 @@ internal sealed class RelayFallbackChannels(
         return [.. stored.Where(c => c.IsUsable && !MembershipLiveness.HasEnded(c.StopsAt, now))];
     }
 
-    public Task SaveAsync(IReadOnlyList<RelayFallbackChannel> channels, CredentialMaker? saver, CancellationToken ct) =>
-        settings.ChangeRelayFallbackChannelsAsync(
+    public Task SaveAsync(IReadOnlyList<RelayFallbackChannel> channels, CredentialMaker? saver, CancellationToken ct)
+    {
+        var sent = channels.Select(c => (Channel: c, Ciphertext: _writer.EncryptSecret(c.Secret))).ToList();
+        return settings.ChangeRelayFallbackChannelsAsync(
             saver,
             (stored, saves) =>
             {
                 var set = InUse(stored).ToLookup(c => ChannelDestinations.Key(c.ChannelType, c.Destination));
-                return [.. channels.Select(c =>
-                    set[ChannelDestinations.Key(c.ChannelType, c.Destination)].FirstOrDefault()
-                    ?? (saves is not null && ChannelDestinations.IsTypedIn(c.ChannelType, recipientSubjectId: null)
-                        ? new RelayFallbackChannel(c.ChannelType, c.Destination, saves.SubjectId, saves.AccessEndsAt)
-                        : new RelayFallbackChannel(c.ChannelType, c.Destination)))];
+                return [.. sent.Select(s =>
+                {
+                    var c = s.Channel;
+                    var held = set[ChannelDestinations.Key(c.ChannelType, c.Destination)].ToList();
+                    var secrets = held.Select(h => h.Secret).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+                    var channel = held.FirstOrDefault()
+                        ?? (saves is not null && ChannelDestinations.IsTypedIn(c.ChannelType, recipientSubjectId: null)
+                            ? new RelayFallbackChannel(c.ChannelType, c.Destination, saves.SubjectId, saves.AccessEndsAt)
+                            : new RelayFallbackChannel(c.ChannelType, c.Destination));
+                    return channel with { Secret = c.Secret is not null ? s.Ciphertext : secrets is [var kept] ? kept : null };
+                })];
             },
             ct);
+    }
 
     public async Task<IReadOnlyList<AlertRuleChannelSnapshot>> ChannelsAsync(Guid tenantId, CancellationToken ct)
     {
         var set = await ReadAsync(ct);
-        var channels = set.Select((c, i) => Snapshot(c.ChannelType, c.Destination, i)).ToList();
+        var channels = set.Select((c, i) => Snapshot(c.ChannelType, c.Destination, i, c.Secret)).ToList();
         var told = set.Where(c => c.ChannelType == ChannelType.InApp)
             .Select(c => c.Destination)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +87,6 @@ internal sealed class RelayFallbackChannels(
         return channels;
     }
 
-    private static AlertRuleChannelSnapshot Snapshot(ChannelType type, string destination, int order) =>
-        new(Guid.Empty, Guid.Empty, type, destination, null, order);
+    private static AlertRuleChannelSnapshot Snapshot(ChannelType type, string destination, int order, string? secret = null) =>
+        new(Guid.Empty, Guid.Empty, type, destination, null, order, Secret: secret);
 }

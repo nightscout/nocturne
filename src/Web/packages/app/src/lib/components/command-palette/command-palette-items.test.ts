@@ -113,7 +113,7 @@ describe("the reports group", () => {
   it("withholds a report whose scope the viewer lacks", () => {
     const hrefs = paletteReports(GLUCOSE_ONLY).map((i) => i.href);
 
-    expect(hrefs).toContain("/reports/year-overview");
+    expect(hrefs).toContain("/reports/readings");
     expect(hrefs).not.toContain("/reports/treatments");
     expect(hrefs).not.toContain("/reports/battery");
   });
@@ -322,6 +322,7 @@ describe("a viewer who may only read", () => {
     ["a share of glucose", share("glucose.read")],
     ["a share of glucose and reports", share("glucose.read", "reports.read")],
     ["a share of everything", share("*")],
+    ["a share of the last 24 hours", { ...share("*"), limitTo24Hours: true }],
     ["a guest link", { ...MEMBER, isGuestSession: true }],
     [
       "a guest link of glucose",

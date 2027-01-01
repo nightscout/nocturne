@@ -65,7 +65,7 @@ public class VerifyAuthResponse
 /// </summary>
 public class VerifyAuthMessage
 {
-    /// <summary>Whether the credential reads every data category, as Nightscout's <c>*:*:read</c>.</summary>
+    /// <summary>Whether the credential reads everything Nightscout has data for.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool CanRead { get; set; }
 

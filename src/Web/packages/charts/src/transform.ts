@@ -38,6 +38,7 @@ export function transformChartData(data: DashboardChartDataDto) {
   });
 
   return {
+    withheldCategories: data.withheldCategories ?? [],
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
       value: p.value ?? null,
@@ -103,6 +104,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       glucose: m.glucose ?? 0,
       glucoseType: m.glucoseType,
       treatmentId: m.treatmentId,
+      recordId: m.recordId,
     })),
 
     notes: (data.notes ?? []).map((n) => ({

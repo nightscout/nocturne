@@ -10,7 +10,7 @@
   <h2 class="m-0 font-brand text-wrapped-lead font-wrapped-lead text-balance">
     Make your own year in review
   </h2>
-  <p class="m-0 max-w-[24em] text-wrapped-body text-pretty text-muted-foreground">
+  <p class="m-0 max-w-[24em] text-wrapped-body text-pretty text-current/82">
     Nocturne keeps your glucose data and makes a review of each year.
   </p>
   <Button {href} rel="noopener noreferrer">Get Nocturne</Button>

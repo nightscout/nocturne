@@ -18,6 +18,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Alerts;
+using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Chat;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
@@ -450,7 +451,28 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     }
 
     private static RelayFallbackChannels Fallback(Site site, ITenantOwnerResolver? owners = null) =>
-        new(new TenantAlertSettingsRepository(site.Contexts, site.Clock), owners ?? Mock.Of<ITenantOwnerResolver>(), site.Clock);
+        new(new TenantAlertSettingsRepository(site.Contexts, site.Clock), owners ?? Mock.Of<ITenantOwnerResolver>(), WebhookTestHarness.Encryption(), site.Clock);
+
+    [Fact]
+    public async Task A_relay_fallbacks_signing_secret_leaves_its_stop_and_goes_with_it()
+    {
+        var site = await SeedAsync("fallback-secret", accessEndsAt: Now.UtcDateTime.AddDays(2));
+        var fallback = Fallback(site);
+        var hook = new RelayFallbackChannel(ChannelType.Webhook, "https://hook.example.org/a");
+        var owner = new CredentialMaker(Guid.NewGuid(), null, false);
+        await fallback.SaveAsync([hook], new CredentialMaker(site.Guest, Now.UtcDateTime.AddDays(2), true), CancellationToken.None);
+
+        await fallback.SaveAsync([hook with { Secret = "shared" }], owner, CancellationToken.None);
+        await fallback.SaveAsync([hook], owner, CancellationToken.None);
+        var stored = (await fallback.ReadAsync(CancellationToken.None)).Single();
+        stored.Secret.Should().NotBeNull();
+        (stored.AddedBySubjectId, stored.StopsAt).Should().Be((site.Guest, Now.UtcDateTime.AddDays(2)));
+
+        site.Clock.Advance(TimeSpan.FromDays(2));
+        await fallback.SaveAsync([hook], owner, CancellationToken.None);
+
+        (await fallback.ReadAsync(CancellationToken.None)).Should().Equal(hook with { AddedBySubjectId = owner.SubjectId });
+    }
 
     [Fact]
     public async Task A_relay_fallback_is_judged_by_the_access_its_adder_has_when_it_is_stored()
@@ -617,9 +639,9 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                 owner, InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<Nocturne.Core.Models.NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback((string _, InAppNotificationType _, string _, string sourceId, Nocturne.Core.Models.NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? metadata, CancellationToken _) => raised[sourceId] = metadata)
+                string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) => raised[sourceId] = metadata)
             .ReturnsAsync(true);
         var owners = new Mock<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>();
         owners.Setup(o => o.GetOwnerSubjectIdsAsync(site.Tenant, It.IsAny<CancellationToken>())).ReturnsAsync([owner]);

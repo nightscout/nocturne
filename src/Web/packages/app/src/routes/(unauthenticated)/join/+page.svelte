@@ -22,7 +22,7 @@
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
   import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
@@ -36,7 +36,6 @@
   } from "#lib/components/auth/passkey-errors.js";
   import { FormError, describeSubmitError } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { withWelcome } from "#lib/components/members/welcome.js";
 
   // ── URL params ────────────────────────────────────────────────────
@@ -44,7 +43,6 @@
 
   // ── Remote data ───────────────────────────────────────────────────
   const inviteInfoQuery = $derived(token ? getInviteInfo(token) : undefined);
-  retainQuery(() => inviteInfoQuery);
   const oidcQuery = getOidcProviders();
 
   const inviteInfo = $derived(inviteInfoQuery?.current);
@@ -204,7 +202,7 @@
       </Card.Header>
       {#if retryReason}
         <Card.Content>
-          <RetryLinkButton query={inviteInfoQuery} class="w-full" size="lg" />
+          <RetryButton query={inviteInfoQuery} class="w-full" size="lg" />
         </Card.Content>
       {/if}
     {:else if !inviteInfo}

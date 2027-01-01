@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -88,7 +89,7 @@ public class TreatmentPublisherTests
                 deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
             _mockPatientInsulinRepository.Object,
-            _mockBasalRateResolver.Object,
+            _mockBasalRateResolver.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
@@ -412,11 +413,11 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.ManualBG, 6)]
     [InlineData(SyncDataType.BGChecks, 6)]
     [InlineData(SyncDataType.DeviceEvents, 3)]
-    [InlineData(SyncDataType.BolusCalculations, null)]
+    [InlineData(SyncDataType.BolusCalculations, 8)]
     [InlineData(SyncDataType.TempBasals, 7)]
     [InlineData(SyncDataType.BasalInjections, 2)]
     [InlineData(SyncDataType.Notes, 1)]
-    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
+    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int expectedHour)
     {
         _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
         _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
@@ -425,9 +426,10 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
         _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
         _mockNoteRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockBolusCalculationRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
 
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
-            .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
+            .Should().Be(PerTypeBase.AddHours(expectedHour));
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
     }
 
@@ -435,6 +437,14 @@ public class TreatmentPublisherTests
     public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBasalInjectionsToo()
     {
         _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+
+        (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
+    }
+
+    [Fact]
+    public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBolusCalculationsToo()
+    {
+        _mockBolusCalculationRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
 
         (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
     }
@@ -557,9 +567,13 @@ public class TreatmentPublisherTests
         _mockBasalRateResolver.AnswersBasalRates(_ => 0.7);
         var bolus = new TempBasal
         {
-            LegacyId = "b", StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
+            LegacyId = "b",
+            StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
             EndTimestamp = new DateTime(2026, 5, 1, 9, 0, 0, DateTimeKind.Utc),
-            Rate = 1, ExtendedBolusRate = 1, Origin = TempBasalOrigin.ExtendedBolus, OriginEvidence = TempBasalOriginEvidence.Reported,
+            Rate = 1,
+            ExtendedBolusRate = 1,
+            Origin = TempBasalOrigin.ExtendedBolus,
+            OriginEvidence = TempBasalOriginEvidence.Reported,
         };
 
         await _publisher.PublishTempBasalsAsync([bolus], "nocturne-remote", WriteOrigin.Backfill);
@@ -1880,7 +1894,7 @@ public class TreatmentPublisherTests
     private void Replaces(params Bolus[] changed) =>
         _mockBolusRepository
             .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(changed);
+            .ReturnsAsync(new BulkWrite<Bolus>(changed, 0) { Updated = changed });
 
     [Fact]
     public async Task ReplaceChangedBolusesAsync_SendsTheRowsItChangedToWriteBack()
@@ -1891,7 +1905,7 @@ public class TreatmentPublisherTests
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
         _mockTreatmentService.Verify(s => s.ChangingByConnectorAsync(
-            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()), Times.Once);
+            It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<Bolus>>>>()), Times.Once);
     }
 
     /// <summary>The rows are read as the change matches them: by sync key, or by legacy id, and of its source alone.</summary>
@@ -1907,8 +1921,8 @@ public class TreatmentPublisherTests
             .ReturnsAsync([bySyncKey, byLegacyId, anothers]);
         IReadOnlyCollection<Guid> named = [];
         _mockTreatmentService
-            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<Bolus>>>>()))
-            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<Bolus>>> _) =>
+            .Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<Bolus>>>>()))
+            .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<BulkWrite<Bolus>>> _) =>
             {
                 named = await rows();
                 return [];

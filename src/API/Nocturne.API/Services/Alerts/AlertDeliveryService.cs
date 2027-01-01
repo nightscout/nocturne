@@ -1248,7 +1248,7 @@ internal sealed class AlertDeliveryService(
                         SendOutcome.Failed(Providers.DeviceActionProvider.RateLimited),
                     Providers.DeviceActionOutcome.NotSetUp =>
                         SendOutcome.Failed(Providers.DeviceActionProvider.NotSetUp),
-                    _ => SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'"),
+                    _ => SendOutcome.Failed("The device_action channel names no known device kind"),
                 };
 
             default:

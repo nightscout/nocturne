@@ -100,7 +100,7 @@ public class TreatmentServiceBulkDeleteTests
             IsValid = false,
             Copies = new TreatmentCopies("served", new Dictionary<Guid, string> { [copy] = "served", [row] = "own" }),
         };
-        _store.Setup(s => s.UpdateAsync("own", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.UpdateAsync("own", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .Returns(async () =>
             {
                 await hiddenCopies.OnChangedAsync(

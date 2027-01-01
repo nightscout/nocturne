@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ChartThresholdsDto } from "@nocturne/api-client";
 import { FALLBACK_GLUCOSE_THRESHOLDS, GLUCOSE_NEUTRAL_COLOR } from "@nocturne/charts/core";
@@ -222,6 +223,21 @@ describe("GlucoseSparkline range band", () => {
 
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
     expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
+  });
+});
+
+describe("GlucoseSparkline summary", () => {
+  it.each([
+    [1, "Glucose trace of 1 reading."],
+    [2, "Glucose trace of 2 readings."],
+  ])("counts %i readings for a screen reader", async (count, text) => {
+    const startMills = Date.UTC(2026, 0, 5);
+    await render(Harness, {
+      entries: Array.from({ length: count }, (_, i) => ({ mills: startMills + i, mgdl: 120 })),
+      day: { startMills, endMills: startMills + 86_400_000 },
+    });
+
+    await expect.element(page.getByTestId("chart-summary")).toMatchTextContent(text);
   });
 });
 

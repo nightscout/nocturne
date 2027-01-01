@@ -12,6 +12,7 @@
   import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import GoalPin from "#lib/components/goals/GoalPin.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
@@ -78,6 +79,7 @@
   });
 
   const goals = reportGoals();
+  const openedReport = $derived(dayReport());
 
   const canOpenAsCustom = $derived(canOpenReport("/reports/custom/new", reportViewer(page.data)));
   const openAsCustomHref = $derived(
@@ -414,11 +416,13 @@
             <ol class="grid grid-cols-7 gap-1" data-testid="agp-days">
               {#each days as day (day.date)}
                 <li class="min-w-0" data-testid="agp-day">
+                  <!-- eslint-disable svelte/no-navigation-without-resolve -- dayReport resolves it -->
                   <a
-                    href={resolve(`reports/day-in-review?date=${day.date}`)}
+                    href={openedReport?.href(day.date!)}
                     class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     data-testid="agp-day-link"
                   >
+                    <!-- eslint-enable svelte/no-navigation-without-resolve -->
                     <p class="truncate text-2xs text-muted-foreground group-hover:text-foreground">
                       {formatCalendarDate(day.date!, formatLocale(), {
                         weekday: "short",

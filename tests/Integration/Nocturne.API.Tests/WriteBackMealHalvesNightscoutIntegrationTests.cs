@@ -216,6 +216,23 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (await TreatmentsUpstreamAsync()).Sum(d => DoseOf(d).Insulin).Should().Be(0);
     }
 
+    /// <summary>The carbs have the pump's id, and the pump's own bolus is not sent with their delete either.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CarbsUnderThePumpsId_LeaveNightscoutAlone_WhenTheyAreDeletedByTheirOwnId(bool withMore)
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        await EditServedAsync("v1", "carbs", 20);
+        var carbs = (string)(await OneV4Async(Carbs))["id"]!;
+        if (withMore)
+            await CreateV4Async(Carbs, And(CarbsOf(40, group), d => d["timestamp"] = Iso(_at.AddMinutes(1))));
+
+        await DeleteAsync($"/api/v1/treatments/{carbs}");
+
+        (await HeldAsync()).Should().Equal(withMore ? [(0d, 40d)] : new (double, double)[] { });
+    }
+
     /// <summary>An app sends its carbs of a pump's meal again with insulin, less than the pump gave or more.</summary>
     [Theory]
     [InlineData(3)]

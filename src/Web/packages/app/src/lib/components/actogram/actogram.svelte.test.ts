@@ -258,11 +258,14 @@ describe("hour marks on DST rows", () => {
 });
 
 describe("an actogram's summary", () => {
-  it("tells a screen reader how many days it draws and that each row covers 48 hours", async () => {
+  it("tells a screen reader how many days it draws, and what a row holds", async () => {
     await render(Harness, { metric: "steps", targetLow: 70, targetHigh: 180 });
 
     const summary = page.getByTestId("chart-summary").first();
     await expect.element(summary).toHaveClass("sr-only");
-    await expect.element(summary).toMatchTextContent(/one row for each of \d+ days.*48 hours/);
+    await expect.element(summary).toMatchTextContent(/one row for each of 1 day\. .*48 hours/);
+    await expect
+      .element(page.getByTestId("chart-summary").nth(1))
+      .toMatchTextContent(/: 2 marks and 2 glucose readings\./);
   });
 });

@@ -18,6 +18,12 @@ namespace Nocturne.Core.Models;
 /// <seealso cref="SystemEvent"/>
 public class DashboardChartData
 {
+    /// <summary>
+    /// The read scopes of the categories the caller's access left out: what is drawn from them is empty whether or not
+    /// there is any, and its axis bounds are 0.
+    /// </summary>
+    public List<string> WithheldCategories { get; set; } = [];
+
     // === Time series ===
 
     /// <summary>Insulin on Board time series (timestamp + IOB value).</summary>
@@ -334,7 +340,16 @@ public class BolusMarkerDto
 {
     public long Time { get; set; }
     public double Insulin { get; set; }
+
+    /// <summary>
+    /// The treatment the record was uploaded as, or the id of the record when it has none. The bolus and the carbs of one
+    /// uploaded meal share it, so it joins them. A record is read by <see cref="RecordId"/>.
+    /// </summary>
     public string? TreatmentId { get; set; }
+
+    /// <summary>The id of the record behind the marker, which the v4 endpoints read by.</summary>
+    public Guid? RecordId { get; set; }
+
     public BolusType BolusType { get; set; }
     public bool IsOverride { get; set; }
     public string? DataSource { get; set; }
@@ -356,7 +371,13 @@ public class CarbMarkerDto
 
     /// <summary>Null when the patient's time zone is unknown.</summary>
     public MealPeriod? MealPeriod { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.TreatmentId"/>
     public string? TreatmentId { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.RecordId"/>
+    public Guid? RecordId { get; set; }
+
     public bool IsOffset { get; set; }
     public string? DataSource { get; set; }
 }
@@ -371,7 +392,13 @@ public class DeviceEventMarkerDto
     public long Time { get; set; }
     public DeviceEventType EventType { get; set; }
     public string? Notes { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.TreatmentId"/>
     public string? TreatmentId { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.RecordId"/>
+    public Guid? RecordId { get; set; }
+
     public ChartColor Color { get; set; }
 
     /// <summary>What the event renews, from <see cref="V4.DeviceRenewals"/>, or null when it renews nothing.</summary>
@@ -389,7 +416,12 @@ public class BgCheckMarkerDto
     public long Time { get; set; }
     public double Glucose { get; set; }
     public string? GlucoseType { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.TreatmentId"/>
     public string? TreatmentId { get; set; }
+
+    /// <inheritdoc cref="BolusMarkerDto.RecordId"/>
+    public Guid? RecordId { get; set; }
 }
 
 /// <summary>

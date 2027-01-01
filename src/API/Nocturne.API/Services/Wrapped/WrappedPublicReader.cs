@@ -2,10 +2,12 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
@@ -21,7 +23,7 @@ public sealed record WrappedPublicImage(string Sha256, string ContentType, byte[
 /// <summary>
 /// Reads what a public year-in-review token serves. The request carries no tenant: the token resolves through the
 /// platform table <c>wrapped_link_routes</c> to a tenant and a link, and the link and its images are read by that id
-/// alone, as no reader, with revoke and expiry checked in the query.
+/// alone, as no reader, with revoke, expiry and the pause of the member who made it checked in the query.
 /// </summary>
 /// <remarks>
 /// A route found is kept in memory for <see cref="RouteLifetime"/>, keyed by the token's SHA-256, and a miss is not
@@ -42,7 +44,7 @@ public sealed class WrappedPublicReader(
         && token.All(c => ShareTokenGenerator.Alphabet.Contains(char.ToLowerInvariant(c)));
 
     /// <summary>Drops the route kept for a token, by its stored hash.</summary>
-    public static void Evict(IMemoryCache cache, string tokenHash) => cache.Remove(CacheKey(tokenHash));
+    public static void Evict(IMemoryCache cache, string tokenHash) => cache.Evict(CacheKey(tokenHash));
 
     /// <summary>The snapshot <paramref name="token"/> serves, or null for an unknown, expired or revoked token.</summary>
     public async Task<WrappedPublicLink?> ReadAsync(string token, CancellationToken ct)
@@ -52,8 +54,8 @@ public sealed class WrappedPublicReader(
 
         var now = time.GetUtcNow().UtcDateTime;
         await using var db = await OpenLinkContextAsync(route, ct);
-        var row = await db.WrappedLinks.AsNoTracking()
-            .Where(l => l.Id == route.LinkId && l.RevokedAt == null && l.ExpiresAt > now && l.Payload != null)
+        var row = await Open(db, now)
+            .Where(l => l.Id == route.LinkId && l.Payload != null)
             .Select(l => new { l.Kind, l.FormatVersion, l.Year, l.Final, l.Payload, l.ReferralLink })
             .FirstOrDefaultAsync(ct);
         if (row is null)
@@ -88,8 +90,8 @@ public sealed class WrappedPublicReader(
         await using var db = await OpenLinkContextAsync(route, ct);
         var images =
             from i in db.WrappedLinkImages.AsNoTracking()
-            join l in db.WrappedLinks on i.LinkId equals l.Id
-            where i.LinkId == route.LinkId && i.Format == column && l.RevokedAt == null && l.ExpiresAt > now
+            join l in Open(db, now) on i.LinkId equals l.Id
+            where i.LinkId == route.LinkId && i.Format == column
             select i;
 
         var head = await images.Select(i => new { i.Sha256, i.ContentType }).FirstOrDefaultAsync(ct);
@@ -102,6 +104,12 @@ public sealed class WrappedPublicReader(
         return data is null ? null : new WrappedPublicImage(head.Sha256, head.ContentType, data);
     }
 
+    /// <summary>The links that serve what they hold at <paramref name="now"/>.</summary>
+    private static IQueryable<WrappedLinkEntity> Open(NocturneDbContext db, DateTime now) =>
+        db.WrappedLinks.AsNoTracking()
+            .Where(l => l.RevokedAt == null && l.ExpiresAt > now)
+            .Where(db.NotMadeByPausedMember<WrappedLinkEntity>(l => l.TenantId, l => l.CreatedBySubjectId));
+
     private async Task<Route?> RouteAsync(string token, CancellationToken ct)
     {
         if (!IsWellFormed(token))
@@ -109,23 +117,23 @@ public sealed class WrappedPublicReader(
 
         var hash = CredentialHash.ShareToken(token);
         var now = time.GetUtcNow().UtcDateTime;
-        if (cache.TryGetValue(CacheKey(hash), out Route? cached) && cached is not null)
-            return cached.ExpiresAt > now ? cached : null;
-
-        Route? route;
-        await using (var db = await contexts.CreatePlatformAsync(ct))
+        var route = await cache.GetOrLoadAsync(CacheKey(hash), async () =>
         {
-            route = await db.WrappedLinkRoutes.AsNoTracking()
-                .Where(r => r.TokenHash == hash && r.ExpiresAt > now)
-                .Select(r => new Route(r.TenantId, r.LinkId, r.ExpiresAt))
-                .FirstOrDefaultAsync(ct);
-        }
+            Route? stored;
+            await using (var db = await contexts.CreatePlatformAsync(ct))
+            {
+                stored = await db.WrappedLinkRoutes.AsNoTracking()
+                    .Where(r => r.TokenHash == hash && r.ExpiresAt > now)
+                    .Select(r => new Route(r.TenantId, r.LinkId, r.ExpiresAt))
+                    .FirstOrDefaultAsync(ct);
+            }
 
-        if (route is null || !await tenants.IsActiveAsync(route.TenantId, ct))
-            return null;
+            return stored is not null && await tenants.IsActiveAsync(stored.TenantId, ct)
+                ? new LoadedValue<Route>(stored, RouteLifetime)
+                : default;
+        });
 
-        cache.Set(CacheKey(hash), route, RouteLifetime);
-        return route;
+        return route?.ExpiresAt > now ? route : null;
     }
 
     /// <summary>
