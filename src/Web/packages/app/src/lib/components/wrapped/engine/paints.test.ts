@@ -61,14 +61,17 @@ describe("readPaints", () => {
     }
   });
 
-  it("draws white in the ink it is given, and the accent and gold half way to it", () => {
-    stubDom({ "--chapter-accent": "#ff0000", "--glucose-in-range": "#ff0000" });
-    const paints = readPaints(host, "rgb(0 128 0)");
+  it("draws a paint in the color it is given, in place of its own", () => {
+    stubDom({ "--chapter-accent": "#ff0000" });
+    const paints = readPaints(host, {
+      white: "rgb(0 128 0)",
+      accent: "oklch(0.7 0.1 250)",
+      gold: "",
+    });
 
     expect(paints.white).toEqual([0, 128, 0]);
-    expect(paints.accent).toEqual([127.5, 64, 0]);
-    expect(paints.gold).toEqual([127.5, 169, 60]);
-    expect(paints.range).toEqual([255, 0, 0]);
+    expect(paints.accent).toEqual([90, 160, 220]);
+    expect(paints.gold).toEqual(PAINT_SOURCES.gold);
   });
 
   it("reads an unset or unreadable token as white, not as the paint read before it", () => {

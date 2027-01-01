@@ -357,6 +357,17 @@
 </div>
 
 <style>
+  /* The accent and the gold as the page draws them. They are made for the sky, which forced colors
+     take away: on a light palette they need more ink. A share card keeps its sky and reads the accent. */
+  .wrapped-story,
+  .slide {
+    --drawn-accent: var(--chapter-accent);
+    --drawn-gold: #ffd278;
+    @media (forced-colors: active) and (prefers-color-scheme: light) {
+      --drawn-accent: color-mix(in srgb, var(--chapter-accent), black);
+      --drawn-gold: color-mix(in srgb, #ffd278, black);
+    }
+  }
   .wrapped-story {
     --story-ink: #f8fafc;
     @media (forced-colors: active) {

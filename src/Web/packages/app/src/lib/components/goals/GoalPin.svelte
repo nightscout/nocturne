@@ -53,7 +53,7 @@
     {#if filled != null}
       <span
         class="block h-full w-(--along) rounded-full color-key bg-(image:--hatch) bg-size-(--hatch-size)
-          {fill ? 'bg-(--fill)' : 'bg-muted-foreground/45'}"
+          {fill ? 'bg-(--fill)' : 'bg-muted-foreground/45 forced-colors:bg-system-text/40'}"
         style:--along="{filled}%"
         style:--fill={fill}
         style:--hatch={hatch?.image ?? "none"}

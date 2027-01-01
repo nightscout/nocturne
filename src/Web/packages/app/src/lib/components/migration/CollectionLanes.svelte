@@ -144,10 +144,14 @@
       />
 
       {#if !lane.skippedReason}
-        <div class="h-1 w-full overflow-hidden rounded-full bg-muted forced-colors:h-2 forced-colors:border">
+        <div
+          class="h-1 w-full overflow-hidden rounded-full bg-muted forced-colors:h-2 forced-colors:border"
+        >
           {#if lane.isUncounted}
             {#if lane.isActive}
-              <div class="h-full w-full rounded-full bg-primary/40 color-key forced-colors:bg-system-text animate-pulse"></div>
+              <div
+                class="h-full w-full rounded-full bg-primary/40 forced-colors:bg-system-text animate-pulse"
+              ></div>
             {/if}
           {:else}
             <div

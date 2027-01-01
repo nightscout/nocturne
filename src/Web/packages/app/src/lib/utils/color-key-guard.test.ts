@@ -22,11 +22,16 @@ const COLOR_FROM_ELSEWHERE = /\{|\bclass:bg-|\bswatch-/;
  * and that has no `color-key` of theme.css, so that forced colors leave it empty.
  */
 function losesItsColor(tag: string): boolean {
-  if (!/^<(?:span|div|i)\b/.test(tag) || /\b(?:animate-pulse|color-key|bg-system-text)\b/.test(tag))
+  if (
+    !/^<(?:span|div|i)\b/.test(tag) ||
+    /\b(?:animate-pulse|color-key)\b|\bbg-system-text(?![\w/])/.test(tag)
+  )
     return false;
   // A border of its own stays, in a system color.
   if (BAR.test(tag) && !/\bborder border-/.test(tag))
-    return DATA_COLOR.test(tag) || /\.fill\b/.test(tag.replace(/\s+/g, ""));
+    return (
+      DATA_COLOR.test(tag) || /\bbg-(?:primary|brand)\b|\.fill\b/.test(tag.replace(/\s+/g, ""))
+    );
   if (/\babsolute\b/.test(tag)) return false;
   // Only Wrapped names its keys in a style of its own.
   if (/^<i class="key\b/.test(tag)) return true;
@@ -72,13 +77,14 @@ describe("a small mark or a bar in a color of the data", () => {
       `<i class="key walked"></i>`,
       `<span class="h-full w-(--share) bg-(--band)"></span>`,
       `<div class="absolute left-(--mean) h-2.5 w-0.5 bg-lane"></div>`,
+      `<div class="h-full w-(--progress) bg-primary"></div>`,
+      `<div class="w-(--share) bg-lane forced-colors:bg-system-text/40"></div>`,
       `<span class="h-px {SEVERITY_STYLES[level].fill} w-[calc(100%*var(--progress))]"></span>`,
     ])
       expect(losesItsColor(lost), lost).toBe(true);
     for (const kept of [
       `<span class="size-2 rounded-full bg-(--dot) color-key"></span>`,
       `<span class="h-2 w-px bg-border"></span>`,
-      `<div class="h-full w-(--progress) bg-primary"></div>`,
       `<svg class="size-3 bg-(--swatch)"></svg>`,
     ])
       expect(losesItsColor(kept), kept).toBe(false);

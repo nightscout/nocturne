@@ -242,9 +242,6 @@
     background: color-mix(in oklab, var(--story-ink) 50%, transparent);
   }
   .key.walked {
-    background: var(--chapter-accent);
-    @media (forced-colors: active) {
-      background: color-mix(in srgb, var(--chapter-accent), CanvasText);
-    }
+    background: var(--drawn-accent);
   }
 </style>

@@ -8,6 +8,7 @@ import { ComparisonRow } from "@nocturne/charts";
 import GoalPin from "#lib/components/goals/GoalPin.svelte";
 import HourBandStrip from "#lib/components/reports/hourly-patterns/HourBandStrip.svelte";
 import SpanLane from "#lib/components/therapy-timeline/SpanLane.svelte";
+import VersionRibbon from "#lib/components/therapy-timeline/VersionRibbon.svelte";
 import GoalSummary from "#lib/components/goals/GoalSummary.svelte";
 import Swatch from "#lib/components/reports/custom/workspace/Swatch.svelte";
 import TooltipHarness from "./tooltip-background/TooltipHarness.test.svelte";
@@ -66,6 +67,20 @@ describe("a color key with forced colors", () => {
         label: "",
         xDomain: [0, 100],
         spans: [{ id: "a", label: "", startMills: 10, endMills: 60, color: solid.color }],
+      },
+      "[title]",
+      1,
+    ],
+    [
+      "a version of a profile",
+      VersionRibbon,
+      {
+        versions: [{ startMills: 0, endMills: 100 }],
+        range: [0, 100],
+        changes: [],
+        glucose: null,
+        window: null,
+        selectedChange: null,
       },
       "[title]",
       1,
