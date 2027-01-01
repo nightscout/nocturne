@@ -197,31 +197,46 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         ((bool)shared["basalSplitWithheld"]!).Should().BeTrue();
     }
 
-    /// <summary>A cancel in percent alone gives no insulin, and a share link has to be told so to have the owner's total.</summary>
+    /// <summary>
+    /// A cancel in percent, with no profile in force to give it a rate, beside a temp basal of another source: only its
+    /// percentage tells that it delivers nothing, so a share link needs it to have the owner's total.
+    /// </summary>
     [Fact]
     public async Task A_share_link_gets_the_basal_total_of_a_temp_basal_that_stops_the_delivery()
     {
         await SeedAsync();
+        var before = _start.AddDays(-5);
         await PostAsync("/api/v1/treatments", new JsonArray(new JsonObject
         {
             ["eventType"] = "Temp Basal",
-            ["created_at"] = _start.AddHours(-1).ToString("O"),
+            ["created_at"] = before.ToString("O"),
             ["percent"] = -100,
             ["duration"] = 60,
         }));
+        await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
+        {
+            ["timestamp"] = before.AddMinutes(-30).ToString("O"),
+            ["rate"] = 2.2,
+            ["durationMinutes"] = 120,
+            ["utcOffset"] = 0,
+            ["dataSource"] = "glooko-connector",
+        });
         using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
+        string Window(string from, string to) =>
+            $"{from}={before.UtcDateTime.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&{to}={before.UtcDateTime.AddHours(2):yyyy-MM-ddTHH:mm:ssZ}";
         async Task<double> Basal(HttpClient client)
         {
             ClearCaches();
             return (double)(await client.GetFromJsonAsync<JsonObject>(
-                $"/api/v4/statistics/insulin-delivery-stats?startDate={_start.UtcDateTime.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&endDate={_start.UtcDateTime.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}"))!["totalBasal"]!;
+                $"/api/v4/statistics/insulin-delivery-stats?{Window("startDate", "endDate")}"))!["totalBasal"]!;
         }
 
+        var temps = (await share.GetFromJsonAsync<JsonObject>($"/api/v4/insulin/temp-basals?limit=100&{Window("from", "to")}"))!["data"]!.AsArray();
+        var cancel = temps.Should().ContainSingle(temp => (double?)temp!["percent"] == -100).Subject!;
+        cancel["rate"].Should().BeNull();
         var owner = await Basal(AuthenticatedClient);
         owner.Should().BeGreaterThan(0);
         (await Basal(share)).Should().Be(owner);
-        ((JsonArray)(await share.GetFromJsonAsync<JsonObject>("/api/v4/insulin/temp-basals?limit=100"))!["data"]!)
-            .Should().Contain(temp => (double?)temp!["percent"] == -100);
     }
 
     /// <summary>
