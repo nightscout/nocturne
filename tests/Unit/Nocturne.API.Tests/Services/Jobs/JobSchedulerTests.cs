@@ -271,6 +271,25 @@ public class JobSchedulerTests
         scheduler.WakePending.Should().BeTrue("the claim took every row the cap allowed, short of the free slots");
     }
 
+    /// <summary>A claim made while a job is at its cap leaves it out, so that it came back short says nothing of the job's due rows.</summary>
+    [Fact]
+    public async Task A_run_of_a_job_at_its_cap_claims_again_when_it_ends_although_another_claim_came_back_short()
+    {
+        var capped = new ProbeJob("capped") { Gate = new TaskCompletionSource(), MaxConcurrency = 1 };
+        var scheduler = Scheduler(capped, new ProbeJob("other"));
+        var leases = new Queue<IReadOnlyList<JobLease>>([[Lease("capped")], []]);
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => leases.Dequeue());
+
+        await scheduler.PollAsync(default);
+        await scheduler.PollAsync(default);
+        scheduler.WakePending.Should().BeFalse();
+        capped.Gate.SetResult();
+        await scheduler.DrainAsync();
+
+        scheduler.WakePending.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Parallelism_comes_from_the_options()
     {
