@@ -15,7 +15,10 @@ public static class DeviceKinds
     /// <summary>The desktop Companion app.</summary>
     public const string Companion = "companion";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Prelude, Companion };
+    /// <summary>The TV app, which shows alerts over what is playing.</summary>
+    public const string Tv = "tv";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Prelude, Companion, Tv };
 
     /// <summary>Whether a kind string is a recognised device kind.</summary>
     public static bool IsValid(string kind) => All.Contains(kind);
@@ -27,6 +30,14 @@ public static class DeviceKinds
     /// <c>device_action</c> intents to them, or it would race the device's own offline evaluation.
     /// </summary>
     public static bool HasLocalEngine(string kind) => kind == Prelude;
+
+    /// <summary>
+    /// Whether a device kind is an alert screen: a shared display that may be off, muted or on in an empty
+    /// room. It shows alerts beside the channels that reach a person and never counts as one, so nothing
+    /// waits for it and no send is held back, delayed or raised a level because of it. Its snapshot carries
+    /// every open alert, also of a rule with no channel to it (<see cref="DeviceActionIntent.RequestedByRule"/>).
+    /// </summary>
+    public static bool IsAlertScreen(string kind) => kind == Tv;
 }
 
 /// <summary>
@@ -77,7 +88,7 @@ public static class DeviceCapabilities
         new Dictionary<string, DeviceCapability>
         {
             [Notify] = new(Notify, "Send a notification", Scope.DeviceNotify,
-                Kinds(DeviceKinds.Prelude, DeviceKinds.Companion)),
+                Kinds(DeviceKinds.Prelude, DeviceKinds.Companion, DeviceKinds.Tv)),
             [Vibrate] = new(Vibrate, "Vibrate", Scope.DeviceActuate,
                 Kinds(DeviceKinds.Prelude)),
             [Torch] = new(Torch, "Flash the torch", Scope.DeviceActuate,
@@ -167,6 +178,7 @@ public static class DeviceCapabilities
             .OrderBy(DeviceKinds.HasLocalEngine)
             .ThenBy(k => k, StringComparer.Ordinal)
             .ToList(),
+        AlertScreenKinds = [.. DeviceKinds.All.Where(DeviceKinds.IsAlertScreen)],
         Capabilities = Registry.Values
             .Select(c => new DeviceCapabilityInfo
             {

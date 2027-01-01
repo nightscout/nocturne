@@ -217,7 +217,7 @@ public static class HttpContextExtensions
     /// <see cref="IAlertAcknowledgementService.AcknowledgeExcursionAsync"/>.
     /// </summary>
     public static AlertAcknowledgementAuthority GetAlertAcknowledgementAuthority(this HttpContext context) =>
-        new(context.GetSubjectId(), context.GetGrantedScopes());
+        new(context.GetSubjectId(), context.GetGrantedScopes()) { GrantId = context.GetGrantId() };
 
     /// <summary>
     /// The refusal a history-clamped caller reads when an action would give someone more history

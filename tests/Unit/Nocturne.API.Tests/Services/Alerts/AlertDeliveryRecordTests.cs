@@ -218,6 +218,20 @@ public sealed class AlertDeliveryRecordTests
     }
 
     [Fact]
+    public async Task A_TV_listed_first_goes_out_after_the_channels_that_reach_a_person()
+    {
+        var before = -1;
+        _broadcast.Setup(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()))
+            .Callback(() => before = _webhook.Requests)
+            .Returns(Task.CompletedTask);
+        var tv = Channel(ChannelType.DeviceAction) with { Destination = DeviceKinds.Tv };
+
+        await DispatchAsync([tv, Channel(ChannelType.Webhook, order: 1)]);
+
+        before.Should().Be(1);
+    }
+
+    [Fact]
     public async Task An_alert_that_was_sent_is_recorded_when_its_caller_stops()
     {
         using var stop = new CancellationTokenSource();

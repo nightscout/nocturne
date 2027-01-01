@@ -209,6 +209,7 @@ export function ownName(id: OwnProductId): string {
     "windows-widget": "Windows 11 widget",
     "windows-tray": "Windows tray app",
     pebble: "Pebble watchface",
+    "samsung-tv": "Samsung TV app",
     email: "Email",
     sms: "Twilio / SMS",
     webhook: "n8n or a webhook",

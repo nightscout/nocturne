@@ -171,11 +171,11 @@ internal static class SymbolMatching
         });
 
     private static readonly string[] UnreferencedRoots =
-        ["src/Aspire/Nocturne.Aspire.Host/", "src/Aspire/Nocturne.Aspire.Hosting/", "src/Desktop/", "src/Widgets/"];
+        ["src/Aspire/Nocturne.Aspire.Host/", "src/Aspire/Nocturne.Aspire.Hosting/", "src/Desktop/", "src/Tv/Nocturne.Tv/", "src/Widgets/"];
 
     /// <summary>
     /// Whether <paramref name="tree"/> is code whose packages the compilation does not reference, so that a name in it
-    /// may not bind: the Aspire app host and its resources, and the Windows desktop apps and widgets. None of it uses
+    /// may not bind: the Aspire app host and its resources, the Windows desktop apps and widgets, and what the TV app draws with. None of it uses
     /// a type of the API or the data projects.
     /// </summary>
     public static bool IsUnreferenced(SyntaxTree tree) =>

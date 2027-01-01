@@ -99,6 +99,10 @@ public class RefusalFilterTests
     };
 
     [Fact]
+    public void AnAlertScreenThatOnlyShows_Is403() =>
+        ProblemOf(Run(new AlertScreenOnlyShowsException()), 403).Title.Should().Be("Forbidden");
+
+    [Fact]
     public void AConflictRefusal_Is409WithItsText()
     {
         var problem = ProblemOf(Run(new ConflictRefusedException("Taken.")), 409);
