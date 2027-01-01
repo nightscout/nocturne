@@ -28,7 +28,7 @@ const COMMANDS: Record<Computer, string[]> = {
 /** Words that the page has for this system, and for no other one. */
 const OWN_WORDS: Record<Computer, string[]> = {
   windows: [
-    "Windows 10 or later, 64-bit.",
+    "Windows 11 (64-bit). On Windows 10 Home or Pro the tools may not work, because Microsoft does not support the .NET 11 SDK there.",
     "Network & internet",
     "type PowerShell",
     "cannot find sdb.exe",

@@ -72,7 +72,8 @@ The tools on the computer need one of these systems:
 
 <ComputerOnly on={["windows"]}>
 
-Windows 10 or later, 64-bit.
+Windows 11 (64-bit). On Windows 10 Home or Pro the tools may not work, because Microsoft does
+not support the .NET 11 SDK there.
 
 </ComputerOnly>
 

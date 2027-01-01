@@ -7,7 +7,7 @@ it("has the steps of every system in the prerendered page, and no choice that ne
   for (const command of ["Read-Host", "read -rs password", "sdb.exe", "tools/sdb"]) {
     expect(body).toContain(command);
   }
-  for (const system of ["Windows 10 or later", "macOS 15 or later", "Ubuntu 22.04 or later"]) {
+  for (const system of ["Windows 11 (64-bit)", "macOS 15 or later", "Ubuntu 22.04 or later"]) {
     expect(body).toContain(system);
   }
   expect(body).toContain("This page has the steps for Windows, Mac and Linux.");

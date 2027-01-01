@@ -40,7 +40,8 @@
 </Only>
 <p class="text-muted-foreground mb-4">
   Paste the commands, and press <strong>Enter</strong>. If <code class={CODE}>sudo</code> asks for a
-  password, type the password of your user on the server, and press <strong>Enter</strong>.
+  password, type the password of your user on the server, and press <strong>Enter</strong>. The
+  password does not show while you type it.
 </p>
 <CodeBlock code={runCommand} class="mb-4" />
 {#if !guide.host || guide.duckDns}

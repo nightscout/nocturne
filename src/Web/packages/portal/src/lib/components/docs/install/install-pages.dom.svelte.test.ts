@@ -300,6 +300,18 @@ it("asks for a secret only after the command runs", () => {
   expect(page).toContain("Wait until it asks for the password. Then type the password");
   expect(page).toContain("Paste the commands, and press Enter.");
   expect(page).toContain("Wait for that before you paste the token.");
+  expect(page).toContain("The password does not show while you type it.");
+  close();
+  show("/docs/installation/oracle-cloud");
+  expect(oneLine(document.body)).toContain("After you paste it, press Enter.");
+  expect(oneLine(document.body)).toContain("Wait for that before you paste the token.");
+  for (const id of ["docker-compose", "portainer"]) {
+    close();
+    show(`/docs/installation/${id}`);
+    expect(oneLine(document.body), id).toMatch(
+      /When psql asks for the password, type the value of POSTGRES_PASSWORD from [^.]*(\.env)?, and press Enter\./
+    );
+  }
 });
 
 it("says which types of Home Assistant can install the app", () => {
