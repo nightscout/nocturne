@@ -22,12 +22,22 @@ function Source(deps) {
   this._deps = deps;
 }
 
+// The server whose values the person shares, or '' when there is none. The permission of the Pebble app is
+// not enough: its assistant reads every plugin without one.
+Source.prototype._server = function () {
+  var saved = settings.read(this._deps.store);
+  var server = nocturne.normalizeServer(saved.serverUrl);
+  return saved.shareValues && this._deps.client.isSignedIn(server) ? server : '';
+};
+
 // The summary and unit to show: { server, at, ahead, unit, summary }, `ahead` being how far the
-// server's clock is ahead of the phone's. Null when the person is not signed in.
+// server's clock is ahead of the phone's. Null when the person
+// is not signed in, or shares nothing.
 Source.prototype._latest = function () {
+  var self = this;
   var deps = this._deps;
-  var server = nocturne.normalizeServer(settings.read(deps.store).serverUrl);
-  if (!server || !deps.client.isSignedIn(server)) {
+  var server = this._server();
+  if (!server) {
     deps.store.remove(CACHE_KEY);
     return Promise.resolve(null);
   }
@@ -39,6 +49,10 @@ Source.prototype._latest = function () {
     return Promise.resolve(cached);
   }
   return Promise.all([deps.client.summary(server, SUMMARY_HOURS), units.read(deps, server)]).then(function (results) {
+    if (self._server() !== server) {
+      // The person signed out, or stopped sharing, while the answer was on its way.
+      return null;
+    }
     var at = deps.now();
     var answer = {
       server: server, at: at, unit: results[1], summary: results[0],
@@ -55,12 +69,14 @@ Source.prototype._latest = function () {
   });
 };
 
-Source.prototype.answer = function () {
+// `names`: the properties that the watchface asked for, or nothing for all. One that it did not ask for
+// must not end its update early.
+Source.prototype.answer = function (names) {
   var deps = this._deps;
   return this._latest().then(function (latest) {
     var now = deps.now();
     var ahead = latest ? latest.ahead : 0;
-    var current = latest ? values.read(latest.summary, latest.unit, now + ahead) : { properties: {}, holdsUntil: null };
+    var current = latest ? values.read(latest.summary, latest.unit, now + ahead, names) : { properties: {}, holdsUntil: null };
     var properties = { name: { shortText: { text: 'Glucose' }, longText: { text: 'Nocturne' } } };
     Object.keys(current.properties).forEach(function (name) { properties[name] = current.properties[name]; });
     return {

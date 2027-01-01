@@ -516,6 +516,7 @@ test('a sign-out or another server turns the sending of health data off', async 
   await fromPage.feeder.signIn('other.nocturne.run', []);
   for (const { store } of [signedOut, moved, fromPage]) {
     assert.equal(store.get('clay-settings')[SettingKey.SendHealth], false);
+    assert.equal(store.get('clay-settings')[SettingKey.ShareValues], false);
   }
   const kept = setup({ settings: sendsHealth, store: mayHealth });
   await kept.feeder.settingsSaved(SERVER);

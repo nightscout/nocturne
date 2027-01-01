@@ -88,10 +88,14 @@ test compares. The page for authors is `pebble-authors.svx` in the portal docs.
 - **Old values.** The Pebble app passes `validUntilMs` on and removes nothing itself (libpebble3
   `JsPlugin.kt`, mobile app 2.3.0). So a failed read is not an error: the plugin repeats the last answer
   while it holds, and then answers without the values, which clears them.
-- **Who may read.** Each reading app needs the permission `ReadGlucose`. Its kind is `write`, because the
+- **Who may read.** Nobody, until the person turns on **Share values with other watchfaces**. Then each
+  reading app needs the permission `ReadGlucose`. Its kind is `write`, because the
   Pebble app grants a `read` permission without a question to an app that has no network access.
   `dangerous`, which asks also when the person chose never to be asked, would fit better. The SDK refuses
-  it (pebble-tool 5.5.1).
+  it (pebble-tool 5.5.1). The setting is there because the Pebble app and its assistant
+  Index read any plugin without the permission (libpebble3 `PluginClient.kt`, `PluginCaller.Host`).
+- **Pebble app 2.1.0 or later.** Before it, one of the two scripts could overwrite the tokens that the
+  other had just renewed, which ends the sign-in.
 - **Bundling.** The SDK copies the plugin's script as it is, so `bundle.js` makes one file of the
   modules (`plugin.js`, not committed) before the build.
 - **Prelude** cannot be a provider: the guide lists PebbleKit Android 2 plugins as future work.
@@ -252,6 +256,7 @@ Every value is a uint unless shown otherwise.
 | 10030 | ShowAlerts | settings only | Show the server's alerts on the watch |
 | 10031 | AlertTime | phone > watch | Unix seconds at which the server's alert opened. The same one again does not buzz |
 | 10032 | AlertsFor | phone > watch | For how many seconds the server's alerts are known from now; `0` when it sends none. After that the face says "Alerts not working" |
+| 10033 | ShareValues | settings only | Give the values to other watchfaces through the plugin |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 

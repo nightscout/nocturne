@@ -70,6 +70,25 @@ test('insulin and carbs end when the server says, or with the reading when it do
   assert.equal(read(older, GlucoseUnit.MgDl, NOW + STALE).properties.insulin_on_board, undefined);
 });
 
+test('the last long-acting dose and the targets end with the answer, not with the reading', () => {
+  const names = ['long_acting_dose', 'long_acting_time', 'target_low', 'target_high'];
+  const s = response({ serverMills: NOW + 11 * MINUTE });
+  const held = read(s, GlucoseUnit.MgDl, NOW + 22 * MINUTE).properties;
+  const gone = read(s, GlucoseUnit.MgDl, NOW + 11 * MINUTE + STALE).properties;
+  for (const name of names) {
+    assert.notEqual(held[name], undefined, name);
+    assert.equal(gone[name], undefined, name);
+  }
+});
+
+test('only the values that were asked for are given, and only they set the end', () => {
+  const s = response({ basal: { rate: 1, holdsUntilMills: NOW + 15000 } });
+  assert.equal(read(s).holdsUntil, NOW + 15000);
+  const asked = values.read(s, GlucoseUnit.MgDl, NOW, ['glucose']);
+  assert.deepEqual(Object.keys(asked.properties), ['glucose']);
+  assert.equal(asked.holdsUntil, NOW + STALE);
+});
+
 test('what is not known is left out, and is never 0', () => {
   const { properties } = read(response({ iob: 0, iobKnown: false, cob: 0, cobKnown: false, basal: null, basalInjection: null, thresholds: null }));
   for (const name of ['insulin_on_board', 'carbs_on_board', 'basal_rate', 'long_acting_dose', 'long_acting_time', 'target_low', 'target_high']) {

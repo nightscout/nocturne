@@ -100,6 +100,11 @@ function readingHolds(s) {
   return s.current.mills + summary.staleAfterSeconds(s) * 1000;
 }
 
+// What the server does not date itself: as true as its answer, for as long as a reading is.
+function answerHolds(s) {
+  return (s.serverMills || s.current.mills) + summary.staleAfterSeconds(s) * 1000;
+}
+
 function pastRange(s) {
   return summary.PAST_RANGE_TEXT[s.current.outsideSensorRange];
 }
@@ -175,11 +180,13 @@ var VALUES = [
   {
     name: 'target_low',
     shapes: ['shortText', 'longText', 'numericValue'],
+    holds: answerHolds,
     read: function (s, unit) { return s.thresholds ? glucose(s.thresholds.low, unit) : null; }
   },
   {
     name: 'target_high',
     shapes: ['shortText', 'longText', 'numericValue'],
+    holds: answerHolds,
     read: function (s, unit) { return s.thresholds ? glucose(s.thresholds.high, unit) : null; }
   },
   {
@@ -201,26 +208,32 @@ var VALUES = [
     read: function (s) { return s.basal ? amount(s.basal.rate, 'U/h', 2) : null; }
   },
   {
+    // A dose that the person took since the last answer is not in it, so an old one must not stay.
     name: 'long_acting_dose',
     shapes: ['shortText', 'longText', 'numericValue'],
+    holds: answerHolds,
     read: function (s) { return s.basalInjection ? amount(s.basalInjection.units, 'U', 1) : null; }
   },
   {
     name: 'long_acting_time',
     shapes: ['timestamp'],
+    holds: answerHolds,
     read: function (s) { return s.basalInjection ? timestamp(s.basalInjection.mills) : null; }
   }
 ];
 
-// The values that are true at `nowMills` of the server's clock: { properties, holdsUntil }, the second
+// The values that are true at `nowMills` of the server's clock, of the `names` asked for, or all: { properties, holdsUntil }, the second
 // being the first instant at which one of them ends, or null when none does. A value past its end is
 // left out, never given as it was.
-function read(s, unit, nowMills) {
+function read(s, unit, nowMills, names) {
   var out = { properties: {}, holdsUntil: null };
   if (!s || !summary.hasValue(s.current) || s.current.mills > nowMills + FUTURE_TOLERANCE_MS) {
     return out;
   }
   VALUES.forEach(function (value) {
+    if (names && names.indexOf(value.name) < 0) {
+      return;
+    }
     var holds = value.holds ? value.holds(s) : null;
     if (holds !== null && !(holds > nowMills)) {
       return;

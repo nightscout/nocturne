@@ -25,7 +25,7 @@ const summary = (overrides) => ({
 function setup(answers, options = {}) {
   const store = memoryStore({
     'nocturne.session': options.session === undefined ? session : options.session,
-    'clay-settings': { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl }
+    'clay-settings': { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl, [SettingKey.ShareValues]: true }
   });
   const clock = { now: NOW };
   const server = scriptedServer({ 'GET /api/v4/summary': answers, ...options.routes });
@@ -73,11 +73,31 @@ test('signed out, or refused by the server, there are no values and none are kep
   assert.deepEqual(Object.keys(shown(await refused.source.answer())), ['name']);
 });
 
+test('an answer that comes after the sign-out is neither given nor kept', async () => {
+  const s = setup(summary());
+  const reading = s.source.answer();
+  s.store.set('nocturne.session', { server: SERVER, clientId: 'c' });
+  assert.deepEqual(Object.keys(shown(await reading)), ['name']);
+  assert.equal(s.store.get('nocturne.plugin'), null);
+});
+
+test('nothing is read or given until the person shares the values, and nothing is kept after', async () => {
+  const s = setup([summary()]);
+  await s.source.answer();
+  s.store.set('clay-settings', { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl });
+  assert.deepEqual(Object.keys(shown(await s.source.answer())), ['name']);
+  assert.equal(s.store.get('nocturne.plugin'), null);
+  const never = setup([summary()]);
+  never.store.set('clay-settings', { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl });
+  await never.source.answer();
+  assert.equal(never.server.requests.length, 0);
+});
+
 test('another server never gets the values of the last one', async () => {
   const s = setup([summary(), new NetworkError('network')]);
   await s.source.answer();
   const other = 'https://other.nocturne.run';
-  s.store.set('clay-settings', { [SettingKey.ServerUrl]: other, [SettingKey.Units]: UnitsSetting.MgDl });
+  s.store.set('clay-settings', { [SettingKey.ServerUrl]: other, [SettingKey.Units]: UnitsSetting.MgDl, [SettingKey.ShareValues]: true });
   s.store.set('nocturne.session', { ...session, server: other });
   assert.deepEqual(Object.keys(shown(await s.source.answer())), ['name']);
 });
@@ -143,7 +163,7 @@ test('the built file answers with only what a plugin has', async () => {
     return Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify(json)) });
   });
   plugin.stored.set('nocturne.session', JSON.stringify({ ...session, expiresAt: now + 3_600_000 }));
-  plugin.stored.set('clay-settings', JSON.stringify({ [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl }));
+  plugin.stored.set('clay-settings', JSON.stringify({ [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.MgDl, [SettingKey.ShareValues]: true }));
   const answer = await plugin.ask();
   assert.equal(shown(answer).glucose.shortText.text, '117');
   assert.deepEqual(asked, [[`${SERVER}/api/v4/summary?hours=3`, 'Bearer at']]);

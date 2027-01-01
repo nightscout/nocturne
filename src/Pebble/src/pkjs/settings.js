@@ -10,7 +10,8 @@ var SettingKey = Object.freeze({
   Units: 'Units',
   SignOut: 'SignOut',
   SendHealth: 'SendHealth',
-  ShowAlerts: 'ShowAlerts'
+  ShowAlerts: 'ShowAlerts',
+  ShareValues: 'ShareValues'
 });
 
 // The settings page's items that hold no setting.
@@ -30,7 +31,8 @@ function read(store) {
   return {
     serverUrl: values[SettingKey.ServerUrl] || '',
     units: values[SettingKey.Units] || UnitsSetting.Server,
-    signOut: values[SettingKey.SignOut] === true
+    signOut: values[SettingKey.SignOut] === true,
+    shareValues: values[SettingKey.ShareValues] === true
   };
 }
 
@@ -55,10 +57,12 @@ function clearSignOut(store) {
   store.set(CLAY_KEY, values);
 }
 
-// The person agreed to send health data to one server. Another one needs a new yes.
-function stopSendingHealth(store) {
+// The person agreed to send health data to one server, and to share the values of one. Another server
+// needs a new yes.
+function withdrawConsent(store) {
   var values = store.get(CLAY_KEY) || {};
   values[SettingKey.SendHealth] = false;
+  values[SettingKey.ShareValues] = false;
   store.set(CLAY_KEY, values);
 }
 
@@ -77,5 +81,5 @@ module.exports = {
   features: features,
   saveServerUrl: saveServerUrl,
   clearSignOut: clearSignOut,
-  stopSendingHealth: stopSendingHealth
+  withdrawConsent: withdrawConsent
 };

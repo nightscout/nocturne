@@ -61,6 +61,16 @@ var items = [
       },
       {
         type: 'toggle',
+        messageKey: SettingKey.ShareValues,
+        label: 'Share values with other watchfaces',
+        description: 'Other watchfaces can show your glucose, insulin and carbs. The Pebble app asks ' +
+          'you about each one. Index, the assistant in the Pebble app, can read the values without a ' +
+          'question, and can send them to the service that makes its answers. If you sign out or ' +
+          'change the server, turn it on again.',
+        defaultValue: false
+      },
+      {
+        type: 'toggle',
         messageKey: SettingKey.SendHealth,
         label: 'Send steps and heart rate',
         description: 'Sends the steps and the heart rate that the watch records each minute to your ' +

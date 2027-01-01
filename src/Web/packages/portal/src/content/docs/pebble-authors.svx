@@ -33,12 +33,17 @@ Declare the permission in `package.json`. The Pebble app then shows the person y
 ]
 ```
 
+The person must also turn on **Share values with other watchfaces** in the settings of the Nocturne
+watchface. Until then, the update has the `name` and no values. Show a short instruction in that case.
+
 Subscribe in your PebbleKit JS:
 
 ```js
 Pebble.subscribeToSource({
   category: "glucose",
   item: "reading",
+  plugin: "c5fbc65a-3b95-4314-9b5c-65f8aac00b65",
+  properties: ["glucose"],
   onData: function (update) {
     var reading = update.instances[0];
     var glucose = reading && reading.properties.glucose;
@@ -53,6 +58,11 @@ Pebble.subscribeToSource({
   },
 });
 ```
+
+- **`plugin`** is the Nocturne watchface. Without it, another plugin with the same source can answer, with
+  other rules for units and for old values.
+- **`properties`** is the list of the values that you show. `validUntilMs` is then the end of these only.
+  Without the list you get all the values, and the one that ends first ends the update.
 
 Send `validUntil` to the watch with the value, and compare it with the clock of the watch each minute.
 Your script does not run when the watch has no connection to the phone.
@@ -85,8 +95,10 @@ gets fewer decimal places or has no `shortText`. It is never cut.
 ## When a value gets old
 
 - **Each value has an end.** For the glucose it is the time of the reading plus the limit that the
-  person's site sets, usually 12 minutes. Insulin, carbs and basal rate have ends of their own.
-- **`validUntilMs` is the first of these ends.** The Pebble app does not remove a value for you.
+  person's site sets, usually 12 minutes. Insulin, carbs and basal rate have ends of their own. The
+  target range and the last long-acting dose end when the site gives no answer for the same time.
+- **`reading_time` has no end.**
+- **`validUntilMs` is the first of the ends of the values you asked for.** The Pebble app does not remove a value for you.
 - **After its end, a value is missing** from the next update. `instances` still has its one entry, so
   clear the values that it does not have.
 - The plugin sends an update about each minute while your watchface subscribes. When it cannot read the

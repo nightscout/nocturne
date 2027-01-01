@@ -13,5 +13,5 @@ function now() {
 var source = new Source({ client: new NocturneClient(request, store, now), store: store, now: now });
 
 Pebble.registerSourceHandler(function (asked, respond) {
-  return source.answer().then(function (answer) { respond.data(answer); });
+  return source.answer(asked.properties).then(function (answer) { respond.data(answer); });
 });

@@ -112,13 +112,16 @@ Pebble app shows the notifications of the phone on the watch. See [Alerts](/docs
 
 The Nocturne watchface includes a plugin. With it, other watchfaces can show your glucose, its trend,
 your insulin on board and your carbs on board. The maker of the other watchface must support plugins.
-You need the Pebble app 2.0.0 or later.
+You need the Pebble app 2.1.0 or later.
 
 1. Install the Nocturne watchface and sign in to your site, as above. Both use the same sign-in.
-2. Change to the other watchface.
-3. In the settings of the other watchface, select the values of Nocturne. Some watchfaces show what you
+2. In the watchface settings, turn on **Share values with other watchfaces** and select **Save**. Index, the
+   assistant in the Pebble app, can then also read the values. See the
+   [privacy policy](/docs/pebble-privacy).
+3. Change to the other watchface.
+4. In the settings of the other watchface, select the values of Nocturne. Some watchfaces show what you
    select in the Pebble app, under **Settings > Plugins > Complications**.
-4. When the Pebble app asks if the watchface can read your glucose, insulin and carbs, allow it only if
+5. When the Pebble app asks if the watchface can read your glucose, insulin and carbs, allow it only if
    you trust the watchface. A watchface with internet access can send the values to other places.
 
 Keep the Nocturne watchface installed, because the plugin is a part of it. It does not have to be on the

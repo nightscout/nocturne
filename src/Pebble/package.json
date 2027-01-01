@@ -68,7 +68,8 @@
       "HealthAccess": 10029,
       "ShowAlerts": 10030,
       "AlertTime": 10031,
-      "AlertsFor": 10032
+      "AlertsFor": 10032,
+      "ShareValues": 10033
     },
     "usesPermissions": [
       {
