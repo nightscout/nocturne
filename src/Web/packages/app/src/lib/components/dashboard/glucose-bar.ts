@@ -1,8 +1,8 @@
 import type { ChartJoin } from "./chart-join.svelte.js";
 import {
-  atTop,
   BAR_PARTS,
   grownShare,
+  inCorner,
   movingParts,
   switchedParts,
   type BarPart,
@@ -179,7 +179,7 @@ export function followScroll({ lane, stick, above, join, short, reducedMotion }:
 
     if (bar || hidden === 0) rest();
     else if (!still) draw(movingParts(shape!, hidden));
-    else draw(now.value ? valueInBar(shape!, hidden) : { leading: atTop(hidden) });
+    else draw(now.value ? valueInBar(shape!, hidden) : { leading: inCorner(shape!, hidden) });
     // The bar is laid out on the lower edge of the field, and this one is not there yet.
     const up = bar && !short() && hidden < range ? `translateY(${pixels(hidden - range)})` : "";
     face().style.transform = up;

@@ -75,4 +75,13 @@ public interface IAlertAcknowledgementService
     /// </summary>
     Task<bool> AcknowledgesForEveryoneAsync(
         Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="caller"/> is an alert screen, such as a TV, that was connected without
+    /// <c>alerts.readwrite</c>, and so may not answer an alert at all. Anyone in the room holds
+    /// its remote, so it acts with what it was given and not with what its owner may do.
+    /// <see cref="AcknowledgeExcursionAsync"/> refuses it with an <see cref="AlertScreenOnlyShowsException"/>.
+    /// </summary>
+    Task<bool> IsScreenThatOnlyShowsAsync(
+        Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct);
 }

@@ -13,4 +13,4 @@ export const ROW_GRID =
  * (PersonSelect).
  */
 export const ROW_ITEM =
-  "relative border-b transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_3rem] hover:bg-accent/50 has-[a[aria-current=true]]:bg-accent";
+  "relative border-b transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_3rem] hover:bg-accent/50 has-[a[aria-current=true]]:bg-accent has-[a[aria-current=true]]:system-mark";

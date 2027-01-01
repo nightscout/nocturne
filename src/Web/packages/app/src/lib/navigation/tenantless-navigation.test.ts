@@ -76,9 +76,33 @@ describe("filterTenantlessNav", () => {
     }
   });
 
-  it("keeps the rest of settings off a tenantless host", () => {
-    for (const href of ["/settings", "/settings/members", "/settings/profile", "/trackers"]) {
-      expect(isTenantlessRoute(href)).toBe(false);
+  it("keeps the pages of a site off a tenantless host", () => {
+    for (const href of [
+      "/setup",
+      "/settings/members",
+      "/settings/profile",
+      "/settings/site",
+      "/settings/notifications",
+      "/settings/integrations/chat",
+      "/settings/support",
+      "/settings/grants",
+      "/community",
+      "/trackers",
+    ]) {
+      expect(isTenantlessRoute(href), href).toBe(false);
+    }
+  });
+
+  it("admits the settings index and every server page", () => {
+    for (const href of [
+      "/settings",
+      "/settings/admin",
+      "/settings/admin/tenants",
+      "/settings/admin/invites",
+      "/settings/admin/connector-cursors",
+      "/settings/access-requests",
+    ]) {
+      expect(isTenantlessRoute(href), href).toBe(true);
     }
   });
 

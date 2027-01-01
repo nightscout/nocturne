@@ -118,6 +118,7 @@
                 type="button"
                 variant="ghost-destructive"
                 size="icon-xs"
+                aria-label="Remove {food.displayName}"
                 onclick={() => removePendingFood(index)}
               >
                 <Trash2 class="h-4 w-4" />

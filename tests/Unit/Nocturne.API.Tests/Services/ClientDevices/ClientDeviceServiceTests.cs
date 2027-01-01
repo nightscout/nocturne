@@ -1,9 +1,14 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -24,9 +29,12 @@ public class ClientDeviceServiceTests
     private static readonly IReadOnlySet<string> FullDeviceScopes =
         new HashSet<string> { Scope.DeviceNotify, Scope.DeviceActuate };
 
-    private static ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
-        => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()),
-            members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
+    private readonly Mock<IAlertDeliveryService> _deliveries = new();
+    private readonly Mock<IOAuthGrantService> _grants = new();
+
+    private ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
+        => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _grants.Object,
+            members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, _deliveries.Object, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
 
     private static NocturneDbContext CreateContext()
     {
@@ -82,6 +90,20 @@ public class ClientDeviceServiceTests
         ctx.ClientDevices.Should().HaveCount(1);
         second.Id.Should().Be(first.Id);
         second.Label.Should().Be("New label");
+    }
+
+    [Fact]
+    public async Task RegisterAsync_without_a_label_keeps_the_one_the_device_was_renamed_to()
+    {
+        using var ctx = CreateContext();
+        var svc = CreateService(ctx);
+        var subject = Guid.NewGuid();
+        var first = await svc.RegisterAsync(subject, Req("install-x", DeviceKinds.Prelude, "Old"), FullDeviceScopes, null);
+        await svc.RenameAsync(first.Id, subject, "Living room");
+
+        var second = await svc.RegisterAsync(subject, Req("install-x", DeviceKinds.Prelude, null), FullDeviceScopes, null);
+
+        second.Label.Should().Be("Living room");
     }
 
     [Fact]
@@ -279,6 +301,25 @@ public class ClientDeviceServiceTests
         ctx.ClientDevices.Should().ContainSingle().Which.SubjectId.Should().Be(owner);
     }
 
+    [Theory]
+    [InlineData(DeviceKinds.Tv, true)]
+    [InlineData(DeviceKinds.Companion, true)]
+    [InlineData(DeviceKinds.Companion, false)]
+    public async Task RegisterAsync_by_another_credential_leaves_an_alert_screen_as_it_is(string kind, bool hasGrant)
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+
+        var act = () => svc.RegisterAsync(subject, Req("d1", kind), FullDeviceScopes, hasGrant ? Guid.NewGuid() : null);
+
+        await act.Should().ThrowAsync<ConflictRefusedException>();
+        var device = ctx.ClientDevices.AsNoTracking().Should().ContainSingle().Subject;
+        (device.Kind, device.GrantId).Should().Be((DeviceKinds.Tv, grant));
+        await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+    }
+
     [Fact]
     public async Task RegisterAsync_isolates_install_id_across_tenants()
     {
@@ -362,7 +403,8 @@ public class ClientDeviceServiceTests
     private async Task<(ClientDeviceService svc, Guid deviceId, Guid subject)> CompanionWithExcursionAsync(
         NocturneDbContext ctx, bool acknowledged = false, DateTime? snoozedUntil = null,
         string? suppressionReason = null, int fromLevel = 0, int? sentAgainAtLevel = null,
-        DateTime? otherChannelStopsAt = null, DateTime? endedAt = null, bool isTest = false)
+        DateTime? otherChannelStopsAt = null, DateTime? endedAt = null, bool isTest = false,
+        string capability = DeviceCapabilities.Notify)
     {
         var subject = Guid.NewGuid();
         var svc = CreateService(ctx);
@@ -370,7 +412,7 @@ public class ClientDeviceServiceTests
         {
             InstallId = "c1",
             Kind = DeviceKinds.Companion,
-            Capabilities = [DeviceCapabilities.Notify],
+            Capabilities = [capability],
         }, FullDeviceScopes, null);
         SeedDeviceActionExcursion(ctx, DeviceKinds.Companion, "{\"capabilities\":[\"notify\"]}",
             acknowledged: acknowledged, snoozedUntil: snoozedUntil, suppressionReason: suppressionReason,
@@ -507,6 +549,82 @@ public class ClientDeviceServiceTests
             intents.Should().BeEmpty("the latest send went to the lower channel");
     }
 
+    private static async Task<Guid> SeedDeliveryAsync(
+        NocturneDbContext ctx, string? error, string kind = DeviceKinds.Companion, int minutesAgo = 0, string status = "failed")
+    {
+        var id = Guid.NewGuid();
+        ctx.AlertDeliveries.Add(new AlertDeliveryEntity
+        {
+            Id = id,
+            AlertInstanceId = ctx.AlertInstances.Single().Id,
+            ChannelType = ChannelType.DeviceAction,
+            Destination = kind,
+            Status = status,
+            LastError = error,
+            CreatedAt = DateTime.UtcNow.AddMinutes(-minutesAgo),
+        });
+        await ctx.SaveChangesAsync();
+        return id;
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_records_an_alert_with_no_delivery_yet_as_delivered_once_the_device_takes_it()
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        var missed = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
+        var keptBack = await SeedDeliveryAsync(ctx, DeviceActionProvider.RateLimited);
+        var notSettled = await SeedDeliveryAsync(ctx, null, status: "pending");
+        await SeedDeliveryAsync(ctx, null, status: "delivered");
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, DeviceKinds.Prelude);
+        await SeedDeliveryAsync(ctx, "The channel was muted");
+
+        await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        _deliveries.Invocations.Should().OnlyContain(i => i.Method.Name == nameof(IAlertDeliveryService.MarkDeliveredAsync));
+        _deliveries.Invocations.Select(i => i.Arguments[0]).Should().BeEquivalentTo([missed, keptBack, notSettled]);
+    }
+
+    [Theory]
+    [InlineData("acknowledged")]
+    [InlineData("snoozed")]
+    [InlineData("sent again since")]
+    [InlineData("the device can do nothing the rule asks for")]
+    public async Task GetActiveIntentsAsync_records_nothing_when_the_device_does_not_alert_for_the_send(string because)
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(
+            ctx,
+            acknowledged: because == "acknowledged",
+            snoozedUntil: because == "snoozed" ? DateTime.UtcNow.AddMinutes(15) : null,
+            sentAgainAtLevel: because == "sent again since" ? 0 : null,
+            capability: because.StartsWith("the device can do nothing") ? DeviceCapabilities.TrayFlash : DeviceCapabilities.Notify);
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, minutesAgo: 5);
+
+        await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        _deliveries.Invocations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetActiveIntentsAsync_gives_the_device_its_alert_when_recording_it_fails_or_does_not_end(bool stalls)
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
+        _deliveries
+            .Setup(d => d.MarkDeliveredAsync(It.IsAny<Guid>(), null, null, It.IsAny<CancellationToken>()))
+            .Returns((Guid _, string? _, string? _, CancellationToken ct) =>
+                stalls ? Task.Delay(Timeout.Infinite, ct) : throw new NpgsqlException("The connection was closed"));
+
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject).WaitAsync(TimeSpan.FromSeconds(20));
+
+        intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
+        _deliveries.Invocations.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task GetActiveIntentsAsync_returns_the_other_alerts_when_the_members_cannot_be_read()
     {
@@ -564,6 +682,71 @@ public class ClientDeviceServiceTests
         var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
 
         intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
+    }
+
+    private async Task<IReadOnlyList<DeviceActionIntent>> TvIntentsAsync(
+        NocturneDbContext ctx, string ruleTargets, Action<AlertExcursionEntity>? change = null,
+        int fromLevel = 0, bool isTest = false, bool readsAlerts = true)
+    {
+        var subject = Guid.NewGuid();
+        var svc = CreateService(ctx);
+        var tv = await svc.RegisterAsync(subject, Req("tv1", DeviceKinds.Tv, "Living room"), FullDeviceScopes, null);
+        SeedDeviceActionExcursion(ctx, ruleTargets, "{\"capabilities\":[\"notify\"]}", fromLevel: fromLevel,
+            endedAt: isTest ? DateTime.UtcNow.AddSeconds(90) : null, isTest: isTest);
+        await ctx.SaveChangesAsync();
+        change?.Invoke(ctx.AlertExcursions.Single());
+        await ctx.SaveChangesAsync();
+        return (await svc.GetActiveIntentsAsync(tv.Id, subject, readsAlerts))!;
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_does_not_answer_a_tv_that_may_not_read_alerts_as_if_there_were_none()
+    {
+        using var ctx = CreateContext();
+
+        (await TvIntentsAsync(ctx, DeviceKinds.Tv, readsAlerts: false)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, 0, true)]
+    [InlineData(DeviceKinds.Tv, 2, false)]
+    [InlineData(DeviceKinds.Companion, 0, false)]
+    public async Task GetActiveIntentsAsync_gives_a_tv_every_open_alert_and_says_whether_its_rule_asked(
+        string ruleTargets, int fromLevel, bool requested)
+    {
+        using var ctx = CreateContext();
+
+        var intents = await TvIntentsAsync(ctx, ruleTargets, fromLevel: fromLevel);
+
+        intents.Should().ContainSingle().Which.Should().Match<DeviceActionIntent>(i =>
+            i.Intent == "opened" && i.RequestedByRule == requested && i.TargetKind == DeviceKinds.Tv
+            && i.Capabilities.SequenceEqual(new[] { DeviceCapabilities.Notify }));
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, 1)]
+    [InlineData(DeviceKinds.Companion, 0)]
+    public async Task GetActiveIntentsAsync_gives_a_tv_only_the_test_fires_sent_to_it(string ruleTargets, int count)
+    {
+        using var ctx = CreateContext();
+
+        (await TvIntentsAsync(ctx, ruleTargets, isTest: true)).Should().HaveCount(count);
+    }
+
+    [Theory]
+    [InlineData(AlertExcursion.AutoAcknowledgedBy, "opened")]
+    [InlineData("Rhys", "acknowledged")]
+    public async Task GetActiveIntentsAsync_reads_only_a_persons_acknowledgement_as_an_answer_on_a_tv(string by, string intent)
+    {
+        using var ctx = CreateContext();
+
+        var intents = await TvIntentsAsync(ctx, DeviceKinds.Tv, e =>
+        {
+            e.AcknowledgedAt = DateTime.UtcNow;
+            e.AcknowledgedBy = by;
+        });
+
+        intents.Should().ContainSingle().Which.Intent.Should().Be(intent);
     }
 
     [Fact]
@@ -843,9 +1026,75 @@ public class ClientDeviceServiceTests
         var svc = CreateService(ctx);
         var device = await svc.RegisterAsync(subject, Req("c1", DeviceKinds.Companion), FullDeviceScopes, null);
 
-        var removed = await svc.DeleteAsync(device.Id, subject);
+        var removed = await svc.DeleteAsync(device.Id, subject, callerGrantId: null, isAccountHolder: true);
 
-        removed.Should().BeTrue();
+        removed.Should().Be(DeviceRemoval.Removed);
+        ctx.ClientDevices.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, true)]
+    [InlineData(DeviceKinds.Companion, false)]
+    public async Task DeleteAsync_by_the_person_ends_the_access_of_an_alert_screen_and_of_no_other_device(
+        string kind, bool endsAccess)
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", kind), FullDeviceScopes, grant);
+
+        (await svc.DeleteAsync(device.Id, Guid.NewGuid(), callerGrantId: null, isAccountHolder: true))
+            .Should().Be(DeviceRemoval.NotFound);
+        _grants.VerifyNoOtherCalls();
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: null, isAccountHolder: true))
+            .Should().Be(DeviceRemoval.Removed);
+
+        _grants.Verify(g => g.RevokeGrantAsync(grant, It.IsAny<CancellationToken>()), endsAccess ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_lets_an_alert_screen_end_its_own_access()
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: grant, isAccountHolder: false))
+            .Should().Be(DeviceRemoval.Removed);
+
+        _grants.Verify(g => g.RevokeGrantAsync(grant, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteAsync_by_another_credential_leaves_an_alert_screen_its_access(bool hasGrant)
+    {
+        using var ctx = CreateContext();
+        var subject = Guid.NewGuid();
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, Guid.NewGuid());
+
+        (await svc.DeleteAsync(device.Id, subject, hasGrant ? Guid.NewGuid() : null, isAccountHolder: false))
+            .Should().Be(DeviceRemoval.NeedsAccountHolder);
+
+        _grants.VerifyNoOtherCalls();
+        ctx.ClientDevices.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_by_another_credential_removes_a_device_that_keeps_its_access()
+    {
+        using var ctx = CreateContext();
+        var subject = Guid.NewGuid();
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Companion), FullDeviceScopes, Guid.NewGuid());
+
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: Guid.NewGuid(), isAccountHolder: false))
+            .Should().Be(DeviceRemoval.Removed);
+
+        _grants.VerifyNoOtherCalls();
         ctx.ClientDevices.Should().BeEmpty();
     }
 
@@ -856,9 +1105,9 @@ public class ClientDeviceServiceTests
         var svc = CreateService(ctx);
         var device = await svc.RegisterAsync(Guid.NewGuid(), Req("c1", DeviceKinds.Companion), FullDeviceScopes, null);
 
-        var removed = await svc.DeleteAsync(device.Id, Guid.NewGuid());
+        var removed = await svc.DeleteAsync(device.Id, Guid.NewGuid(), callerGrantId: null, isAccountHolder: true);
 
-        removed.Should().BeFalse();
+        removed.Should().Be(DeviceRemoval.NotFound);
         ctx.ClientDevices.Should().ContainSingle();
     }
 }

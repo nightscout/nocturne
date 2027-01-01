@@ -9,6 +9,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Notifications;
@@ -81,7 +82,7 @@ public sealed class AlertDeliveryRecordTests
             ChannelType.Webhook => WebhookTestHarness.Url,
             ChannelType.HomeAssistant => Instance,
             _ => DeviceKinds.Companion,
-        }, null, order);
+        }, null, order, type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
     private readonly Mock<IRelayFallbackChannels> _fallback = new();
@@ -106,9 +107,7 @@ public sealed class AlertDeliveryRecordTests
                 .AddSingleton(new WebhookProvider(
                     WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
                 .AddSingleton(new HomeAssistantProvider(hub.Object, connections, NullLogger<HomeAssistantProvider>.Instance))
-                .AddSingleton(new DeviceActionProvider(
-                    _broadcast.Object, new MemoryCache(new MemoryCacheOptions()),
-                    NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
+                .AddSingleton(DeviceActionProviders.WithCompanion(_factory, Tenant, _broadcast.Object))
                 .BuildServiceProvider(),
             broadcast: _broadcast.Object,
             logger: _log,
@@ -204,6 +203,32 @@ public sealed class AlertDeliveryRecordTests
         (rows[type].Status, rows[type].LastError).Should().Be(("pending", null));
         Sends(type).Should().Be(1);
         rows[next].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_device_action_no_device_took_and_that_cannot_be_recorded_does_not_stop_the_next_channel()
+    {
+        (_failing.Type, _failing.Left) = (ChannelType.DeviceAction, int.MaxValue);
+        var asksForNothing = Channel(ChannelType.DeviceAction) with { Metadata = null };
+
+        var rows = await DispatchAsync([asksForNothing, Channel(ChannelType.Webhook, order: 1)]);
+
+        rows[ChannelType.DeviceAction].Status.Should().Be("pending");
+        rows[ChannelType.Webhook].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_TV_listed_first_goes_out_after_the_channels_that_reach_a_person()
+    {
+        var before = -1;
+        _broadcast.Setup(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()))
+            .Callback(() => before = _webhook.Requests)
+            .Returns(Task.CompletedTask);
+        var tv = Channel(ChannelType.DeviceAction) with { Destination = DeviceKinds.Tv };
+
+        await DispatchAsync([tv, Channel(ChannelType.Webhook, order: 1)]);
+
+        before.Should().Be(1);
     }
 
     [Fact]

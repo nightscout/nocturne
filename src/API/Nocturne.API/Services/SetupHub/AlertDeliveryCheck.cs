@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -21,7 +22,8 @@ namespace Nocturne.API.Services.SetupHub;
 /// </summary>
 /// <remarks>
 /// A rule of the tenant that is not a starter and has no channels asks for none, so it is left out;
-/// a starter without channels alerts no one. When no starter is on, a test confirmed on any channel is
+/// a starter without channels alerts no one, and neither does a rule whose only channels are alert screens
+/// (<see cref="DeviceKinds.IsAlertScreen"/>). When no starter is on, a test confirmed on any channel is
 /// enough, since setup sends a test only through the starters. A rule a feature manages is not the
 /// owner's to set up and is left out.
 /// </remarks>
@@ -36,8 +38,8 @@ public sealed class AlertDeliveryCheck(
 {
     /// <summary>
     /// Channel types that reach someone with no Nocturne page open. <c>in_app</c> shows only in an
-    /// open, signed-in page, <c>web_push</c> reaches no browser at all, and <c>device_action</c> is
-    /// reported handled whether or not a device took it: a device running its own engine drops it.
+    /// open, signed-in page, <c>web_push</c> reaches no browser at all, and <c>device_action</c> shows
+    /// only while the device is on and connected, which this cannot promise for the next alert.
     /// </summary>
     public static bool DeliversWhileClosed(ChannelType type) =>
         type is not (ChannelType.InApp or ChannelType.WebPush or ChannelType.DeviceAction);
@@ -88,10 +90,13 @@ public sealed class AlertDeliveryCheck(
         IReadOnlySet<(ChannelType, string)> tested,
         bool caregiver)
     {
-        if (rule.Channels.Count == 0)
+        var judged = rule.Channels
+            .Where(c => !c.IsAlertScreen)
+            .Select(c => (Channel: c, Verdict: states.Of(c)))
+            .ToList();
+        if (judged.Count == 0)
             return Problem(AlertsProblemCause.NoChannel, notSent: true);
 
-        var judged = rule.Channels.Select(c => (Channel: c, Verdict: states.Of(c))).ToList();
         if (!judged.Exists(c => Counts(c.Verdict)))
             return NotSending(judged[0].Verdict);
         if (rule.StarterKind is null)
@@ -137,6 +142,7 @@ public sealed class AlertDeliveryCheck(
     /// A test vouches for the destination, not for the rule it was sent through: it stands when that
     /// rule is turned off or sends elsewhere. It is stored under that rule, so deleting the rule loses it.
     /// A delivery the owner said arrived counts also when no report of it came and it was then failed.
+    /// A test on an alert screen is no test: the screen reaches nobody who is not in front of it.
     /// </remarks>
     private static async Task<HashSet<(ChannelType, string)>> TestedAsync(NocturneDbContext db, CancellationToken ct)
     {
@@ -145,6 +151,7 @@ public sealed class AlertDeliveryCheck(
             .Select(d => new { d.ChannelType, d.Destination, d.ReceiptConfirmed, d.AlertInstance!.TriggeredAt })
             .ToListAsync(ct);
         return sent
+            .Where(d => !ChannelDestinations.IsAlertScreen(d.ChannelType, d.Destination))
             .GroupBy(d => ChannelDestinations.Key(d.ChannelType, d.Destination))
             .Where(g => g.MaxBy(d => d.TriggeredAt)!.ReceiptConfirmed != false)
             .Select(g => g.Key)

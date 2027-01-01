@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
@@ -206,6 +207,160 @@ describe("a chat adapter's own log", () => {
   });
 });
 
+describe("what people write and read in a chat", () => {
+  const WORDS = "private words";
+  const call = (target: object, method: string, ...args: unknown[]): unknown =>
+    Reflect.get(target, method).call(target, ...args);
+
+  const expectLineWithoutWords = (line: string) => {
+    expect(written).toContain(line);
+    expect(written).not.toContain(WORDS);
+    expect(consoleLines).toEqual([]);
+  };
+
+  it("is not logged when Slack refuses a card", async () => {
+    const slack = adapterOf("slack");
+    const client: object = Reflect.get(slack, "_client");
+    Reflect.set(Reflect.get(client, "chat"), "postMessage", () =>
+      Promise.reject(
+        Object.assign(new Error("An API error occurred: invalid_blocks"), {
+          code: "slack_webapi_platform_error",
+          data: { error: "invalid_blocks", errors: ["must be a button [json-pointer:/blocks/0]"] },
+        })
+      )
+    );
+
+    await expect(
+      slack.postMessage("slack:C0S3CRET1:1.2", {
+        card: { type: "card", children: [{ type: "text", content: WORDS }] },
+      })
+    ).rejects.toThrow();
+
+    expectLineWithoutWords("[slack] Slack rejected blocks (invalid_blocks)");
+    expect(written).toContain("must be a button");
+  });
+
+  it("is not logged when a slash command fails", async () => {
+    const bot = createBot({
+      platforms: { telegram: CREDENTIALS["telegram"] },
+      postgresUrl: "postgres://localhost/none",
+    });
+    const tasks: Promise<unknown>[] = [];
+
+    call(
+      bot,
+      "processSlashCommand",
+      {
+        command: "/bg",
+        text: WORDS,
+        get adapter() {
+          throw new Error("no adapter");
+        },
+      },
+      { waitUntil: (task: Promise<unknown>) => tasks.push(task) }
+    );
+    await Promise.allSettled(tasks);
+
+    expectLineWithoutWords("[chat] Slash command processing error");
+    expect(written).toContain("/bg");
+    expect(written).toContain("no adapter");
+  });
+
+  it("is not logged when WhatsApp sends JSON that is not valid", async () => {
+    const body = `{"text":"${WORDS}"`;
+    const signature = `sha256=${createHmac("sha256", "s").update(body).digest("hex")}`;
+
+    await adapterOf("whatsapp").handleWebhook(
+      new Request("https://bot.example/", {
+        method: "POST",
+        headers: { "x-hub-signature-256": signature, "content-type": "application/json" },
+        body,
+      })
+    );
+
+    expectLineWithoutWords("[whatsapp] WhatsApp webhook invalid JSON");
+    expect(written).toContain("application/json");
+  });
+
+  it("is not logged when Telegram refuses the format of a message", async () => {
+    refuseEverything({ ok: false, error_code: 400, description: "can't parse entities" });
+
+    await expect(
+      adapterOf("telegram").postMessage("telegram:7654321", { markdown: `**${WORDS}**` })
+    ).rejects.toThrow();
+
+    expectLineWithoutWords("[telegram] Telegram markdown parse failed");
+    expect(written).toContain("can't parse entities");
+  });
+
+  it("is not logged when Discord cannot verify a request", async () => {
+    await adapterOf("discord").handleWebhook(
+      new Request("https://bot.example/", {
+        method: "POST",
+        headers: { "x-signature-ed25519": "b".repeat(128), "x-signature-timestamp": "1" },
+        body: WORDS,
+      })
+    );
+
+    expectLineWithoutWords("[discord] Discord signature verification failed");
+  });
+
+  it("is not logged from the status text that WhatsApp cannot show", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ success: true }))
+    );
+    const whatsapp = adapterOf("whatsapp");
+    Reflect.set(whatsapp, "resolveTypingTargetMessageId", async () => "m");
+
+    await whatsapp.startTyping("whatsapp:7001002003:7654321", WORDS);
+
+    expectLineWithoutWords("WhatsApp typing indicator ignores custom status text");
+  });
+
+  it.each([
+    "blocks",
+    "bodyPrefix",
+    "bodyPreview",
+    "content",
+    "data",
+    "emoji",
+    "fallbackText",
+    "filename",
+    "initialText",
+    "status",
+    "text",
+  ])("is not logged under %s", (name) => {
+    createChatLogger("x").warn("m", { [name]: WORDS });
+
+    expectLineWithoutWords(name);
+  });
+
+  it("is not logged from a whole event, a list, or a field with a new name", () => {
+    createChatLogger("x").warn("m", {
+      body: { event: { text: WORDS } },
+      details: [{ text: WORDS }],
+      newName: WORDS,
+      newNames: [WORDS],
+      attempts: 7,
+    });
+    createChatLogger("x").error("m", { text: WORDS }, { text: WORDS });
+
+    expectLineWithoutWords("newName");
+    expect(written).toContain("7");
+  });
+
+  it("leaves the answer of a server and the reason of a failure in the log", () => {
+    createChatLogger("x").error("m", { body: "no such template", error: new Error("timed out") });
+    createChatLogger("x").error("m", new Error("no route"));
+    createChatLogger("x").error("m", "first", "second");
+    createChatLogger("x").error("m", null);
+
+    for (const kept of ["no such template", "timed out", "no route", "first", "second"])
+      expect(written).toContain(kept);
+  });
+});
+
 describe("the bot's log", () => {
   it("keeps the id of a delivery, with as many digits in a row as a phone number has", () => {
     createLogger().info(`Alert delivered for ${DELIVERY}`, { deliveryId: DELIVERY });
@@ -229,7 +384,7 @@ describe("the bot's log", () => {
   });
 
   it("takes an address out of a number, a list, and a field below another", () => {
-    createChatLogger("x").warn("m", {
+    createLogger().warn("m", {
       chatId: 15550001111,
       list: ["s3cret@mail.example"],
       event: { userId: 4242424, text: "user 4242424" },
@@ -298,7 +453,7 @@ describe("the bot's log", () => {
       },
     };
 
-    expect(() => createChatLogger("x").error("m s3cret", { nested: line })).not.toThrow();
+    expect(() => createLogger().error("m s3cret", { nested: line })).not.toThrow();
     expect(written).toContain("A log line could not be read");
     expect(written).not.toContain("s3cret");
   });

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -382,6 +383,9 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
         await site.ChannelsAsync(rules[StarterAlertKind.Low]);
 
         await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.NoChannel, "Low"));
+
+        await site.ChannelsAsync(rules[StarterAlertKind.Low], (ChannelType.DeviceAction, DeviceKinds.Tv));
+        await site.ShouldHaveLapsedAsync(NotSent(AlertsProblemCause.NoChannel, "Low"), "a TV reaches no one");
     }
 
     [Fact]
@@ -636,6 +640,24 @@ public class AlertsItemPostgresTests(AlertsItemPostgresTests.Database database) 
             .Should().ThrowAsync<ConflictRefusedException>("no alert that is on goes there");
 
         (await site.ItemAsync()).State.Should().Be(SetupHubItemState.Open);
+    }
+
+    [Fact]
+    public async Task A_test_that_arrived_only_on_a_TV_cannot_be_confirmed_and_one_that_also_did_vouches_only_for_the_other()
+    {
+        var site = await CreateAsync();
+        (ChannelType, string) tv = (ChannelType.DeviceAction, DeviceKinds.Tv);
+        var rules = await site.StartersAsync(tv, Discord);
+        var test = await site.SendTestAsync(rules[StarterAlertKind.UrgentLow], tv, Discord);
+
+        await FluentActions.Awaiting(() => site.ConfirmAsync(test.Instance, test.Deliveries[0]))
+            .Should().ThrowAsync<ConflictRefusedException>();
+
+        await site.ConfirmAsync(test.Instance, test.Deliveries);
+        await site.ShouldBeDoneAsync();
+        foreach (var rule in rules.Values)
+            await site.ChannelsAsync(rule, tv, Webhook);
+        (await site.ItemAsync()).AlertsProblem!.Cause.Should().Be(AlertsProblemCause.NotTested);
     }
 
     [Fact]

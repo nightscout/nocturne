@@ -48,7 +48,7 @@
           <a
             href={link.href}
             class="px-4 py-2 text-sm font-medium rounded-md transition-colors {isActive(link.href)
-              ? 'text-foreground bg-muted'
+              ? 'text-foreground bg-muted system-mark'
               : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'}"
           >
             {link.label}
@@ -88,7 +88,7 @@
             <a
               href={link.href}
               class="px-4 py-3 text-sm font-medium rounded-md transition-colors {isActive(link.href)
-                ? 'text-foreground bg-muted'
+                ? 'text-foreground bg-muted system-mark'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'}"
               onclick={() => (mobileMenuOpen = false)}
             >

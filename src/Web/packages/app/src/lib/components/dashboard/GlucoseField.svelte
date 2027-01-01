@@ -395,7 +395,7 @@
     }
   }
 
-  @media (min-width: 768px) {
+  @media (width >= 48rem) {
     .field {
       --pad: 1.25rem;
       --row-unit-room: 4rem;
@@ -467,7 +467,7 @@
       padding: 0.5rem 1rem;
     }
 
-    @media (max-width: 767.98px) {
+    @media (width < 48rem) {
       .face:has(.inset) {
         min-height: max(56px, 3rem);
         padding-left: 3.25rem;
@@ -530,7 +530,7 @@
     }
   }
 
-  @media (min-width: 768px) {
+  @media (width >= 48rem) {
     .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *)) {
       .face {
         min-height: 44px;
@@ -549,7 +549,7 @@
   }
 
   /* A phone on its side has the room for the change. */
-  @media (min-width: 560px) and (max-width: 767.98px) and (max-height: 479.98px) {
+  @media (min-width: 560px) and (width < 48rem) and (max-height: 479.98px) {
     .field:global(:is([data-bar], :root[data-low-screen] [data-slot="glucose-bar"] *))
       .detail:not(.short) {
       display: block;

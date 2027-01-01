@@ -31,6 +31,7 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
+  import { remToPx } from "#lib/utils/rem.js";
   import Flag from "@lucide/svelte/icons/flag";
   import Monitor from "@lucide/svelte/icons/monitor";
   import Users from "@lucide/svelte/icons/users";
@@ -101,7 +102,7 @@
   } from "./review-lens.js";
 
   /** The content width of Tailwind's @4xl container, from which the panel sits beside the list. */
-  const SIDE_BY_SIDE_MIN_PX = 896;
+  const SIDE_BY_SIDE_MIN_REM = 56;
 
   const address = () => shownAddress().searchParams;
 
@@ -333,7 +334,7 @@
   const selected = $derived(people.find((person) => person.slug === personSlug));
   // Unmeasured, the page has not chosen a placement yet.
   const placement = $derived(
-    contentWidth === 0 ? null : contentWidth >= SIDE_BY_SIDE_MIN_PX ? "side" : "sheet"
+    contentWidth === 0 ? null : contentWidth >= remToPx(SIDE_BY_SIDE_MIN_REM) ? "side" : "sheet"
   );
 
   // A person who leaves the list, as access ends, takes the open panel with them.

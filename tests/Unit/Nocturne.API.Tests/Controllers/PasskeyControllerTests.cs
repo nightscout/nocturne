@@ -2207,17 +2207,20 @@ public class PasskeyControllerTests : IDisposable
             .Which.Should().BeEquivalentTo(new { SubjectId = requestorId, SubjectName = "Sam Smith", Message = "I am the school nurse" });
         (await MembershipRequests().GetPendingRequestsAsync(otherTenant)).Should().BeEmpty();
 
+        var subjects = new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System);
         var adminList = new AccessRequestController(
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+            subjects,
             Mock.Of<ISubjectDeletion>(),
-            new Mock<IAccessRequestService>().Object,
-            _tenantAccessor,
-            new TenantRepository(_dbContext.AsFactory()),
+            new AccessRequestService(
+                subjects, new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+                new TenantRepository(_dbContext.AsFactory()), Mock.Of<ITenantRoleService>(), TimeProvider.System,
+                Mock.Of<ILogger<AccessRequestService>>(), TestDirectMembership.Build(_dbContext.AsFactory(), TimeProvider.System)),
+            Mock.Of<ITenantRoleService>(),
             Mock.Of<ILogger<AccessRequestController>>());
         var listed = Assert.IsType<OkObjectResult>((await adminList.GetPendingRequests(CancellationToken.None)).Result);
 
         Assert.IsAssignableFrom<IEnumerable<AccessRequestDto>>(listed.Value).Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { SubjectId = requestorId, Name = "Sam Smith", Message = "I am the school nurse" });
+            .Which.Should().BeEquivalentTo(new { SubjectId = requestorId, Name = "Sam Smith", Message = "I am the school nurse", SiteId = _tenantId });
         var stored = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId);
         stored.IsActive.Should().BeFalse();
         stored.AccessRequestTenantId.Should().Be(_tenantId);
