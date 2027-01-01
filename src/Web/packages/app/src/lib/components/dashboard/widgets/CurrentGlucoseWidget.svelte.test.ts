@@ -66,6 +66,9 @@ const store = $state({
   readRefused(list: string) {
     return this.glucoseRefused && list === "glucose";
   },
+  awaitsFirstRead() {
+    return !this.glucoseRefused && !this.currentReadingLoaded;
+  },
 });
 mocked.store = store;
 

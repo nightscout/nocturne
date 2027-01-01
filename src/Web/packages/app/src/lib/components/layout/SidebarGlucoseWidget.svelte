@@ -57,7 +57,9 @@
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
 
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
-  const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
+  const isLoading = $derived(
+    value === null && (realtimeStore?.awaitsFirstRead("glucose") ?? false)
+  );
   const units = $derived(glucoseUnits.current);
   const displayBG = $derived(
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)

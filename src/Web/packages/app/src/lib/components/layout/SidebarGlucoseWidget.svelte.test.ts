@@ -22,6 +22,9 @@ const store = vi.hoisted(() => ({
   readRefused(list: string) {
     return this.glucoseRefused && list === "glucose";
   },
+  awaitsFirstRead() {
+    return !this.glucoseRefused && !this.currentReadingLoaded;
+  },
 }));
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({

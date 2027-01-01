@@ -104,7 +104,7 @@
   const trend = $derived(shownTrend(glucose, isStale));
   const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
 
-  const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
+  const isLoading = $derived(value === null && realtimeStore.awaitsFirstRead("glucose"));
   // Below this width the field speaks the reading, or in the Nightscout theme the mobile header.
   const isMobile = new IsMobile();
   const readingText = $derived(
@@ -202,10 +202,22 @@
   {/if}
 {/snippet}
 
+{#snippet withoutValue()}
+  {#if value === null && !isLoading}
+    <GlucoseUnavailable
+      class="sr-only"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No glucose reading"
+    />
+  {/if}
+{/snippet}
+
 {#if layout === "nightscout"}
   <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
+        {@render withoutValue()}
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
@@ -301,14 +313,7 @@
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget && !withoutReading}
         <div class="first-reading flex shrink-0 items-center gap-3">
-          {#if value === null && !isLoading}
-            <GlucoseUnavailable
-              class="sr-only"
-              refused={glucose.readRefused}
-              failed={glucose.readFailed}
-              empty="No glucose reading"
-            />
-          {/if}
+          {@render withoutValue()}
           <GlucoseValueIndicator
             displayValue={displayCurrentBG}
             variant={tileVariant}

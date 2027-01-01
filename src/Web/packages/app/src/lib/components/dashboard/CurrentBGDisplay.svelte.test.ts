@@ -39,6 +39,9 @@ const { now, store, settings } = vi.hoisted(() => {
       readRefused(list: string) {
         return this.glucoseRefused && list === "glucose";
       },
+      awaitsFirstRead() {
+        return !this.glucoseRefused && !this.currentReadingLoaded;
+      },
     },
     settings: { features: { trackerPills: { enabled: false } } },
   };
