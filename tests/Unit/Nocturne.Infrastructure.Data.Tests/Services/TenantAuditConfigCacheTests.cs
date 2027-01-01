@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -130,7 +131,60 @@ public class TenantAuditConfigCacheTests : IDisposable
         factory.CreateCount.Should().Be(2);
     }
 
+    /// <summary>A read that has its answer when the settings are saved must not store it over the invalidation.</summary>
+    [Fact]
+    public async Task Invalidate_WhileALoadIsInProgress_KeepsItsAnswerOutOfTheCache()
+    {
+        var held = new HoldFirstRead();
+        var factory = new TrackingDbContextFactory(new DbContextOptionsBuilder<NocturneDbContext>(_contextOptions).AddInterceptors(held).Options);
+        var cache = new TenantAuditConfigCache(factory);
+
+        var reading = cache.GetConfigAsync(_tenantId);
+        await held.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        using (var context = new TestAuditConfigDbContext(_contextOptions))
+        {
+            context.TenantAuditConfig.Add(new TenantAuditConfigEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenantId,
+                ReadAuditEnabled = true,
+                SysCreatedAt = DateTime.UtcNow,
+                SysUpdatedAt = DateTime.UtcNow
+            });
+            context.SaveChanges();
+        }
+        cache.Invalidate(_tenantId);
+        held.Released.SetResult();
+
+        (await reading).ReadAuditEnabled.Should().BeFalse("it was read before the save");
+        (await cache.GetConfigAsync(_tenantId)).ReadAuditEnabled.Should().BeTrue();
+        await cache.GetConfigAsync(_tenantId);
+        factory.CreateCount.Should().Be(2, "a load that began after the invalidation stores");
+    }
+
     #region Test Helpers
+
+    /// <summary>Holds the first read once its context is given back, with its answer already taken.</summary>
+    private sealed class HoldFirstRead : DbCommandInterceptor
+    {
+        private int _reads;
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            if (Interlocked.Increment(ref _reads) == 1)
+            {
+                Started.SetResult();
+                await Released.Task;
+            }
+
+            return result;
+        }
+    }
 
     /// <summary>
     /// Minimal DbContext subclass for tests — removes PostgreSQL-specific query filters

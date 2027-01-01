@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -54,6 +55,7 @@ public class AlarmAckHandlerTests
 
         return new AlarmAckHandler(
             _tenant.Contexts.AsNocturneFactory(),
+            new AlertRepository(_tenant.Contexts.AsNocturneFactory()),
             snoozes ?? snooze,
             relay,
             _legacy.Object,
@@ -191,17 +193,96 @@ public class AlarmAckHandlerTests
         result.StillSounds.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("7F9C24E8-3B12-4FEF-91D0-5C6A2B7E8D90")]
+    [InlineData("7f9c24e83b124fef91d05c6a2b7e8d90")]
+    public async Task An_ack_of_a_uuid_group_that_names_no_excursion_reaches_the_v2_alarms(string group)
+    {
+        var result = await CreateHandler().AckAsync(2, group, 60_000, actingFor: null, CancellationToken.None);
+
+        result.Should().BeSameAs(_legacyAnswer);
+        LegacyAck(group, clear: AlarmClearReach.Every);
+    }
+
     [Fact]
-    public async Task An_ack_for_an_excursion_of_another_tenant_finds_nothing()
+    public async Task An_ack_of_a_uuid_group_that_names_no_excursion_clears_only_the_overlay_while_an_alarm_sounds()
+    {
+        var urgent = await _tenant.SeedAsync();
+        var group = Guid.NewGuid().ToString();
+
+        await CreateHandler().AckAsync(2, group, 60_000, actingFor: null, CancellationToken.None);
+
+        LegacyAck(group, clear: AlarmClearReach.WebOverlay);
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().BeNull();
+        _tenant.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_ack_of_an_ended_excursion_fails_and_reaches_no_v2_alarm()
+    {
+        var ended = await _tenant.SeedAsync(resolved: true);
+
+        var result = await CreateHandler().AckAsync(2, ended.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        (result.Success, result.StillSounds).Should().Be((false, false));
+        result.Message.Should().Contain("was not snoozed");
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_of_a_test_fire_snoozes_it_and_reaches_no_v2_alarm()
+    {
+        var test = await _tenant.SeedAsync(isTest: true);
+
+        var result = await CreateHandler().AckAsync(2, test.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        (await _tenant.InstanceAsync(test.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(1));
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_of_a_notice_fails_and_reaches_no_v2_alarm()
+    {
+        var notice = await _tenant.SeedAsync();
+        await using (var db = await _tenant.Contexts.CreateDbContextAsync())
+        {
+            (await db.AlertExcursions.SingleAsync(e => e.Id == notice.ExcursionId)).UnevaluableConditionVersion = "1";
+            await db.SaveChangesAsync();
+        }
+
+        var result = await CreateHandler().AckAsync(2, notice.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        (await _tenant.InstanceAsync(notice.InstanceId)).SnoozedUntil.Should().BeNull();
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_of_an_excursion_without_an_instance_fails_and_reaches_no_v2_alarm()
+    {
+        var opening = await _tenant.SeedAsync();
+        await using (var db = await _tenant.Contexts.CreateDbContextAsync())
+        {
+            db.AlertInstances.Remove(await db.AlertInstances.SingleAsync(i => i.Id == opening.InstanceId));
+            await db.SaveChangesAsync();
+        }
+
+        var result = await CreateHandler().AckAsync(2, opening.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        _legacy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task An_ack_for_an_excursion_of_another_tenant_leaves_it_and_reads_as_a_group_of_this_one()
     {
         var foreign = await _tenant.SeedAsync(tenantId: Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"));
 
-        var result = await CreateHandler().AckAsync(2, foreign.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+        await CreateHandler().AckAsync(2, foreign.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
 
-        result.Success.Should().BeFalse();
-        result.StillSounds.Should().BeFalse();
-        result.Message.Should().Contain("was not snoozed");
         (await _tenant.InstanceAsync(foreign.InstanceId)).SnoozedUntil.Should().BeNull();
+        LegacyAck(foreign.ExcursionId.ToString(), clear: AlarmClearReach.Every);
     }
 
     [Theory]
