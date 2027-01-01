@@ -49,7 +49,7 @@
     const css = getComputedStyle(el);
     paints = {
       range: css.getPropertyValue("--glucose-in-range").trim() || paints.range,
-      accent: css.getPropertyValue("--drawn-accent").trim() || paints.accent,
+      accent: css.getPropertyValue("--chapter-accent").trim() || paints.accent,
     };
     const step = (to: number) => {
       phase = to;

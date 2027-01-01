@@ -358,7 +358,8 @@
 
 <style>
   /* The accent and the gold as the page draws them. They are made for the sky, which forced colors
-     take away: on a light palette they need more ink. A share card keeps its sky and reads the accent. */
+     take away: on a light palette they need more ink. A share card keeps its
+     sky, and the calendar lights its days among dark columns: both read the accent itself. */
   .wrapped-story,
   .slide {
     --drawn-accent: var(--chapter-accent);
