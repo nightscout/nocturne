@@ -346,12 +346,13 @@
       tenantless={data.tenantless}
       tenantTargets={data.tenantTargets}
     />
-    <!-- --app-chrome-top is the lower edge of the app chrome (the visible MobileHeader on a phone,
-         where the banner strip scrolls away; the banner strip from md). The glucose bar of the
-         dashboard pins to it (followScroll). --app-sticky-top is the top of the usable viewport
-         below both; page-level sticky bars pin to it with the header's 300ms transition. -->
+    <!-- --app-alert-top is the lower edge of the visible MobileHeader on a phone, where the banner
+         strip scrolls away, and of the banner strip from md. The alert bar pins to it
+         (followAlertBar), and the glucose bar of the dashboard to --app-chrome-top, the lower edge
+         of the alert bar (followScroll). --app-sticky-top is the top of the usable viewport below
+         all of them; page-level sticky bars pin to it with the header's 300ms transition. -->
     <Sidebar.Inset
-      class="min-w-0 [--app-chrome-top:var(--mobile-header-offset,0px)] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-chrome-top:var(--app-banner-height)]"
+      class="min-w-0 [--app-alert-top:var(--mobile-header-offset,0px)] [--app-chrome-top:calc(var(--app-alert-top)+var(--alert-bar-height,0px))] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-alert-top:var(--app-banner-height)]"
       style="--app-banner-height: {bannerStripHeight}px"
     >
       {#if !fieldOnTop || pageFailed}
@@ -389,7 +390,7 @@
       {/if}
       {#if !tenantless}
         {#if satisfiesScope(data.effectivePermissions ?? [], "alerts.read")}
-          <AlertSurfaces />
+          <AlertSurfaces belowHeader={!fieldOnTop} />
         {/if}
       {/if}
       {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}

@@ -2,11 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { error } from "@sveltejs/kit";
+import { page as pageState } from "$app/state";
 import type { AccessRequestDto, TenantRoleDto } from "@nocturne/api-client";
 import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
+const roles = vi.hoisted(() => ({
+  read: true,
+  error: undefined as unknown,
+  refresh: vi.fn(),
+  asked: vi.fn(),
+}));
 let unread: unknown;
 
 const viewer: TenantRoleDto = {
@@ -47,7 +54,13 @@ vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
   deny: () => Promise.resolve(),
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => [owner, viewer, followerRole]),
+  getRoles: () => {
+    roles.asked();
+    return remoteQuery(() => (roles.read ? [owner, viewer, followerRole] : undefined), {
+      error: () => roles.error,
+      refresh: roles.refresh,
+    });
+  },
 }));
 
 import AccessRequestsPage from "./+page.svelte";
@@ -61,6 +74,8 @@ async function approveSamAsViewer() {
 describe("access requests approval", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.assign(roles, { read: true, error: undefined });
+    pageState.data = { effectivePermissions: ["*"] };
     requests[1] = { ...requests[1], siteName: "Home", canApproveHere: true };
     mocks.approve.mockResolvedValue(undefined);
   });
@@ -70,6 +85,80 @@ describe("access requests approval", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says once that the roles did not load, and offers them after a retry", async () => {
+    Object.assign(roles, { read: false, error: new Error("no answer") });
+    roles.refresh.mockImplementationOnce(async () => {
+      Object.assign(roles, { read: true, error: undefined });
+    });
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Could not load the roles.")).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(1);
+    expect(page.getByText("Roles", { exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Deny" }).elements()).toHaveLength(2);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+  });
+
+  it("keeps the roles that it has when a later read of them fails", async () => {
+    roles.error = new Error("no answer");
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+  });
+
+  it("approves with a direct permission alone while the roles are not read", async () => {
+    Object.assign(roles, { read: false, error: new Error("no answer") });
+    await render(AccessRequestsPage);
+
+    const approve = page.getByRole("button", { name: "Approve" }).first();
+    await expect.element(approve).toBeDisabled();
+    await page.getByRole("button", { name: "Direct permissions (optional)" }).first().click();
+    await page.getByRole("button", { name: "No access", exact: true }).first().click();
+    await page.getByRole("option", { name: "Read", exact: true }).click();
+    await approve.click();
+
+    await vi.waitFor(() => expect(mocks.approve).toHaveBeenCalledOnce());
+    const { request } = mocks.approve.mock.calls[0]![0];
+    expect(request.roleIds).toBeUndefined();
+    expect(request.directPermissions.length).toBeGreaterThan(0);
+  });
+
+  it("does not read the roles for a viewer who may not, and says why there are none", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "reports.read"] };
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText(/does not let you see its roles/)).toBeVisible();
+    expect(roles.asked).not.toHaveBeenCalled();
+    expect(page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+  });
+
+  it("says that the roles load", async () => {
+    roles.read = false;
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Sam")).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  });
+
+  it("does not speak of the roles when no request can be approved here", async () => {
+    Object.assign(roles, { read: false, error: new Error("no answer") });
+    const here = requests.map((r) => ({ ...r }));
+    requests.forEach((r) => (r.canApproveHere = false));
+    try {
+      await render(AccessRequestsPage);
+
+      await expect.element(page.getByText("Sam")).toBeVisible();
+      expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    } finally {
+      requests.splice(0, requests.length, ...here);
+    }
   });
 
   it("says what a Follower can see and do, beside its box", async () => {
