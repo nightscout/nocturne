@@ -85,11 +85,11 @@ starts a new sign-in, which you can ignore.
 
 You can also remove the access from your site, under **Site settings > Connectors & apps**.
 
-## Steps, heart rate and sleep
+## Steps, heart rate and sleep without the watchface
 
-The watchface does not send steps, heart rate or sleep to Nocturne. The Pebble app can share them
-with the health store of your phone, and another app then sends them to Nocturne. You do not need
-the Nocturne watchface for this.
+You do not need the Nocturne watchface to have the data of your watch in Nocturne. The Pebble app can
+share steps, heart rate and sleep with the health store of your phone, and another app then sends
+them to Nocturne.
 
 | | Google Health | Prelude |
 | --- | --- | --- |
