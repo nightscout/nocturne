@@ -359,7 +359,19 @@ type NamedFacts = Facts &
 const VIEWS = [
   {
     id: "member-account",
-    searchTerms: ["invite", "caregiver", "parent", "partner", "nurse", "teacher"],
+    searchTerms: ["invite", "caregiver", "parent", "partner"],
+    platforms: [],
+    role: "view",
+    steps: ["invite-member"],
+    links: ["/docs/sharing/members"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
+    // The same account in Nocturne, so the plan has one step for both. The setup offers a school less
+    // access than a family.
+    id: "school-account",
+    searchTerms: ["invite", "school", "childcare", "nurse", "teacher"],
     platforms: [],
     role: "view",
     steps: ["invite-member"],
@@ -447,6 +459,16 @@ const VIEWS = [
     links: [],
     support: "not-yet",
     lastChecked: CHECKED,
+  },
+  {
+    id: "samsung-tv",
+    searchTerms: ["television", "Tizen", "smart TV"],
+    platforms: ["Samsung TV"],
+    role: "view",
+    steps: [],
+    links: [],
+    support: "not-yet",
+    lastChecked: "2027-01-01",
   },
   {
     id: "alexa",
@@ -741,6 +763,7 @@ export const CLIENT_PRODUCTS: Readonly<Record<string, ProductId>> = {
   "dev.nocturne.pebble": "pebble",
   "com.nocturne.widget.windows": "windows-widget",
   "com.nocturne.tray": "windows-tray",
+  "com.nocturne.tv": "samsung-tv",
   "com.nocturne.extension.chrome": "browser-extension",
   "com.nocturne.extension.firefox": "browser-extension",
   "io.home-assistant.nocturne": "homeassistant",

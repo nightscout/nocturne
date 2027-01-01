@@ -41,7 +41,7 @@
     <button
       type="button"
       data-slot="badge-remove"
-      class="-mr-0.5 inline-flex shrink-0 items-center rounded-sm opacity-70 outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100"
+      class="-mr-0.5 inline-flex shrink-0 items-center rounded-sm opacity-70 focus-visible:outline-hidden transition-opacity hover:opacity-100 focus-visible:opacity-100"
       aria-label={removeLabel}
       onclick={onremove}
     >

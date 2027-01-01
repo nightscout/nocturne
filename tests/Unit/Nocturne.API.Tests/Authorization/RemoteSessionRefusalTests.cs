@@ -53,6 +53,8 @@ public class RemoteSessionRefusalTests
                 "reads the provider's name only: it is no account of this server, so there is nothing it may be asked",
             [Api + "Controllers/V4/Analytics/GoalsController.cs: GoalsController.CredentialActsAsOwner"] =
                 "only proposes a goal: it never holds full access, which is what lets a refused credential act as the owner",
+            [Api + "Controllers/V4/ClientDevices/ClientDevicesController.cs: ClientDevicesController.Revoke"] =
+                "may not end the access of an alert screen, which only an account holder pairs",
             [Api + "Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.IsGuarded"] =
                 "held by the delegated configuration guard, as a member who may set up data sources but not run the site is",
             [Api + "Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.SaveSecrets"] =
@@ -79,6 +81,7 @@ public class RemoteSessionRefusalTests
     private static readonly IReadOnlyDictionary<string, string> DeniedByName = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["MyTenantsController.CreateTenant"] = "makes a site, which only an account holder of this server owns",
+        ["TenantController.Create"] = "makes a site, which only an account holder of this server owns",
         ["MemberInviteController.AcceptInvite"] = "joins by an invite, a membership that would outlast the link to the home server",
         ["MembershipRequestController.CreateRequest"] = "asks to join, for a membership that would outlast the link to the home server",
         ["TenantCreationInviteController.Redeem"] = "makes a site from a creation link, which only an account holder of this server owns",

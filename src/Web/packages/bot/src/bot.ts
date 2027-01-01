@@ -2,6 +2,7 @@ import { Chat } from "chat";
 import type { Adapter } from "chat";
 import { createBotState } from "./lib/bot-state.js";
 import { errorMessage } from "./lib/error-message.js";
+import { createChatLogger } from "./lib/chat-logger.js";
 import { createLogger } from "./lib/logger.js";
 import { PLATFORMS, isRelaySetting, type PlatformSettings } from "./platforms/registry.js";
 import { RelayDiscordAdapter } from "./adapters/relay-discord.js";
@@ -102,6 +103,7 @@ export function createBot(options: BotOptions): Chat {
   const bot = new Chat({
     userName: "nocturne",
     adapters,
+    logger: createChatLogger("chat"),
     // A typed command holds its thread for its API calls; the default drops a second command sent
     // meanwhile, or each but one of a batch Meta delivers again after an outage.
     concurrency: "concurrent",

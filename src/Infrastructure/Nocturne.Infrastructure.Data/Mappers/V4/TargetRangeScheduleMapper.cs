@@ -44,8 +44,9 @@ public static class TargetRangeScheduleMapper
     /// <param name="model">The domain model containing updated data.</param>
     public static void UpdateEntity(TargetRangeScheduleEntity entity, TargetRangeSchedule model)
     {
-        V4RecordHeaderMapper.UpdateHeader(entity, model);
+        var entries = JsonSerializer.Serialize(model.Entries);
+        V4RecordHeaderMapper.UpdateHeaderKeepingAnswer(entity, model, sameValues: JsonbStringComparer.Instance.Equals(entity.EntriesJson, entries));
         entity.ProfileName = model.ProfileName;
-        entity.EntriesJson = JsonSerializer.Serialize(model.Entries);
+        entity.EntriesJson = entries;
     }
 }

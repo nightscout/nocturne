@@ -159,13 +159,10 @@
   );
   const dataSummaryQuery = $derived(activeId ? getConnectorDataSummary(activeId) : null);
   const capabilitiesQuery = $derived(activeId ? getConnectorCapabilities(activeId) : null);
-  retainQuery(() => schemaQuery);
-  retainQuery(() => configQuery);
   retainQuery(() => effectiveConfigQuery);
   retainQuery(() => dataSummaryQuery);
   retainQuery(() => capabilitiesQuery);
   const statusQuery = $derived(canSetUp ? getAllConnectorStatus() : null);
-  retainQuery(() => statusQuery);
 
   // --- Derived data from queries ---
   const servicesOverview = $derived(servicesOverviewQuery.current ?? null);
@@ -437,11 +434,11 @@
     }
 
     try {
-      const newMode = await glookoMode?.askBeforeSave(
+      const newChange = await glookoMode?.askBeforeSave(
         config,
         isActive || primaryAction === "save-and-finish"
       );
-      if (newMode === false || !(await saveWithApproval(connectorInfo.id, config))) {
+      if (newChange === false || !(await saveWithApproval(connectorInfo.id, config))) {
         message.error("Nocturne did not save the connector. Your changes are still in this form.");
         return false;
       }
@@ -470,8 +467,8 @@
       forgetCareLinkSignIn();
 
       // The notice says why the mode did not change, so the page stays open for it.
-      if (newMode && !(await glookoMode?.confirm(newMode))) return true;
-      if (!newMode) glookoMode?.refresh();
+      if (newChange && !(await glookoMode?.confirm(newChange))) return true;
+      if (!newChange) glookoMode?.refresh();
 
       message.success("Configuration saved", { wash: true });
 

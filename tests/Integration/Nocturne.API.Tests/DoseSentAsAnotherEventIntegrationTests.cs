@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
@@ -97,6 +98,34 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
 
         (await DosesAsync()).Should().Be((0, 30));
         (await ServedAsync()).Should().NotContain(t => t.EventType == eventType);
+    }
+
+    /// <summary>
+    /// A person made the event a data exclusion, which stays, and is no treatment that reads serve. The half of the dose
+    /// that is sent again stays as beside an event that a person deleted.
+    /// </summary>
+    [Theory]
+    [InlineData("Exercise", false)]
+    [InlineData("Temporary Override", false)]
+    [InlineData("Temporary Target", false)]
+    [InlineData("Exercise", true)]
+    public async Task An_upload_whose_event_was_made_another_record_keeps_the_half_of_its_dose_that_is_sent_again(string eventType, bool deleted)
+    {
+        await UploadAsync(eventType, carbs: 24);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var span = $"/api/v4/state-spans/{db.StateSpans.Single().Id}";
+        (await AuthenticatedClient.PutAsJsonAsync(span, new { category = "DataExclusion", state = "Moved" })).EnsureSuccessStatusCode();
+        if (deleted)
+            (await AuthenticatedClient.DeleteAsync(span)).EnsureSuccessStatusCode();
+
+        await UploadAsync(eventType, carbs: null);
+
+        (await DosesAsync()).Should().Be((2, 0), "the insulin was sent again");
+
+        await UploadAsync(eventType, carbs: 30, insulin: null);
+
+        (await DosesAsync()).Should().Be((0, 30));
+        (await db.StateSpans.AsNoTracking().Select(s => s.Category).ToListAsync()).Should().Equal(deleted ? [] : ["DataExclusion"]);
     }
 
     private async Task<(double Insulin, double Carbs)> DosesAsync()

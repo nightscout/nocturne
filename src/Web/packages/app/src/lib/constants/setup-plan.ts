@@ -14,6 +14,7 @@ import { findSourceFacts } from "./setup-sources.js";
 /** Ways to see Nocturne somewhere else. */
 export const PLAN_VIEW_IDS = [
   "member-account",
+  "school-account",
   "guest-link",
   "public-link",
   "clock",
@@ -22,6 +23,7 @@ export const PLAN_VIEW_IDS = [
   "windows-widget",
   "windows-tray",
   "pebble",
+  "samsung-tv",
   "alexa",
   "sugarmate",
   "sugarpixel",
@@ -64,6 +66,7 @@ export const PLAN_IDS_WITHOUT_STEP: ReadonlySet<PlanProductId> = new Set([
   "windows-widget",
   "windows-tray",
   "pebble",
+  "samsung-tv",
   "alexa",
   "sugarmate",
   "sugarpixel",

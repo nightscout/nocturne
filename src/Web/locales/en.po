@@ -680,8 +680,9 @@ msgstr "Glucose"
 msgid "Actogram with keyboard navigation"
 msgstr "Actogram with keyboard navigation"
 
-#~ msgid "Previous week"
-#~ msgstr "Previous week"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Previous week"
+msgstr "Previous week"
 
 #. 0: String(h).padStart(2, "0")
 #. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
@@ -700,8 +701,9 @@ msgstr "Actogram with keyboard navigation"
 msgid "{0}h"
 msgstr "{0}h"
 
-#~ msgid "Next week"
-#~ msgstr "Next week"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Next week"
+msgstr "Next week"
 
 #~ msgid "Identity Providers"
 #~ msgstr "Identity Providers"
@@ -14496,6 +14498,7 @@ msgid "Resolved"
 msgstr "Resolved"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Previous month"
 msgstr "Previous month"
@@ -14505,6 +14508,7 @@ msgid "loading…"
 msgstr "loading…"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Next month"
 msgstr "Next month"
@@ -78795,3 +78799,35 @@ msgstr "Can see glucose and reports"
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "Glucose readings and the Reports section. They do not see alerts and cannot change anything."
 msgstr "Glucose readings and the Reports section. They do not see alerts and cannot change anything."
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "An account for a person at school or childcare"
+msgstr "An account for a person at school or childcare"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account for a school"
+msgstr "Member account for a school"
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "First page"
+msgstr "First page"
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Previous page"
+msgstr "Previous page"
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Next page"
+msgstr "Next page"
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Last page"
+msgstr "Last page"
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Previous day"
+msgstr "Previous day"
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Next day"
+msgstr "Next day"

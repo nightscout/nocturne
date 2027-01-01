@@ -177,6 +177,9 @@
      every theme; --border and --input do not. */
   --color-control: color-mix(in srgb, var(--foreground) 55%, var(--background));
   --color-ring: var(--ring);
+  /* Forced colors replace every color but the system's own. A fill or border that carries meaning there uses one of these. */
+  --color-system-text: CanvasText;
+  --color-system-highlight: Highlight;
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -234,6 +237,14 @@
 }
 [data-lane="awake"] {
   --lane-color: var(--chart-5);
+}
+
+/* Marks what is pressed, chosen or open where forced colors remove the fill that says so. They remove
+   a gradient too, and a fill in a system color would need words and icons that fit on it. */
+@utility system-mark {
+  @media (forced-colors: active) {
+    border-bottom: 3px solid CanvasText;
+  }
 }
 
 @font-face {

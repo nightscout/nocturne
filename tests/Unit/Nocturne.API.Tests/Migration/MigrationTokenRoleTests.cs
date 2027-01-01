@@ -42,13 +42,19 @@ public class MigrationTokenRoleTests
         return await db.OAuthGrants.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(g => g.Label!, g => g.Scopes);
     }
 
-    /// <summary>The instance's own <c>admin</c> and <c>readable</c>, wider than what a source may mean by them.</summary>
+    /// <summary>
+    /// The instance's own <c>admin</c> and <c>readable</c>, wider than what a source may mean by them, and roles
+    /// that <see cref="A_token_keeps_its_role_names_only_when_they_mean_the_same_here"/> names.
+    /// </summary>
     private static async Task SeedLocalRolesAsync(IServiceProvider provider)
     {
         await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
         db.Roles.AddRange(
             new() { Id = Guid.CreateVersion7(), Name = "admin", Permissions = ["*"] },
-            new() { Id = Guid.CreateVersion7(), Name = "readable", Permissions = ["*:*:read"] });
+            new() { Id = Guid.CreateVersion7(), Name = "readable", Permissions = ["*:*:read"] },
+            new() { Id = Guid.CreateVersion7(), Name = "writer", Permissions = ["api:treatments:*"] },
+            new() { Id = Guid.CreateVersion7(), Name = "api:*", Permissions = ["api:entries:read"] },
+            new() { Id = Guid.CreateVersion7(), Name = "denied", Permissions = [] });
         await db.SaveChangesAsync();
     }
 
@@ -122,6 +128,38 @@ public class MigrationTokenRoleTests
         var tokens = await TokensAsync(provider);
         tokens.Keys.Should().BeEquivalentTo(["Custom", "Mixed"], "the source no longer defines admin");
         tokens.Values.Should().AllSatisfy(scopes => scopes.Should().Equal(Scope.GlucoseRead));
+    }
+
+    [Theory]
+    [InlineData("""["*:*:read"]""", """["readable"]""", true)]
+    [InlineData("""["*:*:read"]""", """["readable","readable"]""", true)]
+    [InlineData("""["*"]""", """["admin","readable"]""", true)]
+    [InlineData("""["*:*:read"]""", """["readable","denied"]""", true)]
+    [InlineData("""["*:*:read"]""", """["writer"]""", true)]
+    [InlineData("""["*:*:read"]""", """["api:*"]""", false)]
+    [InlineData("""["api:entries:read"]""", """["readable"]""", false)]
+    [InlineData("""["*:*:read","api:treatments:create"]""", """["readable"]""", false)]
+    [InlineData("""["*:*:read"]""", """["readable","unknown"]""", false)]
+    public async Task A_token_keeps_its_role_names_only_when_they_mean_the_same_here(
+        string readableOnSource, string roles, bool kept)
+    {
+        await using var provider = BuildProvider(Source(
+            () => Json(HttpStatusCode.OK, $$"""
+                [
+                  {"name":"admin","permissions":["*"]},
+                  {"name":"readable","permissions":{{readableOnSource}}},
+                  {"name":"writer","permissions":["api:treatments:read","api:treatments:create"]},
+                  {"name":"api:*","permissions":["api:entries:read"]}
+                ]
+                """),
+            subjects: $$"""[{"_id":"a","name":"Tablet","roles":{{roles}},"accessToken":"tablet-0000000000000001"}]"""));
+        await SeedLocalRolesAsync(provider);
+
+        await RunAsync(provider, "subjects");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        var grant = await db.OAuthGrants.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        grant.RoleNames.Should().BeEquivalentTo(kept ? System.Text.Json.JsonSerializer.Deserialize<string[]>(roles) : null);
     }
 
     [Fact]

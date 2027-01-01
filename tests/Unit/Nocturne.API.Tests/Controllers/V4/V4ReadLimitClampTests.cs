@@ -1,3 +1,4 @@
+using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;

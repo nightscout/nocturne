@@ -109,10 +109,6 @@ internal sealed class UserFoodFavoriteEntityConfiguration : IEntityTypeConfigura
     public void Configure(EntityTypeBuilder<UserFoodFavoriteEntity> entity)
     {
         entity
-            .HasIndex(f => f.UserId)
-            .HasDatabaseName("ix_user_food_favorites_user_id");
-
-        entity
             .HasIndex(f => new { f.TenantId, f.FoodId })
             .HasDatabaseName("ix_user_food_favorites_tenant_id_food_id");
 

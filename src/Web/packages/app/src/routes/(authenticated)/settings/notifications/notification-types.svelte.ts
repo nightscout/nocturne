@@ -125,7 +125,8 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
-      description: "An uploader sent a record that Nocturne could not store.",
+      description:
+        "An uploader sent a record that Nocturne could not store, or a change that an upload is not allowed to make.",
     },
     [InAppNotificationType.ProfileRawMmolValues]: {
       name: "Profile values look like mmol/L",
@@ -176,6 +177,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.ApiKeyRotation]: {
       name: "API key to replace",
       description: "An app uses an API key with full access.",
+    },
+    [InAppNotificationType.ApiKeyRefused]: {
+      name: "Refused keys",
+      description:
+        "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
     },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",

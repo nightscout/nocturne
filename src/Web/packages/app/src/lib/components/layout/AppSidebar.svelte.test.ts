@@ -98,7 +98,20 @@ describe("AppSidebar", () => {
     await render(Harness, {});
 
     await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Calendar")).toBeVisible();
     await expect.element(group("My settings")).not.toBeInTheDocument();
+  });
+
+  it("offers a public share of the last 24 hours no calendar", async () => {
+    pageState.data = {
+      effectivePermissions: ["glucose.read", "reports.read"],
+      limitTo24Hours: true,
+    };
+
+    await render(Harness, {});
+
+    await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Calendar")).not.toBeInTheDocument();
   });
 
   it("renders the active page's selection edge with the menu, and none with illustrations off", async () => {
@@ -407,5 +420,15 @@ describe("AppSidebar", () => {
         .element(dndLink())
         .toHaveAttribute("title", "Scheduled Do not disturb window is on now");
     });
+  });
+});
+
+describe("the collapsed sidebar", () => {
+  it("names each entry that shows only its icon", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(Harness, { user: MEMBER, open: false });
+
+    await expect.element(group("Reports")).toBeVisible();
+    await expect.element(link("Dashboard")).toBeVisible();
   });
 });

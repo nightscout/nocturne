@@ -1,7 +1,7 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { AdjustmentKind, type ExerciseAdjustmentList } from "#lib/api/index.js";
 
@@ -20,6 +20,12 @@ vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
     remote.saved.push(body);
     return remote.list;
   },
+}));
+
+const goto = vi.hoisted(() => vi.fn((_url: string, _options?: unknown) => Promise.resolve()));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto,
 }));
 
 import ExerciseAdjustmentPicker from "./ExerciseAdjustmentPicker.svelte";
@@ -141,6 +147,21 @@ describe("ExerciseAdjustmentPicker", () => {
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect.poll(() => remote.saved).toEqual([{ marked: [activity], notExercise: [] }]);
+  });
+
+  it("loads the page again at the address that is shown", async () => {
+    const before = pageState.url;
+    pageState.url = new URL("http://localhost/reports/loop-analysis/loop-health?coach=tour");
+    const url = new URL("http://localhost/reports/loop-analysis/loop-health?days=30");
+    pageState.shallow = { params: null, route: null, url };
+    onTestFinished(() => {
+      pageState.url = before;
+      pageState.shallow = null;
+    });
+    await open();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => goto.mock.lastCall?.[0]).toBe(url.href);
   });
 
   it("shows a viewer who cannot manage the settings the list read-only, with the reason first", async () => {

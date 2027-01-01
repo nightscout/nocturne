@@ -47,7 +47,8 @@ public readonly record struct NotificationActionAdmission(
 /// <para>
 /// An <c>ack</c> is labelled <see cref="NotificationLabel.Acknowledge"/> or
 /// <see cref="NotificationLabel.MuteForMe"/> by <see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>,
-/// the decision the acknowledgement itself applies.
+/// the decision the acknowledgement itself applies. An alert screen that may not answer an alert
+/// (<see cref="IAlertAcknowledgementService.IsScreenThatOnlyShowsAsync"/>) is served none.
 /// </para>
 /// </remarks>
 public sealed class NotificationActionAccess(
@@ -97,6 +98,7 @@ public sealed class NotificationActionAccess(
         CancellationToken ct)
     {
         NotificationLabel? ackLabel = null;
+        bool? onlyShows = null;
         var served = new List<InAppNotificationDto>(notifications.Count);
 
         foreach (var notification in notifications)
@@ -115,6 +117,8 @@ public sealed class NotificationActionAccess(
 
                 if (id == NotificationActionId.Ack)
                 {
+                    if (onlyShows ??= await acknowledgementService.IsScreenThatOnlyShowsAsync(tenantAccessor.TenantId, caller, ct))
+                        continue;
                     ackLabel ??= await acknowledgementService.AcknowledgesForEveryoneAsync(
                         tenantAccessor.TenantId, caller, ct)
                         ? NotificationLabel.Acknowledge

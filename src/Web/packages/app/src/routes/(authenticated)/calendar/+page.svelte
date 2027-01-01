@@ -1,8 +1,8 @@
 <script lang="ts">
   import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { SEVERITY_STYLES, alertLevel, type AlertLevel } from "#lib/utils/severity-style.js";
-  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { startQueries } from "#lib/utils/start-queries.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -31,6 +31,7 @@
   import CalendarHeader from "#lib/components/calendar/CalendarHeader.svelte";
   import CalendarMonthSummary from "#lib/components/calendar/CalendarMonthSummary.svelte";
   import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
+  import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import CalendarDayCell from "#lib/components/calendar/CalendarDayCell.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
@@ -119,7 +120,7 @@
 
   // Navigation functions
   function updateUrl(date: Date) {
-    const url = new URL(page.url.href);
+    const url = new URL(shownAddress().href);
     const today = thisMonth();
     const isCurrentMonth =
       today.getMonth() === date.getMonth() && today.getFullYear() === date.getFullYear();
@@ -233,8 +234,11 @@
     return grid;
   });
 
+  const openedReport = $derived(dayReport());
+
   function handleDayClick(day: DayStats) {
-    goto(resolve(`reports/day-in-review?date=${day.date}`));
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it
+    if (openedReport && day.date) goto(openedReport.href(day.date));
   }
 
   const monthSummary = $derived(
@@ -321,7 +325,7 @@
     completingDefinition = null;
     completingDefaultDate = null;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- reloads the current page's URL, already resolved
-    goto(page.url.toString(), { refreshAll: true });
+    goto(shownAddress().href, { refreshAll: true });
   }
 </script>
 
@@ -447,6 +451,7 @@
                         {unitLabel}
                         {glucoseCeiling}
                         {treatmentsWithheld}
+                        opens={openedReport?.opens}
                         {handleDayClick}
                         {getDefinition}
                         {getTrackerLevel}

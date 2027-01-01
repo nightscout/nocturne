@@ -57,7 +57,6 @@ import {
 } from "./realtime-store.svelte";
 import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import { GLUCOSE_WINDOW_HOURS, initialReadWindows } from "./initial-reads";
-import { readServerClock } from "./server-clock.svelte";
 import type {
   ConnectionInfo,
   StorageEvent,
@@ -156,7 +155,6 @@ type TestStore = StoreInternals &
     | "readsLiveData"
     | "awaitsFirstRead"
     | "lastUpdated"
-    | "timeSinceReading"
     | "now"
   >;
 
@@ -2567,7 +2565,7 @@ describe("RealtimeStore backfill", () => {
 
   it("has no time of a last reading while it holds none", async () => {
     const store = makeStore();
-    expect([store.lastUpdated, store.timeSinceReading]).toEqual([null, ""]);
+    expect(store.lastUpdated).toBeNull();
 
     store.handleCreate({
       colName: "entries",
@@ -2576,24 +2574,6 @@ describe("RealtimeStore backfill", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(store.lastUpdated).toBe(NOW - MINUTE);
-    store.destroy();
-  });
-
-  it("gives the age of the last reading by the server's clock", async () => {
-    const store = makeStore();
-    store.now = NOW;
-    store.handleCreate({
-      colName: "entries",
-      doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW + 8 * MINUTE },
-    });
-    await vi.advanceTimersByTimeAsync(100);
-    const asked = Date.now();
-    readServerClock(asked + 10 * MINUTE, asked);
-
-    expect(store.timeSinceReading).toBe("2m ago");
-
-    const reset = Date.now();
-    readServerClock(reset, reset);
     store.destroy();
   });
 
@@ -3804,7 +3784,7 @@ describe("RealtimeStore starting reads", () => {
 
         expect(store.carbIntakes).toContainEqual(missed);
         expect(error).toHaveBeenCalledWith("Failed to load boluses backfill:", expect.any(Error));
-        expect(toast.success).toHaveBeenCalledWith("Synced 1 missed data points");
+        expect(toast.success).toHaveBeenCalledWith("Synced 1 missed data point");
         error.mockRestore();
         store.destroy();
       });

@@ -23,7 +23,7 @@ import {
   initialReadsStash,
   releaseInitialReads,
 } from "./initial-reads";
-import { relativeAge, toDate } from "#lib/utils/formatting.js";
+import { toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
 import type {
   Entry,
@@ -95,6 +95,7 @@ import { toIsoString } from "#lib/utils/api-date.js";
 import { isRefusal } from "#lib/forms/submit-error.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
+import { plural } from "#lib/utils/plural.js";
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
@@ -810,9 +811,6 @@ export class RealtimeStore {
 
   /** When the current reading was taken; null when there is none, or it carries no time. */
   lastUpdated = $derived(this.currentEntry?.mills || null);
-
-  /** Human readable time since {@link lastUpdated}, empty when that is not known. */
-  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: serverTime(this.now) }));
 
   /**
    * `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every
@@ -1880,7 +1878,9 @@ export class RealtimeStore {
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
         if (!this.learnsByReading) {
-          toast.success(`Synced ${backfilledCount} missed data points`);
+          toast.success(
+            `Synced ${plural(backfilledCount, ["# missed data point", "# missed data points"])}`
+          );
         }
       } else {
         console.log("[RealtimeStore] Backfill complete, no new data");

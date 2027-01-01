@@ -153,6 +153,7 @@ export function noWayText(sensor: string, hasSite: boolean): string {
 export function ownName(id: OwnProductId): string {
   const texts: Record<OwnProductId, string> = {
     "member-account": "Member account",
+    "school-account": "Member account for a school",
     "guest-link": "Guest link",
     "public-link": "Public link",
     clock: "Clock",
@@ -161,6 +162,7 @@ export function ownName(id: OwnProductId): string {
     "windows-widget": "Windows 11 widget",
     "windows-tray": "Windows tray app",
     pebble: "Pebble watchface",
+    "samsung-tv": "Samsung TV app",
     email: "Email",
     sms: "Twilio / SMS",
     webhook: "n8n or a webhook",

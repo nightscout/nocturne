@@ -65,7 +65,7 @@ public class OidcSignInCompletionTests
         _subjects
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(_subject);
         _subjects.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(_identityId);
         _subjects.Setup(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()))

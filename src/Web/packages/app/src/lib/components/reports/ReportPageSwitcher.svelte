@@ -15,6 +15,7 @@
   } from "#lib/navigation/report-navigation.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
@@ -134,11 +135,11 @@
         {@const current = report.href === page.url.pathname}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
         <a
-          href={reportPagePath(report.href, page.url.search)}
+          href={reportPagePath(report.href, shownAddress().search)}
           aria-current={current ? "page" : undefined}
           class={cn(
             "rounded-md px-2.5 py-1 text-sm pointer-coarse:py-3 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            current && "bg-muted text-foreground"
+            current && "bg-muted text-foreground system-mark"
           )}
         >
           {report.sidebarTitle ?? report.title}

@@ -64,6 +64,7 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   prelude: SOURCE,
 
   "member-account": audience("family"),
+  "school-account": audience("school"),
   "guest-link": audience("temporary"),
   "public-link": audience("public"),
   clock: LATER,
@@ -72,6 +73,7 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   "windows-widget": LATER,
   "windows-tray": LATER,
   pebble: LATER,
+  "samsung-tv": LATER,
   alexa: LATER,
   sugarmate: LATER,
   sugarpixel: LATER,
@@ -101,6 +103,8 @@ function ownName(id: PlanViewId | PlanAlertId): string {
   switch (id) {
     case "member-account":
       return "An account for another person";
+    case "school-account":
+      return "An account for a person at school or childcare";
     case "guest-link":
       return "A guest link";
     case "public-link":
@@ -117,6 +121,8 @@ function ownName(id: PlanViewId | PlanAlertId): string {
       return "The Windows tray app";
     case "pebble":
       return "The Pebble watchface";
+    case "samsung-tv":
+      return "The Samsung TV app";
     case "email":
       return "Email";
     case "webhook":

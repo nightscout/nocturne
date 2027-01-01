@@ -1,6 +1,6 @@
 <!-- Stands in for a choice of roles that are not read yet: they load, or the read failed. -->
 <script lang="ts" module>
-  /** What this needs of the `getRoles` query. */
+  /** What this needs of the query that reads the roles. */
   export interface RolesQuery {
     error?: unknown;
     refresh(): Promise<void>;

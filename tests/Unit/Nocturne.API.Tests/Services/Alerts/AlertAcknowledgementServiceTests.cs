@@ -534,6 +534,92 @@ public class AlertAcknowledgementServiceTests
         _members.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(DeviceKinds.Tv, Scope.AlertsRead, true)]
+    [InlineData(DeviceKinds.Tv, Scope.AlertsReadWrite, false)]
+    [InlineData(DeviceKinds.Companion, Scope.DeviceNotify, false)]
+    public async Task An_owners_TV_answers_an_alert_only_when_it_was_connected_to(string kind, string scope, bool onlyShows)
+    {
+        var grant = Guid.NewGuid();
+        await using (var db = NewUnfilteredContext())
+        {
+            db.TenantId = _tenantId;
+            db.ClientDevices.Add(new ClientDeviceEntity
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, SubjectId = Guid.NewGuid(), InstallId = "tv-1", Kind = kind, GrantId = grant,
+            });
+            await db.SaveChangesAsync();
+        }
+        var caller = Member(Guid.NewGuid(), [Scope.FullAccess], scope) with { GrantId = grant };
+
+        (await _service.IsScreenThatOnlyShowsAsync(_tenantId, caller, CancellationToken.None)).Should().Be(onlyShows);
+        (await _service.AcknowledgesForEveryoneAsync(_tenantId, caller, CancellationToken.None)).Should().Be(!onlyShows);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_ATVThatOnlyShows_IsRefusedAndMutesNoOne()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var caller = await OwnersTvAsync(Scope.AlertsRead, Scope.DeviceNotify);
+
+        var act = () => _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "Owner", caller, broadcast: true, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AlertScreenOnlyShowsException>();
+        (await MutesAsync()).Should().BeEmpty();
+        (await AcknowledgedCountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_OnATVThatMay_IsRecordedAsTheTVsAndNotAsItsOwnerHavingSeenIt()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var caller = await OwnersTvAsync(Scope.AlertsReadWrite);
+
+        var outcome = await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "Owner", caller, broadcast: true, CancellationToken.None);
+
+        outcome.Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().SingleAsync(e => e.Id == excursionId))
+            .AcknowledgedBy.Should().Be("Living room");
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().SingleAsync())
+            .Should().Match<AlertExcursionEventEntity>(e => e.ActorKind == AlertActorKind.App && e.ActorId == caller.GrantId);
+        (await ReceiptsAsync()).Should().BeEmpty();
+    }
+
+    private async Task<AlertAcknowledgementAuthority> OwnersTvAsync(params string[] scopes)
+    {
+        var (owner, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        await using var db = NewUnfilteredContext();
+        db.ClientDevices.Add(new ClientDeviceEntity
+        {
+            Id = Guid.NewGuid(), TenantId = _tenantId, SubjectId = owner, InstallId = "tv-1", Kind = DeviceKinds.Tv, GrantId = grant,
+            Label = "Living room",
+        });
+        await db.SaveChangesAsync();
+        return Member(owner, [Scope.FullAccess], scopes) with { GrantId = grant };
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_OnATV_IsRecordedAsTheTVsAndNotAsItsOwnerHavingSeenThem()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var tv = await OwnersTvAsync(Scope.AlertsReadWrite);
+
+        await ServiceActingAs(new TestAuditActor { SubjectId = tv.SubjectId, AuthType = "OAuthAccessToken", TokenId = tv.GrantId })
+            .AcknowledgeAllAsync(_tenantId, "Owner", CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().SingleAsync(e => e.Id == excursionId))
+            .AcknowledgedBy.Should().Be("Living room");
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().SingleAsync())
+            .Should().Match<AlertExcursionEventEntity>(e => e.ActorKind == AlertActorKind.App && e.ActorId == tv.GrantId);
+        (await ReceiptsAsync()).Should().BeEmpty();
+        _broadcast.Verify(b => b.BroadcastAlertAcknowledgedAsync(
+            It.Is<AlertAcknowledgedEvent>(e => e.AcknowledgedBy == "Living room")), Times.Once);
+    }
+
     [Fact]
     public async Task AcknowledgeExcursion_ACallerWithNoSubjectAndNoAlertsWrite_IsRefusedBeforeItMutesOrAcknowledges()
     {

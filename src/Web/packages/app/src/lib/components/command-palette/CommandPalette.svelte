@@ -91,7 +91,10 @@
       paletteStatValues(realtimeStore, statusPills(realtimeStore, realtimeStore.nowMinute))
     ).filter(
       (item) =>
-        (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&
+        (!item.anyScope ||
+          item.anyScope.some((scope) =>
+            satisfiesScope(page.data.effectivePermissions ?? [], scope)
+          )) &&
         (!item.platformAdmin || page.data.isPlatformAdmin) &&
         !(item.needsTeamReads && !demoSubjectAccess(page.data).canReadTeams) &&
         (!inReadOnlyMenu || offeredReadOnly(item, inReadOnlyMenu))

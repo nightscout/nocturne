@@ -25,60 +25,24 @@ public class ProfileControllerRawMmolTests
             typeof(ProfileController), action, new HashSet<string>(scopes), new AuthContext { IsAuthenticated = true });
 
     [Theory]
-    [InlineData(Scope.TherapyRead)]
-    [InlineData(Scope.GlucoseReadWrite)]
-    public void TheIsfDismiss_IsRefusedWithoutTherapyReadWrite(string scope) =>
-        Gate(nameof(ProfileController.DismissRawMmolIsf), scope).Should().BeOfType<ScopeForbiddenResult>();
-
-    [Fact]
-    public void TheIsfDismiss_IsAdmittedWithTherapyReadWrite() =>
-        Gate(nameof(ProfileController.DismissRawMmolIsf), Scope.TherapyReadWrite).Should().BeNull();
-
-    [Fact]
-    public void TheList_IsReadableWithTherapyRead() =>
-        Gate(nameof(ProfileController.GetRawMmolSchedules), Scope.TherapyRead).Should().BeNull();
-
-    [Fact]
-    public async Task DismissingAScheduleTheDetectorCannotMark_IsNotFound()
+    [InlineData(nameof(ProfileController.GetRawMmolSchedules))]
+    [InlineData(nameof(ProfileController.ConfirmRawMmolSchedule))]
+    [InlineData(nameof(ProfileController.CorrectRawMmolSchedule))]
+    public void TheListAndTheAnswers_AreForACallerWhoMayWriteTherapySettings(string action)
     {
-        var detector = new Mock<IRawMmolProfileDetector>();
-        detector.Setup(d => d.DismissIsfAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        var controller = new ProfileController(
-            Mock.Of<ITherapySettingsRepository>(),
-            Mock.Of<IBasalScheduleRepository>(),
-            Mock.Of<ICarbRatioScheduleRepository>(),
-            Mock.Of<ISensitivityScheduleRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IProfileProjectionService>(),
-            Mock.Of<IProfileDeletionService>(),
-            TempBasalTestDeps.NoReresolution(),
-            Mock.Of<ILoopClosedLoopStamper>(),
-            detector.Object,
-            Mock.Of<IProfileMoveStamper>(),
-            HandEnteredProfileTestDeps.NoOrigins(),
-            Mock.Of<IHandEnteredProfiles>(),
-            HandEnteredProfileTestDeps.App());
-
-        (await controller.DismissRawMmolIsf(Guid.CreateVersion7())).Should().BeOfType<NotFoundResult>();
+        Gate(action, Scope.TherapyReadWrite).Should().BeNull();
+        Gate(action, Scope.TherapyRead).Should().BeOfType<ScopeForbiddenResult>();
+        Gate(action, Scope.GlucoseReadWrite).Should().BeOfType<ScopeForbiddenResult>();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task APerson_CorrectsAScheduleOfAnUploadedProfile_OnlyWhileItIsListed(bool listed)
+    [Fact]
+    public async Task APersonsWriteOfOneScheduleOfAnUploadedProfile_IsRefused()
     {
         var id = Guid.CreateVersion7();
-        var detector = new Mock<IRawMmolProfileDetector>();
-        detector.Setup(d => d.DetectAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new RawMmolSchedule { Id = listed ? id : Guid.CreateVersion7() }]);
         var sensitivity = new Mock<ISensitivityScheduleRepository>();
         sensitivity.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SensitivitySchedule { Id = id });
-        sensitivity.Setup(r => r.UpdateAsync(id, It.IsAny<SensitivitySchedule>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensitivitySchedule { Id = id });
         var targets = new Mock<ITargetRangeScheduleRepository>();
         targets.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new TargetRangeSchedule { Id = id });
-        targets.Setup(r => r.UpdateAsync(id, It.IsAny<TargetRangeSchedule>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Id = id });
         var controller = new ProfileController(
             Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IBasalScheduleRepository>(),
@@ -89,26 +53,13 @@ public class ProfileControllerRawMmolTests
             Mock.Of<IProfileDeletionService>(),
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
-            detector.Object,
+            Mock.Of<IRawMmolProfileDetector>(),
             Mock.Of<IProfileMoveStamper>(),
             HandEnteredProfileTestDeps.NoOrigins(),
             Mock.Of<IHandEnteredProfiles>(),
             new TestAuditActor { AuthType = nameof(AuthType.SessionCookie), TokenId = Guid.NewGuid() });
 
-        var corrected = new SensitivitySchedule();
-        var writes = new Func<Task>[]
-        {
-            () => controller.UpdateSensitivitySchedule(id, corrected),
-            () => controller.UpdateTargetRangeSchedule(id, new TargetRangeSchedule()),
-        };
-        foreach (var write in writes)
-        {
-            if (listed)
-                await write.Should().NotThrowAsync();
-            else
-                await write.Should().ThrowAsync<ConflictRefusedException>();
-        }
-
-        (corrected.AdditionalProperties?.ContainsKey(ProfileOrigins.CorrectedHereKey) ?? false).Should().Be(listed);
+        await controller.Awaiting(c => c.UpdateSensitivitySchedule(id, new SensitivitySchedule())).Should().ThrowAsync<ConflictRefusedException>();
+        await controller.Awaiting(c => c.UpdateTargetRangeSchedule(id, new TargetRangeSchedule())).Should().ThrowAsync<ConflictRefusedException>();
     }
 }

@@ -31,10 +31,11 @@ public sealed class DemoApiClient
     internal const string ResetClient = "DemoReset";
 
     /// <summary>
-    /// How long a reset may take. It deletes the host's whole history in one transaction: 3.8 s locally for a 365-day
-    /// host, about a minute at the fifteen times slower production runs, so ten minutes leaves room for a larger one.
+    /// How long a reset may take: 15 s locally for a 365-day host, about four minutes at the fifteen times slower
+    /// production runs. One given up while it deletes the history keeps what it deleted, so the next goes on from there.
+    /// Bounded by <c>PostgresRuntimeOptions.ApplyIdleInTransactionTimeout</c>.
     /// </summary>
-    internal static readonly TimeSpan ResetTimeout = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan ResetTimeout = TimeSpan.FromMinutes(8);
 
     /// <summary>How often a seed is polled while it runs.</summary>
     internal static readonly TimeSpan SeedPollInterval = TimeSpan.FromSeconds(5);

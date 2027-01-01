@@ -314,7 +314,8 @@ jobs:
         run: cargo build --release -p nocturne-alerts-ffi
       # No job here builds nocturne.sln — CI builds named projects only (see Build below) — so this
       # is the only thing gating solution membership, and it has to hold in both directions.
-      # scripts/Shared is the deliberate omission: scripts/ consumes it through `#:project`.
+      # Two are left out deliberately: scripts/Shared, which scripts/ consumes through `#:project`, and
+      # Nocturne.Tv, which builds only with Samsung's SDK package.
       - name: Solution and project tree agree
         if: needs.changes.outputs.dotnet == 'true'
         run: |
@@ -324,7 +325,7 @@ jobs:
             echo "Nothing to compare: git found $(printf '%s' "$tracked" | grep -c .) csproj, nocturne.sln listed $(printf '%s' "$listed" | grep -c .)"
             exit 1
           fi
-          absent=$(comm -23 <(echo "$tracked") <(echo "$listed") | { grep -vx 'scripts/Shared/Shared.csproj' || true; })
+          absent=$(comm -23 <(echo "$tracked") <(echo "$listed") | { grep -vxE 'scripts/Shared/Shared\.csproj|src/Tv/Nocturne\.Tv/Nocturne\.Tv\.csproj' || true; })
           dangling=$(comm -13 <(echo "$tracked") <(echo "$listed"))
           if [ -n "$absent" ]; then
             echo "Missing from nocturne.sln:"
@@ -1024,7 +1025,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2, 3]
+        runner: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - name: Start the pull of the test images
@@ -1419,7 +1420,7 @@ jobs:
           if [ "$DOTNET_TESTED" = true ]; then
             for name in unit-api-1 unit-api-2 unit-others \
                         integration-integration-projects integration-unit-projects \
-                        integration-api-1 integration-api-2 integration-api-3; do
+                        integration-api-1 integration-api-2 integration-api-3 integration-api-4; do
               found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
               [ ${#found[@]} -gt 0 ] \
                 || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."

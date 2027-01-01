@@ -7,6 +7,7 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Flag from "@lucide/svelte/icons/flag";
+  import { plural } from "@nocturne/app/utils/plural";
 
   interface Props {
     milestone: RoadmapMilestone;
@@ -101,7 +102,10 @@
                   {status === "completed" ? "Completed" : "Due"}: {formatDate(milestone.due_on)}
                 </span>
               {/if}
-              <span>{milestone.closed_issues} / {totalIssues} issues completed</span>
+              <span>
+                {milestone.closed_issues} /
+                {plural(totalIssues, ["# issue completed", "# issues completed"])}
+              </span>
             </div>
           </div>
           <div class="flex items-center gap-3">

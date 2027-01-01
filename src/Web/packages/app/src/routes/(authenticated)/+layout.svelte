@@ -6,8 +6,10 @@
     displayedGlucose,
     keepSummaryFresh,
     keptSummary,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
+  import { relativeAge } from "#lib/utils/formatting.js";
   import { heldReadingOf } from "#lib/stores/first-reading.js";
   import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -252,11 +254,10 @@
   });
 
   // Reactive updates when glucose changes or settings change
-  const timeSinceReading = $derived(realtimeStore.timeSinceReading);
-
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const glucose = displayedGlucose(realtimeStore);
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
+  const readingAge = $derived(relativeAge(glucose.mills, { now: serverTime(realtimeStore.now) }));
 
   $effect(() => {
     // Determine if we should update
@@ -264,7 +265,7 @@
     const bg = glucose.value;
 
     // Explicit dependencies for visual updates
-    const title = timeSinceReading;
+    const title = readingAge;
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);
@@ -331,7 +332,7 @@
       event.preventDefault();
       main.focus();
     }}
-    class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-100 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-sm focus:ring-2 focus:ring-ring focus:outline-none print:hidden"
+    class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-100 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-sm focus:ring-2 focus:ring-ring focus:outline-hidden print:hidden"
   >
     Skip to main content
   </a>
@@ -346,12 +347,13 @@
       tenantless={data.tenantless}
       tenantTargets={data.tenantTargets}
     />
-    <!-- --app-chrome-top is the lower edge of the app chrome (the visible MobileHeader on a phone,
-         where the banner strip scrolls away; the banner strip from md). The glucose bar of the
-         dashboard pins to it (followScroll). --app-sticky-top is the top of the usable viewport
-         below both; page-level sticky bars pin to it with the header's 300ms transition. -->
+    <!-- --app-alert-top is the lower edge of the visible MobileHeader on a phone, where the banner
+         strip scrolls away, and of the banner strip from md. The alert bar pins to it
+         (followAlertBar), and the glucose bar of the dashboard to --app-chrome-top, the lower edge
+         of the alert bar (followScroll). --app-sticky-top is the top of the usable viewport below
+         all of them; page-level sticky bars pin to it with the header's 300ms transition. -->
     <Sidebar.Inset
-      class="min-w-0 [--app-chrome-top:var(--mobile-header-offset,0px)] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-chrome-top:var(--app-banner-height)]"
+      class="min-w-0 [--app-alert-top:var(--mobile-header-offset,0px)] [--app-chrome-top:calc(var(--app-alert-top)+var(--alert-bar-height,0px))] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-alert-top:var(--app-banner-height)]"
       style="--app-banner-height: {bannerStripHeight}px"
     >
       {#if !fieldOnTop || pageFailed}
@@ -389,7 +391,7 @@
       {/if}
       {#if !tenantless}
         {#if satisfiesScope(data.effectivePermissions ?? [], "alerts.read")}
-          <AlertSurfaces />
+          <AlertSurfaces belowHeader={!fieldOnTop} />
         {/if}
       {/if}
       {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
@@ -401,7 +403,7 @@
       <main
         id="main-content"
         tabindex="-1"
-        class="@container/main flex-1 overflow-x-clip focus:outline-none"
+        class="@container/main flex-1 overflow-x-clip outline-none"
       >
         {#if joinWelcome.component}
           <joinWelcome.component />

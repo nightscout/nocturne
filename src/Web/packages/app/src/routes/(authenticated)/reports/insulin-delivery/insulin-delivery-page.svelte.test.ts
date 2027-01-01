@@ -44,7 +44,13 @@ describe("insulin delivery report", () => {
   beforeEach(() => {
     hoisted.asked = {};
     hoisted.dayCount = 14;
-    hoisted.delivery = { tdd: 40, manualBolusCount: 3, basalPercent: 48, bolusPercent: 52 };
+    hoisted.delivery = {
+      tdd: 40,
+      manualBolusCount: 3,
+      insulinEventCount: 9,
+      basalPercent: 48,
+      bolusPercent: 52,
+    };
   });
 
   it("shows units and says why, but no split, when a share lacks the basal schedule", async () => {
@@ -82,6 +88,17 @@ describe("insulin delivery report", () => {
       "hourlyDelivery",
       "insulinDelivery",
     ]);
+  });
+
+  it.each([
+    [1, "1 insulin event", /from\s+1 manual bolus between/],
+    [3, "3 insulin events", /from\s+3 manual boluses between/],
+  ])("counts %i insulin events and boluses", async (count, events, boluses) => {
+    Object.assign(hoisted.delivery, { manualBolusCount: count, insulinEventCount: count });
+    await render(InsulinDeliveryPage);
+
+    await expect.element(page.getByText(events, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(boluses)).toBeVisible();
   });
 
   it.each([

@@ -522,6 +522,9 @@ describe("members page loading roles and pending requests", () => {
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(mocks.getPendingRequests).toHaveBeenCalled();
+
+    await browserPage.getByRole("button", { name: "Edit" }).click();
+    await expect.element(browserPage.getByText("Viewer", { exact: true }).last()).toBeVisible();
     expect(mocks.getRoles).toHaveBeenCalled();
   });
 });

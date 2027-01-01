@@ -35,9 +35,9 @@ public class ConnectorUnreadRecordsTests
         _notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
                 It.IsAny<string>(), InAppNotificationType.ConnectorInsulinUnread, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, InAppNotificationType _, string title, string sourceId, NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
+                string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) =>
             {
                 if (_notificationsFail)
                     throw new InvalidOperationException("down");
@@ -48,8 +48,8 @@ public class ConnectorUnreadRecordsTests
             });
         _notifications.Setup(n => n.ReplaceMetadataBySourceAsync(
                 It.IsAny<string>(), InAppNotificationType.ConnectorInsulinUnread, It.IsAny<string>(),
-                It.IsAny<Dictionary<string, object>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string owner, InAppNotificationType _, string sourceId, Dictionary<string, object> metadata, CancellationToken _) =>
+                It.IsAny<Dictionary<string, object>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string owner, InAppNotificationType _, string sourceId, Dictionary<string, object> metadata, DateTime? _, CancellationToken _) =>
             {
                 if (!_standing.ContainsKey((owner, sourceId)))
                     return false;

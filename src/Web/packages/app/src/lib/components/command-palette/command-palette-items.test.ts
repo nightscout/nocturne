@@ -13,6 +13,7 @@ import {
   readOnlyMenu,
   type NavViewer,
 } from "#lib/navigation/app-navigation.svelte.js";
+import { settingsGroups } from "#lib/navigation/settings-navigation.svelte.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
 import {
   reportCategories,
@@ -55,9 +56,70 @@ describe("paletteItemsFor", () => {
     expect(paletteItemsFor(true, OWNER).map((item) => item.id)).toEqual([
       "page-dashboard",
       "settings-account",
-      "settings-teams",
       "settings-appearance",
+      "settings-teams",
+      "page-administration",
+      "page-tenants",
+      "page-invite-people",
+      "page-access-requests",
+      "settings-connector-cursors",
     ]);
+  });
+
+  it("has an entry for every page of the settings catalogue, on the catalogue's terms", () => {
+    const items = paletteItems();
+
+    for (const group of settingsGroups()) {
+      for (const link of group.links) {
+        expect(
+          items.find((item) => item.href === link.href && item.pageScope === link.pageScope),
+          link.href
+        ).toMatchObject({
+          group: "settings",
+          platformAdmin: group.id === "platform",
+          anyScope: link.anyScope,
+          needsTeamReads: link.needsTeamReads,
+        });
+      }
+    }
+  });
+
+  it("gives every settings entry a scope, one outside the catalogue that of a site", () => {
+    const catalogued = settingsGroups().flatMap((group) => group.links.map((link) => link.href));
+
+    for (const item of paletteItems()) {
+      if (item.group !== "settings" && item.href !== "/community") continue;
+      expect(item.pageScope, item.id).toBeDefined();
+      if (!catalogued.includes(item.href!)) expect(item.pageScope, item.id).toBe("site");
+    }
+  });
+
+  it("gives each entry a name of its own, which the search selects it by", () => {
+    const labels = paletteItemsFor(false, OWNER).map((item) => item.label);
+
+    expect(labels.filter((label, index) => labels.indexOf(label) !== index)).toEqual([]);
+  });
+
+  it("keeps the ids that pins are stored by", () => {
+    expect(paletteItems().map((item) => item.id)).toEqual(
+      expect.arrayContaining([
+        "page-tenants",
+        "page-invite-people",
+        "page-administration",
+        "page-access-requests",
+        "settings-account",
+        "settings-teams",
+        "settings-profile",
+        "settings-appearance",
+        "settings-connectors",
+        "settings-site",
+        "settings-integrations",
+        "settings-data-quality",
+        "settings-patient",
+        "settings-sharing-privacy",
+        "settings-audit",
+      ])
+    );
   });
 
   it("keeps no entry whose destination needs a resolved tenant", () => {
@@ -322,6 +384,7 @@ describe("a viewer who may only read", () => {
     ["a share of glucose", share("glucose.read")],
     ["a share of glucose and reports", share("glucose.read", "reports.read")],
     ["a share of everything", share("*")],
+    ["a share of the last 24 hours", { ...share("*"), limitTo24Hours: true }],
     ["a guest link", { ...MEMBER, isGuestSession: true }],
     [
       "a guest link of glucose",

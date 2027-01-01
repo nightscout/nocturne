@@ -2,7 +2,7 @@
   import { resolve } from "$app/paths";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
-  import { formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
   import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
@@ -17,8 +17,9 @@
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 
   const realtimeStore = tryGetRealtimeStore();
@@ -54,7 +55,7 @@
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
 
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
@@ -64,7 +65,9 @@
   );
 
   const trend = $derived(shownTrend(glucose, isStale));
-  const timeSinceReading = $derived(realtimeStore?.timeSinceReading ?? "");
+  const readingAge = $derived(
+    relativeAge(glucose.mills, { now: serverTime(realtimeStore?.now ?? Date.now()) })
+  );
   const displayDelta = $derived(formatGlucoseDelta(trend?.change, units));
   const hasData = $derived(value !== null);
 </script>
@@ -90,18 +93,20 @@
         size="lg"
         class="text-lg"
       />
-      {#if trend}
+      {#if hasData}
         <div class="flex flex-col items-center gap-0.5">
-          <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
-            {#if trend.direction !== null}
-              <TrendArrow direction={trend.direction} size={16} />
-            {/if}
-            {#if trend.change !== null}
-              <span class="text-sm font-medium">{displayDelta}</span>
-            {/if}
-          </div>
+          {#if trend}
+            <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
+              {#if trend.direction !== null}
+                <TrendArrow direction={trend.direction} size={16} />
+              {/if}
+              {#if trend.change !== null}
+                <span class="text-sm font-medium">{displayDelta}</span>
+              {/if}
+            </div>
+          {/if}
           <span class="text-2xs text-muted-foreground leading-tight">
-            {timeSinceReading}
+            {readingAge}
           </span>
         </div>
       {/if}

@@ -4,14 +4,12 @@
     acceptStaffInvite,
     getStaffInviteInfo,
   } from "#lib/api/generated/teams.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import TeamJoinCard from "#lib/components/teams/TeamJoinCard.svelte";
   import StaffNarrowing from "#lib/components/teams/StaffNarrowing.svelte";
 
   const token = $derived(page.url.searchParams.get("token") ?? "");
   const refused = $derived(page.data.refusedAsDemoSubject === true);
   const inviteQuery = $derived(token && !refused ? getStaffInviteInfo(token) : undefined);
-  retainQuery(() => inviteQuery);
 </script>
 
 <svelte:head>

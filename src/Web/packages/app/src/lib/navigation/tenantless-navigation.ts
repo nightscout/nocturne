@@ -6,23 +6,16 @@
  * surface is therefore whatever the API admits without a tenant.
  */
 
-/**
- * Hrefs that are meaningful without a resolved tenant.
- *
- * Anything added here needs every endpoint the page renders from admitted in
- * TenantResolutionMiddleware.TenantlessAllowedPaths first, or the nav gains an entry that 404s.
- */
-export const TENANTLESS_NAV_HREFS: readonly string[] = [
-  "/", // the cross-tenant overview
-  // Subject-scoped half only (subjects.preferences / subjects.preferred_language); the page hides
-  // its tenant-scoped half here.
-  "/settings/appearance",
-  // Passkeys, authenticators, linked identities, sessions and avatar — all keyed on the subject,
-  // none carrying a tenant column.
-  "/settings/account",
-  // A team belongs to the person, not to a tenant.
-  "/settings/teams",
-];
+import { tenantlessSettingsHrefs } from "#lib/navigation/settings-navigation.svelte.js";
+
+/** The hrefs that are meaningful without a resolved tenant. */
+function tenantlessHrefs(): Set<string> {
+  return new Set([
+    "/", // the cross-tenant overview
+    "/settings",
+    ...tenantlessSettingsHrefs(),
+  ]);
+}
 
 /**
  * Routes the whole-path list cannot name: a team's pages, the old address of a team's page, and the
@@ -49,7 +42,7 @@ interface NavLike {
  * tenant-scoped is dropped along with them, so no empty group is left behind.
  */
 export function filterTenantlessNav<T extends NavLike>(items: readonly T[]): T[] {
-  const allowed = new Set(TENANTLESS_NAV_HREFS);
+  const allowed = tenantlessHrefs();
 
   return items
     .map((item) => {
@@ -65,7 +58,7 @@ export function filterTenantlessNav<T extends NavLike>(items: readonly T[]): T[]
 /** Whether a pathname is reachable on a tenantless host. */
 export function isTenantlessRoute(pathname: string): boolean {
   return (
-    TENANTLESS_NAV_HREFS.includes(pathname) ||
+    tenantlessHrefs().has(pathname) ||
     TENANTLESS_ROUTE_PATTERNS.some((pattern) => pattern.test(pathname))
   );
 }

@@ -112,6 +112,10 @@ describe("DashboardWidgetConfigurator", () => {
     await page.getByRole("button", { name: "Clock" }).click();
 
     expect(writes.at(-1)).toEqual([WidgetId.BgDelta, WidgetId.Tdd, WidgetId.Clock]);
+
+    await page.getByRole("button", { name: "Remove Total Daily Dose" }).click();
+
+    expect(writes.at(-1)).toEqual([WidgetId.BgDelta]);
   });
 
   it("labels an active widget the catalogue does not name with its id", async () => {

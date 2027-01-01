@@ -5,6 +5,7 @@ import { error } from "@sveltejs/kit";
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/confirm-email?code=link-code"),
+  shallow: null as { url: URL } | null,
   isAuthenticated: false,
   redeem: vi.fn(),
 }));
@@ -17,6 +18,9 @@ vi.mock("$app/state", () => ({
   page: {
     get url() {
       return state.url;
+    },
+    get shallow() {
+      return state.shallow;
     },
     state: {},
     get data() {
@@ -40,6 +44,7 @@ describe("Confirm email page", () => {
   beforeEach(() => {
     state.url = new URL("https://acme.nocturne.example/auth/confirm-email?code=link-code");
     state.isAuthenticated = false;
+    state.shallow = null;
     state.redeem.mockReset();
     state.redeem.mockResolvedValue(undefined);
     navigation.replaceState.mockClear();
@@ -55,6 +60,14 @@ describe("Confirm email page", () => {
     await expect
       .element(page.getByRole("link", { name: "Sign in" }))
       .toHaveAttribute("href", "/auth/login");
+  });
+
+  it("does not send the code again on Back, when the address no longer shows it", async () => {
+    state.shallow = { url: new URL("https://acme.nocturne.example/auth/confirm-email") };
+    await render(ConfirmEmailPage);
+
+    await expect.element(page.getByText("This page has no confirmation code")).toBeInTheDocument();
+    expect(state.redeem).not.toHaveBeenCalled();
   });
 
   it("leads a signed-in visitor to the app", async () => {

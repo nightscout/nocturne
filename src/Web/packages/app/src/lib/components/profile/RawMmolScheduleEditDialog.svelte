@@ -1,93 +1,106 @@
 <script lang="ts">
+  import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import ScheduleEditor from "#lib/components/schedule/ScheduleEditor.svelte";
+  import { getUnitLabel, type GlucoseUnits } from "#lib/utils/formatting.js";
+  import { wrongUnitWarning } from "#lib/utils/wrong-unit.svelte.js";
   import {
-    getSensitivityScheduleById,
-    getTargetRangeScheduleById,
-    updateSensitivitySchedule,
-    updateTargetRangeSchedule,
-  } from "#lib/api/generated/profiles.generated.remote.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { RawMmolScheduleKind, type RawMmolSchedule } from "@nocturne/api-client";
+    RawMmolScheduleKind,
+    TherapyGlucoseField,
+    type RawMmolSchedule,
+    type TargetEntryInput,
+    type TherapyEntryInput,
+    type WrongUnitRule,
+  } from "@nocturne/api-client";
 
   interface Props {
-    /** The listed schedule to edit; the dialog shows nothing without one */
-    item: RawMmolSchedule | null;
+    item: RawMmolSchedule;
+    /** The units the values are typed in, as they were when the dialog opened */
+    units: GlucoseUnits;
+    wrongUnitRules?: WrongUnitRule[];
+    /** Throws when the dialog must stay open, with what was typed */
+    save: (values: {
+      sensitivity?: TherapyEntryInput[];
+      targetRange?: TargetEntryInput[];
+      othersAreRight?: boolean;
+    }) => Promise<void>;
+    onCloseAutoFocus?: (event: Event) => void;
     open?: boolean;
   }
 
-  let { item, open = $bindable(false) }: Props = $props();
+  let {
+    item,
+    units,
+    wrongUnitRules = [],
+    save,
+    onCloseAutoFocus,
+    open = $bindable(false),
+  }: Props = $props();
 
-  const targetQuery = $derived(
-    item?.id && item.kind === RawMmolScheduleKind.TargetRange
-      ? getTargetRangeScheduleById(item.id)
-      : null
-  );
-  const isfQuery = $derived(
-    item?.id && item.kind === RawMmolScheduleKind.Sensitivity
-      ? getSensitivityScheduleById(item.id)
-      : null
-  );
-  const loadError = $derived(targetQuery?.error ?? isfQuery?.error);
+  let othersAreRight = $state(false);
+
+  const isTarget = $derived(item.kind === RawMmolScheduleKind.TargetRange);
 </script>
 
+{#snippet unchangedValues()}
+  <Label variant="option">
+    <Checkbox bind:checked={othersAreRight} />
+    The values that I did not change are right
+  </Label>
+{/snippet}
+
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-2xl">
+  <Dialog.Content {onCloseAutoFocus} class="max-h-dvh max-w-full overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>Correct the values of {item?.displayName}</Dialog.Title>
+      <Dialog.Title>Correct the values of {item.displayName}</Dialog.Title>
       <Dialog.Description>
-        The values below are the stored values. They look like mmol/L values stored as mg/dL, about
-        18 times too small. Enter the correct mg/dL values. Nocturne does not change the values for
-        you.
+        Nocturne uses the values below, and they can be 18 times too low. Enter the values from your
+        pump, your app or your care team.
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if loadError}
-      <p class="text-sm text-destructive">
-        {remoteErrorMessage(loadError, "Failed to load the schedule")}
-      </p>
-    {:else if item?.id && targetQuery?.current}
-      {@const schedule = targetQuery.current}
-      {@const id = item.id}
+    <!-- A grid item is as wide as its widest row unless it may shrink, which cuts the buttons off on a phone. -->
+    <div class="min-w-0 max-sm:-mx-3">
       <ScheduleEditor
-        title="Target range"
-        description="Desired blood glucose range"
-        unit="mg/dL"
-        icon={Target}
-        iconClass="text-glucose-in-range-text"
-        range
-        step={0.1}
-        fromMidnight={false}
-        entries={schedule.entries ?? []}
-        save={async (entries) => {
-          await updateTargetRangeSchedule({ id, request: { ...schedule, entries } });
-          open = false;
-        }}
+        title={isTarget ? "Target range" : "Insulin sensitivity (ISF)"}
+        description={isTarget ? "Desired blood glucose range" : "BG drop per unit of insulin"}
+        unit={isTarget ? getUnitLabel(units) : `${getUnitLabel(units)}/U`}
+        icon={isTarget ? Target : TrendingUp}
+        iconClass={isTarget ? "text-glucose-in-range-text" : undefined}
+        range={isTarget}
+        step={units === "mg/dl" ? 1 : 0.1}
+        glucose
+        inDialog
+        entries={(item.entries ?? []).map((e) => ({
+          time: e.time,
+          low: e.low ?? undefined,
+          high: e.high ?? undefined,
+          value: e.value ?? undefined,
+        }))}
+        warning={wrongUnitWarning(
+          wrongUnitRules,
+          isTarget ? TherapyGlucoseField.Target : TherapyGlucoseField.Sensitivity,
+          units
+        )}
+        save={(typed) =>
+          save(
+            isTarget
+              ? {
+                  targetRange: typed.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })),
+                }
+              : {
+                  sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })),
+                  othersAreRight,
+                }
+          )
+        }
+        note={isTarget ? undefined : unchangedValues}
         cancel={() => (open = false)}
-        saveErrorMessage="Failed to save target range"
+        saveErrorMessage="We could not save the new values."
       />
-    {:else if item?.id && isfQuery?.current}
-      {@const schedule = isfQuery.current}
-      {@const id = item.id}
-      <ScheduleEditor
-        title="Insulin sensitivity (ISF)"
-        description="BG drop per unit of insulin"
-        unit="mg/dL/U"
-        icon={TrendingUp}
-        step={0.1}
-        fromMidnight={false}
-        entries={schedule.entries ?? []}
-        save={async (entries) => {
-          await updateSensitivitySchedule({ id, request: { ...schedule, entries } });
-          open = false;
-        }}
-        cancel={() => (open = false)}
-        saveErrorMessage="Failed to save insulin sensitivity"
-      />
-    {:else}
-      <p class="text-sm text-muted-foreground">Loading...</p>
-    {/if}
+    </div>
   </Dialog.Content>
 </Dialog.Root>

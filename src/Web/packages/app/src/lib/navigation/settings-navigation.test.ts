@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { visibleSettingsGroups, type SettingsViewer } from "./settings-navigation.svelte";
+import {
+  settingsGroups,
+  visibleSettingsGroups,
+  type SettingsViewer,
+} from "./settings-navigation.svelte";
 
 const OWNER: SettingsViewer = { grantedScopes: ["*"], isPlatformAdmin: false };
 
@@ -85,5 +89,36 @@ describe("visibleSettingsGroups", () => {
 
     expect(all).not.toContain("/settings/support");
     expect(all).not.toContain("/community");
+  });
+});
+
+describe("the scope of each link", () => {
+  const links = settingsGroups().flatMap((group) =>
+    group.links.map((link) => ({ group: group.id, href: link.href, pageScope: link.pageScope }))
+  );
+
+  it.each(links)("$href has one", ({ pageScope }) => {
+    expect(["person", "site", "server"]).toContain(pageScope);
+  });
+
+  it("is the server for the platform group alone, and the site for every site setting", () => {
+    for (const { group, href, pageScope } of links) {
+      expect(pageScope === "server", href).toBe(group === "platform");
+      if (group === "site") expect(pageScope, href).toBe("site");
+    }
+  });
+});
+
+describe("visibleSettingsGroups on a tenantless host", () => {
+  it("gives a person the personal pages that belong to no site, and no other group", () => {
+    expect(hrefs({ ...OWNER, tenantless: true })).toEqual({
+      personal: ["/settings/account", "/settings/appearance", "/settings/teams"],
+    });
+  });
+
+  it("gives a platform admin the whole platform group", () => {
+    const admin: SettingsViewer = { grantedScopes: [], isPlatformAdmin: true };
+
+    expect(hrefs({ ...admin, tenantless: true }).platform).toEqual(hrefs(admin).platform);
   });
 });

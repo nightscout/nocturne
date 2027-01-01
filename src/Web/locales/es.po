@@ -689,8 +689,9 @@ msgstr "Glucosa"
 msgid "Actogram with keyboard navigation"
 msgstr "Actograma con navegación mediante teclado"
 
-#~ msgid "Previous week"
-#~ msgstr "Semana anterior"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Previous week"
+msgstr "Semana anterior"
 
 #. 0: String(h).padStart(2, "0")
 #. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
@@ -710,8 +711,9 @@ msgstr "Actograma con navegación mediante teclado"
 msgid "{0}h"
 msgstr "{0} h"
 
-#~ msgid "Next week"
-#~ msgstr "Semana siguiente"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Next week"
+msgstr "Semana siguiente"
 
 #~ msgid "Identity Providers"
 #~ msgstr "Proveedores de identidad"
@@ -14768,6 +14770,7 @@ msgid "Resolved"
 msgstr "Resuelta"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Previous month"
 msgstr "Mes anterior"
@@ -14777,6 +14780,7 @@ msgid "loading…"
 msgstr "cargando…"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Next month"
 msgstr "Mes siguiente"
@@ -79420,317 +79424,349 @@ msgstr "Si la batería de la bomba o el reservorio están vacíos, Nocturne no m
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne does not know the glucose unit of the pump settings from Glooko. It did not store the insulin sensitivity and the glucose targets. Compare these settings in Nocturne with your pump."
-msgstr ""
+msgstr "Nocturne desconoce la unidad de glucemia de los ajustes de la bomba recibidos de Glooko. No ha guardado la sensibilidad a la insulina ni los objetivos de glucemia. Compara estos ajustes en Nocturne con los de tu bomba."
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Uploader status"
-msgstr ""
+msgstr "Estado del dispositivo de carga"
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Sensor status"
-msgstr ""
+msgstr "Estado del sensor"
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Other device status"
-msgstr ""
+msgstr "Estado de otros dispositivos"
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Profile switches"
-msgstr ""
+msgstr "Cambios de perfil"
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Not shown in the app: another source sent the same record."
-msgstr ""
+msgstr "No se muestra en la aplicación: otra fuente ha enviado el mismo registro."
 
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Not shown in the app: Nocturne uses the glucose of another source for this time."
-msgstr ""
+msgstr "No se muestra en la aplicación: Nocturne utiliza la glucemia de otra fuente para este momento."
 
 #. 0: formatCarbDisplay(cob)
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "COB {0}g"
-msgstr ""
+msgstr "COB {0} g"
 
 #. 0: units(reservoir)
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Reservoir {0}"
-msgstr ""
+msgstr "Reservorio {0}"
 
 #. 0: wholePercent(batteryPercent)
 #. 0: wholePercent(battery)
 #: src/lib/connectors/latest-records.svelte.ts
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "Battery {0}"
-msgstr ""
+msgstr "Batería {0}"
 
 #. 0: formatNumber(volumeMl)
 #: src/lib/connectors/latest-records.svelte.ts
 msgid "{0} ml"
-msgstr ""
+msgstr "{0} ml"
 
 #. 0: first; 1: onPhone.current
 #: src/lib/hooks/DashboardOnPhoneHarness.test.svelte
 msgid "first {0}, now {1}"
-msgstr ""
+msgstr "primero {0}, ahora {1}"
 
 #: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
 msgid "Stub: skip"
-msgstr ""
+msgstr "Simulación: omitir"
 
 #: src/routes/(authenticated)/PhoneDashboardHarness.test.svelte
 msgid "Another page"
-msgstr ""
+msgstr "Otra página"
 
 #: src/lib/utils/data-type-labels.svelte.ts
 msgid "# device alarm"
 msgid_plural "# device alarms"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# alarma del dispositivo"
+msgstr[1] "# alarmas del dispositivo"
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 msgid "No insulin and no carbs were recorded on this day."
-msgstr ""
+msgstr "No se registraron insulina ni carbohidratos ese día."
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "<0/> Latest records"
-msgstr ""
+msgstr "<0/> Últimos registros"
 
 #: src/lib/components/connectors/StoredValues.svelte
 msgid "Extra fields"
-msgstr ""
+msgstr "Campos adicionales"
 
 #: src/lib/components/connectors/StoredValues.svelte
 msgid "Stored values"
-msgstr ""
+msgstr "Valores almacenados"
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "Nightscout gives the settings of AAPS 4 only to an access token, and this connector has none."
-msgstr ""
+msgstr "Nightscout solo proporciona los ajustes de AAPS 4 mediante un token de acceso, y este conector no dispone de ninguno."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "Nightscout does not accept the access token of this connector, so it does not give the settings of AAPS 4."
-msgstr ""
+msgstr "Nightscout no acepta el token de acceso de este conector, por lo que no proporciona los ajustes de AAPS 4."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "The access token of this connector has no right to read the settings of AAPS 4."
-msgstr ""
+msgstr "El token de acceso de este conector no tiene permiso para leer los ajustes de AAPS 4."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "Open Admin Tools on your Nightscout site. Add a new subject with the role \"readable\" and copy its access token. In the settings of this connector, enter the full URL of the site again. Put ?token= and the access token at the end. Do not change the API secret."
-msgstr ""
+msgstr "Abre Admin Tools (Herramientas de administración) en tu sitio de Nightscout. Añade un nuevo usuario con el rol \"readable\" y copia su token de acceso. En los ajustes de este conector, vuelve a introducir la URL completa del sitio. Añade ?token= y el token de acceso al final. No cambies el secreto de la API."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "Open Admin Tools on your Nightscout site and copy the access token of the subject for Nocturne. In the settings of this connector, replace the old access token."
-msgstr ""
+msgstr "Abre Admin Tools (Herramientas de administración) en tu sitio de Nightscout y copia el token de acceso del usuario de Nocturne. En los ajustes de este conector, sustituye el token de acceso anterior."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "Open Admin Tools on your Nightscout site and add the role \"readable\" to the subject of this access token. Nocturne can take 6 hours to read the settings after that."
-msgstr ""
+msgstr "Abre Admin Tools (Herramientas de administración) en tu sitio de Nightscout y añade el rol \"readable\" al usuario asociado a este token de acceso. Después, Nocturne puede tardar 6 horas en leer los ajustes."
 
 #: src/lib/components/connectors/TypesNotPermittedNote.svelte
 msgid "<0/> Without them, Nocturne cannot show the AAPS setup in the reports."
-msgstr ""
+msgstr "<0/> Sin ellos, Nocturne no puede mostrar la configuración de AAPS en los informes."
 
 #: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "M"
-msgstr ""
+msgstr "M"
 
 #: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "One"
-msgstr ""
+msgstr "Uno"
 
 #: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "Two"
-msgstr ""
+msgstr "Dos"
 
 #: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "Control"
-msgstr ""
+msgstr "Control"
 
 #: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "Heading"
-msgstr ""
+msgstr "Encabezado"
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Generate a temporary link for read-only access to the categories you choose. The code works once, on the first device to enter it. Access stops 48 hours after you make the code. For another device, issue a new code."
-msgstr ""
+msgstr "Genera un enlace temporal de acceso de solo lectura a las categorías que elijas. El código solo funciona una vez, en el primer dispositivo en el que se introduzca. El acceso caduca 48 horas después de crear el código. Para otro dispositivo, genera un código nuevo."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Share this code or link. The code works once, on the first device to enter it. Access stops 48 hours after you make the code. Use \"New code\" on the link below to add another device."
-msgstr ""
+msgstr "Comparte este código o enlace. El código solo funciona una vez, en el primer dispositivo en el que se introduzca. El acceso caduca 48 horas después de crear el código. Utiliza \"Nuevo código\" en el enlace de abajo para añadir otro dispositivo."
 
 #: src/lib/components/members/LockedOutMembers.svelte
 msgid "Could not load the members who cannot sign in."
-msgstr ""
+msgstr "No se pudieron cargar los miembros que no pueden iniciar sesión."
 
 #. 0: formatNumber(withheldHours)
 #: src/lib/components/reports/BasalScheduleNote.svelte
 msgid "The basal schedule is not shared. This total does not include the basal of {0} h."
-msgstr ""
+msgstr "El programa basal no se comparte. Este total no incluye la basal de {0} h."
 
 #: src/lib/components/reports/InsulinDonutChart.svelte
 msgid "The basal schedule is not known for part of this time. Scheduled and additional basal are not known."
-msgstr ""
+msgstr "Se desconoce el programa basal durante parte de este periodo. No se conocen la basal programada ni la adicional."
 
 #. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct == null ? "" \\: ` (${wholePercent(basalPct)})`
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Basal: {0} U/day{1}"
-msgstr ""
+msgstr "<0/> Basal: {0} U/día{1}"
 
 #. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct == null ? "" \\: ` (${wholePercent(bolusPct)})`
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Bolus: {0} U/day{1}"
-msgstr ""
+msgstr "<0/> Bolo: {0} U/día{1}"
 
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "No insulin and no carbs were recorded in this period."
-msgstr ""
+msgstr "No se registraron insulina ni carbohidratos en este periodo."
 
 #: src/routes/(unauthenticated)/guest/[[code]]/+page.svelte
 msgid "Enter the code shared with you to view health data. The code works once. Access stops 48 hours after the code was made."
-msgstr ""
+msgstr "Introduce el código que han compartido contigo para consultar los datos de salud. El código solo funciona una vez. El acceso caduca 48 horas después de que se haya creado el código."
 
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "Enter the code you were given to view health data. The code works once. Access stops 48 hours after the code was made."
-msgstr ""
+msgstr "Introduce el código que te han facilitado para consultar los datos de salud. El código solo funciona una vez. El acceso caduca 48 horas después de que se haya creado el código."
 
 #: src/routes/(unauthenticated)/setup/steps/Finish.svelte
 msgid "You can connect a data source from Settings at any time."
-msgstr ""
+msgstr "Puedes conectar una fuente de datos desde Ajustes en cualquier momento."
 
 #: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
 msgid "We are reading your settings. This can take a few minutes."
-msgstr ""
+msgstr "Estamos leyendo tus ajustes. Esto puede tardar unos minutos."
 
 #: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
 msgid "We could not read your settings. Select a timezone."
-msgstr ""
+msgstr "No hemos podido leer tus ajustes. Selecciona una zona horaria."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
-msgstr ""
+msgstr "LoopFollow muestra «OK» o «Connected» incluso cuando falta el token. Abre Inicio y comprueba que muestra un valor de glucemia."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Could not find this connection. It is possible that it was removed."
-msgstr ""
+msgstr "No se ha encontrado esta conexión. Es posible que se haya eliminado."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Could not load the latest records."
-msgstr ""
+msgstr "No se pudieron cargar los últimos registros."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Latest records - Settings - Nocturne"
-msgstr ""
+msgstr "Últimos registros - Ajustes - Nocturne"
 
 #. 0: latest.limitPerType; 1: latest.windowDays
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "The last {0} records of each type that arrived in the last {1} days. The record that arrived last is first. These are the values that Nocturne stored, not the original upload. This page does not include sleep, food, device alarms, or profile settings."
-msgstr ""
+msgstr "Los últimos {0} registros de cada tipo recibidos en los últimos {1} días. El último registro recibido aparece primero. Estos son los valores que Nocturne ha almacenado, no los datos originales enviados. Esta página no incluye sueño, alimentos, alarmas del dispositivo ni ajustes del perfil."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Latest records"
-msgstr ""
+msgstr "Últimos registros"
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Sign in again to see the latest records of a connection."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para ver los últimos registros de una conexión."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "No connection selected"
-msgstr ""
+msgstr "No se ha seleccionado ninguna conexión"
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Open a connection in Connectors & apps, then select Latest records."
-msgstr ""
+msgstr "Abre una conexión en Conectores y aplicaciones y selecciona Últimos registros."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "The rejected uploads have # entry with the name of this source."
 msgid_plural "The rejected uploads have # entries with the name of this source."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "Los envíos rechazados contienen # entrada con el nombre de esta fuente."
+msgstr[1] "Los envíos rechazados contienen # entradas con el nombre de esta fuente."
 
 #. 0: plural(latest.rejectedUploads, [ "The rejected uploads have # entry with the name of this source.", "The rejected uploads have # entries with the name of this source.", ])
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "{0} Nocturne did not store these records."
-msgstr ""
+msgstr "{0} Nocturne no ha almacenado estos registros."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "No rejected upload has the name of this source. If the app sends data, make sure that its records are not there under a different name."
-msgstr ""
+msgstr "Ningún envío rechazado tiene el nombre de esta fuente. Si la aplicación envía datos, comprueba que sus registros no aparezcan con otro nombre."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Your access does not include all types of records. This page does not show the other types."
-msgstr ""
+msgstr "Tu acceso no incluye todos los tipos de registros. Esta página no muestra los demás tipos."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Your access includes only records with a time in the last 24 hours."
-msgstr ""
+msgstr "Tu acceso solo incluye registros correspondientes a las últimas 24 horas."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Arrived <0/>"
-msgstr ""
+msgstr "Recibido <0/>"
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Time of the record <0/>"
-msgstr ""
+msgstr "Hora del registro <0/>"
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "No record from this source arrived in this time. An app that only reads data sends no records."
-msgstr ""
+msgstr "No se ha recibido ningún registro de esta fuente durante este periodo. Una aplicación que solo lee datos no envía registros."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "<0/> Connectors & apps"
-msgstr ""
+msgstr "<0/> Conectores y aplicaciones"
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/+page.svelte
 msgid "You have no role to give that only reads data. Create one on the Sharing & privacy page of the site settings, and then make the invite there."
-msgstr ""
+msgstr "No tienes ningún rol de solo lectura que puedas asignar. Crea uno en la página Uso compartido y privacidad de los ajustes del sitio y después crea la invitación allí."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/+page.svelte
 msgid "Make one invite for each person. If they need access for one school term, set the day in \"Access ends\". A school nurse who also logs insulin or carbs needs more access. For the nurse, use \"Family or carers\" and select \"Can see and log treatments\"."
-msgstr ""
+msgstr "Crea una invitación para cada persona. Si necesitan acceso durante un trimestre escolar, establece la fecha en \"Fecha de fin del acceso\". El personal de enfermería escolar que también registre insulina o carbohidratos necesita más permisos. En ese caso, utiliza \"Familiares o cuidadores\" y selecciona \"Puede ver y registrar tratamientos\"."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "A school or a teacher"
-msgstr ""
+msgstr "Un centro educativo o un docente"
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "People at school who need to see your data all the time. Each signs in with their own account, and they cannot change anything."
-msgstr ""
+msgstr "Personas del centro educativo que necesitan consultar tus datos en todo momento. Cada una inicia sesión con su propia cuenta y no puede modificar nada."
 
 #. 0: voice.name
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "People at school who need to see {0}'s data all the time. Each signs in with their own account, and they cannot change anything."
-msgstr ""
+msgstr "Personas del centro educativo que necesitan consultar los datos de {0} en todo momento. Cada una inicia sesión con su propia cuenta y no puede modificar nada."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "People at school who need to see the data all the time. Each signs in with their own account, and they cannot change anything."
-msgstr ""
+msgstr "Personas del centro educativo que necesitan consultar los datos en todo momento. Cada una inicia sesión con su propia cuenta y no puede modificar nada."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "A clinic visit or another short visit"
-msgstr ""
+msgstr "Una consulta médica u otra visita breve"
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "A code that lets a doctor or nurse see your data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
-msgstr ""
+msgstr "Un código que permite al personal médico o de enfermería consultar tus datos sin necesidad de una cuenta. No permite modificar nada. Solo funciona una vez y el acceso caduca 48 horas después de crear el código."
 
 #. 0: voice.name
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "A code that lets a doctor or nurse see {0}'s data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
-msgstr ""
+msgstr "Un código que permite al personal médico o de enfermería consultar los datos de {0} sin necesidad de una cuenta. No permite modificar nada. Solo funciona una vez y el acceso caduca 48 horas después de crear el código."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "A code that lets a doctor or nurse see the data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
-msgstr ""
+msgstr "Un código que permite al personal médico o de enfermería consultar los datos sin necesidad de una cuenta. No permite modificar nada. Solo funciona una vez y el acceso caduca 48 horas después de crear el código."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "Can see glucose and reports"
-msgstr ""
+msgstr "Puede ver la glucemia y los informes"
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "Glucose readings and the Reports section. They do not see alerts and cannot change anything."
+msgstr "Lecturas de glucemia y la sección Informes. No pueden ver las alertas ni modificar nada."
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "An account for a person at school or childcare"
+msgstr "Una cuenta para una persona del centro educativo o de la escuela infantil"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account for a school"
+msgstr "Cuenta de miembro para un centro educativo"
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "First page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Previous page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Next page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Last page"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Previous day"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Next day"
 msgstr ""

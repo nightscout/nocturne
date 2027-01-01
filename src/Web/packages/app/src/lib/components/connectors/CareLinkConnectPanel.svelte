@@ -30,6 +30,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Monitor from "@lucide/svelte/icons/monitor";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 
   // Stable rolling release that always holds the current installers (see desktop-release.yml).
   const DESKTOP_DOWNLOAD_URL =
@@ -250,6 +251,7 @@
         <div class="flex gap-2">
           <Button
             variant={region === CareLinkRegion.Eu ? "default" : "outline"}
+            aria-pressed={region === CareLinkRegion.Eu}
             size="sm"
             onclick={() => (region = CareLinkRegion.Eu)}
             disabled={busy}
@@ -258,6 +260,7 @@
           </Button>
           <Button
             variant={region === CareLinkRegion.Us ? "default" : "outline"}
+            aria-pressed={region === CareLinkRegion.Us}
             size="sm"
             onclick={() => (region = CareLinkRegion.Us)}
             disabled={busy}
@@ -315,7 +318,7 @@
               {copy.isCopied() ? "Copied" : "Copy"}
             </Button>
             <span class="text-xs text-muted-foreground">
-              Expires in {desktopExpiresMinutes} minutes.
+              Expires in {minutesText(desktopExpiresMinutes)}.
             </span>
           </div>
           <p class="text-xs text-muted-foreground">

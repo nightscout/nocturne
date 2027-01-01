@@ -101,6 +101,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
 
 import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
 import { writePlan } from "#lib/setup-plan/plan-storage.js";
+import { readPlanFragment, type PlanProductId } from "#lib/constants/setup-plan.js";
 import SharingPage from "./+page.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -117,6 +118,18 @@ beforeEach(() => {
   state.rolesError = undefined;
   share = { enabled: false, scopes: [], shareableScopes: SHAREABLE, fullHistory: false };
 });
+
+function failRoles() {
+  state.roles = undefined as never;
+  state.rolesError = new Error("no answer");
+}
+
+function readsRolesOnRetry() {
+  state.refreshRoles.mockImplementationOnce(async () => {
+    state.roles = SEEDED_ROLES;
+    state.rolesError = undefined;
+  });
+}
 
 describe("sharing guided page", () => {
   it("offers a handed-off session a sign-in in place of each way to share", async () => {
@@ -303,15 +316,15 @@ describe("sharing guided page", () => {
   });
 
   it("offers to read the roles again when that failed", async () => {
-    state.roles = undefined as never;
-    state.rolesError = new Error("no answer");
+    failRoles();
     await render(SharingPage);
     await card("school").click();
 
     await expect.element(flow("school").getByText("Could not load the roles.")).toBeVisible();
-    await flow("school").getByRole("button").click();
+    readsRolesOnRetry();
+    await flow("school").getByRole("button", { name: "Try again" }).click();
 
-    expect(state.refreshRoles).toHaveBeenCalled();
+    await expect.element(flow("school").getByTestId("create-invite-card")).toBeVisible();
   });
 
   it("keeps the invites of a family and a school apart when both are open", async () => {
@@ -475,6 +488,38 @@ describe("sharing guided page", () => {
       expect(document.querySelector('[data-testid^="sharing-audience-"]')).toBeNull();
     });
 
+    it("says that the roles load before it can make the owner invite", async () => {
+      state.roles = undefined as never;
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByRole("status", { name: "Loading" })).toBeVisible();
+      expect(handover.getByTestId("create-invite-card").elements()).toHaveLength(0);
+    });
+
+    it("says that the roles did not load, and makes the owner invite after a retry", async () => {
+      failRoles();
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByText("Could not load the roles.")).toBeVisible();
+      expect(handover.getByTestId("create-invite-card").elements()).toHaveLength(0);
+      readsRolesOnRetry();
+      await handover.getByRole("button", { name: "Try again" }).click();
+
+      await expect.element(handover.getByRole("radio", { name: /Owner/ })).toBeChecked();
+      expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    });
+
+    it("keeps the owner invite when a later read of the roles fails", async () => {
+      state.rolesError = new Error("no answer");
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByTestId("create-invite-card")).toBeVisible();
+      expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    });
+
     it("creates the invite, shows the link, and waits for them to accept", async () => {
       commands.createInvite.mockResolvedValue({ inviteUrl: "https://example.test/invite/x" });
       await render(SharingPage);
@@ -510,9 +555,12 @@ describe("sharing guided page", () => {
 });
 
 describe("the plan of a setup guide link", () => {
-  const hold = (accepted: boolean) => {
+  const hold = (
+    accepted: boolean,
+    ids: PlanProductId[] = ["member-account", "public-link", "clock"]
+  ) => {
     writePlan({
-      ids: ["member-account", "public-link", "clock"],
+      ids,
       acceptedBy: accepted ? "subject-1" : undefined,
     });
     Object.assign(pageState.data, { tenantSlug: "dev", user: { subjectId: "subject-1" } });
@@ -547,6 +595,21 @@ describe("the plan of a setup guide link", () => {
     await card("public").click();
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
     await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it.each([
+    ["a school alone", "#plan=school-account", ["school"]],
+    ["a family and a school", "#plan=member-account.school-account", ["family", "school"]],
+    ["a member account, as each older link has it", "#plan=member-account", ["family"]],
+  ])("selects the card of each person: %s", async (_, link, cards) => {
+    hold(true, readPlanFragment(link)!);
+    await render(SharingPage);
+
+    for (const id of ["family", "school", "temporary", "public"]) {
+      const planned = cards.includes(id);
+      await expect.element(card(id)).toHaveAttribute("aria-pressed", `${planned}`);
+      expect(card(id).element().textContent?.includes("From your plan"), id).toBe(planned);
+    }
   });
 
   it("selects nothing before the owner says yes", async () => {

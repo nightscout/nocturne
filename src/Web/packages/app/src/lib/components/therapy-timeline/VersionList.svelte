@@ -81,7 +81,7 @@
         {@const isChange = changeTimes.has(start)}
         <tr
           class="border-t border-border align-middle {selectedChange === start
-            ? 'bg-accent/50'
+            ? 'bg-accent/50 system-mark'
             : ''}"
         >
           <th scope="row" class="py-2 pr-3 text-left font-normal">
