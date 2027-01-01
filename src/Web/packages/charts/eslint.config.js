@@ -25,6 +25,7 @@ export default [
   }),
   {
     // @nocturne/ui's theme.css, which every consumer supplies, declares it.
+    files: ["**/*.svelte"],
     rules: { "shadcn/no-unknown-classes": ["error", { allow: ["color-key"] }] },
   },
   {
