@@ -207,7 +207,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["eventType"] = "Temp Basal",
             ["created_at"] = _start.AddHours(-1).ToString("O"),
             ["percent"] = -100,
-            ["duration"] = 30,
+            ["duration"] = 60,
         }));
         using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
         async Task<double> Basal(HttpClient client)
