@@ -77,6 +77,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                         try
                         {
                             var running = next(context);
+                            // After the call, so that the server has read the half of a body that breaks off.
                             _begun.Release();
                             await running;
                         }
