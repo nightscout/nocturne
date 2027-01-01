@@ -2,6 +2,7 @@ using Moq;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -16,6 +17,10 @@ internal static class ConnectorWrites
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> delete) => delete());
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<CopiedRow>>>>()))
             .Returns((Func<Task<IReadOnlyList<CopiedRow>>> delete) => delete());
+        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<bool>>>())).Returns((Func<Task<bool>> change) => change());
+        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> change) => change());
+        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<BulkWrite<DeviceStatus>>>>()))
+            .Returns((Func<Task<BulkWrite<DeviceStatus>>> change) => change());
         Withdrawing<CarbIntake>();
         Withdrawing<Note>();
         Changing<Bolus>();
