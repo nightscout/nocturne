@@ -141,7 +141,6 @@ describe("the editor of site content", () => {
     });
     container.style.padding = "20px";
     const picture = container.querySelector("[data-node-view-wrapper]")!;
-    document.head.append(still);
     await forceColors("light");
     const before = await painted();
     await rerender({ selected: true });
