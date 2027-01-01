@@ -33,6 +33,7 @@ public static class DataSourceNames
         [DataSources.Omnipod] = "Omnipod",
         [DataSources.NightscoutUploader] = "Nightscout Uploader",
         [DataSources.Prelude] = "Prelude",
+        [DataSources.Pebble] = "Pebble",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

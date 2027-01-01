@@ -22,7 +22,14 @@
     "ServerUrl": { "id": 10019, "to": "settings", "type": "text" },
     "Units": { "id": 10020, "to": "settings", "type": "text" },
     "SignOut": { "id": 10021, "to": "settings", "type": "uint" },
-    "Forget": { "id": 10022, "to": "watch", "type": "uint" }
+    "Forget": { "id": 10022, "to": "watch", "type": "uint" },
+    "SendHealth": { "id": 10023, "to": "settings", "type": "uint" },
+    "HealthFrom": { "id": 10024, "to": "watch", "type": "uint" },
+    "HealthStart": { "id": 10025, "to": "phone", "type": "uint" },
+    "HealthEnd": { "id": 10026, "to": "phone", "type": "uint" },
+    "HealthSteps": { "id": 10027, "to": "phone", "type": "bytes", "bytes": 120 },
+    "HealthHeart": { "id": 10028, "to": "phone", "type": "bytes", "bytes": 120 },
+    "HealthAccess": { "id": 10029, "to": "phone", "type": "uint" }
   },
   "enums": {
     "Trend": {
@@ -55,8 +62,14 @@
       "Info": 1,
       "Warning": 2,
       "Urgent": 3
+    },
+    "HealthAccess": {
+      "Allowed": 0,
+      "Refused": 1,
+      "Unsupported": 2
     }
   },
+  "noSteps": 255,
   "slotSeconds": 300,
   "defaultStaleAfterSeconds": 720
 }

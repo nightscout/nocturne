@@ -32,7 +32,7 @@ test('the feeder signs in with a browser\'s timers', async (t) => {
       json: { device_code: 'd', user_code: 'ABCD-EFGH', verification_uri: 'https://x.example/oauth/device', interval: 5, expires_in: 600 }
     }
   });
-  const feeder = new Feeder({ client: new NocturneClient(server.request, store), outbox: recordingOutbox(), store });
+  const feeder = new Feeder({ watch: () => 'watch-a', client: new NocturneClient(server.request, store), outbox: recordingOutbox(), store });
   feeder.start();
   await feeder.signIn('x.example');
   await settle();

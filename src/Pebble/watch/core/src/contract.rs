@@ -8,6 +8,7 @@ use std::vec::Vec;
 
 use serde::Deserialize;
 
+use crate::health::{self, Access};
 use crate::message::Key;
 use crate::state::{
     Alert, AlertLevel, Band, DEFAULT_STALE_AFTER, GRAPH_SLOTS, GlucoseState, Reading, Source, Trend,
@@ -20,6 +21,7 @@ struct Contract {
     enums: BTreeMap<String, BTreeMap<String, u32>>,
     slot_seconds: i64,
     default_stale_after_seconds: u16,
+    no_steps: u8,
 }
 
 #[derive(Deserialize)]
@@ -68,7 +70,13 @@ fn the_enums_are_the_contracts() {
     assert_enum("Band", Band::ALL.len(), Band::from_wire);
     assert_enum("Source", Source::ALL.len(), Source::from_wire);
     assert_enum("AlertLevel", AlertLevel::ALL.len(), AlertLevel::from_wire);
-    assert_eq!(contract().enums.len(), 4);
+    assert_enum("HealthAccess", Access::ALL.len(), |value| {
+        Access::ALL
+            .into_iter()
+            .find(|&access| access as u32 == value)
+            .unwrap()
+    });
+    assert_eq!(contract().enums.len(), 5);
 }
 
 #[test]
@@ -84,6 +92,8 @@ fn the_buffers_hold_what_the_contract_lets_a_feeder_send() {
         ("AuthCode", state.auth_code.raw().len()),
         ("AuthUrl", state.auth_url.raw().len()),
         ("Notice", state.notice.raw().len()),
+        ("HealthSteps", health::MAX_MINUTES),
+        ("HealthHeart", health::MAX_MINUTES),
     ]
     .into();
     let contract = contract();
@@ -99,8 +109,9 @@ fn the_buffers_hold_what_the_contract_lets_a_feeder_send() {
 }
 
 #[test]
-fn the_times_are_the_contracts() {
+fn the_times_and_marks_are_the_contracts() {
     let contract = contract();
+    assert_eq!(contract.no_steps, health::NO_STEPS);
     assert_eq!(contract.slot_seconds, crate::graph::SLOT_SECONDS);
     assert_eq!(contract.default_stale_after_seconds, DEFAULT_STALE_AFTER);
 }

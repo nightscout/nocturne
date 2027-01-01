@@ -70,12 +70,36 @@ The watchface gets these permissions on your site:
 | `glucose.read`    | The current glucose and the graph   |
 | `treatments.read` | Insulin on board and carbs on board |
 
-The watchface cannot change your data.
+When you turn on [Send steps and heart rate](#send-steps-and-heart-rate), it also asks for
+`stepcount.readwrite` and `heartrate.readwrite`. With the two permissions of the table alone, the
+watchface cannot change your data.
 
 ## Units
 
 The watchface uses the units of your site. To use different units on the watch, change
 **Glucose units** in the watchface settings and select **Save**.
+
+## Send steps and heart rate
+
+The watchface can send the steps and the heart rate that your watch records to your Nocturne
+site. This is off until you turn it on.
+
+1. In the Pebble app, make sure that health tracking is on for the watch.
+2. In the watchface settings, turn on **Send steps and heart rate**.
+3. If the button **Allow in Nocturne** shows, select it, and approve the request in your browser.
+4. Select **Save**.
+
+The watchface then sends the last 7 days that the watch holds, and after that the new minutes, about
+each 15 minutes. It works only while the Nocturne watchface is on the watch. When you put the
+watchface back after some days, it sends what the watch recorded since then, up to 7 days.
+
+- A watch without a heart rate sensor sends steps only. The first Pebble and Pebble Steel record no
+  health data.
+- Steps and heart rate from the watch have the source **Pebble** in Nocturne. If another app sends the
+  same steps, each day shows one source, and the steps do not count two times. See
+  [Step count](/docs/reports/steps).
+- To stop, turn off **Send steps and heart rate** and select **Save**. The data that is on your site
+  stays there. When you sign out or change to another site, the watchface turns it off itself.
 
 ## Disconnect
 

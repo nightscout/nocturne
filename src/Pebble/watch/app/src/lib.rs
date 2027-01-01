@@ -6,6 +6,7 @@ mod dict;
 mod draw;
 mod ffi;
 mod global;
+mod health;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -23,9 +24,9 @@ use crate::ffi::{
 use crate::global::Global;
 
 /// Sized for the largest message the phone sends (every key, full strings, the 36-slot graph)
-/// with headroom; the watch only sends a one-byte Refresh.
+/// with headroom. The watch sends a one-byte Refresh, and two hours of health minutes.
 const INBOX_SIZE: u32 = 512;
-const OUTBOX_SIZE: u32 = 64;
+const OUTBOX_SIZE: u32 = if cfg!(feature = "aplite") { 64 } else { 320 };
 
 const REFRESH_RETRIES: u8 = 4;
 const REFRESH_RETRY_MS: u32 = 2_000;
@@ -200,6 +201,9 @@ extern "C" fn on_inbox_received(iterator: *mut DictionaryIterator, _context: *mu
         }
         if applied.js_ready {
             request_refresh(app);
+        }
+        if let Some(from) = applied.health_from {
+            health::send(from, now());
         }
         if applied.redraw {
             redraw(app);

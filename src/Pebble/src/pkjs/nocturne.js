@@ -276,11 +276,22 @@ NocturneClient.prototype._accessToken = function (server, refused) {
 };
 
 NocturneClient.prototype._get = function (server, path) {
+  return this._send(server, { url: server + path });
+};
+
+NocturneClient.prototype._post = function (server, path, json) {
+  return this._send(server, { method: 'POST', url: server + path, json: json });
+};
+
+// Sends with the person's token. The refused one of a 401 is refreshed once.
+NocturneClient.prototype._send = function (server, options) {
   var self = this;
   function attempt(refused) {
     return self._accessToken(server, refused).then(function (token) {
       return self._request({
-        url: server + path,
+        method: options.method,
+        url: options.url,
+        json: options.json,
         headers: { Authorization: 'Bearer ' + token }
       }).then(function (response) {
         return { token: token, response: response };
@@ -303,6 +314,17 @@ NocturneClient.prototype._get = function (server, path) {
 
 NocturneClient.prototype.summary = function (server, hours) {
   return this._get(server, '/api/v4/summary?hours=' + hours);
+};
+
+// Stores the records of health.js `toRecords`. The server updates one it has already.
+NocturneClient.prototype.uploadHealth = function (server, records) {
+  var self = this;
+  function post(path, list) {
+    return list.length ? self._post(server, path, list) : Promise.resolve();
+  }
+  return post('/api/v4/stepcount', records.steps).then(function () {
+    return post('/api/v4/heartrate', records.heartRates);
+  });
 };
 
 // The tenant's display units, as a GlucoseUnit. The server always names them, so an answer without

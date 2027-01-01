@@ -32,10 +32,18 @@ pub enum Key {
     /// now reads another person, or none, and a newer-wins merge would keep the last one's glucose
     /// up until theirs went stale. 10019 to 10021 are PebbleKit JS's settings keys.
     Forget = 22,
+    /// Phone to watch: send the minutes from this Unix second on. The phone asks only after the
+    /// person turned it on, and the watch sends none unasked.
+    HealthFrom = 24,
+    HealthStart,
+    HealthEnd,
+    HealthSteps,
+    HealthHeart,
+    HealthAccess,
 }
 
 impl Key {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 26] = [
         Self::JsReady,
         Self::Refresh,
         Self::Source,
@@ -56,6 +64,12 @@ impl Key {
         Self::AuthUrl,
         Self::Notice,
         Self::Forget,
+        Self::HealthFrom,
+        Self::HealthStart,
+        Self::HealthEnd,
+        Self::HealthSteps,
+        Self::HealthHeart,
+        Self::HealthAccess,
     ];
 
     /// The key's number on the wire. Variants are named as in `package.json`.

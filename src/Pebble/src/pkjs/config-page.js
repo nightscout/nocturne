@@ -89,6 +89,19 @@ module.exports = function () {
       return 'To ' + names + ', allow it in Nocturne.';
     }
 
+    // How the upload stands, since the page was saved with it turned on.
+    function healthText() {
+      var health = status.health;
+      var on = turnedOn().some(function (toggle) { return toggle.feature === data.Feature.Health; });
+      if (!on) {
+        return '';
+      }
+      if (health.problem) {
+        return 'Steps and heart rate are not sent: ' + health.problem + '.';
+      }
+      return health.sentTo ? 'Steps and heart rate are sent up to ' + new Date(health.sentTo).toLocaleString() + '.' : '';
+    }
+
     function render() {
       label(hasLink() && canOpen ? 'Open the sign-in page' : mustAllow() ? 'Allow in Nocturne' : 'Sign in');
       if (canAsk && (edited || status.phase !== Phase.Reading || mustAllow())) {
@@ -100,7 +113,7 @@ module.exports = function () {
         say(canAsk ? '' : 'Save, then open this page again to see the sign-in code.');
       } else if (status.phase === Phase.Reading) {
         say('Signed in to ' + status.server + '. ' +
-          (mustAllow() ? allowText() : status.problem ? status.problem + '.' : ''));
+          (mustAllow() ? allowText() : (status.problem ? status.problem + '. ' : '') + healthText()));
       } else if (status.phase === Phase.Refused) {
         say('Sign-in refused.');
       } else if (status.link) {
@@ -150,6 +163,12 @@ module.exports = function () {
       }
       edited = true;
       openWhenReady = false;
+      // The yes was for the server that stood there.
+      toggles.forEach(function (toggle) {
+        if (toggle.feature === data.Feature.Health) {
+          toggle.item.set(false);
+        }
+      });
       render();
     });
 

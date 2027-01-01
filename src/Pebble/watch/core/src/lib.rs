@@ -17,6 +17,7 @@ pub mod face;
 pub mod format;
 pub mod geometry;
 pub mod graph;
+pub mod health;
 pub mod layout;
 pub mod message;
 pub mod state;

@@ -137,6 +137,11 @@ public static class DataSources
     public const string Prelude = "prelude";
 
     /// <summary>
+    /// Steps and heart rate of a Pebble watch, uploaded by the phone side of its watchface (src/Pebble).
+    /// </summary>
+    public const string Pebble = "pebble";
+
+    /// <summary>
     /// Data fetched from MyFitnessPal via the MyFitnessPal connector.
     /// </summary>
     public const string MyFitnessPalConnector = "myfitnesspal-connector";

@@ -252,6 +252,49 @@ pub(crate) struct VibePattern {
     pub(crate) num_segments: u32,
 }
 
+/// One minute of `health_service_get_minute_history`: 12 bytes.
+#[cfg(not(feature = "aplite"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct HealthMinuteData {
+    pub(crate) steps: u8,
+    orientation: u8,
+    vmc: u16,
+    /// `is_invalid` in the lowest bit, then the light level.
+    flags: u8,
+    pub(crate) heart_rate_bpm: u8,
+    reserved: [u8; 6],
+}
+
+#[cfg(not(feature = "aplite"))]
+impl HealthMinuteData {
+    pub(crate) const EMPTY: Self = Self {
+        steps: 0,
+        orientation: 0,
+        vmc: 0,
+        flags: 0,
+        heart_rate_bpm: 0,
+        reserved: [0; 6],
+    };
+
+    pub(crate) const fn is_invalid(&self) -> bool {
+        self.flags & 1 != 0
+    }
+}
+
+#[cfg(not(feature = "aplite"))]
+const _: () = assert!(size_of::<HealthMinuteData>() == 12);
+
+#[cfg(not(feature = "aplite"))]
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub(crate) struct HealthMetric(u8);
+
+#[cfg(not(feature = "aplite"))]
+impl HealthMetric {
+    pub(crate) const STEP_COUNT: Self = Self(0);
+}
+
 unsafe extern "C" {
     pub(crate) safe fn window_create() -> *mut Window;
     pub(crate) fn window_set_background_color(window: *mut Window, background_color: GColor);
@@ -339,6 +382,35 @@ unsafe extern "C" {
         key: u32,
         value: u8,
     ) -> DictionaryResult;
+
+    pub(crate) fn dict_write_uint32(
+        iter: *mut DictionaryIterator,
+        key: u32,
+        value: u32,
+    ) -> DictionaryResult;
+    #[cfg(not(feature = "aplite"))]
+    pub(crate) fn dict_write_data(
+        iter: *mut DictionaryIterator,
+        key: u32,
+        data: *const u8,
+        size: u16,
+    ) -> DictionaryResult;
+
+    #[cfg(not(feature = "aplite"))]
+    pub(crate) fn health_service_get_minute_history(
+        minute_data: *mut HealthMinuteData,
+        max_records: u32,
+        time_start: *mut time_t,
+        time_end: *mut time_t,
+    ) -> u32;
+    #[cfg(not(feature = "aplite"))]
+    pub(crate) safe fn health_service_metric_accessible(
+        metric: HealthMetric,
+        time_start: time_t,
+        time_end: time_t,
+    ) -> u8;
+    #[cfg(not(feature = "aplite"))]
+    pub(crate) safe fn time_start_of_today() -> time_t;
 
     pub(crate) safe fn app_timer_register(
         timeout_ms: u32,

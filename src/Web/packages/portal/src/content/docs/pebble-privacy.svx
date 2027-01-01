@@ -8,7 +8,7 @@ title: Pebble Watchface Privacy Policy
 
 # Nocturne for Pebble: Privacy Policy
 
-_Last updated: 23 December 2026_
+_Last updated: 2 January 2027_
 
 This policy tells you how the **Nocturne watchface for Pebble** ("the watchface") handles
 your data. The watchface is free, open-source software. Its source code is at
@@ -29,14 +29,20 @@ When you connect the watchface to your Nocturne site, it gets these permissions:
 - Glucose readings and their trend (`glucose.read`)
 - Treatments, for insulin on board and carbs on board (`treatments.read`)
 
-It also reads your glucose units and your target range. The watchface cannot change your
-data.
+It also reads your glucose units and your target range. With these permissions, the watchface
+cannot change your data.
+
+If you turn on **Send steps and heart rate**, it gets two more permissions: to read and write step
+counts (`stepcount.readwrite`) and heart rates (`heartrate.readwrite`).
 
 ## What the watchface sends to your site
 
 - Requests for the data above
 - Your sign-in tokens, to show that the requests come from you
 - The name of the watchface, to register it with your site
+- Your steps and your heart rate for each minute, with the time, **only if you turn this on**. The
+  watchface starts with the last 7 days that the watch holds. It reads no other health data from the
+  watch, such as sleep. It stops when you turn this off, sign out, or change to another site.
 
 The watchface has a part that runs in the Pebble app on your phone. That part sends these
 requests to the site that you connected. It uses no other servers.
@@ -57,6 +63,7 @@ The Pebble app keeps this data for the watchface:
 - The address of your site, and the sign-in tokens for it
 - The client identifier that your site gave the watchface when it connected
 - Your watchface settings, and the units of your site
+- The time up to which your steps and heart rate are sent
 
 The watch keeps the last reading and the data for the graph. It can then show them again
 after a restart.

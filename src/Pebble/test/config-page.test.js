@@ -10,7 +10,7 @@ const { settle } = require('./fakes');
 
 const base = {
   phase: Phase.NoServer, server: '', code: '', link: '', address: '', problem: '', mayNeedPermission: false,
-  allowed: [], allowing: false, allowRefused: false
+  allowed: [], allowing: false, allowRefused: false, health: { problem: '', sentTo: 0 }
 };
 const connecting = Object.assign({}, base, { phase: Phase.SigningIn, server: 'you.nocturne.run' });
 const waiting = Object.assign({}, connecting, {
@@ -26,6 +26,7 @@ function item(value) {
     hidden: false,
     $manipulatorTarget: [element],
     get: () => value,
+    set(next) { value = next; },
     type(next, event) { value = next; handlers[event || 'input'](); },
     on(event, handler) { handlers[event] = handler; },
     click: () => handlers.click(),
@@ -48,7 +49,7 @@ function open(status, bridge, address, toggle) {
     EVENTS: { AFTER_BUILD: 'AFTER_BUILD' },
     meta: {
       userData: {
-        Phase, MessageType, status,
+        Phase, MessageType, status, Feature,
         features: [{ key: 'steps', feature: Feature.Health, name: 'send your steps' }],
         serverKey: SettingKey.ServerUrl, buttonId: ItemId.SignInButton, statusId: ItemId.SignInStatus
       }
@@ -66,7 +67,7 @@ function open(status, bridge, address, toggle) {
   return {
     server: items[SettingKey.ServerUrl],
     button: items[ItemId.SignInButton],
-    toggle: { set(value) { items.steps.type(value, 'change'); } },
+    toggle: { set(value) { items.steps.type(value, 'change'); }, get: () => items.steps.get() },
     text: () => items[ItemId.SignInStatus].element.textContent,
     poll: async () => { poll(); await settle(); }
   };
@@ -226,4 +227,12 @@ test('the page says when the permission was refused or could not be asked for', 
   assert.match(refused.text(), /You did not allow it in Nocturne/);
   const failed = open({ ...signedIn, problem: 'Cannot connect to Nocturne' }, pebble([signedIn]), 'you.nocturne.run', true);
   assert.match(failed.text(), /Cannot connect to Nocturne\. Try again/);
+});
+
+test('another address turns the sending of health data off in the page too', () => {
+  const page = open({ ...signedIn, allowed: [Feature.Health] }, pebble([signedIn]), 'you.nocturne.run', true);
+  page.server.type('you.nocturne.run');
+  assert.equal(page.toggle.get(), true, 'the same address is no change');
+  page.server.type('other.nocturne.run');
+  assert.equal(page.toggle.get(), false, 'or Save would turn it on for the new server');
 });
