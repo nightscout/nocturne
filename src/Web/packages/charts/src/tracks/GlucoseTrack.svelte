@@ -267,7 +267,7 @@
     <Path
       pathData={unsmoothedRings}
       data-testid="unsmoothed-points"
-      class="fill-none stroke-foreground opacity-45 [stroke-width:1]"
+      class="fill-none stroke-muted-foreground opacity-80 [stroke-width:1] forced-colors:stroke-system-text forced-colors:opacity-100"
     />
   {/if}
 
