@@ -171,6 +171,9 @@ describe("what else a person uses", () => {
     const alone = step({ more: ["gluroo"] });
     expect(step({ more: ["tidepool", "gluroo"] })).not.toBe(alone);
     expect(step({ ...pump("tslim-x2", "Control-IQ"), more: ["gluroo"] })).not.toBe(alone);
+    // The last part turned these on again, so a pump that brings them later opens the step.
+    const moving = { start: ["nightscout"], more: ["gluroo"] };
+    expect(step({ ...moving, ...pump("tslim-x2", "Control-IQ") })).not.toBe(step(moving));
     // Who brings it changes nothing in Nocturne.
     expect(step({ glucose: ["libre3-plus"], more: ["gluroo"] })).toBe(alone);
   });

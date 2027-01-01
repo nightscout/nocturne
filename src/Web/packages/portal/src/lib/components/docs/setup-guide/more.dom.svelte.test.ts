@@ -159,11 +159,13 @@ describe("the steps", () => {
   it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
     answer({ more: ["gluroo"] });
     showStep("gluroo/enter-account/glucose");
-    expect(body()).toContain("turn off “Sync glucose”, and leave the other “Sync” switches on.");
+    expect(body()).toContain(
+      "turn off “Sync glucose”, and make sure that the other “Sync” switches are on."
+    );
     expect(body()).not.toContain("count two times");
     expect(body()).not.toContain("turn on “");
     guide.answer("start", ["nightscout"]);
-    showStep("gluroo/enter-account/glucose+insulin+carbs");
+    showStep("gluroo/enter-account/glucose+insulin-nightscout+carbs-nightscout");
     expect(body()).toContain("what to turn on again");
     showStep("nightscout/turn-off-nightscout-connector");
     expect(body()).toContain(
@@ -197,7 +199,7 @@ describe("the steps", () => {
     answer({ glucose: [], more: ["gluroo"] });
     showStep("gluroo/enter-account");
     expect(body()).not.toContain("turn off");
-    expect(body()).toContain("Leave all the switches that start with “Sync” on.");
+    expect(body()).toContain("Make sure that all the switches that start with “Sync” are on.");
   });
 
   it("say the name that Nocturne gives to the readings of Nightscout Uploader", () => {

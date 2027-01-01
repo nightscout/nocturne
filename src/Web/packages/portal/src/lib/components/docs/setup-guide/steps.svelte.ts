@@ -220,7 +220,7 @@ function switchesOf(product: ProductId | undefined, kinds: readonly DataKind[]):
 function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
   if (leavesOff.length === 0) {
-    return isAccount ? ["Leave all the switches that start with “Sync” on."] : [];
+    return isAccount ? ["Make sure that all the switches that start with “Sync” are on."] : [];
   }
   const kinds = leavesOff.map(({ kind }) => kind);
   const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
@@ -236,7 +236,7 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   const left = kinds.length === 3 && product ? leftText(product) : undefined;
   return [
     [
-      `Before you save, turn off ${switchesOf(product, kinds)}, and leave the other “Sync” switches on. This data comes from ${formatList(from)}.`,
+      `Before you save, turn off ${switchesOf(product, kinds)}, and make sure that the other “Sync” switches are on. This data comes from ${formatList(from)}.`,
       why,
       ...(left ? [left] : []),
     ].join(" "),

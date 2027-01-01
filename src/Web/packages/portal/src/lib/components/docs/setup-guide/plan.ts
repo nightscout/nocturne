@@ -234,8 +234,11 @@ function step(
   rest: Omit<PlanStep, "id" | "kind"> = {}
 ): PlanStep {
   const owner = about.length > 0 ? unique(about).sort().join("+") : "nocturne";
-  // With something else to leave off, a finished step is open again.
-  const off = rest.leavesOff?.map((each) => each.kind).join("+");
+  // With something else to leave off, a finished step is open again. The last part turns on what
+  // Nightscout brought, so that is not the same as what another source brings.
+  const off = rest.leavesOff
+    ?.map(({ kind, by }) => (by === "nightscout" ? `${kind}-nightscout` : kind))
+    .join("+");
   const more = [rest.need, off].filter(Boolean);
   return { ...rest, id: [owner, kind, ...more].join("/"), kind };
 }
