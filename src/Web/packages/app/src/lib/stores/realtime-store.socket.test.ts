@@ -255,18 +255,13 @@ describe("the glucose a page shows of the bridge's events", () => {
 });
 
 describe("the current reading", () => {
-  it("is the newest one, and its age grows while no other comes", async () => {
+  it("is the newest one", async () => {
     const store = await openPage();
     expect(store.currentBG).toBe(0);
 
     socket.receive("create", { colName: "entries", doc: entry("a", 1, 65) });
     await settle();
     expect(store.currentBG).toBe(65);
-    const age = store.timeSinceReading;
-    await vi.advanceTimersByTimeAsync(4 * MINUTE);
-
-    expect(store.timeSinceReading).not.toBe(age);
-    expect(store.timeSinceReading).toContain("5");
   });
 });
 

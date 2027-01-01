@@ -368,7 +368,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       class={[
-        "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden",
         fixed &&
           "overflow-hidden @max-3xl:invisible noscript:overflow-x-auto noscript:@max-3xl:visible",
       ]}

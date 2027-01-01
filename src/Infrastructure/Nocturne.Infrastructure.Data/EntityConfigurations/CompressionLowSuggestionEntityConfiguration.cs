@@ -9,11 +9,7 @@ internal sealed class CompressionLowSuggestionEntityConfiguration : IEntityTypeC
     public void Configure(EntityTypeBuilder<CompressionLowSuggestionEntity> entity)
     {
         entity
-            .HasIndex(e => e.NightOf)
-            .HasDatabaseName("ix_compression_low_suggestions_night_of");
-
-        entity
-            .HasIndex(e => e.Status)
-            .HasDatabaseName("ix_compression_low_suggestions_status");
+            .HasIndex(s => new { s.TenantId, s.NightOf })
+            .HasDatabaseName("ix_compression_low_suggestions_tenant_night_of");
     }
 }

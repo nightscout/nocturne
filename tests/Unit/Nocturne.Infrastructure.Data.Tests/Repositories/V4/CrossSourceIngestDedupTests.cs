@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
@@ -292,6 +293,75 @@ public class CrossSourceIngestDedupTests : IDisposable
             WriteOrigin.Live);
 
         (await VisibleBolusesAsync()).Should().HaveCount(2);
+    }
+
+    /// <summary>What a person sees after Loop's hidden copy, or the dose it repeats, is sent again with another time or amount.</summary>
+    [Theory]
+    [InlineData("b2", 60, 5, 2)]
+    [InlineData("b2", 3, 4, 2)]
+    [InlineData("b2", 4, 5, 1)]
+    [InlineData("b1", -60, 5, 2)]
+    [InlineData("b1", 0, 4, 2)]
+    [InlineData("b1", 1, 5, 1)]
+    public async Task ALoopCopyThatIsCorrected_CountsOnceItIsAnotherDose(string corrected, int seconds, double insulin, int doses)
+    {
+        Bolus Loop(string id, int secondsLater, double units)
+        {
+            var bolus = Bolus(units, EventTime.AddSeconds(secondsLater), DataSources.NightscoutConnector, id);
+            bolus.Device = "loop://iPhone";
+            return bolus;
+        }
+
+        await _boluses.BulkUpsertAsync([Loop("b1", 0, 5), Loop("b2", 3, 5)], WriteOrigin.Live);
+        (await VisibleBolusesAsync()).Should().ContainSingle();
+
+        await _boluses.BulkUpsertAsync([Loop(corrected, seconds, insulin)], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().HaveCount(doses);
+    }
+
+    /// <summary>The sources correct one dose at different times, also two sources that both can hold it twice.</summary>
+    [Theory]
+    [InlineData(DataSources.MyLifeConnector, true)]
+    [InlineData(Connector, true)]
+    [InlineData(Connector, false)]
+    public async Task ADoseThatOneOfTwoSourcesCorrects_StaysOne(string other, bool loopCorrects)
+    {
+        Bolus Loop(double units)
+        {
+            var bolus = Bolus(units, EventTime, DataSources.NightscoutConnector, "b1");
+            bolus.Device = "loop://iPhone";
+            return bolus;
+        }
+
+        await _boluses.BulkUpsertAsync([Loop(5)], WriteOrigin.Live);
+        await _boluses.BulkUpsertAsync([Bolus(5, EventTime, other, "m1")], WriteOrigin.Live);
+
+        await _boluses.BulkUpsertAsync([loopCorrects ? Loop(4) : Bolus(4, EventTime, other, "m1")], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle();
+    }
+
+    /// <summary>Two doses an earlier release joined stay as they are when their source is read again.</summary>
+    [Fact]
+    public async Task TwoLoopDosesOfAnOldGroup_StayInItWhenTheyAreReadAgain()
+    {
+        Bolus Loop(string id, int secondsLater)
+        {
+            var bolus = Bolus(1, EventTime.AddSeconds(secondsLater), DataSources.NightscoutConnector, id);
+            bolus.Device = "loop://iPhone";
+            return bolus;
+        }
+
+        await _boluses.BulkUpsertAsync([Loop("b1", 0), Loop("b2", 20)], WriteOrigin.Live);
+        var links = await _context.LinkedRecords.AsNoTracking().OrderByDescending(l => l.IsPrimary).ThenBy(l => l.SourceTimestamp).ToListAsync();
+        await _context.LinkedRecords.Where(l => l.Id == links[1].Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CanonicalId, links[0].CanonicalId).SetProperty(l => l.IsPrimary, false));
+        await _context.Boluses.Where(b => b.Id == links[1].RecordId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsDuplicate, true));
+
+        await _boluses.BulkUpsertAsync([Loop("b1", 0), Loop("b2", 20)], WriteOrigin.Live);
+
+        (await VisibleBolusesAsync()).Should().ContainSingle();
     }
 
     /// <summary>The write commits before the groups are judged, and the next sync finds the row as it sends it.</summary>

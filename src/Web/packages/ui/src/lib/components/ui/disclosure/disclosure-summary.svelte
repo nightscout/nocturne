@@ -2,12 +2,12 @@
   import { tv, type VariantProps } from "tailwind-variants";
 
   const disclosureSummaryVariants = tv({
-    base: "flex cursor-pointer list-none items-center outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden",
+    base: "flex cursor-pointer list-none items-center focus-visible:outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden",
     variants: {
       variant: {
         inline: "w-fit gap-1 rounded-sm text-muted-foreground select-none hover:text-foreground",
         /** The whole width of its `<details>`, as the head of a table or a list entry. */
-        row: "gap-3 px-3 py-2 text-foreground hover:bg-muted/50 focus-visible:ring-inset",
+        row: "gap-3 px-3 py-2 text-foreground hover:bg-muted/50 focus-visible:-outline-offset-2 focus-visible:ring-inset",
       },
       size: { sm: "text-sm", xs: "text-xs" },
     },

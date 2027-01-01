@@ -256,15 +256,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("AlertRuleChannelId");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_alert_deliveries_tenant_id");
-
-                    b.HasIndex("Status", "CreatedAt")
-                        .HasDatabaseName("ix_alert_deliveries_status_created_at");
-
                     b.HasIndex("TenantId", "RetryAt")
                         .HasDatabaseName("ix_alert_deliveries_tenant_retry_at")
                         .HasFilter("retry_at IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("ix_alert_deliveries_tenant_status_created_at");
 
                     b.ToTable("alert_deliveries", (string)null);
                 });
@@ -975,10 +972,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ManagedBy")
-                        .HasDatabaseName("ix_alert_rules_managed_by")
-                        .HasFilter("managed_by IS NOT NULL");
 
                     b.HasIndex("TenantId");
 
@@ -1718,18 +1711,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedAt")
-                        .IsDescending()
-                        .HasDatabaseName("ix_clock_faces_created_at");
-
                     b.HasIndex("TenantId");
-
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("ix_clock_faces_user_id");
-
-                    b.HasIndex("UserId", "CreatedAt")
-                        .IsDescending(false, true)
-                        .HasDatabaseName("ix_clock_faces_user_created_at");
 
                     b.ToTable("clock_faces");
                 });
@@ -1843,13 +1825,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("NightOf")
-                        .HasDatabaseName("ix_compression_low_suggestions_night_of");
-
-                    b.HasIndex("Status")
-                        .HasDatabaseName("ix_compression_low_suggestions_status");
-
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "NightOf")
+                        .HasDatabaseName("ix_compression_low_suggestions_tenant_night_of");
 
                     b.ToTable("compression_low_suggestions");
                 });
@@ -2280,12 +2257,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CreatedAt")
-                        .HasDatabaseName("ix_data_source_metadata_created_at");
-
-                    b.HasIndex("IsArchived")
-                        .HasDatabaseName("ix_data_source_metadata_is_archived");
 
                     b.HasIndex("TenantId", "DeviceId")
                         .IsUnique()
@@ -3432,30 +3403,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedAt")
-                        .IsDescending()
-                        .HasDatabaseName("ix_in_app_notifications_created_at");
+                    b.HasIndex("TenantId", "IsArchived", "UserId")
+                        .HasDatabaseName("ix_in_app_notifications_tenant_archived_user");
 
-                    b.HasIndex("IsArchived")
-                        .HasDatabaseName("ix_in_app_notifications_is_archived");
-
-                    b.HasIndex("SourceId")
-                        .HasDatabaseName("ix_in_app_notifications_source_id")
-                        .HasFilter("source_id IS NOT NULL");
-
-                    b.HasIndex("TenantId");
-
-                    b.HasIndex("Type")
-                        .HasDatabaseName("ix_in_app_notifications_type");
-
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("ix_in_app_notifications_user_id");
-
-                    b.HasIndex("UserId", "IsArchived")
-                        .HasDatabaseName("ix_in_app_notifications_user_archived");
-
-                    b.HasIndex("UserId", "Type", "SourceId", "IsArchived")
-                        .HasDatabaseName("ix_in_app_notifications_user_type_source_archived");
+                    b.HasIndex("TenantId", "UserId", "Type", "SourceId")
+                        .HasDatabaseName("ix_in_app_notifications_tenant_user_type_source");
 
                     b.ToTable("in_app_notifications");
                 });
@@ -3964,13 +3916,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("SourceId")
                         .HasDatabaseName("ix_migration_runs_source_id");
 
-                    b.HasIndex("StartedAt")
-                        .IsDescending()
-                        .HasDatabaseName("ix_migration_runs_started_at");
-
-                    b.HasIndex("State")
-                        .HasDatabaseName("ix_migration_runs_state");
-
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_migration_runs_tenant");
 
@@ -4035,16 +3980,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("tenant_id");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CreatedAt")
-                        .IsDescending()
-                        .HasDatabaseName("ix_migration_sources_created_at");
-
-                    b.HasIndex("LastMigrationAt")
-                        .HasDatabaseName("ix_migration_sources_last_migration");
-
-                    b.HasIndex("Mode")
-                        .HasDatabaseName("ix_migration_sources_mode");
 
                     b.HasIndex("TenantId", "SourceIdentifier")
                         .IsUnique()
@@ -9051,9 +8986,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedAt")
-                        .HasDatabaseName("ix_tracker_definitions_created_at");
-
                     b.HasIndex("TenantId");
 
                     b.ToTable("tracker_definitions");
@@ -9130,18 +9062,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompletedAt")
-                        .HasDatabaseName("ix_tracker_instances_completed_at")
-                        .HasFilter("completed_at IS NULL");
-
                     b.HasIndex("DefinitionId")
                         .HasDatabaseName("ix_tracker_instances_definition_id");
 
-                    b.HasIndex("StartedAt")
-                        .IsDescending()
-                        .HasDatabaseName("ix_tracker_instances_started_at");
-
-                    b.HasIndex("TenantId");
+                    b.HasIndex("TenantId", "CompletedAt")
+                        .HasDatabaseName("ix_tracker_instances_tenant_completed_at");
 
                     b.ToTable("tracker_instances");
                 });
@@ -9533,9 +9458,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("ix_user_food_favorites_user_id");
 
                     b.HasIndex("TenantId", "FoodId")
                         .HasDatabaseName("ix_user_food_favorites_tenant_id_food_id");
@@ -11412,6 +11334,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "DeletedAt")
+                        .HasDatabaseName("ix_devices_tenant_deleted_at")
+                        .HasFilter("deleted_at IS NOT NULL");
+
                     b.HasIndex("TenantId", "Category", "Type", "Serial")
                         .IsUnique()
                         .HasDatabaseName("ix_devices_category_type_serial")
@@ -12399,6 +12325,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_patient_records_tenant_id")
                         .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "DeletedAt")
+                        .HasDatabaseName("ix_patient_records_tenant_deleted_at")
+                        .HasFilter("deleted_at IS NOT NULL");
 
                     b.ToTable("patient_records");
                 });

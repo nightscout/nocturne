@@ -34,14 +34,34 @@ public static class MatchCriteriaMapper
         new() { GlucoseValue = entity.Glucose, GlucoseTolerance = GlucoseTolerance };
 
     /// <summary>Criteria for a bolus.</summary>
-    public static MatchCriteria From(BolusEntity entity) =>
-        new()
+    public static MatchCriteria From(BolusEntity entity)
+    {
+        var givenByLoop = IsGivenAtOnceByLoop(entity);
+        return new()
         {
             Insulin = entity.Insulin,
             InsulinTolerance = PumpStep.Size,
-            RepeatableAt = RepeatsEvents(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableAt = givenByLoop || RepeatsEvents(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableIn = SourceOf(entity.DataSource),
             RepeatableChanged = entity.EditedFields?.Any(field => field is nameof(Bolus.Timestamp) or nameof(Bolus.Insulin)) == true,
+            RepeatableWhileDelivered = givenByLoop,
+            SyncIdentifier = givenByLoop ? entity.SyncIdentifier : null,
+            PumpRecordId = givenByLoop ? entity.PumpRecordId : null,
         };
+    }
+
+    /// <summary>
+    /// Whether Loop uploaded a dose its pump gave at once. Old versions of Loop uploaded one dose again under a time a few
+    /// seconds later. Of another app or a person's entry it is not known that a pump gave the dose, and two equal
+    /// pen injections can be entered together.
+    /// </summary>
+    private static bool IsGivenAtOnceByLoop(BolusEntity entity) =>
+        !RepeatsEvents(entity.DataSource)
+        && entity.BolusType is null or nameof(Core.Models.V4.BolusType.Normal)
+        && (string.Equals(entity.DataSource, DataSources.Loop, StringComparison.OrdinalIgnoreCase)
+            || entity.Device?.StartsWith(UploadedAppFields.LoopEnteredBy, StringComparison.OrdinalIgnoreCase) == true);
+
+    private static string SourceOf(string? dataSource) => dataSource ?? DeduplicationInput.UnknownDataSource;
 
     /// <summary>
     /// Whether <paramref name="dataSource"/> can hold one dose or carb entry several times: Tidepool keeps a record for
@@ -58,6 +78,7 @@ public static class MatchCriteriaMapper
             Carbs = entity.Carbs,
             CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance,
             RepeatableAt = RepeatsEvents(entity.DataSource) ? entity.Timestamp.ToMills() : null,
+            RepeatableIn = SourceOf(entity.DataSource),
             RepeatableChanged = entity.EditedFields?.Any(field => field is nameof(CarbIntake.Timestamp) or nameof(CarbIntake.Carbs)) == true,
         };
 

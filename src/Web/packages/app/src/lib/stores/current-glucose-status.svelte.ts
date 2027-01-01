@@ -345,41 +345,26 @@ interface ReadingAgeSource {
     | { readonly mills?: number; readonly served?: ServedReading }
     | null
     | undefined;
-  readonly lastUpdated: number | null;
   /** By this device's clock. */
   readonly now: number;
 }
 
 /**
- * Whether the store's newest reading is too old to show as current, by the server's clock. True for
- * an absent store and for a reading with no time, and false with no reading, since there is none to
- * be old.
- */
-export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
-  if (!store) return true;
-  if (store.lastUpdated === null) return !!store.currentEntry;
-  // With no reading there is nothing the summary could describe, so it is not asked for.
-  const served = store.currentEntry?.mills
-    ? (summaryQuery().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
-    : undefined;
-  return isReadingStale(store.lastUpdated, serverTime(store.now), served);
-}
-
-/**
- * Whether the reading {@link displayedGlucose} shows is old. While it holds the reading before the
- * newest one, that is an older reading than {@link isCurrentReadingStale} judges.
+ * Whether the reading {@link displayedGlucose} shows is too old to show as current, by the server's
+ * clock. It can be the one before the newest, so a surface takes its age from `shown.mills` too and
+ * not from the store. True for an absent store and for a reading with no time, and false with no
+ * reading, since there is none to be old.
  */
 export function isShownReadingStale(
   store: ReadingAgeSource | null | undefined,
   shown: Pick<DisplayedGlucose, "mills" | "status">
 ): boolean {
-  if (shown.status === GlucoseStatus.Stale) return true;
-  if (!store) return true;
-  return isCurrentReadingStale({
-    currentEntry: store.currentEntry,
-    now: store.now,
-    lastUpdated: shown.mills ?? store.lastUpdated,
-  });
+  if (!store || shown.status === GlucoseStatus.Stale) return true;
+  // With no reading there is nothing the summary could describe, so it is not asked for.
+  if (!shown.mills) return !!store.currentEntry;
+  const served =
+    summaryQuery().current?.staleAfterMills ?? store.currentEntry?.served?.staleAfterMills;
+  return isReadingStale(shown.mills, serverTime(store.now), served);
 }
 
 export interface DisplayedGlucose {

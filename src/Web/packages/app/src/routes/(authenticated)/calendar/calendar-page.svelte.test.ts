@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -17,15 +17,7 @@ const sensorChange = {
   startedAt: new Date(year, month, 1, 12).toISOString(),
 };
 
-const visited = vi.hoisted(() => ({ urls: [] as string[] }));
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<typeof import("$app/navigation")>()),
-  goto: (url: string) => {
-    visited.urls.push(url);
-    return Promise.resolve();
-  },
-}));
-
+const tracker = vi.hoisted(() => ({ due: false }));
 const withheld = vi.hoisted(() => ({ parts: [] as string[] }));
 const punchCard = {
   months: [
@@ -61,13 +53,22 @@ const history = vi.hoisted(() => ({ refresh: undefined as MockInstance | undefin
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
-  getActiveInstances: () => remoteQuery(() => [sensorChange]),
+  getActiveInstances: () =>
+    remoteQuery(() => [
+      tracker.due ? { ...sensorChange, expectedEndAt: sensorChange.startedAt } : sensorChange,
+    ]),
   getInstanceHistory: () => {
     const query = remoteQuery(() => []);
     history.refresh = vi.spyOn(query, "refresh");
     return query;
   },
   completeInstance: remoteCommand(() => Promise.resolve()),
+}));
+
+const goto = vi.hoisted(() => vi.fn((_url: string, _options?: unknown) => Promise.resolve()));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto,
 }));
 
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
@@ -111,6 +112,44 @@ describe("calendar page", () => {
     }
   });
 
+  describe("on an address that shallow routing changed", () => {
+    beforeEach(() => {
+      goto.mockClear();
+      pageState.url = new URL("http://localhost/calendar?coach=tour");
+      pageState.shallow = {
+        params: null,
+        route: null,
+        url: new URL("http://localhost/calendar?kept=1"),
+      };
+      return () => {
+        pageState.url = new URL("http://localhost");
+        pageState.shallow = null;
+        tracker.due = false;
+      };
+    });
+    const target = () => new URL(goto.mock.lastCall![0]).searchParams;
+
+    it("changes the month there", async () => {
+      await render(CalendarPage, {});
+      await expect.element(page.getByText("Avg TIR")).toBeVisible();
+      document.querySelector<HTMLElement>("button:has(.lucide-chevron-left)")!.click();
+
+      await expect.poll(() => goto.mock.calls).toHaveLength(1);
+      expect([...target().keys()].sort()).toEqual(["kept", "month", "year"]);
+    });
+
+    it("loads there again after a tracker completes", async () => {
+      tracker.due = true;
+      await render(CalendarPage, {});
+      await page.getByTitle("Sensor change").last().click();
+      await page.getByRole("button", { name: "Complete", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Complete", exact: true }).click();
+
+      await expect.poll(() => goto.mock.calls).toHaveLength(1);
+      expect([...target().keys()]).toEqual(["kept"]);
+    });
+  });
+
   describe.each(["tir", "profile"])("a click on a day in the %s view", (viewMode) => {
     const REVIEW = ["glucose.read", "treatments.read", "devices.read", "reports.read"];
     const readings = `/reports/readings?from=${date}&to=${date}&isDefault=false`;
@@ -127,12 +166,12 @@ describe("calendar page", () => {
     ])("opens a page that a share of %s can load", async (_what, effectivePermissions, url) => {
       localStorage.setItem("calendar-view-mode", viewMode);
       pageState.data = { isShareHost: true, user: null, effectivePermissions };
-      visited.urls = [];
+      goto.mockClear();
       await render(CalendarPage, {});
 
       await page.getByRole("button", { name: /^Open the report for/ }).click();
 
-      expect(visited.urls).toEqual([url]);
+      expect(goto.mock.calls.map(([address]) => address)).toEqual([url]);
     });
   });
 

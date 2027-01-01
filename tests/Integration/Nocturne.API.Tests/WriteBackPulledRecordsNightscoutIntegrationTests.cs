@@ -846,7 +846,7 @@ public sealed class WriteBackPulledRecordsPinnedNightscoutIntegrationTests(
     ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
     : WriteBackPulledRecordsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
 
-[Collection(ApiIntegrationShards.Nine)]
+[Collection(ApiIntegrationShards.One)]
 public sealed class WriteBackPulledRecordsOldestNightscoutIntegrationTests(
     ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
     : WriteBackPulledRecordsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);

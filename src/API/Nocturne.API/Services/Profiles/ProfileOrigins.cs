@@ -40,20 +40,14 @@ public interface IProfileOrigins
 /// the time its rows arrived or changed counts too, since an app may send a profile dated when it was made. A
 /// connector's first sync and an import bring old profiles, so for those an arrival is not an update; a change
 /// of a stored schedule still is one for a connector. A settings row's own change does not count: moving the
-/// default flag makes one. Nor does a correction a person made of values in the wrong unit
-/// (<see cref="CorrectedHereKey"/>).
+/// default flag makes one. Nor does a person's answer to values that looked wrong
+/// (<see cref="CheckedTherapyValues"/>).
 /// </para>
 /// </remarks>
 internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimeProvider time) : IProfileOrigins
 {
     /// <summary>How long after a row was created a change of it is still the write that created it.</summary>
     private static readonly TimeSpan SameWrite = TimeSpan.FromMinutes(1);
-
-    /// <summary>
-    /// The additional property of an uploaded schedule whose values a person corrected in place. The app's next
-    /// write of the row replaces it.
-    /// </summary>
-    public const string CorrectedHereKey = "correctedHere";
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, ProfileOrigin>> ReadAllAsync(CancellationToken ct)
@@ -140,7 +134,7 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
             updates.Add(schedule.Timestamp);
             if (direct)
                 updates.Add(schedule.CreatedAt);
-            if (!imported && !schedule.CorrectedHere && schedule.UpdatedAt - schedule.CreatedAt > SameWrite)
+            if (!imported && !schedule.Checked && schedule.UpdatedAt - schedule.CreatedAt > SameWrite)
                 updates.Add(schedule.UpdatedAt);
         }
 
@@ -170,10 +164,10 @@ internal sealed class ProfileOrigins(INocturneDbContextFactory contexts, TimePro
 
     private sealed record ScheduleStamps(string ProfileName, DateTime Timestamp, DateTime CreatedAt, DateTime UpdatedAt, string? AdditionalPropertiesJson)
     {
-        public bool CorrectedHere =>
+        public bool Checked =>
             AdditionalPropertiesJson is { } json
             && JsonNode.Parse(json) is JsonObject properties
-            && properties.ContainsKey(CorrectedHereKey);
+            && properties.ContainsKey(CheckedTherapyValues.Key);
     }
 
     /// <summary>The newest version of each kind of schedule, of each profile.</summary>

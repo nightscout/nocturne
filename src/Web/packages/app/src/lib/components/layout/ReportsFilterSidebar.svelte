@@ -5,8 +5,8 @@
   import { Separator } from "#lib/components/ui/separator/index.js";
   import { ScrollArea } from "#lib/components/ui/scroll-area/index.js";
   import { untrack } from "svelte";
-  import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { getLocalTimeZone, parseDate } from "@internationalized/date";
   import type { DateRange } from "bits-ui";
   import {
@@ -124,7 +124,8 @@
     range: RangeWrite | null,
     report: (search: ReadonlyURLSearchParams) => URLSearchParams
   ) {
-    const search = report(range ? withRange(page.url.searchParams, range) : page.url.searchParams);
+    const shown = shownAddress().searchParams;
+    const search = report(range ? withRange(shown, range) : shown);
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- a query on the page on screen
     await goto(`?${search.toString()}`, { reset: false });
   }

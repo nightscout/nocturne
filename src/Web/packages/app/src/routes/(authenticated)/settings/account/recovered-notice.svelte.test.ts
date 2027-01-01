@@ -1,25 +1,39 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { flushSync } from "svelte";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const state = vi.hoisted(() => ({
-  url: new URL("https://acme.nocturne.example/settings/account"),
-}));
+const state = vi.hoisted(() => ({ url: null! as URL, shallow: null as { url: URL } | null }));
 
 const navigation = vi.hoisted(() => ({
   replaceState: vi.fn((_url: string, _state: unknown) => {}),
 }));
 
-vi.mock("$app/state", () => ({
-  page: {
-    get url() {
-      return state.url;
+vi.mock("$app/state", async () => {
+  const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
+  const live = reactiveFields({
+    url: new URL("https://acme.nocturne.example/settings/account"),
+    shallow: null as { url: URL } | null,
+  });
+  for (const name of ["url", "shallow"] as const)
+    Object.defineProperty(state, name, {
+      get: () => live[name],
+      set: (value) => Object.assign(live, { [name]: value }),
+    });
+  return {
+    page: {
+      get url() {
+        return live.url;
+      },
+      get shallow() {
+        return live.shallow;
+      },
+      state: {},
+      data: { tenantless: true },
     },
-    state: {},
-    data: { tenantless: true },
-  },
-}));
+  };
+});
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   ...navigation,
@@ -86,6 +100,7 @@ async function visit(search: string) {
 describe("Account settings after a recovery", () => {
   beforeEach(() => {
     navigation.replaceState.mockClear();
+    state.shallow = null;
   });
 
   it("shows no notice on an ordinary visit", async () => {
@@ -157,5 +172,51 @@ describe("Account settings after a recovery", () => {
     await expect.element(page.getByTestId("recovered-notice")).not.toBeInTheDocument();
     await expect.element(page.getByText("Lost phone", { exact: true })).toBeInTheDocument();
     await expect.element(page.getByText("alex's passkey")).toBeInTheDocument();
+  });
+});
+
+describe("Account settings on the return from linking a provider", () => {
+  beforeEach(() => {
+    navigation.replaceState.mockClear();
+    state.shallow = null;
+  });
+
+  it.each([
+    ["success", "Account linked successfully."],
+    ["already", "This account was already linked."],
+  ])("says the outcome %s once, and drops only its parameter", async (linked, text) => {
+    await visit(`?linked=${linked}&tab=security#providers`);
+
+    await expect.element(page.getByText(text)).toBeInTheDocument();
+    expect(navigation.replaceState).toHaveBeenCalledExactlyOnceWith(
+      "/settings/account?tab=security#providers",
+      {}
+    );
+  });
+
+  it.each(["?linked=success", "?recovered=1"])(
+    "says nothing on Back, when the address no longer shows %s",
+    async (search) => {
+      state.shallow = { url: new URL("https://acme.nocturne.example/settings/account") };
+      await visit(search);
+
+      await expect.element(page.getByText("Passkeys", { exact: true })).toBeInTheDocument();
+      expect(page.getByText("Account linked successfully.").elements()).toHaveLength(0);
+      expect(page.getByTestId("recovered-notice").elements()).toHaveLength(0);
+      expect(navigation.replaceState).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not say it again after a reload of the page data", async () => {
+    await visit("?linked=success");
+    await expect.element(page.getByText("Account linked successfully.")).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Account linked successfully."), { timeout: 6000 })
+      .not.toBeInTheDocument();
+
+    state.url = new URL(state.url.href);
+    flushSync();
+
+    expect(page.getByText("Account linked successfully.").elements()).toHaveLength(0);
   });
 });
