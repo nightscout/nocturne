@@ -50,14 +50,14 @@
 
     <!-- Navigation Controls -->
     <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="icon" onclick={previousMonth}>
+      <Button variant="outline" size="icon" onclick={previousMonth} aria-label="Previous month">
         <ChevronLeft class="h-4 w-4" />
       </Button>
       <div class="text-lg font-semibold text-center @md:min-w-[180px]">
         {MONTH_NAMES[currentMonth]}
         {currentYear}
       </div>
-      <Button variant="outline" size="icon" onclick={nextMonth}>
+      <Button variant="outline" size="icon" onclick={nextMonth} aria-label="Next month">
         <ChevronRight class="h-4 w-4" />
       </Button>
       {#if !isCurrentMonth}

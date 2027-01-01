@@ -50,6 +50,7 @@
         <Button
           variant="outline"
           size="icon-sm"
+          aria-label="First page"
           onclick={() => table.setPageIndex(0)}
           disabled={!table.getCanPreviousPage()}
         >
@@ -58,6 +59,7 @@
         <Button
           variant="outline"
           size="icon-sm"
+          aria-label="Previous page"
           onclick={() => table.previousPage()}
           disabled={!table.getCanPreviousPage()}
         >
@@ -66,6 +68,7 @@
         <Button
           variant="outline"
           size="icon-sm"
+          aria-label="Next page"
           onclick={() => table.nextPage()}
           disabled={!table.getCanNextPage()}
         >
@@ -74,6 +77,7 @@
         <Button
           variant="outline"
           size="icon-sm"
+          aria-label="Last page"
           onclick={() => table.setPageIndex(table.getPageCount() - 1)}
           disabled={!table.getCanNextPage()}
         >

@@ -419,7 +419,7 @@
                   <!-- eslint-disable svelte/no-navigation-without-resolve -- dayReport resolves it -->
                   <a
                     href={openedReport?.href(day.date!)}
-                    class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     data-testid="agp-day-link"
                   >
                     <!-- eslint-enable svelte/no-navigation-without-resolve -->

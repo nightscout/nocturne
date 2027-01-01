@@ -378,7 +378,8 @@ public class GlookoAuthTokenProvider(
         GlookoConnectorConfiguration config, string baseUrl, string webOrigin, string sessionCookie,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}{GlookoConstants.V3UsersPath}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}{GlookoConstants.V3UsersPath}")
+            .LimitedWith(GlookoConstants.RateLimitStatus);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, sessionCookie);
 
         var response = await SendSignInRequestAsync(request, config, cancellationToken);

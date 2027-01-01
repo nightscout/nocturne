@@ -1,5 +1,6 @@
 import { createPostgresState } from "@chat-adapter/state-pg";
 import type pg from "pg";
+import { createChatLogger } from "./chat-logger.js";
 
 /**
  * Every Postgres state the bot builds comes from here, so the live bot and its upkeep share the
@@ -7,7 +8,8 @@ import type pg from "pg";
  * owns and ends.
  */
 export function createBotState(source: string | pg.Pool) {
+  const logger = createChatLogger("state");
   return typeof source === "string"
-    ? createPostgresState({ url: source })
-    : createPostgresState({ client: source });
+    ? createPostgresState({ url: source, logger })
+    : createPostgresState({ client: source, logger });
 }

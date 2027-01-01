@@ -366,26 +366,36 @@ function unsettled(dark: boolean): string[] {
   if ([...marks].some((mark) => mark.checkVisibility())) {
     reasons.push("coach mark on screen");
   }
+  const artwork = [
+    ...document.querySelectorAll(
+      ".nwc-frame canvas, [data-slot=avatar-fallback][data-variant=wash], [data-slot=avatar-fallback] canvas"
+    ),
+  ].filter((element) => {
+    const box = element.getBoundingClientRect();
+    const onScreen =
+      box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+    return onScreen && element.checkVisibility();
+  });
   // A watercolour artwork's canvas is blank until its still or first frame lands. Copying it onto
   // a scratch canvas reads its pixels without taking a context of its own, which would lock it to
   // one kind and break the player.
   const sample = document.createElement("canvas");
   sample.width = sample.height = 16;
   const pen = sample.getContext("2d", { willReadFrequently: true });
-  const blank = [...document.querySelectorAll<HTMLCanvasElement>(".nwc-frame canvas")].filter(
-    (canvas) => {
-      const box = canvas.getBoundingClientRect();
-      const onScreen =
-        box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
-      if (!pen || !onScreen || !canvas.checkVisibility() || canvas.width < 2) return false;
-      pen.clearRect(0, 0, 16, 16);
-      pen.drawImage(canvas, 0, 0, 16, 16);
-      const pixels = pen.getImageData(0, 0, 16, 16).data;
-      for (let alpha = 3; alpha < pixels.length; alpha += 4) if (pixels[alpha] > 0) return false;
-      return true;
-    }
-  ).length;
+  const blank = artwork.filter((canvas) => {
+    if (!pen || !(canvas instanceof HTMLCanvasElement) || canvas.width < 2) return false;
+    pen.clearRect(0, 0, 16, 16);
+    pen.drawImage(canvas, 0, 0, 16, 16);
+    const pixels = pen.getImageData(0, 0, 16, 16).data;
+    for (let alpha = 3; alpha < pixels.length; alpha += 4) if (pixels[alpha] > 0) return false;
+    return true;
+  }).length;
   if (blank > 0) reasons.push(`${blank} artwork not painted`);
+  // The wash behind a person's initials mounts seconds after the page.
+  const unwashed = artwork.filter(
+    (avatar) => avatar.matches("[data-slot=avatar-fallback]") && !avatar.querySelector("canvas")
+  ).length;
+  if (unwashed > 0) reasons.push(`${unwashed} avatars without their wash`);
   return reasons;
 }
 

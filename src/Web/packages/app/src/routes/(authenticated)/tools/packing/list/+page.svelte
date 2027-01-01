@@ -222,7 +222,7 @@
                   <input
                     type="text"
                     value={itemText(item)}
-                    class="text-sm flex-1 bg-transparent border-none outline-none rounded px-1 -mx-1 focus:ring-1 focus:ring-ring {item.p
+                    class="text-sm flex-1 bg-transparent border-none focus:outline-hidden rounded px-1 -mx-1 focus:ring-1 focus:ring-ring {item.p
                       ? 'line-through text-muted-foreground'
                       : ''}"
                     onblur={(e) => {

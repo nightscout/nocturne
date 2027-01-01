@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { SlashCommandEvent } from "chat";
 import { createTelegramAdapter } from "@chat-adapter/telegram";
+import { createChatLogger } from "../lib/chat-logger.js";
 import { createLogger } from "../lib/logger.js";
 import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
@@ -48,6 +49,7 @@ export const telegram = {
   createAdapter: (credentials) =>
     createTelegramAdapter({
       botToken: credentials?.botToken,
+      logger: createChatLogger("telegram"),
       // The default mode starts long polling when no webhook is registered, which runs handlers outside
       // any request, where they have no API client. Updates arrive only through the registered webhook.
       mode: "webhook",
