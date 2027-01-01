@@ -20,8 +20,14 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
-import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
+import { NIGHTSCOUT_OFF, productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
+import {
+  MORE_SOURCES,
+  PHONE_ACCOUNTS,
+  SENSOR_ACCOUNT,
+  product,
+  type ProductId,
+} from "./products.js";
 import {
   connections,
   isDone,
@@ -85,6 +91,20 @@ const TOPICS: readonly TopicId[] = [
 /** An id starts with what the step is about, and that can be more than the product. */
 const isStepOf = (product: ProductId, id: string) =>
   id.split("/", 1)[0].split("+").includes(product);
+
+/** The person turned the account on, and its last step did not ask them to leave the doses off. */
+function bringsDoses(account: ProductId, done: readonly string[]): boolean {
+  const own = done.filter((id) => isStepOf(account, id)).map((id) => id.split("/"));
+  const off = own.flatMap(([, kind, kinds = ""]) =>
+    kind === "enter-account" ? kinds.split("+") : []
+  );
+  return (
+    product(account).carries.includes("insulin") &&
+    own.some(([, kind]) => kind === "turn-on-connector") &&
+    !off.includes("insulin") &&
+    (!off.includes("insulin-nightscout") || done.includes(NIGHTSCOUT_OFF))
+  );
+}
 
 /** The parts that a chat app adds steps to. */
 const CHAT_PARTS: readonly string[] = ["server", "alerts", "more-alerts"] satisfies ChapterId[];
@@ -176,10 +196,29 @@ export class SetupGuide {
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  /**
+   * Accounts that the person turned on, and that bring doses a second time in this plan. One that
+   * is no answer any more is among them: the guide knows no step that turned it off.
+   */
+  readonly stillOn = $derived.by((): { what: ProductId; doses?: ProductId }[] => {
+    const { leftOut, chapters, dosesBy } = this.plan;
+    return MORE_SOURCES.filter((what) => bringsDoses(what, this.done)).flatMap((what) => {
+      const out = leftOut.find((each) => each.what === what);
+      if (out) return [{ what, doses: out.doses }];
+      const isInPlan = chapters.some(
+        ({ steps, waiting }) =>
+          waiting.includes(what) || steps.some(({ product: id }) => id === what)
+      );
+      return !isInPlan && dosesBy ? [{ what }] : [];
+    });
+  });
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
     this.blockers.length === 0 &&
-      this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+      this.stillOn.length === 0 &&
+      this.plan.chapters.every(
+        (chapter) => isExtra(chapter, this.done) || !isLeft(chapter, this.done)
+      )
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
   readonly waiting = $derived(waiting(this.plan));
@@ -390,7 +429,8 @@ export class SetupGuide {
     return chapters
       .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
       .find(
-        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+        (other) =>
+          !isExtra(other, this.done) && !this.aside.includes(other.id) && isLeft(other, this.done)
       );
   }
 
@@ -435,13 +475,6 @@ export class SetupGuide {
     this.pace.finished(chapter, selections);
     if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
   }
-
-  /** Accounts that the person turned on, and that the plan now leaves out. */
-  readonly stillOn = $derived(
-    this.plan.leftOut.filter(({ what }) =>
-      this.done.some((id) => isStepOf(what, id) && id.endsWith("/turn-on-connector"))
-    )
-  );
 
   /** The account is off, so each of its steps is to do again when the plan needs it. */
   turnedOff(what: ProductId): void {

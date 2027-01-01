@@ -170,9 +170,16 @@ describe("what else a person uses", () => {
 
     const covered = { ...TANDEM, more: ["gluroo"] };
     expect(part(covered)).toBeUndefined();
-    expect(leftOut(covered)).toEqual([{ what: "gluroo", by: ["dexcom", "tandem"], later: false }]);
+    expect(leftOut(covered)).toEqual([
+      { what: "gluroo", by: ["dexcom", "tandem"], doses: "tandem", later: false },
+    ]);
     expect(leftOut({ more: ["gluroo", "nocturneremote"] })).toEqual([
-      { what: "gluroo", by: ["dexcom", "nocturneremote"], later: false },
+      {
+        what: "gluroo",
+        by: ["dexcom", "nocturneremote"],
+        doses: "nocturneremote",
+        later: false,
+      },
     ]);
   });
 
@@ -180,7 +187,7 @@ describe("what else a person uses", () => {
     const moving = { start: ["nightscout"], more: ["gluroo"] };
     expect(part(moving)).toBeUndefined();
     expect(leftOut(moving)).toEqual([
-      { what: "gluroo", by: ["dexcom", "nightscout"], later: true },
+      { what: "gluroo", by: ["dexcom", "nightscout"], doses: "nightscout", later: true },
     ]);
     const kinds = last(moving).map(({ kind }) => kind);
     const at = kinds.indexOf("turn-off-nightscout-connector");

@@ -33,6 +33,7 @@
     chapterWait,
     connectorAction,
     leftOutText,
+    stillOnText,
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
@@ -70,6 +71,8 @@
   const leftAccounts = $derived(
     plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
+  const connectLater = $derived(leftAccounts.filter(({ later }) => later));
+  const coveredAccounts = $derived(leftAccounts.filter(({ later }) => !later));
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
@@ -107,7 +110,7 @@
     const isLeft = (kind: StepKind) =>
       plan.chapters.some(
         (chapter) =>
-          !isExtra(chapter) &&
+          !isExtra(chapter, guide.done) &&
           chapter.steps.some((step) => step.kind === kind && !guide.isDone(step))
       );
     const asksViewers = isLeft("check-nobody-uses-nightscout");
@@ -157,7 +160,7 @@
     {chapterWait(chapter)}
   {:else if count > 0}
     {count} of {chapter.steps.length} steps done
-  {:else if isExtra(chapter)}
+  {:else if isExtra(chapter, guide.done)}
     Optional. Nightscout can stay on.
   {:else}
     {deviceOf(chapter)}
@@ -248,22 +251,35 @@
     {/if}
 
     {#each guide.stillOn as account (account.what)}
+      {@const text = stillOnText(
+        account,
+        account.doses !== undefined && guide.connections.connected.has(account.doses),
+        guide.stepReader
+      )}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-still-on-{account.what}"
         data-still-on
       >
-        <p class="text-sm text-muted-foreground">Do this first</p>
+        <p class="text-sm text-muted-foreground">{text.lead}</p>
         <h2 id="map-still-on-{account.what}" class="mt-1 text-xl font-semibold">
           Turn {product(account.what).name} off in Nocturne
         </h2>
-        {#each leftOutText(account) as line (line)}<p class="mt-3">{line}</p>{/each}
-        <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <SiteButton {...connectorAction(product(account.what))} field={false} />
-          <Button variant="outline" size="cta" onclick={() => guide.turnedOff(account.what)}>
-            It is off now
-          </Button>
+        {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
+        <div class="mt-5">
+          <SiteButton
+            {...connectorAction(product(account.what))}
+            field={account === guide.stillOn[0]}
+          />
         </div>
+        <Button
+          variant="outline"
+          size="cta"
+          class="mt-3"
+          onclick={() => guide.turnedOff(account.what)}
+        >
+          It is off now
+        </Button>
       </section>
     {/each}
 
@@ -344,7 +360,11 @@
             <p class="mt-4 text-sm">{limit}</p>
           {/each}
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button size="cta" onclick={() => go(next)}>
+            <Button
+              size="cta"
+              variant={guide.stillOn.length > 0 ? "outline" : "default"}
+              onclick={() => go(next)}
+            >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
             </Button>
             <span class="text-sm text-muted-foreground">{deviceOf(next)}</span>
@@ -405,7 +425,7 @@
       </details>
     {/if}
 
-    {#if plan.covered.length + leftAccounts.length + covered.length > 0}
+    {#if plan.covered.length + coveredAccounts.length + covered.length > 0}
       <section class="mt-10" aria-labelledby="map-covered">
         <h2 id="map-covered" class="text-lg font-semibold">Already covered</h2>
         <dl class="mt-3 space-y-3">
@@ -417,7 +437,7 @@
               <dd class="text-sm text-muted-foreground">{coveredText(name, product(by).name)}</dd>
             </div>
           {/each}
-          {#each leftAccounts as account (account.what)}
+          {#each coveredAccounts as account (account.what)}
             <div data-left-off>
               <dt class="font-medium">{product(account.what).name}</dt>
               {#each leftOutText(account) as line (line)}
@@ -434,6 +454,22 @@
                 </dd>
               </div>
             {/if}
+          {/each}
+        </dl>
+      </section>
+    {/if}
+
+    {#if connectLater.length > 0}
+      <section class="mt-10" aria-labelledby="map-connect-later">
+        <h2 id="map-connect-later" class="text-lg font-semibold">Connect later</h2>
+        <dl class="mt-3 space-y-3">
+          {#each connectLater as account (account.what)}
+            <div data-left-off>
+              <dt class="font-medium">{product(account.what).name}</dt>
+              {#each leftOutText(account) as line (line)}
+                <dd class="text-sm text-muted-foreground">{line}</dd>
+              {/each}
+            </div>
           {/each}
         </dl>
       </section>
@@ -543,6 +579,7 @@
           {/if}
           <SiteButton
             label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
+            field={guide.stillOn.length === 0}
             path="/setup"
             setup="start"
             variant="outline"

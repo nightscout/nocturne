@@ -280,19 +280,59 @@ export const keepsOn = ({ product, leavesOff = [] }: PlanStep): readonly string[
   return typesOf(product, (goesWith) => !isOff(goesWith));
 };
 
-/** Why the plan has no steps for an account, and what to do when it is connected already. */
-export function leftOutText({ what, by, later }: Plan["leftOut"][number]): string[] {
+const TWICE = () => "With both on, a dose or a meal can count two times.";
+
+function noTherapyText(doses: ProductId): string[] {
+  return isConnector(doses) && !hasType(doses, "Profiles")
+    ? [`${productOf(doses).name} does not send therapy settings, so enter them in Nocturne.`]
+    : [];
+}
+
+/** Why the plan has no steps for an account, and what to do when it is on already. */
+export function leftOutText({ what, by, doses, later }: Plan["leftOut"][number]): string[] {
   const { name } = productOf(what);
-  const twice = "because a dose or a meal can count two times";
-  return later
-    ? [
-        `Nightscout sends this data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
-        `If ${name} is connected in Nocturne already, turn it off until then, ${twice}.`,
-      ]
-    : [
-        `${formatList(by.map((id) => productOf(id).name))} already ${by.length === 1 ? "sends" : "send"} this data. Do not connect ${name}.`,
-        `If ${name} is connected in Nocturne already, turn it off, ${twice}.`,
-      ];
+  if (later) {
+    return [
+      `Nightscout sends this data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
+      `Is ${name} on in Nocturne already? Then turn it off until that step. ${TWICE()}`,
+    ];
+  }
+  const names = formatList(by.map((id) => productOf(id).name));
+  return [
+    by.length === 1
+      ? `In this plan, ${names} sends the glucose, the insulin and the carbs. Do not connect ${name}.`
+      : `In this plan, ${names} send the glucose, the insulin and the carbs. Do not connect ${name}.`,
+    `Nocturne then gets no data from ${name}, and also no meter values or notes.`,
+    ...noTherapyText(doses),
+    `Is ${name} on in Nocturne already? Then turn it off before you connect ${productOf(doses).name}. ${TWICE()}`,
+  ];
+}
+
+/** For an account that the person turned on and that this plan does not use. */
+export function stillOnText(
+  { what, doses }: { what: ProductId; doses?: ProductId },
+  dosesAreOn: boolean,
+  reader: StepReader
+): { lead: string; lines: string[] } {
+  const { name } = productOf(what);
+  if (!doses) {
+    return {
+      lead: "Do this now",
+      lines: [`${name} is not in your answers now, and another source has the doses. ${TWICE()}`],
+    };
+  }
+  const other = productOf(doses).name;
+  return {
+    lead: dosesAreOn ? "Do this now" : `Do this before you connect ${other}`,
+    lines: [
+      `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`,
+      ...(dosesAreOn
+        ? []
+        : [
+            `When ${name} is off, Nocturne gets no doses until ${other} is connected. Keep the alarms of ${alarmSources(reader)} on.`,
+          ]),
+    ],
+  };
 }
 
 /** Why an account leaves off its therapy settings, and where they come from then. */
@@ -304,19 +344,16 @@ function therapyText(product: ProductId | undefined, leavesOff: LeavesOff): stri
       "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place.",
     ];
   }
-  const sends = !isConnector(insulin.by) || hasType(insulin.by, "Profiles");
-  return [
-    [
-      hasType(product, "DeviceStatus")
-        ? "“Sync profiles” has the therapy settings, and “Sync device status” has the status of the pump. Each must come from one place, so leave both off here."
-        : "“Sync profiles” has the therapy settings. They must come from one place, so leave it off here.",
-      ...(sends
-        ? []
-        : [
-            `${productOf(insulin.by).name} does not send therapy settings, so enter them in Nocturne.`,
-          ]),
-    ].join(" "),
-  ];
+  // “All the other switches” is clear when only the glucose stays on.
+  const why = ONE_BATCH.includes(product!)
+    ? []
+    : [
+        hasType(product, "DeviceStatus")
+          ? "“Sync profiles” has the therapy settings, and “Sync device status” has the status of the pump. Each must come from one place, so leave both off here."
+          : "“Sync profiles” has the therapy settings. They must come from one place, so leave it off here.",
+      ];
+  const text = [...why, ...noTherapyText(insulin.by)].join(" ");
+  return text ? [text] : [];
 }
 
 /** What an account does when Nightscout is off already, when it then brings more. */
@@ -363,12 +400,12 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
     ...(insulin
       ? [
           `Before you save, leave only ${switchesOf(product, (goesWith) => !isOff(goesWith))} on. Turn off all the other switches that start with “Sync”.`,
-          `The other data comes from ${from}. ${twice}`,
           ...(isBatch
             ? [
                 `Nocturne then gets only the glucose from ${productOf(product).name}, and no insulin, carbs, meter values or notes.`,
               ]
             : []),
+          `The other data comes from ${from}. ${twice}`,
         ]
       : [
           `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,
@@ -378,6 +415,13 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
     ...withoutNightscoutText(product, leavesOff),
   ];
 }
+
+const gapText = ({ before }: PlanStep): string[] =>
+  before
+    ? [
+        `Do the next steps on the same day. Until ${productOf(before).name} is on, Nocturne gets no insulin and no carbs.`,
+      ]
+    : [];
 
 /** What an account brings from the day that Nightscout does not. */
 const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
@@ -2104,8 +2148,12 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   }),
   "turn-off-nightscout-connector": ({ step }) => ({
     title: "Turn the Nightscout connection off",
-    body: ["The switch is on the page of Nightscout in Nocturne.", ...turnOnText(step)],
-    onPaper: turnOnText(step),
+    body: [
+      "The switch is on the page of Nightscout in Nocturne.",
+      ...turnOnText(step),
+      ...gapText(step),
+    ],
+    onPaper: [...turnOnText(step), ...gapText(step)],
     device: "here",
     action: { label: "Open Nightscout in Nocturne", path: "/settings/connectors/nightscout" },
     sees: "New readings in Nocturne, also after the connection is off.",

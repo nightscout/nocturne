@@ -1,6 +1,13 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix, type PumpId, type SensorApp } from "./matrix.js";
-import { planFor, systemOptions, type Plan, type Selections, type SystemId } from "./plan.js";
+import {
+  NIGHTSCOUT_OFF,
+  planFor,
+  systemOptions,
+  type Plan,
+  type Selections,
+  type SystemId,
+} from "./plan.js";
 import {
   CHAT_APPS,
   MORE_SOURCES,
@@ -287,7 +294,15 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
  * when it is behind the person and they then change the first source, the new one is connected like
  * on each other site that exists.
  */
-export function planOf({ selections }: Reading, done: readonly string[]): Plan {
+export function planOf(reading: Reading, done: readonly string[]): Plan {
+  const plan = planWithSite(reading, done);
+  // Nothing holds these accounts back after Nightscout, and the plan has their steps.
+  return done.includes(NIGHTSCOUT_OFF)
+    ? { ...plan, leftOut: plan.leftOut.filter(({ later }) => !later) }
+    : plan;
+}
+
+function planWithSite({ selections }: Reading, done: readonly string[]): Plan {
   const plan = planFor(selections);
   const { hosting, hasSite } = selections;
   if (hasSite || !hosting) return plan;

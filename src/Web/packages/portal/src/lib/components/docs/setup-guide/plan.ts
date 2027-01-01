@@ -111,6 +111,8 @@ export interface PlanStep {
     /** The first account with it brings it after Nightscout. */
     readonly untilNightscoutIsOff?: true;
   }[];
+  /** What the next steps connect. Until then, Nocturne gets no doses. */
+  readonly before?: ProductId;
   /** What the first account with it left off for Nightscout, and brings after it. */
   readonly turnsOn?: readonly {
     readonly product: ProductId;
@@ -168,9 +170,13 @@ export interface Plan {
   readonly leftOut: readonly {
     readonly what: ProductId;
     readonly by: readonly ProductId[];
+    /** The one of them that has the doses. */
+    readonly doses: ProductId;
     /** The part that turns Nightscout off connects it. */
     readonly later: boolean;
   }[];
+  /** Who brings the insulin to Nocturne now, also when that is an account beside the main plan. */
+  readonly dosesBy?: ProductId;
   /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
   readonly sources: { readonly glucose?: ProductId; readonly insulin?: ProductId };
   /** Shown with every plan, whatever the answers are. */
@@ -274,6 +280,9 @@ export const setUpBy = ({ product: id, accounts }: PlanStep): readonly ProductId
 
 const stepsOf = (id: ProductId): PlanStep[] =>
   product(id).steps.map((kind) => step(kind, [id], { product: id }));
+
+/** The step after which Nightscout sends nothing more to Nocturne. */
+export const NIGHTSCOUT_OFF = "nightscout/turn-off-nightscout-connector";
 
 const isTreatment = (kind: DataKind) => kind !== "glucose";
 
@@ -519,14 +528,20 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const isFromNightscout = ({ kind, by }: (typeof others)[number]) =>
       by === "nightscout" && !taken.has(kind);
     if (ONE_BATCH.includes(id) && others.length === carries.length) {
-      const waits = others.filter(({ kind }) => isTreatment(kind)).every(isFromNightscout);
+      const treatments = others.filter(({ kind }) => isTreatment(kind));
+      const waits = treatments.every(isFromNightscout);
       if (waits) {
         for (const { kind } of others) taken.add(kind);
         // Another id than without Nightscout: a person who adds Nightscout later turns it off first.
         const rest = others.filter(({ by }) => by !== "nightscout");
         afterNightscout = { id, steps: stepsWithout(id, rest, [id, "nightscout"]) };
       }
-      leftOut.push({ what: id, by: unique(others.map(({ by }) => by)), later: waits });
+      leftOut.push({
+        what: id,
+        by: unique(others.map(({ by }) => by)),
+        doses: treatments[0].by,
+        later: waits,
+      });
       return [];
     }
     for (const kind of carries) {
@@ -800,6 +815,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         {
           ...nightscoutStep("turn-off-nightscout-connector"),
           ...(turnsOn.length > 0 ? { turnsOn } : {}),
+          ...(afterNightscout ? { before: afterNightscout.id } : {}),
         },
         ...(afterNightscout?.steps ?? []),
         nightscoutStep("export-nightscout"),
@@ -861,6 +877,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     })),
     safeToStopAfter,
     covered,
+    dosesBy: brings.get("insulin"),
     leftOut: leftOut.map((each) => ({ ...each, later: each.later && connectsLater })),
     sources: {
       glucose: glucoseBy ?? undefined,

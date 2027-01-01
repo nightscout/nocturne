@@ -96,7 +96,7 @@
   );
   /** A part after the first glucose can wait, also when it is not finished. */
   const canWait = $derived(
-    chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
+    chapter.optional && !isExtra(chapter, guide.done) && !guide.finished(chapter) && !asksViewers
   );
 
   // Each step and its help are a screen of their own, so this runs one time for each.

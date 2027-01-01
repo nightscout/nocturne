@@ -173,7 +173,8 @@ describe("the steps", () => {
     showStep("gluroo/enter-account/insulin+carbs");
     expect(body()).toContain("leave only “Sync glucose” on. Turn off all the other switches");
     expect(body()).toContain("and no insulin, carbs, meter values or notes.");
-    expect(body()).toContain("so leave it off here.");
+    // “All the other switches” says it.
+    expect(body()).not.toContain("Sync profiles");
     show(OnePage, {});
     expect(text()).toContain("leave only “Sync glucose” on.");
     expect(text()).toContain("and no insulin, carbs, meter values or notes.");
@@ -236,6 +237,7 @@ describe("the steps", () => {
     }
     showStep("nightscout/turn-off-nightscout-connector");
     expect(body()).not.toContain("open Gluroo in Nocturne. Turn on");
+    expect(body()).toContain("Until Gluroo is on, Nocturne gets no insulin and no carbs.");
     showStep("gluroo+nightscout/enter-account/glucose");
     expect(body()).toContain("turn off “Sync glucose”");
   });
@@ -246,33 +248,106 @@ describe("the steps", () => {
     for (const page of [PlanMap, OnePage]) {
       show(page, {});
       const note = document.querySelector("[data-left-off]")!.textContent!;
-      expect(note).toContain("Dexcom and Tandem Source already send this data.");
+      expect(note).toContain(
+        "Dexcom and Tandem Source send the glucose, the insulin and the carbs."
+      );
       expect(note).toContain("Do not connect Gluroo.");
-      expect(note).toContain("already, turn it off, because a dose or a meal can count two times.");
+      expect(note).toContain("no meter values or notes");
+      expect(note).toContain("turn it off before you connect Tandem Source. With both on,");
+      expect(note).not.toContain("therapy settings");
     }
     expect(text()).toContain("leave “Count meals as carbs” off");
     expect(steps().filter((id) => id.startsWith("gluroo"))).toEqual([]);
   });
 
-  it("say first to turn off an account that the person connected before", async () => {
+  const card = () => document.querySelector("[data-still-on]");
+  const notes = () => document.querySelectorAll("[data-left-off]").length;
+  const SMART_GUARD: Answers = {
+    insulin: ["pump"],
+    pump: ["minimed-780g"],
+    runner: ["SmartGuard"],
+  };
+
+  it("say who has no therapy settings when Gluroo is not necessary", () => {
+    answer({ ...SMART_GUARD, more: ["gluroo"] });
+    show(PlanMap, {});
+    expect(document.querySelector("[data-left-off]")!.textContent).toContain(
+      "does not send therapy settings, so enter them in Nocturne."
+    );
+  });
+
+  it("say first to turn off an account that the person turned on before", async () => {
     answer({ more: ["gluroo"] });
     guide.reachMap();
     finishAll();
     const before = guide.done.filter((id) => id.startsWith("gluroo/"));
     expect(before.length).toBeGreaterThan(2);
     show(PlanMap, {});
-    expect(document.querySelector("[data-still-on]")).toBeNull();
+    expect(card()).toBeNull();
     guide.answer("more", ["gluroo", "nocturneremote"]);
     show(PlanMap, {});
-    const card = document.querySelector("[data-still-on]")!;
-    expect(card.textContent).toContain("Turn Gluroo off in Nocturne");
-    expect(document.querySelectorAll("[data-left-off]")).toHaveLength(0);
+    expect(card()!.textContent).toContain("Do this before you connect Nocturne Remote");
+    expect(card()!.textContent).toContain("no doses until Nocturne Remote is connected");
+    expect(notes()).toBe(0);
+    expect(guide.complete).toBe(false);
+    finishAll();
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Do this now");
+    expect(guide.complete).toBe(false);
     await press("It is off now");
-    expect(document.querySelector("[data-still-on]")).toBeNull();
-    expect(document.querySelectorAll("[data-left-off]")).toHaveLength(1);
+    expect(card()).toBeNull();
+    expect(notes()).toBe(1);
+    expect(guide.complete).toBe(true);
     // The account is off, so its steps are to do again.
     guide.answer("more", ["gluroo"]);
     expect(guide.done.filter((id) => before.includes(id))).toEqual([]);
+  });
+
+  it("say it also for an account that is no answer any more", () => {
+    for (const change of [{ more: ["tidepool"] }, { ...TANDEM, more: ["nothing"] }] as Answers[]) {
+      guide.clear();
+      answer({ more: ["gluroo"] });
+      guide.reachMap();
+      finishAll();
+      answer(change.more ? { ...change } : {});
+      show(PlanMap, {});
+      expect(card()!.textContent).toContain("Gluroo is not in your answers now");
+    }
+    // Nothing else has the doses, or the account left them off.
+    guide.answer("insulin", ["pen"]);
+    expect(guide.stillOn).toEqual([]);
+    guide.clear();
+    answer({ ...TANDEM, more: ["tidepool"] });
+    finishAll();
+    guide.answer("more", ["nothing"]);
+    expect(guide.stillOn).toEqual([]);
+  });
+
+  it("say nothing of the kind after a move that is complete", () => {
+    answer({ start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    const last = () => guide.plan.chapters.find(({ id }) => id === "turn-off-nightscout")!;
+    for (const chapter of guide.plan.chapters) {
+      if (chapter.id !== "turn-off-nightscout") chapter.steps.forEach((step) => guide.finish(step));
+    }
+    expect(guide.complete).toBe(true);
+    const off = last().steps.findIndex(({ kind }) => kind === "turn-off-nightscout-connector");
+    last()
+      .steps.slice(0, off + 1)
+      .forEach((step) => guide.finish(step));
+    // Nightscout is off and Gluroo is not on, so nothing brings the doses.
+    expect(guide.complete).toBe(false);
+    expect(guide.next?.id).toBe("turn-off-nightscout");
+    expect(guide.nextStep(guide.next!)!.product).toBe("gluroo");
+    finishAll();
+    expect(guide.complete).toBe(true);
+    expect(guide.connections.connected.has("gluroo")).toBe(true);
+    show(PlanMap, {});
+    expect([card(), notes()]).toEqual([null, 0]);
+    expect(JSON.stringify(guide.picture)).not.toContain("After Nightscout is off");
+    answer(TANDEM);
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Turn Gluroo off in Nocturne");
   });
 
   it("name on paper what waits for an answer, and the question", () => {
@@ -400,19 +475,25 @@ describe("the switches of an account", () => {
     ])
     .slice(1)
     .flatMap((list) => [...list.matchAll(/SyncDataType\.(\w+)/g)].map(([, type]) => type));
-  const batchConnectors = code.flatMap((file) => {
-    const [, settings] = /: NightscoutConnectorServiceBase<(\w+)>/.exec(file) ?? [];
-    if (!settings) return [];
-    const own = code.find(
-      (other) => other.includes(`class ${settings} `) || other.includes(`class ${settings}\n`)
-    )!;
-    const names = [...own.matchAll(/"([a-z-]+)"/g)].map(([, name]) => name);
-    return CONNECTOR_SOURCES.filter(({ id }) => names.includes(id)).map(({ id }) => id);
+  /** Each class that has that base, also through another connector. */
+  const batchServices = (base: string): string[] =>
+    code.flatMap((file) => {
+      const [, name] =
+        new RegExp(`class (\\w+)(?:\\([^{]*?\\))?\\s*:\\s*${base}\\b`).exec(file) ?? [];
+      return name ? [file, ...batchServices(name)] : [];
+    });
+  const batchConnectors = batchServices("NightscoutConnectorServiceBase").map((file) => {
+    const [, settings] = /ConnectorServiceBase<(?!TConfig>)(\w+)>/.exec(file) ?? [];
+    const own = code.find((other) => new RegExp(`class ${settings}\\b`).test(other)) ?? "";
+    return /ConnectorRegistration\(\s*"([^"]+)"/.exec(own)?.[1].toLowerCase();
   });
 
   it("has each connector that sends its treatments as one batch", () => {
     expect(batchTypes).toContain("Boluses");
     expect(batchConnectors).toContain("gluroo");
+    for (const id of batchConnectors) {
+      expect(CONNECTOR_SOURCES.map((source) => source.id as string)).toContain(id);
+    }
     expect([...ONE_BATCH].sort()).toEqual([...new Set(batchConnectors)].sort());
   });
 
