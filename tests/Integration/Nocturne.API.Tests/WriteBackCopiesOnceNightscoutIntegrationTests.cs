@@ -498,6 +498,27 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(insulin, grams);
     }
 
+    [Theory]
+    [InlineData("v1 POST", "v1")]
+    [InlineData("v1 POST", "v4")]
+    [InlineData("v4", "v1")]
+    [InlineData("v4", "v4")]
+    public async Task AnEditOfCarbsAloneThatNightscoutHoldsTwice_LeavesThemThereOnce(string over, string editedOver)
+    {
+        await SendHereAsync(over, null, 24, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(null, 24));
+        await SyncAsync();
+
+        foreach (var grams in new[] { 40, 50 })
+        {
+            if (editedOver == "v1")
+                await EditDoseAsync("carbs", grams);
+            else
+                await EditRowAsync(Carbs, "", "carbs", grams);
+            await AssertTotalAsync(0, grams);
+        }
+    }
+
     private async Task<string> IdOfTheSentBolusAsync()
     {
         var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{Boluses}"))!["data"]!.AsArray();

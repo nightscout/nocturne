@@ -166,19 +166,22 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// The key of the document Nocturne sent <paramref name="item"/> in before it knew of the other app's, which would hold
-    /// its insulin a second time. None when it can hold carbs of the meal that the edit does not carry and that have no
-    /// document of their own.
+    /// its dose a second time. None when it can hold a bolus, or carbs without a document of their own, that the edit does
+    /// not carry.
     /// </summary>
     private async Task<string?> OwnDocumentAsync(Treatment item, Treatment? carbsApart, CancellationToken ct)
     {
-        if (item is not { RecordId: { } bolus, Insulin: not null }
-            || !(await sentRecords.GetRowsInTheirDocumentAsync([bolus], ct)).Contains(bolus))
+        if (item.RecordId is not { } row || item is { Insulin: null, Carbs: null }
+            || !(await sentRecords.GetRowsInTheirDocumentAsync([row], ct)).Contains(row))
             return null;
 
-        var key = item.LegacyId ?? bolus.ToString();
+        var key = item.LegacyId ?? row.ToString();
+        if (item.Insulin is null)
+            return (await sentRecords.GetLiveRowsUnderAsync(key, ct)).Values.Contains(typeof(Bolus)) ? null : key;
+
         Guid[] others =
         [
-            .. (await sentRecords.GetCarbsOfMealAsync(bolus, ct))
+            .. (await sentRecords.GetCarbsOfMealAsync(row, ct))
                 .Except(RowsOf(item).Concat(carbsApart is null ? [] : RowsOf(carbsApart))),
         ];
         var inTheirOwn = others.Length == 0 ? new HashSet<Guid>() : await sentRecords.GetRowsInTheirDocumentAsync(others, ct);
