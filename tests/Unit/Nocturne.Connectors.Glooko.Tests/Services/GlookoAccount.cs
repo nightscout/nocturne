@@ -167,6 +167,11 @@ internal sealed class GlookoAccount
 
     public Mock<IMealMatchLinker> Linker { get; } = new();
 
+    /// <summary>The returns of foods to carbs read again, each with whether no more such carbs can come.</summary>
+    public List<bool> FoodReturns { get; } = [];
+
+    public bool FoodReturnFails { get; init; }
+
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
 
@@ -323,6 +328,14 @@ internal sealed class GlookoAccount
 
             if (_account.CarbRangeFails && returned == typeof(Task<IReadOnlyList<CarbIntake>>))
                 return Task.FromException<IReadOnlyList<CarbIntake>>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
+
+            if (method.Name == nameof(ITreatmentPublisher.ReturnFoodsAsync))
+            {
+                _account.FoodReturns.Add(args!.OfType<bool>().Single());
+                return _account.FoodReturnFails
+                    ? Task.FromException(new ConnectorStoreUnavailableException("down", new TimeoutException()))
+                    : Task.CompletedTask;
+            }
 
             if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
             {

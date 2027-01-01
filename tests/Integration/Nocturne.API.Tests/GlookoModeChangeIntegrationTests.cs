@@ -932,6 +932,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         {
             OnlyTurnedOn = true,
             StoredTwice = doubled,
+            MealsWithFood = 0,
             TurnedOn = new[] { SyncDataType.CarbIntake },
             DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food },
         });
