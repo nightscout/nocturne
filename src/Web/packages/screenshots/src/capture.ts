@@ -368,7 +368,7 @@ function unsettled(dark: boolean): string[] {
   }
   const artwork = [
     ...document.querySelectorAll(
-      ".nwc-frame canvas, [data-slot=avatar-fallback][data-variant=wash]"
+      ".nwc-frame canvas, [data-slot=avatar-fallback][data-variant=wash], [data-slot=avatar-fallback] canvas"
     ),
   ].filter((element) => {
     const box = element.getBoundingClientRect();
@@ -391,12 +391,9 @@ function unsettled(dark: boolean): string[] {
     return true;
   }).length;
   if (blank > 0) reasons.push(`${blank} artwork not painted`);
-  // The wash behind a person's initials mounts seconds after the page, and its canvas stays hidden
-  // until it is painted.
+  // The wash behind a person's initials mounts seconds after the page.
   const unwashed = artwork.filter(
-    (avatar) =>
-      avatar.matches("[data-slot=avatar-fallback]") &&
-      !avatar.querySelector("canvas")?.checkVisibility({ visibilityProperty: true })
+    (avatar) => avatar.matches("[data-slot=avatar-fallback]") && !avatar.querySelector("canvas")
   ).length;
   if (unwashed > 0) reasons.push(`${unwashed} avatars without their wash`);
   return reasons;
