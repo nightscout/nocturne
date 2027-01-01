@@ -116,16 +116,14 @@ describe("with forced colors", () => {
       const { rerender } = await render(SelectedHarness, { on: false });
       await expect.element(page.getByRole("checkbox")).toBeVisible();
       const off = await painted();
+      const boxes = controls().map(([, control]) => control.getBoundingClientRect());
       await rerender({ on: true });
       await expect.element(page.getByRole("checkbox")).toBeChecked();
       const on = await painted();
 
       expect(controls().length).toBeGreaterThan(30);
       const same = controls()
-        // Only the middle of the dot: the border of the chosen card moves all of it a little.
-        .filter(
-          ([name, control]) => markAround(control, off, on, name.endsWith("dot") ? -6 : 0) < 0.2
-        )
+        .filter(([, control], i) => markAround(control, off, on, { reach: 0, was: boxes[i] }) < 0.2)
         .map(([name]) => name);
       expect(same.map(String)).toEqual([]);
     }

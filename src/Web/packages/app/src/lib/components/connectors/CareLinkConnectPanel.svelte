@@ -251,6 +251,7 @@
         <div class="flex gap-2">
           <Button
             variant={region === CareLinkRegion.Eu ? "default" : "outline"}
+            aria-pressed={region === CareLinkRegion.Eu}
             size="sm"
             onclick={() => (region = CareLinkRegion.Eu)}
             disabled={busy}
@@ -259,6 +260,7 @@
           </Button>
           <Button
             variant={region === CareLinkRegion.Us ? "default" : "outline"}
+            aria-pressed={region === CareLinkRegion.Us}
             size="sm"
             onclick={() => (region = CareLinkRegion.Us)}
             disabled={busy}

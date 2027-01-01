@@ -97,7 +97,13 @@
     />
   </div>
   <div data-testid="progress"><Progress value={on ? 90 : 10} /></div>
-  <div data-testid="slider-track" data-within="[data-slot=slider-track]">
+  <div data-testid="progress hatched"><Progress hatched value={on ? 90 : 10} /></div>
+  <!-- Without the thumb, which shows the value by itself. -->
+  <div
+    class="[&_[data-slot=slider-thumb]]:invisible"
+    data-testid="slider-track"
+    data-within="[data-slot=slider-track]"
+  >
     <Slider type="single" value={on ? 90 : 10} max={100} aria-label="a" />
   </div>
   {#each
