@@ -152,8 +152,8 @@ public class TimeQueryController : ControllerBase
     {
         _logger.LogDebug(
             "Time-based query requested - prefix: {Prefix}, regex: {Regex}, count: {Count} from {RemoteIpAddress}",
-            prefix,
-            regex,
+            LogText.Sanitize(prefix),
+            LogText.Sanitize(regex),
             count,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
@@ -276,10 +276,10 @@ public class TimeQueryController : ControllerBase
     {
         _logger.LogDebug(
             "Time query echo requested - prefix: {Prefix}, regex: {Regex}, storage: {Storage}, field: {Field} from {RemoteIpAddress}",
-            prefix,
-            regex,
-            storage,
-            field,
+            LogText.Sanitize(prefix),
+            LogText.Sanitize(regex),
+            LogText.Sanitize(storage),
+            LogText.Sanitize(field),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -494,11 +494,11 @@ public class TimeQueryController : ControllerBase
     {
         _logger.LogDebug(
             "Slice query requested - storage: {Storage}, field: {Field}, type: {Type}, prefix: {Prefix}, regex: {Regex}, count: {Count} from {RemoteIpAddress}",
-            storage,
-            field,
-            type,
-            prefix,
-            regex,
+            LogText.Sanitize(storage),
+            LogText.Sanitize(field),
+            LogText.Sanitize(type),
+            LogText.Sanitize(prefix),
+            LogText.Sanitize(regex),
             count,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
@@ -515,7 +515,7 @@ public class TimeQueryController : ControllerBase
 
             if (!SafeFieldName.IsMatch(field))
             {
-                _logger.LogWarning("Invalid field parameter: {Field}", field);
+                _logger.LogWarning("Invalid field parameter: {Field}", LogText.Sanitize(field));
                 return BadRequest("Field must be a field name made of letters, digits, '_' and '.'");
             }
 
@@ -572,7 +572,7 @@ public class TimeQueryController : ControllerBase
         if (SliceableStorage.Contains(storage, StringComparer.OrdinalIgnoreCase))
             return null;
 
-        _logger.LogWarning("Invalid storage type requested: {Storage}", storage);
+        _logger.LogWarning("Invalid storage type requested: {Storage}", LogText.Sanitize(storage));
         return BadRequest($"Storage must be one of: {string.Join(", ", SliceableStorage)}");
     }
 }

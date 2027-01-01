@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -311,7 +312,7 @@ public partial class TenantService : ITenantService
             await EditAsync(
                 id, new TenantEdit(Slug: normalized, SlugChangedAt: _time.GetUtcNow().UtcDateTime), ct);
             _logger.LogInformation(
-                "Tenant {TenantId} moved from subdomain {OldSlug} to {NewSlug}", id, tenant.Slug, normalized);
+                "Tenant {TenantId} moved from subdomain {OldSlug} to {NewSlug}", id, tenant.Slug, LogText.Sanitize(normalized));
         }
         catch (DbUpdateException)
         {

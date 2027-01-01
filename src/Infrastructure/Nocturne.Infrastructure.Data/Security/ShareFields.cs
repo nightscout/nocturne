@@ -4,9 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.Infrastructure.Data.Security;
@@ -15,7 +13,7 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// Takes off a stored record what a public share may not have of it, a therapy setting: the scheduled basal rate, the
 /// insulin sensitivity, the carb ratio, the glucose target and the name of a profile. <see cref="ShareRlsPolicy"/>
 /// decides which rows a share reads, and this what it gets of each, so every read serves a share the same
-/// (<see cref="Interceptors.ShareFieldInterceptor"/>).
+/// (<see cref="ShareFieldMaterializerSource"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,8 +24,9 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// twice that; the preferences OpenAPS and AAPS send along; a raw pump value, which can be a percentage; and a
 /// superbolus, which is two hours of the scheduled rate. What an algorithm or a bolus calculator works out from a
 /// sensitivity, a ratio or a target goes with it, since the one follows from the other: <c>BGI</c>, <c>deviation</c>,
-/// <c>expectedDelta</c>, <c>snoozeBG</c>, <c>carbsReq</c> (also where it met an alert), a recommended bolus, and the parts
-/// and the total of a calculation. So does the <c>TDD</c>, from which Trio's dynamic sensitivity follows.
+/// <c>expectedDelta</c>, <c>snoozeBG</c>, a recommended bolus, and the parts and the total of a calculation. So does the
+/// <c>TDD</c>, from which Trio's dynamic sensitivity follows. The <c>carbsReq</c>, the carbs a loop asks for, follows
+/// from the settings too and is shown on purpose, since a follower can act on it.
 /// </para>
 /// <para>
 /// An estimate stays possible from what a share is meant to see: carbs and the bolus given for them tell the ratio, the
@@ -37,7 +36,8 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// <para>
 /// The <see cref="TempBasal.ScheduledRate"/> stays on the record, since the division of an extended bolus needs it. Who
 /// serves one takes it off (<see cref="Mappers.TempBasalToTreatmentMapper.WithholdScheduledRate"/>). A query that selects
-/// columns instead of a record passes this by, and must not serve a share one of them.
+/// columns instead of a record passes this by, as <c>GetDatabaseValues</c> and <c>Reload</c> of an entry do, and must not
+/// serve a share one of them.
 /// </para>
 /// </remarks>
 public static class ShareFields
@@ -63,7 +63,7 @@ public static class ShareFields
         firmwareVersion RSSI pumpRSSI RileyLinkBatteryVoltage
 
         suggested algorithm runningDynamicIsf bg tick temp units smb eventualBG
-        deliverAt sensitivityRatio smbAllowed predBGs COB IOB ZT UAM aCOB minDelta minGuardBG minPredBG
+        carbsReq deliverAt sensitivityRatio smbAllowed predBGs COB IOB ZT UAM aCOB minDelta minGuardBG minPredBG
         activity bolussnooze netbasalinsulin bolusinsulin hightempinsulin netInsulin extendedBolusInsulin
         iobWithZeroTemp lastBolusTime lastTemp started_at id dosingMode iobForecast watchBattery scanDetails setFreq usedDefault
 
@@ -128,10 +128,6 @@ public static class ShareFields
                 break;
             case DeviceStatusExtrasEntity status:
                 status.ExtrasJson = Served(status.ExtrasJson, OfStatus);
-                break;
-            case AlertInstanceEntity alert:
-                alert.MetBy = AlertMetPoints.ToJson(
-                    [.. AlertMetPoints.Read(alert.MetBy).Where(point => point.Kind != AlertConditionType.CarbsRequired)])?.GetRawText();
                 break;
             case SensorGlucoseEntity or MeterGlucoseEntity or CalibrationEntity:
                 break;

@@ -47,7 +47,6 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
 
     /// <summary>What an app computes from those, as it is on a record.</summary>
     private const double Computed = 3.1713;
-    private const int ComputedCarbs = 313;
 
     /// <summary>A whole hour 6 to 9 hours ago, so that the bolus is within one day in UTC and over by now.</summary>
     private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow);
@@ -314,11 +313,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     /// </summary>
     private static readonly (string Url, string[] Served)[] ReadsOfTheUploads =
     [
-        ("/api/v1/devicestatus.json?count=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90"]),
-        ("/api/v3/devicestatus?limit=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90"]),
+        ("/api/v1/devicestatus.json?count=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90", "\"carbsReq\":313"]),
+        ("/api/v3/devicestatus?limit=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90", "\"carbsReq\":313"]),
         ("/api/v2/ddata", ["TempBasalAbsoluteRate", "0.8597", "4.44"]),
         ("/api/v4/device-status/pump?limit=100", ["TempBasalAbsoluteRate", "\"Closed Loop\""]),
-        ("/api/v4/device-status/aps?limit=100", ["0.8597", "\"currentBg\":140"]),
+        ("/api/v4/device-status/aps?limit=100", ["0.8597", "\"currentBg\":140", "\"carbsReq\":313"]),
         ("/api/v4/observations/device-events?limit=100", ["\"ProfileSwitch\"", "\"Cannula\""]),
         ("/api/v4/insulin/temp-basals?limit=100", ["0.8597"]),
         ("/api/v1/treatments.json?count=100", ["0.8597", "4.44"]),
@@ -422,7 +421,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     private static bool IsTheRangeOfTheSite(JsonNode value) =>
         value is JsonValue edge && edge.TryGetValue<double>(out var mgdl) && mgdl is 70 or 180;
 
-    private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed, ComputedCarbs];
+    private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed];
 
     private static readonly Regex SettingNames = new(
         "^(isf|ic|cr|sens|sensitivity|variable_sens|isfMgdl.*|insulinSensitivity|carbs?Ratio|target_?bg(low|high)?|current_target|target_?(low|high)|current_?correction_?range)$",
@@ -605,7 +604,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["deviation"] = Computed,
             ["expectedDelta"] = Computed,
             ["insulinForManualBolus"] = Computed,
-            ["carbsReq"] = ComputedCarbs,
+            ["carbsReq"] = 313,
             ["TDD"] = Computed,
             ["eventualBG"] = 131,
             ["COB"] = 7,

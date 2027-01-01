@@ -709,6 +709,46 @@ describe("ConnectorConfigForm", () => {
     });
   });
 
+  describe("write-back beside an app that sends to both sites", () => {
+    const warning = () =>
+      page.getByText("Do not let an app send its data to both Nocturne and Nightscout", {
+        exact: false,
+      });
+
+    async function renderForm(writeBackEnabled: boolean) {
+      await render(ConnectorConfigForm, {
+        props: {
+          storedConfiguration: {},
+          schema: {
+            type: "object",
+            properties: {
+              writeBackEnabled: { type: "boolean", default: false, "x-sendsRecords": true },
+              syncNotes: { type: "boolean", default: true },
+            },
+            secrets: [],
+          },
+          configuration: { writeBackEnabled, syncNotes: true },
+          onSave: vi.fn(),
+        },
+      });
+      await page.getByText("Advanced").click();
+    }
+
+    it("warns once while write-back is on", async () => {
+      await renderForm(true);
+
+      await expect.element(warning()).toBeVisible();
+      expect(warning().elements()).toHaveLength(1);
+    });
+
+    it("says nothing while write-back is off", async () => {
+      await renderForm(false);
+
+      await expect.element(page.getByText("Enable write-back")).toBeVisible();
+      expect(warning().elements()).toHaveLength(0);
+    });
+  });
+
   describe("write-back without a secret", () => {
     const writeBackSchema = {
       type: "object",

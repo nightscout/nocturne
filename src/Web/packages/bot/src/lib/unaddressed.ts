@@ -1,4 +1,5 @@
 import { errorMessage, errorText } from "./error-message.js";
+import { withoutPlatformTokens } from "./platform-tokens.js";
 
 /** Where a message goes: the stored destination, the platform's thread, or both. */
 export interface Address {
@@ -40,7 +41,10 @@ function hide(text: string, part: string): string {
   return shown + text.slice(from);
 }
 
-/** `text` without the destination, the thread id and the ids in it, and any other address. */
+/**
+ * `text` without the destination, the thread id and the ids in it, any other address, and the token
+ * of a platform. The token goes first: the id before it is how it is known.
+ */
 export function unaddressed(text: string, { destination, threadId }: Address): string {
   // The first part of a thread id is the name of the platform.
   const ids = (threadId?.split(":").slice(1) ?? []).filter((id) => id.length >= SHORTEST_ID);
@@ -50,7 +54,7 @@ export function unaddressed(text: string, { destination, threadId }: Address): s
   return ADDRESS_SHAPES.reduce(
     (shown, shape) =>
       shown.replace(shape, (_, kept: unknown) => (typeof kept === "string" ? kept : HIDDEN)),
-    hidden.reduce(hide, text)
+    hidden.reduce(hide, withoutPlatformTokens(text))
   );
 }
 

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 
 
@@ -111,9 +112,9 @@ public class DebugController : ControllerBase
     {
         _logger.LogDebug(
             "Echo query for storage: {Echo}, model: {Model}, spec: {Spec}",
-            echo,
-            model,
-            spec
+            LogText.Sanitize(echo),
+            LogText.Sanitize(model),
+            LogText.Sanitize(spec)
         );
 
         // Extract query parameters from the request

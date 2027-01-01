@@ -317,7 +317,7 @@ public class AlertFollowerTests : IAsyncLifetime
     {
         var onTheWire = Enum.GetValues<HubEvent>().Select(e => System.Text.Json.JsonSerializer.Serialize(e).Trim('"')).ToList();
 
-        onTheWire.Should().Contain(SiteSignal.DataHubEvents).And.Contain(SiteSignal.AlertHubEvents);
+        onTheWire.Should().Contain(SiteSignal.DataHubEvents).And.Contain(SiteSignal.AlertHubEvents).And.Contain(SiteSignal.GlucoseEvent);
         DeviceKinds.Tv.Should().Be("tv");
     }
 }

@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
@@ -16,7 +17,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.ValueGenerators;
 using Nocturne.Infrastructure.Data.Logging;
@@ -112,7 +113,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     /// <param name="options">The options for this context</param>
     public NocturneDbContext(DbContextOptions<NocturneDbContext> options)
-        : base(options)
+        : base(WithShareFields(options))
     {
         _options = options;
     }
@@ -126,21 +127,17 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         _options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
             ?.ApplicationServiceProvider;
 
-    /// <summary>Whether this context was first used as a share, so that <see cref="ShareFieldInterceptor"/> is on it.</summary>
-    internal bool WithholdsShareFields { get; private set; }
-
-    /// <inheritdoc />
     /// <remarks>
-    /// Runs at the first use of a context, when its reader is set. Only a share gets the interceptor: with one of its
-    /// kind EF Core allocates for every row it reads, which makes a long read many times slower.
+    /// Not in <c>OnConfiguring</c>: EF Core builds a service provider for the options of the constructor too, which no
+    /// context would then use.
     /// </remarks>
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        if (!IsShareContext)
-            return;
-        optionsBuilder.AddInterceptors(ShareFieldInterceptor.Instance);
-        WithholdsShareFields = true;
-    }
+    private static DbContextOptions<NocturneDbContext> WithShareFields(DbContextOptions<NocturneDbContext> options) =>
+        new DbContextOptionsBuilder<NocturneDbContext>(options)
+            .ReplaceService<IStructuralTypeMaterializerSource, ShareFieldMaterializerSource>()
+            .Options;
+
+    /// <summary>Whether a connection of this context was opened while its reader was no share.</summary>
+    internal bool OpenedAsNoShare { get; set; }
 
     private Guid? _tenantPin;
 

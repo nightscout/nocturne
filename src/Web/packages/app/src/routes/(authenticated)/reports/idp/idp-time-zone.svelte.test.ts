@@ -43,14 +43,13 @@ function respond(
   readingCount = 0
 ) {
   resource.current = {
-    readings: { data: [], pagination: { total: readingCount } },
     hourlyDelivery: { hours: [], timeZoneUnavailableReason },
     insulinDeliveryStats,
     activeSchedules: [],
     rangeAnalytics: {
       analysis: {
         reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-        basicStats: {},
+        basicStats: { count: readingCount },
         glycemicVariability: {},
         timeInRange: { percentages: {} },
       },

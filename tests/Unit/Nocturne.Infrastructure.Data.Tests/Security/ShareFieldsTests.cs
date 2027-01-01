@@ -38,7 +38,7 @@ public class ShareFieldsTests
              "duration":30,"rate":1.2,"predBGs":{"IOB":[120,118],"ZT":[120,110],"UAM":[120,119],"COB":[120]},"COB":0,"IOB":0.5,
              "variable_sens":50,"isfMgdlForCarbs":50,"smbAllowed":true,"consoleLog":["Basal unchanged: 1.2"],"consoleError":["profile 1.2"]}
             """,
-            ["reason", "insulinReq", "targetBG", "carbsReq", "carbsReqWithin", "variable_sens", "isfMgdlForCarbs", "consoleLog", "consoleError"]
+            ["reason", "insulinReq", "targetBG", "carbsReqWithin", "variable_sens", "isfMgdlForCarbs", "consoleLog", "consoleError"]
         },
         {
             "Trio",
@@ -48,7 +48,7 @@ public class ShareFieldsTests
              "temp":"absolute","bg":120,"reservoir":100,"ISF":50,"CR":10,"timestamp":"2026-01-01T10:00:00Z","TDD":30,
              "current_target":100,"minDelta":1,"expectedDelta":1,"minGuardBG":90,"minPredBG":90,"threshold":70,"received":true}
             """,
-            ["reason", "insulinReq", "carbsReq", "ISF", "CR", "current_target", "expectedDelta", "threshold", "TDD"]
+            ["reason", "insulinReq", "ISF", "CR", "current_target", "expectedDelta", "threshold", "TDD"]
         },
         {
             "Trio status",
@@ -167,7 +167,7 @@ public class ShareFieldsTests
     [InlineData("ISF CR variable_sens isfMgdlForCarbs isf ic sens carb_ratio carbRatio sensitivity")]
     [InlineData("targetBG target_bg current_target threshold targetBGLow targetBGHigh min_bg max_bg targetTop targetBottom")]
     [InlineData("currentCorrectionRange minValue maxValue")]
-    [InlineData("BGI deviation expectedDelta snoozeBG carbsReq carbsReqWithin insulinReq insulinForManualBolus recommendedBolus mealAssist TDD")]
+    [InlineData("BGI deviation expectedDelta snoozeBG carbsReqWithin insulinReq insulinForManualBolus recommendedBolus mealAssist TDD")]
     [InlineData("glucoseDifference glucoseInsulin trendInsulin cobInsulin carbsInsulin totalInsulin superbolusInsulin insulin")]
     [InlineData("insulincob insulinbg bgdiff insulincarbs carbsneeded roundingcorrection")]
     public void A_share_gets_no_therapy_setting_by_any_name(string names)
@@ -278,6 +278,8 @@ public class ShareFieldsTests
         // What a person set an alert to
         "AlertRuleEntity.ConditionParams", "AlertRuleEntity.AutoResolveParams", "AlertRuleEntity.ClientConfiguration",
         "AlertRuleEntity.Renotify", "AlertRuleEntity.PreRepair",
+        // The glucose, the forecast and the carbs that met an alert
+        "AlertInstanceEntity.MetBy",
     ];
 
     /// <summary>A new JSON column of a table a share reads has to be filtered, or named in <see cref="Whole"/>.</summary>
@@ -294,7 +296,7 @@ public class ShareFieldsTests
             var row = Activator.CreateInstance(entity)!;
             property.SetValue(row, Later);
             ShareFields.Withhold(row);
-            if (property.GetValue(row) is not (null or "{}"))
+            if (property.GetValue(row) is not "{}")
                 whole.Add($"{entity.Name}.{property.Name}");
         }
 

@@ -38,7 +38,10 @@
   import { TextureSwatch } from "@nocturne/charts/print";
   import { TargetStatus } from "@nocturne/api-client";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
-  import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
+  import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import {
     bgEdges,
     bgLabel,
@@ -76,18 +79,17 @@
   const reportsParams = requireDateParamsContext(14);
 
   // `date` carries the selected range so per-day figures divide by the days the user picked.
-  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(
-    reportsParams,
-    {
-      errorTitle: "Error loading executive summary",
-      registration: "combined",
-    }
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const analysisResource = contextResource(
+    () => readOverReportRange(reportsParams.dateRangeInput, readAnalytics, { sent }),
+    { errorTitle: "Error loading executive summary", dateParams: reportsParams }
   );
 
   const goals = reportGoals();
 
-  const readingCount = $derived(countResource.current?.readingCount ?? 0);
   const analysis = $derived(analysisResource.current?.analysis);
+  const readingCount = $derived(analysis?.basicStats?.count ?? 0);
   const lastUpdated = $derived(analysisResource.current?.dateRange?.lastUpdated);
   const dayCount = $derived(analysisResource.date.dayCount);
   const cvStatus = $derived(analysis?.clinicalAssessment?.cvAssessment?.status);
@@ -115,7 +117,7 @@
   </div>
 {/snippet}
 
-{#if analysisResource.current && countResource.current}
+{#if analysisResource.current}
   <div class="@container space-y-8">
     {#if analysis}
       {@const tir = analysis?.timeInRange?.percentages}
