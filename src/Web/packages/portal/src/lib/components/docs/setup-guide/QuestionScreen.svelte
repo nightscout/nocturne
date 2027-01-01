@@ -263,7 +263,10 @@
 </script>
 
 {#snippet content(option: Option)}
-  <span class="flex items-center gap-3 pr-7">
+  <!-- With very large text on a phone, the words go below the logo and have the whole card. -->
+  <span
+    class="flex items-center gap-3 pr-7 @max-[18rem]:flex-col @max-[18rem]:items-start @max-[18rem]:pr-0"
+  >
     {#if option.logo || option.icon}
       <span data-tile><NodeTile node={option} /></span>
     {/if}

@@ -2,4 +2,6 @@
 import type { Component } from "svelte";
 
 export const QuestionScreen: Component<{ id: string }>;
-export const guide: { clear(): void };
+export const SetupPicture: Component;
+export const SiteHeader: Component;
+export const guide: { clear(): void; answer(id: string, options: string[]): void };

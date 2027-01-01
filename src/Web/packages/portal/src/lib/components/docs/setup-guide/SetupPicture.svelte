@@ -44,7 +44,7 @@
   const STEP_MS = 500;
   /** With very large text on a small phone, the words go below the logo. */
   const ROW =
-    "flex min-h-14 items-center gap-3 @max-[8rem]:flex-col @max-[8rem]:items-start @max-[8rem]:gap-0 @max-[8rem]:pt-2";
+    "flex min-h-14 items-center gap-3 @max-[9rem]:flex-col @max-[9rem]:items-start @max-[9rem]:gap-0 @max-[9rem]:pt-2";
   /** The line of the part behind which each row stands, and the place of the row itself. */
   const LINE = ["left-6", "left-18", "left-30"];
   // On a small phone, the third step is shorter, so that a name has room.

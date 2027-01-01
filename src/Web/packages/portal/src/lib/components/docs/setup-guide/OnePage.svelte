@@ -149,7 +149,9 @@
                     {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
                   </span>
                   {#each text.onPaper as line (line)}
-                    <span class="block text-sm font-medium print:text-xs">{line}</span>
+                    <span class="block wrap-break-word text-sm font-medium print:text-xs">
+                      {line}
+                    </span>
                   {/each}
                   {#if text.access}
                     <span class="block text-sm print:text-xs">
