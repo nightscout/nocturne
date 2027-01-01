@@ -55,6 +55,15 @@ public sealed class RawMmolProfileNotifier(
         }
     }
 
+    /// <summary>Takes the notice out of the owner's bell when nothing is left to answer for.</summary>
+    internal static async Task ClearAsync(
+        ITenantOwnerResolver owners, IInAppNotificationService notifications, Guid tenantId, CancellationToken ct)
+    {
+        if (await owners.GetOwnerSubjectIdAsync(tenantId, ct) is { } owner)
+            await notifications.ArchiveBySourceAsync(
+                owner, InAppNotificationType.ProfileRawMmolValues, tenantId.ToString(), NotificationArchiveReason.Completed, ct);
+    }
+
     private async Task NotifyAsync(ActiveTenant tenant, CancellationToken cancellationToken)
     {
         try
@@ -67,7 +76,12 @@ public sealed class RawMmolProfileNotifier(
 
             var found = await provider.GetRequiredService<IRawMmolProfileDetector>().DetectAsync(cancellationToken);
             if (found.Count == 0)
+            {
+                await ClearAsync(
+                    provider.GetRequiredService<ITenantOwnerResolver>(), provider.GetRequiredService<IInAppNotificationService>(),
+                    tenant.Id, cancellationToken);
                 return;
+            }
 
             var owner = await provider.GetRequiredService<ITenantOwnerResolver>()
                 .GetOwnerSubjectIdAsync(tenant.Id, cancellationToken);
