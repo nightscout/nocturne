@@ -30,6 +30,17 @@ The QR code comes from QRCoder, https://github.com/Shane32/QRCoder, which has th
 >
 > Copyright (c) 2024-2025 Shane Krueger
 
+The app contains these libraries of .NET, https://github.com/dotnet/runtime, which have the same license:
+`Microsoft.Bcl.AsyncInterfaces`, `System.IO.Pipelines` and `System.Text.Encodings.Web`.
+
+> Copyright (c) .NET Foundation and Contributors
+
+It also contains the libraries of ASP.NET Core 3.1, https://github.com/dotnet/aspnetcore, whose names start with
+`Microsoft.AspNetCore` and `Microsoft.Extensions`. They have the Apache License 2.0, which is in
+`LICENSE-Apache-2.0.txt`.
+
+> © Microsoft Corporation. All rights reserved.
+
 The font in `fonts` is Cabin, https://github.com/impallari/Cabin, as the web app has it. The three files are its variable font, cut to one weight each with fontTools, because the TV needs a file for each weight. It has this license:
 
 > Copyright 2018 The Cabin Project Authors (https://github.com/impallari/Cabin.git)
