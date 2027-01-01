@@ -307,6 +307,87 @@ public class MigrationPartStorageTests
         status.CollectionProgress["profile"].DocumentsMigrated.Should().Be(2);
     }
 
+    /// <summary>Runs <paramref name="saving"/> before each save that adds an imported token, with the token's label.</summary>
+    private sealed class TokenSaves(Action<string> saving) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            foreach (var grant in eventData.Context!.ChangeTracker.Entries<OAuthGrantEntity>().Where(e => e.State == EntityState.Added))
+                saving(grant.Entity.Label!);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private static HttpMessageHandler Tokens() => Serving(new Dictionary<string, string>
+    {
+        ["/api/v2/authorization/roles"] = """[{"name":"readable","permissions":["*:*:read"]}]""",
+        ["/api/v2/authorization/subjects"] =
+            """[{"_id":"a","name":"Phone","roles":["readable"],"accessToken":"phone-0000000000000001"},{"_id":"b","name":"Pump","roles":["readable"],"accessToken":"pump-0000000000000002"}]""",
+    });
+
+    /// <summary>A device whose token was not stored cannot sign in, and only a new import stores it.</summary>
+    [Theory]
+    [MemberData(nameof(ProfileFailures))]
+    public async Task An_access_token_that_cannot_be_stored_gives_a_cause_unless_it_was_refused(
+        Exception failure, MigrationFailureCause? cause)
+    {
+        await using var provider = BuildProvider(
+            Tokens(), interceptor: new TokenSaves(label => { if (label == "Phone") throw failure; }));
+
+        var status = await RunAsync(provider, "subjects");
+
+        var subjects = status.CollectionProgress["subjects"];
+        (subjects.DocumentsMigrated, subjects.DocumentsFailed).Should().Be((1, 1));
+        subjects.IsComplete.Should().BeTrue();
+        subjects.FailureCause.Should().Be(cause);
+        status.HasUnimportedCollections.Should().Be(cause is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_access_token_stored_when_the_step_is_read_again_leaves_no_cause(bool stopsInTheLastSave)
+    {
+        using var stop = new CancellationTokenSource();
+        var saves = 0;
+        await using var provider = BuildProvider(Tokens(), interceptor: new TokenSaves(_ =>
+        {
+            switch (++saves)
+            {
+                case 1 when !stopsInTheLastSave:
+                    stop.Cancel();
+                    throw new OutOfMemoryException();
+                case 1:
+                    throw new OutOfMemoryException();
+                case 2 when stopsInTheLastSave:
+                    stop.Cancel();
+                    throw new OperationCanceledException(stop.Token);
+            }
+        }));
+        var service = CreateService(provider, time: new FakeTimeProvider(Start));
+        var tenant = NewTenant();
+        var job = await service.StartMigrationAsync(
+            new StartMigrationRequest
+            {
+                Mode = MigrationMode.Api,
+                NightscoutUrl = "https://example-nightscout.invalid",
+                Collections = ["subjects"],
+            },
+            tenant, starter: null);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunSliceAsync(tenant, stop.Token));
+        var stopped = (await service.GetStatusAsync(tenant.TenantId, job.Id)).CollectionProgress["subjects"];
+        stopped.FailureCause.Should().Be(MigrationFailureCause.Internal);
+        stopped.IsComplete.Should().BeFalse("the host stopped before the last token was stored");
+        await RunToEndAsync(service, tenant);
+
+        var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
+        status.HasUnimportedCollections.Should().BeFalse();
+        status.CollectionProgress["subjects"].FailureCause.Should().BeNull();
+        status.CollectionProgress["subjects"].DocumentsMigrated.Should().Be(2);
+    }
+
     /// <summary>Fails each read of the stored foods.</summary>
     private sealed class FailingFoodReads : IQueryExpressionInterceptor
     {

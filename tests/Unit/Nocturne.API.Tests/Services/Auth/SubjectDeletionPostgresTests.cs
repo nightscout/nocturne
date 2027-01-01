@@ -25,6 +25,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Nocturne.API.Tests.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Auth;
 

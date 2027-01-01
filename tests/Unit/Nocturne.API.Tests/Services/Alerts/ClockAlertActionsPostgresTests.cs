@@ -392,6 +392,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var contexts = new SuppliedContextFactory(() => Context(tenant));
         return new AlarmAckHandler(
             contexts,
+            new AlertRepository(contexts),
             Snoozes(tenant),
             new EngineAlarmRelay(
                 contexts,
