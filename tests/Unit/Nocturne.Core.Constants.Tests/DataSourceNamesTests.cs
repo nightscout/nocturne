@@ -35,14 +35,15 @@ public class DataSourceNamesTests
     [InlineData("omnipod", "Omnipod")]
     [InlineData("nightscout-uploader", "Nightscout Uploader")]
     [InlineData("prelude", "Prelude")]
+    [InlineData("pebble", "Pebble")]
     public void ABrand_IsFoundWithoutCase(string id, string brand)
     {
         DataSourceNames.Brands[id].Should().Be(brand);
     }
 
     [Fact]
-    public void TheBrands_AreExactlyTheFourteenAppsAndOmnipod()
+    public void TheBrands_AreExactlyTheAppsTheWatchfaceAndOmnipod()
     {
-        DataSourceNames.Brands.Should().HaveCount(15);
+        DataSourceNames.Brands.Should().HaveCount(16);
     }
 }
