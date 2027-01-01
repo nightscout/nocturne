@@ -3,6 +3,7 @@ import { browser } from "$app/env";
 import type { LayoutLoad } from "./$types";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
+import { addressShownFor } from "#lib/navigation/loaded-address.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 import { isShareHost } from "#lib/share-host.js";
@@ -31,7 +32,7 @@ export const load: LayoutLoad = async ({ data, url, parent }) => {
     if (data.isGuestSession) {
       if (guestLinkExpired(data.guestExpiresAt)) refuseExpiredGuestLink();
     } else if (!hasSessionCookie()) {
-      redirect(303, signInAddress(url.pathname + url.search));
+      redirect(303, signInAddress(addressShownFor(url)));
     }
   }
 

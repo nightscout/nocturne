@@ -79,6 +79,22 @@ async function press(at: { x: number; y: number }) {
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 550));
 
+/** As long as the buttons of an alert that came or moved take no press. */
+const SETTLE_MS = 500;
+/**
+ * The time of the bar then passes only with {@link pass}, and with each look of `vi.waitFor`. A test
+ * of a press that comes too early would otherwise make it too late on a machine that is slow.
+ */
+const holdTime = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+const pass = (ms: number) => vi.advanceTimersByTime(ms);
+/** Waits for a slide of the bar, which goes on while its time is held. */
+const slid = () =>
+  Promise.all(
+    bar()
+      .getAnimations()
+      .map((slide) => slide.finished)
+  );
+
 async function mount(props: ComponentProps<typeof Harness> = {}) {
   const screen = await render(Harness, props);
   await document.fonts.ready;
@@ -100,6 +116,7 @@ beforeEach(async () => {
   await page.viewport(390, 844);
 });
 afterEach(() => {
+  vi.useRealTimers();
   root.style.fontSize = "";
   window.scrollTo(0, 0);
 });
@@ -355,9 +372,10 @@ describe("the page around the alert bar", () => {
   });
 
   it("settles rows that something above them has moved", async () => {
+    holdTime();
     active = [alert("a"), alert("b")];
     const { rerender } = await mount();
-    await settled();
+    pass(SETTLE_MS);
     const at = middle(answer("b"));
     await rerender({ above: row("a").offsetHeight });
     await painted();
@@ -390,19 +408,21 @@ describe("the page around the alert bar", () => {
 });
 
 describe("a press on the alert bar", () => {
+  beforeEach(() => void holdTime());
+
   it("answers one time from the closed row", async () => {
     await mount();
     await scrollPageTo(600);
-    await settled();
+    pass(SETTLE_MS);
     await press(middle(answer("a")));
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["a"]);
   });
 
   it("answers one time for two fast presses", async () => {
     let done = () => {};
     calls.held = new Promise((resolve) => (done = resolve));
     await mount();
-    await settled();
+    pass(SETTLE_MS);
     const at = middle(answer("a"));
     await press(at);
     await press(at);
@@ -413,7 +433,7 @@ describe("a press on the alert bar", () => {
 
   it("counts when the bar closes under it, for the alert it began on", async () => {
     await mount();
-    await settled();
+    pass(SETTLE_MS);
     const button = answer("a");
     const before = middle(button);
     await mouse("mousePressed", before);
@@ -421,11 +441,12 @@ describe("a press on the alert bar", () => {
     expect(closed()).toBe(true);
     expect(answer("a")).toBe(button);
     await mouse("mouseReleased", middle(button));
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["a"]);
   });
 
   it("does not become an answer when a snooze time was under it", async () => {
     await mount();
+    pass(SETTLE_MS);
     const snooze = bar().querySelector('[aria-label="Snooze for 1 hour"]')!;
     await mouse("mousePressed", middle(snooze));
     await scrollPageTo(60);
@@ -437,7 +458,7 @@ describe("a press on the alert bar", () => {
   it("does not reach a higher alert that takes the row, and reaches it a moment later", async () => {
     await mount();
     await scrollPageTo(600);
-    await settled();
+    pass(SETTLE_MS);
     const at = middle(answer("a"));
     active = [
       alert("urgent", { severity: AlertRuleSeverity.Critical, silencedAt: undefined }),
@@ -449,28 +470,28 @@ describe("a press on the alert bar", () => {
     await press(at);
     await painted();
     expect(calls.acknowledged).toEqual([]);
-    await settled();
+    pass(SETTLE_MS);
     await press(at);
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["urgent"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["urgent"]);
   });
 
   it("still counts at once for an alert that stays in its place", async () => {
     await mount();
     await scrollPageTo(600);
-    await settled();
+    pass(SETTLE_MS);
     const at = middle(answer("a"));
     active = [alert("a"), alert("later", { severity: AlertRuleSeverity.Info })];
     flushSync();
     await painted();
     await press(at);
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["a"]);
   });
 
   it("does not reach the next alert when the one it was for ends", async () => {
     await page.viewport(1440, 900);
     active = [alert("a"), alert("b")];
     await mount();
-    await settled();
+    pass(SETTLE_MS);
     const at = middle(answer("a"));
     active = [alert("b")];
     flushSync();
@@ -486,10 +507,10 @@ describe("a press on the alert bar", () => {
       active = [alert("a"), alert("b")];
       const { rerender } = await mount({ chrome: slides ? 56 : 0, slides });
       await scrollPageTo(600);
-      await settled();
+      pass(SETTLE_MS);
       const at = middle(answer("a"));
       await press(at);
-      await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+      await expect.poll(() => calls.acknowledged).toEqual(["a"]);
       if (slides) await rerender({ chrome: 0 });
       active = [alert("b")];
       flushSync();
@@ -498,10 +519,14 @@ describe("a press on the alert bar", () => {
         await press(at);
         await painted();
       }
-      expect(calls.acknowledged).toEqual(["a"]);
-      await settled();
+      await slid();
+      pass(SETTLE_MS - 1);
       await press(middle(answer("b")));
-      await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a", "b"]));
+      await painted();
+      expect(calls.acknowledged).toEqual(["a"]);
+      pass(1);
+      await press(middle(answer("b")));
+      await expect.poll(() => calls.acknowledged).toEqual(["a", "b"]);
     }
   );
 
@@ -516,7 +541,8 @@ describe("a press on the alert bar", () => {
     await press(middle(answer("a")));
     await painted();
     expect(calls.acknowledged).toEqual([]);
-    await vi.waitFor(() => expect(answer("a").ariaDisabled).toBeNull());
+    pass(SETTLE_MS);
+    expect(answer("a").ariaDisabled).toBeNull();
   });
 
   it("that began too early does not count, however long it lasts", async () => {
@@ -527,7 +553,7 @@ describe("a press on the alert bar", () => {
     await painted();
     const at = middle(answer("a"));
     await mouse("mousePressed", at);
-    await settled();
+    pass(SETTLE_MS);
     await mouse("mouseReleased", at);
     await painted();
     expect(calls.acknowledged).toEqual([]);
@@ -546,7 +572,7 @@ describe("a press on the alert bar", () => {
       answer("a").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     send("pointerdown", 1);
     send("pointerup", 2);
-    await settled();
+    pass(SETTLE_MS);
     send("pointerup", 1);
     click();
     await painted();
@@ -555,7 +581,7 @@ describe("a press on the alert bar", () => {
     send("pointerdown", 3);
     send("pointerup", 3);
     click();
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["a"]);
   });
 
   it("from the keyboard is not held back", async () => {
@@ -567,17 +593,17 @@ describe("a press on the alert bar", () => {
     await painted();
     answer("b").focus();
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["b"]));
+    await expect.poll(() => calls.acknowledged).toEqual(["b"]);
   });
 
   it("snoozes its own alert", async () => {
     active = [alert("a"), alert("b")];
     await mount();
-    await settled();
+    pass(SETTLE_MS);
     await press(middle(row("b").querySelector('[aria-label="Snooze for 15 minutes"]')!));
-    await vi.waitFor(() =>
-      expect(calls.snoozed).toEqual([{ instanceId: "instance-b", request: { minutes: 15 } }])
-    );
+    await expect
+      .poll(() => calls.snoozed)
+      .toEqual([{ instanceId: "instance-b", request: { minutes: 15 } }]);
   });
 });
 
