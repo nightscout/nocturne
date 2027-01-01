@@ -118,6 +118,58 @@ public class TreatmentWriteBackSentRecordTests
         upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(2);
     }
 
+    private const string OthersKey = "6a1f00000000000000000002";
+
+    private static PreBolusSplittingNightscout HoldingOthers(string fields)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        upstream.Post(JsonNode.Parse($$"""[{"_id":"{{OthersKey}}","eventType":"Meal Bolus","created_at":"2026-09-30T10:00:07.000Z",{{fields}}}]""")!.AsArray());
+        return upstream;
+    }
+
+    private static void HasACopy(Mock<IWriteBackSentRecords> records) =>
+        records.Setup(r => r.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { RecordId });
+
+    /// <summary>What the document holds of a new meal of 2 U, 30 g and a note, and what goes with it.</summary>
+    [Theory]
+    [InlineData("\"insulin\":2,\"carbs\":30,\"notes\":\"theirs\"", 0, 2, 30)]
+    [InlineData("\"insulin\":2.05,\"carbs\":31,\"notes\":\"theirs\"", 0, 2.05, 31)]
+    [InlineData("\"insulin\":2,\"carbs\":30", 1, 2, 30)]
+    [InlineData("\"insulin\":2", 1, 2, 30)]
+    [InlineData("\"insulin\":1,\"notes\":\"theirs\"", 1, 3, 30)]
+    public async Task ANewMealBesideAPulledCopy_BringsWhatItsDocumentLacks(string there, int sends, double insulin, double carbs)
+    {
+        var upstream = HoldingOthers(there);
+
+        await Sink(upstream, pulledCopy: OthersKey, configure: HasACopy).OnCreatedAsync([Meal(preBolus: null)]);
+
+        _recorded.Should().HaveCount(sends);
+        upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(insulin);
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbs);
+    }
+
+    /// <summary>Nightscout answers no read of that document, so nothing says that it holds the meal.</summary>
+    [Fact]
+    public async Task ANewMealWhoseDocumentCannotBeRead_IsSent()
+    {
+        var upstream = HoldingOthers("\"insulin\":2,\"carbs\":30");
+
+        await Sink(new FailingReadsOf(OthersKey) { InnerHandler = upstream }, pulledCopy: OthersKey, configure: HasACopy)
+            .OnCreatedAsync([Meal(preBolus: null)]);
+
+        upstream.Documents.Should().HaveCount(2);
+        _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(Key);
+    }
+
+    private sealed class FailingReadsOf(string key) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.Method == HttpMethod.Get && request.RequestUri!.Query.Contains(key)
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway))
+                : base.SendAsync(request, cancellationToken);
+    }
+
     [Fact]
     public async Task AMealSentAsItsBolusAndItsCarbs_KeepsBothDocumentsFingerprints()
     {

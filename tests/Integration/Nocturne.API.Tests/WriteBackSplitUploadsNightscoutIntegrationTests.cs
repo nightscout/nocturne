@@ -143,6 +143,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         Add(TempBasal, "upload", "taken back", 2, 24);
         Add(TempBasal, "bolus", "taken back", 2, 0);
+        Add(TempBasal, "carbs", "taken back", 0, 24);
+        Add(TempBasal, "bolus and carbs", "taken back", 2, 24);
         foreach (var type in new[] { TreatmentTypes.BgCheck, TreatmentTypes.Exercise })
         {
             Add(type, "upload", "sent again", 3, 30);

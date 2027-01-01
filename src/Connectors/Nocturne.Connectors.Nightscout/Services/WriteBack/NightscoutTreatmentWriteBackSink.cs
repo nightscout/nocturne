@@ -185,7 +185,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (await sentRecords.GetHeldCopyKeyAsync(row, ct) is not { } key)
             return null;
 
-        var documents = await ResolveIfReadyAsync(ct) is { } config ? await FindOwnAsync(config, key, ct) : null;
+        var documents = Valid(await ResolveIfReadyAsync(ct) is { } config ? await FindOwnAsync(config, key, ct) : null);
         return documents is { Count: 0 } ? null : new HeldCopy(key, documents);
     }
 
@@ -205,7 +205,11 @@ public class NightscoutTreatmentWriteBackSink(
             : null;
 
     public async Task<bool?> HoldsAsync(string key, CancellationToken ct = default) =>
-        await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held ? held.Count > 0 : null;
+        await ResolveIfReadyAsync(ct) is { } config && Valid(await FindOwnAsync(config, key, ct)) is { } held ? held.Count > 0 : null;
+
+    /// <summary><paramref name="documents"/> without those an app deleted over v3, which upstream keeps with <c>isValid: false</c>.</summary>
+    private static IReadOnlyList<UpstreamCopy>? Valid(IReadOnlyList<UpstreamCopy>? documents) =>
+        documents is null ? null : [.. documents.Where(document => document.Read<Treatment>().IsValid != false)];
 
     /// <remarks>
     /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back
@@ -242,13 +246,11 @@ public class NightscoutTreatmentWriteBackSink(
     /// <summary>
     /// Adds what upstream lacks of <paramref name="item"/>, a new dose that Nocturne counts as one with another copy of it:
     /// to <paramref name="creates"/> what goes in a document of its own, and to <paramref name="edits"/> what goes onto the
-    /// document that holds the dose. One whose document could not be read, or holds another amount, is sent whole: twice
-    /// is seen there, and missing is not.
+    /// document that holds the dose. One whose document could not be read, or holds another amount, is sent whole, since
+    /// nothing says that upstream has it.
     /// </summary>
     private async Task AddNotHeldAsync(Treatment item, List<Treatment> creates, HashSet<Treatment> edits, CancellationToken ct)
     {
-        var ofRecord = item.RecordId is { } row ? await FindHeldCopyAsync(row, ct) : null;
-        var ofCarbs = item.CarbsRecordId is { } carbs ? await FindHeldCopyAsync(carbs, ct) : null;
         if (item.HasDoseBeside)
         {
             var held = await AsHeldUpstreamAsync(item, ct);
@@ -259,6 +261,8 @@ public class NightscoutTreatmentWriteBackSink(
             return;
         }
 
+        var ofRecord = item.RecordId is { } row ? await FindHeldCopyAsync(row, ct) : null;
+        var ofCarbs = item.CarbsRecordId is { } carbs ? await FindHeldCopyAsync(carbs, ct) : null;
         var hasInsulin = item.Insulin is > 0;
         var hasCarbs = item.Carbs is > 0;
         var insulinIsHeld = hasInsulin && Holds(ofRecord, t => t.Insulin, item.Insulin, Tolerances.InsulinTolerance);

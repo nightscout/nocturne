@@ -1026,7 +1026,7 @@ internal sealed class V4TreatmentWrites(
         return whole;
 
         async Task<bool> IsInNoDocumentAsync(Row bolus) =>
-            changes is { Touched: null, OnlySent: false }
+            changes is { Touched: null, OnlySent: false, SentAgain.Count: 0 }
             && !DataSources.IsNightscoutConnector(bolus.DataSource)
             && !(await sentRecords.GetConnectorsOwnRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
             && !(await sentRecords.GetRowsWithASentCopyAsync([bolus.Id], ct)).Contains(bolus.Id)

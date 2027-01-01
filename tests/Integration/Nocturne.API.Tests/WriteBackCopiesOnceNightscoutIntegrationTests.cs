@@ -202,20 +202,24 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     [Theory]
-    [InlineData("v1 POST", null)]
-    [InlineData("v1 POST", 24d)]
-    [InlineData("v4", null)]
-    [InlineData("v4", 24d)]
-    public async Task ADoseWhoseDocumentIsGone_IsSent(string over, double? carbs)
+    [MemberData(nameof(DeletedDocuments))]
+    public async Task ADoseWhoseDocumentIsGone_IsSent(string over, double? carbs, bool overV3, bool fromThePumpToo)
     {
         await PullAsync(2, carbs);
-        (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{_pulledId}")).EnsureSuccessStatusCode();
-        (await HeldAsync()).Should().BeEmpty();
+        if (fromThePumpToo)
+            await ReportFromPumpAsync(2);
+        if (overV3)
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(2, carbs), d => d["isValid"] = false));
+        else
+            (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{_pulledId}")).EnsureSuccessStatusCode();
 
         await SendHereAsync(over, 2, carbs, 7);
 
-        await AssertTotalAsync(2, carbs ?? 0);
+        (await TreatmentsUpstreamAsync()).Where(d => (bool?)d["isValid"] != false).Select(DoseOf).Should().Equal((2, carbs ?? 0));
     }
+
+    public static IEnumerable<object?[]> DeletedDocuments() =>
+        Cross(["v1 POST", "v4"], [null!, 24d], [true, false], [true, false]);
 
     /// <summary>Somebody gave the document another amount, which Nocturne has not pulled.</summary>
     [Fact]
