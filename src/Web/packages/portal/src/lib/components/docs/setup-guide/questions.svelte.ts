@@ -181,7 +181,9 @@ function runner(pump: PumpId, option: SystemOption): Option {
     default: {
       const app = productOfSystem(pump, option.id);
       const facts = option.withoutSource
-        ? ["This app may not run this pump. Select it only if it runs the pump now."]
+        ? [
+            "It is possible that this app cannot run this pump. Select it only if it runs the pump now.",
+          ]
         : undefined;
       return {
         id: option.id,
@@ -287,7 +289,9 @@ const sensorApp = ({ id, note, only, unlisted }: AppChoice): Option => ({
     ...(only ?? []).map((version) => `Only for this version of the sensor: ${version}`),
     ...(note ? [note] : []),
     ...(unlisted
-      ? ["This app may not read this sensor. Select it only if it shows the readings now."]
+      ? [
+          "It is possible that this app cannot read this sensor. Select it only if it shows the readings now.",
+        ]
       : []),
   ],
   search: wordsOf(id),

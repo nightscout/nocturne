@@ -13,11 +13,12 @@ const TRIED =
   "(?:tr(?:y|ied)|test(?:ed)?|check(?:ed)?|know[sn]?|knew|confirm(?:ed)?|verif(?:y|ied))";
 const UNTESTED = new RegExp(
   [
-    `\\b(?:nobody|no one|no-one|we (?:did not|do not|don['’]t|have not|haven['’]t|could not|cannot))\\b[^.?!]{0,20}\\b${TRIED}\\b`,
-    `\\bnot (?:yet )?(?:been )?(?:tried|tested|checked|confirmed|verified)\\b`,
+    `\\b(?:nobody|no one|no-one|we (?:did not|do not|don['’]t|have not|haven['’]t|could not|cannot))\\b[^.?!]{0,40}\\b${TRIED}\\b`,
+    `\\b(?:not|(?:is|are|was|were|has|have)n['’]t) (?:yet )?(?:been |be )?(?:tried|tested|checked|confirmed|verified)\\b`,
     `\\b(?:never|nowhere) (?:tried|tested|checked)\\b`,
     `\\bun(?:tested|tried|confirmed|verified|checked)\\b`,
     `\\bit is (?:not known|unknown|unclear)\\b`,
+    `\\bthe guide (?:does not|doesn['’]t) know\\b`,
   ].join("|"),
   "i"
 );
@@ -62,6 +63,11 @@ describe("no text says that nobody tried, checked or knows something", () => {
     "Nobody tried other TV models.",
     "Nobody knows yet if the app works.",
     "No one has tested this.",
+    "Nobody has had the time to test it.",
+    "This hasn't been tested on a Mac.",
+    "The app wasn’t checked.",
+    "This could not be confirmed.",
+    "The guide does not know a sensor with that name.",
     "We could not confirm all that the app reads.",
     "We have not yet tried it on a phone.",
     "This is not tested on a Mac.",

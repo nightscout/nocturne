@@ -35,7 +35,9 @@
     site: sited ? guide.site : undefined,
   });
   const chapters = $derived(
-    guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
+    guide.plan.chapters.filter(
+      ({ steps, asks, status }) => steps.length > 0 || asks.length > 0 || status === "not-yet"
+    )
   );
   /** The plan has no part for the insulin of a pump without a name. */
   const openPump = $derived.by(() => {
@@ -152,13 +154,13 @@
               You left this part for later.
             </p>
           {/if}
-          {#if chapter.asks.length > 0}
+          {#if chapter.asks.length > 0 || chapter.status === "not-yet"}
             <p
               class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
               data-waits
             >
               {chapterWait(chapter)}
-              {@render answerFirst(chapter.asks)}
+              {#if chapter.asks.length > 0}{@render answerFirst(chapter.asks)}{/if}
             </p>
           {/if}
           {#if reason}

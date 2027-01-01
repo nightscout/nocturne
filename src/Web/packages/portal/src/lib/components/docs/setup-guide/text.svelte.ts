@@ -129,7 +129,9 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
     alerts: "It waits, because an alert can come only from Nightscout for now.",
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
-  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne may not get this data.";
+  return waitsFor[0]
+    ? texts[waitsFor[0]]
+    : "Nocturne may not get this data. You do not need to do anything.";
 }
 
 /**
@@ -216,8 +218,8 @@ export const phoneText = () =>
 /** For a sensor that no connector is known to read, when no other app sends its glucose. */
 export function noWayText(sensor: string, hasSite: boolean): string {
   return hasSite
-    ? `Nocturne may not get glucose from the ${sensor} directly. Select an app that sends it, or do not expect glucose from this sensor.`
-    : `Nocturne may not get glucose from the ${sensor} directly. Select an app that sends it, or do not expect glucose from this sensor. You can set up a site now.`;
+    ? `Nocturne may not get glucose from the ${sensor} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor.`
+    : `Nocturne may not get glucose from the ${sensor} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now.`;
 }
 
 /** The names of the products that have no brand. */

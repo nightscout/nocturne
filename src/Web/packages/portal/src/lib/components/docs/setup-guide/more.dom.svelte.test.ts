@@ -262,6 +262,29 @@ describe("the steps", () => {
     expect(text()).not.toContain("You can stop here");
   });
 
+  it("name on paper each part that has no way yet", () => {
+    answer({
+      phone: ["android"],
+      glucose: ["dexcom-one-plus"],
+      insulin: ["pump"],
+      pump: ["equil"],
+      runner: ["by-hand"],
+      more: ["nightscout-uploader"],
+    });
+    show(OnePage, {});
+    const waits = [...document.querySelectorAll("[data-waits]")].map((line) =>
+      line.textContent!.replace(/\s+/g, " ").trim()
+    );
+    expect(waits).toEqual([
+      "It waits for a way to get this glucose into Nocturne.",
+      "Nocturne may not get this data. You do not need to do anything.",
+    ]);
+    // Nightscout Uploader can send the glucose, so the person needs no other app.
+    const doubt = document.querySelector("[data-unreadable]")!.textContent!;
+    expect(doubt).toContain("If no other app or account sends");
+    expect(doubt).not.toContain("Select an app");
+  });
+
   it("are open again after each change of the switches", () => {
     answer({ more: ["gluroo"] });
     const isDone = () => guide.isDone(guide.find(now())!.step);

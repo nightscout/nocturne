@@ -569,7 +569,9 @@ interface About {
 /** What may not arrive in an account when no app on a phone can send to it. */
 function doubtWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
   return id === "carelink" && (phone === NO_PHONE || noApp)
-    ? ["CareLink may not get new data without an app on a phone."]
+    ? [
+        "CareLink may not get new data without an app on a phone. You can continue. If no data arrives, go on with another part of the plan.",
+      ]
     : [];
 }
 
