@@ -13,9 +13,11 @@ import OnePage from "./OnePage.svelte";
 import { readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import { MORE_SOURCES, ONE_BATCH, product, type ProductId } from "./products.js";
+import { NO_APP } from "./questions.svelte.js";
 import QuestionScreen from "./QuestionScreen.svelte";
 import StepScreen from "./StepScreen.svelte";
-import { keepsOn, syncSwitches } from "./steps.svelte.js";
+import { endingOf } from "./ending.svelte.js";
+import { chapterWait, keepsOn, leftOutText, stepText, syncSwitches } from "./steps.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 const ANSWERS: Answers = {
@@ -383,18 +385,115 @@ describe("the steps", () => {
     if (!isOn) expect(notes()).toBe(0);
   });
 
-  it("do not say to keep Nightscout on after it is off", () => {
-    answer({ start: ["nightscout"], more: ["gluroo"] });
+  /** What is true only while Nightscout sends. */
+  const NEEDS_NIGHTSCOUT =
+    /(?:keep|leave) Nightscout on|only (?:from|if|through) Nightscout|Nightscout can (?:stay|send)|(?:still|can) use (?:only )?Nightscout|from (?:[\w ]+ and )?Nightscout\.|until (?:that step|Nightscout is off)|sends to Nightscout|Nightscout already sends|Nightscout sends/i;
+  const moved = (more: Answers = {}) => {
+    guide.clear();
+    answer({ start: ["nightscout"], ...more });
     guide.reachMap();
     finishAll();
-    answer({ insulin: ["pump"], pump: ["equil"], runner: ["by-hand"], start: ["nightscout"] });
-    guide.answer("more", ["gluroo"]);
+    expect(guide.plan.nightscoutIsOff).toBe(true);
+  };
+  const ending = () => endingOf(guide).lines.join(" ");
+  const EQUIL: Answers = { insulin: ["pump"], pump: ["equil"], runner: ["by-hand"] };
+
+  it.each<[string, Answers, Answers]>([
+    ["a pump without a way", { more: ["gluroo"] }, EQUIL],
+    ["a pump without a way, and nothing else", {}, EQUIL],
+    [
+      "a sensor without a way, with no phone and no app",
+      {},
+      { glucose: ["dexcom-one-plus"], phone: ["none"], app: [NO_APP] },
+    ],
+    [
+      "the same sensor with Gluroo and a pump",
+      { ...TANDEM, more: ["gluroo"] },
+      { glucose: ["dexcom-one-plus"], phone: ["none"], app: [NO_APP] },
+    ],
+    ["a sensor without a way", {}, { glucose: ["dexcom-one-plus"] }],
+  ])("do not say to keep Nightscout on after it is off, with %s", (_name, before, change) => {
+    moved(before);
+    for (const [id, options] of Object.entries(change)) guide.answer(id as QuestionId, options);
     for (const page of [PlanMap, OnePage]) {
       show(page, {});
-      expect(text()).not.toContain("Keep Nightscout on.");
-      expect(text()).toContain("so do not expect it in Nocturne.");
+      expect(text()).not.toMatch(NEEDS_NIGHTSCOUT);
+      expect(text()).toMatch(/do not expect/i);
     }
-    expect(JSON.stringify(guide.picture)).not.toContain("Only if Nightscout has it");
+    expect(ending()).not.toMatch(NEEDS_NIGHTSCOUT);
+    expect(ending()).toMatch(/do not expect/i);
+    expect(JSON.stringify(guide.picture.sends)).not.toMatch(/Nightscout/);
+  });
+
+  it("say nothing that needs Nightscout after it is off, whatever the next answer is", () => {
+    const changes: Answers[] = [
+      ...matrix.sensors.map(({ id }) => ({ glucose: [id] })),
+      { glucose: ["meter"] },
+      { glucose: [] },
+      ...matrix.pumps.flatMap(({ id }) =>
+        systemOptions(id).map((option) => ({ insulin: ["pump"], pump: [id], runner: [option.id] }))
+      ),
+      { insulin: ["pump"], pump: [], runner: [] },
+      { insulin: [] },
+      { phone: ["none"] },
+      { phone: ["android"], glucose: ["dexcom-one-plus"], more: ["nightscout-uploader"] },
+      { who: ["helper"] },
+      { who: ["caregiver"] },
+      { people: ["family"] },
+      { places: ["computer"], displays: ["windows-tray"] },
+      { places: ["phone"], displays: ["sugarmate"] },
+      ...MORE_SOURCES.map((id) => ({ more: [id] })),
+      { more: ["nocturneremote", "gluroo", "tidepool"] },
+    ];
+    for (const before of [{}, { more: ["gluroo"] }, TANDEM] as Answers[]) {
+      for (const change of changes) {
+        moved(before);
+        for (const [id, options] of Object.entries(change)) guide.answer(id as QuestionId, options);
+        const { plan, stepReader } = guide;
+        const said = [
+          ending(),
+          guide.unreadable,
+          JSON.stringify(guide.picture),
+          ...plan.leftOut.flatMap(leftOutText),
+          ...plan.covered.flatMap(({ by }) => (by === "nightscout" ? "Nightscout sends" : [])),
+          ...plan.chapters
+            .filter(({ status }) => status !== "to-do")
+            .map((chapter) => chapterWait(chapter, guide.hasNightscout)),
+          ...plan.chapters.flatMap(({ id, steps }) =>
+            steps
+              .filter((step) => !guide.isDone(step))
+              .flatMap((step) => {
+                const { title, body, sees, calm, fixes } = stepText(step, id, stepReader);
+                return [title, ...body, sees, calm, ...fixes.map(({ fix }) => fix)];
+              })
+          ),
+        ].filter((line) => line !== undefined);
+        const wrong = said.filter((line) => NEEDS_NIGHTSCOUT.test(line));
+        expect(wrong, JSON.stringify({ before, change })).toEqual([]);
+      }
+    }
+  });
+
+  it("say that no glucose shows when Nightscout had the only one", () => {
+    moved();
+    guide.answer("glucose", ["dexcom-one-plus"]);
+    for (const page of [PlanMap, OnePage]) {
+      show(page, {});
+      expect(text()).not.toContain("Glucose shows in Nocturne.");
+    }
+  });
+
+  it("do not offer to keep Nightscout after it is off and before the part is complete", () => {
+    moved();
+    guide.done = guide.done.filter((id) => !/(?:export|stop)-nightscout$/.test(id));
+    expect(ending()).not.toMatch(NEEDS_NIGHTSCOUT);
+  });
+
+  it("keep the warning of a move to one sheet of paper", () => {
+    answer({ start: ["nightscout"], ...EQUIL });
+    show(OnePage, {});
+    expect(text()).toContain("If Nightscout does not have it, do not expect it in Nocturne.");
+    expect(text()).not.toContain("Turn Nightscout off");
   });
 
   it("say that the glucose has no source when Nightscout was the last one", () => {

@@ -260,7 +260,7 @@ export class SetupGuide {
     const { sensor: id, noApp } = this.reading.selections;
     if (!sensor || this.skippedApp || !lacksGlucose(this.plan)) return undefined;
     // Nightscout brings the readings of a sensor that Nocturne cannot read.
-    if (this.moves && !noApp) return undefined;
+    if (this.hasNightscout && !noApp) return undefined;
     const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
     if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
     const account = SENSOR_ACCOUNT[id];
@@ -268,7 +268,7 @@ export class SetupGuide {
       name: product(account).name,
       onPhone: PHONE_ACCOUNTS.includes(account),
     };
-    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.moves });
+    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.hasNightscout });
   });
   /**
    * The person has no phone, and did not say yet if an app reads the sensor, which changes the
@@ -305,7 +305,7 @@ export class SetupGuide {
     hosting: this.reading.selections.hosting,
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
-    moves: this.moves,
+    moves: this.hasNightscout,
     forSetup: this.products.length > 0,
     carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
     site: this.printing ? undefined : this.site,

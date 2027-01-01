@@ -294,15 +294,30 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
  * when it is behind the person and they then change the first source, the new one is connected like
  * on each other site that exists.
  */
-export function planOf(reading: Reading, done: readonly string[]): Plan {
-  const plan = planWithSite(reading, done);
-  if (!done.includes(NIGHTSCOUT_OFF)) return plan;
-  // Nightscout brings nothing any more, also when a later answer makes its last part wait.
+export function planOf({ selections }: Reading, done: readonly string[]): Plan {
+  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF)) {
+    return planWithSite(selections, done);
+  }
+  const plan = planWithSite({ ...selections, nightscoutIsOff: true }, done);
   const { dosesAfterNightscout: after, leftOut } = plan;
   const now = (by: ProductId | undefined) => (by === "nightscout" ? after : by);
   return {
     ...plan,
     nightscoutIsOff: true,
+    chapters: plan.chapters.map((chapter) => ({
+      ...chapter,
+      steps: chapter.steps
+        .filter(({ id, kind }) => !BEFORE_NIGHTSCOUT_IS_OFF.includes(kind) || done.includes(id))
+        .map(({ leavesOff, ...step }) => ({
+          ...step,
+          ...(leavesOff && {
+            leavesOff: leavesOff.flatMap((each) => {
+              const by = now(each.by);
+              return each.untilNightscoutIsOff || !by ? [] : [{ ...each, by }];
+            }),
+          }),
+        })),
+    })),
     dosesBy: now(plan.dosesBy),
     glucoseBy: now(plan.glucoseBy),
     leftOut: leftOut.flatMap((each) => {
@@ -315,7 +330,15 @@ export function planOf(reading: Reading, done: readonly string[]): Plan {
   };
 }
 
-function planWithSite({ selections }: Reading, done: readonly string[]): Plan {
+/** What a person looks at before they turn Nightscout off. A later answer makes no new one. */
+const BEFORE_NIGHTSCOUT_IS_OFF: readonly StepKind[] = [
+  "check-nobody-uses-nightscout",
+  "check-alerts",
+  "check-every-app",
+  "compare-days",
+];
+
+function planWithSite(selections: Selections, done: readonly string[]): Plan {
   const plan = planFor(selections);
   const { hosting, hasSite } = selections;
   if (hasSite || !hosting) return plan;

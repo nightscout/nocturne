@@ -38,7 +38,10 @@
   });
   const chapters = $derived(
     guide.plan.chapters.filter(
-      ({ steps, asks, status }) => steps.length > 0 || asks.length > 0 || status === "not-yet"
+      ({ id, steps, asks, status }) =>
+        steps.length > 0 ||
+        asks.length > 0 ||
+        (status === "not-yet" && id !== "turn-off-nightscout")
     )
   );
   /** The plan has no part for the insulin of a pump without a name. */

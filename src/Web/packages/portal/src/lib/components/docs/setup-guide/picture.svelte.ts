@@ -70,7 +70,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       ? [node("sensor", measures, ["meter"], { detail: "You enter the values", silent: true })]
       : [];
   const hasNoSource = lacksGlucose(plan);
-  const fromNightscout = reading.selections.start === "nightscout";
+  const nightscoutSends = reading.selections.start === "nightscout" && !plan.nightscoutIsOff;
   // The part that gets the glucose asks what runs the pump or what reads the sensor, so nobody
   // selected a way yet.
   const glucoseWaits = plan.chapters.some(
@@ -78,7 +78,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   );
   const open = { detail: "Needs an answer first", silent: true, apart: true };
   const noWay = {
-    detail: noWayDetail(fromNightscout && !plan.nightscoutIsOff),
+    detail: noWayDetail(nightscoutSends),
     silent: true,
     apart: true,
   };
@@ -151,7 +151,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
             : {}
         )
       ),
-    ...(fromNightscout
+    ...(nightscoutSends
       ? [
           {
             id: "nightscout",

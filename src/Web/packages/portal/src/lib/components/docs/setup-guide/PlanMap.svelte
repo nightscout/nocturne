@@ -119,6 +119,7 @@
   const opensSetup = $derived(guide.products.length > 0 && guide.siteReady);
   /** Why an app that sends to Nightscout must stay there for now. */
   const senderWait = $derived.by(() => {
+    if (!guide.hasNightscout) return undefined;
     const waitsFor = plan.chapters.flatMap((chapter) => chapter.waitsFor);
     const isLeft = (kind: StepKind) =>
       plan.chapters.some(

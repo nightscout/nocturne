@@ -16,6 +16,9 @@ const sources = import.meta.glob<string>(
 /** The guide also says it of itself, and in other words than the other docs. */
 const OF_THE_GUIDE = [
   /\bthe guide (?:does not|doesn['’]t) know\b/i,
+  /\b(?:we are|we['’]re) not sure\b/i,
+  /\b(?:nobody|no one) (?:has |have |ever |has ever )?used\b/i,
+  /\b(?:it|this|that) (?:is not|isn['’]t) confirmed\b/i,
   /\b(?:it is|it['’]s) not clear (?:yet )?(?:if|whether|how|that|which|what)\b/i,
 ];
 const found = (text: string) => [
@@ -59,6 +62,9 @@ describe("no text says that nobody tried, checked or knows something", () => {
     "Nobody can say if it works.",
     "It is not clear if this works.",
     "We could not confirm all that the app reads.",
+    "We are not sure that this works.",
+    "Nobody has used it on a Mac.",
+    "This is not confirmed.",
     "The guide does not know a sensor with that name.",
   ])("and the rule finds: %s", (text) => {
     expect(found(text)).not.toEqual([]);

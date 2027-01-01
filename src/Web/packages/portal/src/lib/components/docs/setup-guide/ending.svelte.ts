@@ -38,9 +38,10 @@ export function endingOf(guide: SetupGuide): Ending {
       lines.push(`${product(id).name}: Nocturne has no way for it yet.`);
     }
   }
-  if (nightscout && nightscout.status !== "to-do") {
+  const canStay = guide.hasNightscout ? nightscout : undefined;
+  if (canStay && canStay.status !== "to-do") {
     lines.push("Leave Nightscout on. Some of the data or the people still need it.");
-  } else if (nightscout && !guide.finished(nightscout)) {
+  } else if (canStay && !guide.finished(canStay)) {
     lines.push("Nightscout can stay on. Turning it off is optional.");
   }
   lines.push(

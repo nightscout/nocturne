@@ -322,7 +322,7 @@ describe("what runs the pump", () => {
     expect(pumpsOf("rockit")).toEqual([]);
   });
 
-  it("keeps an app of an older plan, and says that nobody checked it", () => {
+  it("keeps an app of an older plan, and says that no source lists it for the pump", () => {
     const own = (pump: Parameters<typeof systemOptions>[0], app: string) =>
       systemOptions(pump, matrix, [app]).find(({ id }) => id === app);
     expect(own("equil", "iaps")).toMatchObject({ withoutSource: true });
