@@ -222,9 +222,11 @@ public class ClientDeviceService : IClientDeviceService
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(
+    public async Task<DeviceRemoval> DeleteAsync(
         Guid deviceId,
         Guid subjectId,
+        Guid? callerGrantId,
+        bool isAccountHolder,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -232,18 +234,23 @@ public class ClientDeviceService : IClientDeviceService
             .FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (device is null || device.SubjectId != subjectId)
         {
-            return false;
+            return DeviceRemoval.NotFound;
         }
 
         if (DeviceKinds.IsAlertScreen(device.Kind) && device.GrantId is { } grantId)
         {
+            if (!isAccountHolder && callerGrantId != grantId)
+            {
+                return DeviceRemoval.NeedsAccountHolder;
+            }
+
             await _grantService.RevokeGrantAsync(grantId, cancellationToken);
-            return true;
+            return DeviceRemoval.Removed;
         }
 
         db.ClientDevices.Remove(device);
         await db.SaveChangesAsync(cancellationToken);
-        return true;
+        return DeviceRemoval.Removed;
     }
 
     /// <inheritdoc />

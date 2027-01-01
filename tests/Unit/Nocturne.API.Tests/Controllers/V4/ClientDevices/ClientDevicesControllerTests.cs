@@ -131,4 +131,38 @@ public class ClientDevicesControllerTests
         problem.Status.Should().Be(403);
         problem.Extensions["code"].Should().Be(ScopeForbiddenResult.MissingScopeCode);
     }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false, true)]
+    [InlineData(AuthType.SessionCookie, true, false)]
+    [InlineData(AuthType.RemoteSession, false, false)]
+    [InlineData(AuthType.OAuthAccessToken, false, false)]
+    [InlineData(AuthType.DirectGrant, false, false)]
+    public async Task Revoke_says_who_asks(AuthType type, bool handedOff, bool accountHolder)
+    {
+        var (subjectId, deviceId, tokenId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        _controller.HttpContext.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = true, AuthType = type, SubjectId = subjectId, TokenId = tokenId, IsHandedOff = handedOff,
+        });
+        Guid? grantId = type is AuthType.OAuthAccessToken or AuthType.DirectGrant ? tokenId : null;
+        _service
+            .Setup(s => s.DeleteAsync(deviceId, subjectId, grantId, accountHolder, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DeviceRemoval.Removed);
+
+        (await _controller.Revoke(deviceId, CancellationToken.None)).Should().BeOfType<NoContentResult>();
+    }
+
+    [Theory]
+    [InlineData(DeviceRemoval.NotFound, typeof(NotFoundResult))]
+    [InlineData(DeviceRemoval.NeedsAccountHolder, typeof(ForbidResult))]
+    public async Task Revoke_answers_why_the_device_stays(DeviceRemoval removal, Type answer)
+    {
+        _service
+            .Setup(s => s.DeleteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(removal);
+
+        (await _controller.Revoke(Guid.CreateVersion7(), CancellationToken.None)).Should().BeOfType(answer);
+    }
 }

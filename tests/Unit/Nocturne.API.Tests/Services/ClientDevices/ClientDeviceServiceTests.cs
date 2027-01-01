@@ -8,6 +8,7 @@ using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -1006,27 +1007,76 @@ public class ClientDeviceServiceTests
         var svc = CreateService(ctx);
         var device = await svc.RegisterAsync(subject, Req("c1", DeviceKinds.Companion), FullDeviceScopes, null);
 
-        var removed = await svc.DeleteAsync(device.Id, subject);
+        var removed = await svc.DeleteAsync(device.Id, subject, callerGrantId: null, isAccountHolder: true);
 
-        removed.Should().BeTrue();
+        removed.Should().Be(DeviceRemoval.Removed);
         ctx.ClientDevices.Should().BeEmpty();
     }
 
     [Theory]
     [InlineData(DeviceKinds.Tv, true)]
     [InlineData(DeviceKinds.Companion, false)]
-    public async Task DeleteAsync_ends_the_access_of_an_alert_screen_and_of_no_other_device(string kind, bool endsAccess)
+    public async Task DeleteAsync_by_the_person_ends_the_access_of_an_alert_screen_and_of_no_other_device(
+        string kind, bool endsAccess)
     {
         using var ctx = CreateContext();
         var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
         var svc = CreateService(ctx);
         var device = await svc.RegisterAsync(subject, Req("d1", kind), FullDeviceScopes, grant);
 
-        (await svc.DeleteAsync(device.Id, Guid.NewGuid())).Should().BeFalse();
+        (await svc.DeleteAsync(device.Id, Guid.NewGuid(), callerGrantId: null, isAccountHolder: true))
+            .Should().Be(DeviceRemoval.NotFound);
         _grants.VerifyNoOtherCalls();
-        (await svc.DeleteAsync(device.Id, subject)).Should().BeTrue();
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: null, isAccountHolder: true))
+            .Should().Be(DeviceRemoval.Removed);
 
         _grants.Verify(g => g.RevokeGrantAsync(grant, It.IsAny<CancellationToken>()), endsAccess ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_lets_an_alert_screen_end_its_own_access()
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: grant, isAccountHolder: false))
+            .Should().Be(DeviceRemoval.Removed);
+
+        _grants.Verify(g => g.RevokeGrantAsync(grant, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteAsync_by_another_credential_leaves_an_alert_screen_its_access(bool hasGrant)
+    {
+        using var ctx = CreateContext();
+        var subject = Guid.NewGuid();
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, Guid.NewGuid());
+
+        (await svc.DeleteAsync(device.Id, subject, hasGrant ? Guid.NewGuid() : null, isAccountHolder: false))
+            .Should().Be(DeviceRemoval.NeedsAccountHolder);
+
+        _grants.VerifyNoOtherCalls();
+        ctx.ClientDevices.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_by_another_credential_removes_a_device_that_keeps_its_access()
+    {
+        using var ctx = CreateContext();
+        var subject = Guid.NewGuid();
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Companion), FullDeviceScopes, Guid.NewGuid());
+
+        (await svc.DeleteAsync(device.Id, subject, callerGrantId: Guid.NewGuid(), isAccountHolder: false))
+            .Should().Be(DeviceRemoval.Removed);
+
+        _grants.VerifyNoOtherCalls();
+        ctx.ClientDevices.Should().BeEmpty();
     }
 
     [Fact]
@@ -1036,9 +1086,9 @@ public class ClientDeviceServiceTests
         var svc = CreateService(ctx);
         var device = await svc.RegisterAsync(Guid.NewGuid(), Req("c1", DeviceKinds.Companion), FullDeviceScopes, null);
 
-        var removed = await svc.DeleteAsync(device.Id, Guid.NewGuid());
+        var removed = await svc.DeleteAsync(device.Id, Guid.NewGuid(), callerGrantId: null, isAccountHolder: true);
 
-        removed.Should().BeFalse();
+        removed.Should().Be(DeviceRemoval.NotFound);
         ctx.ClientDevices.Should().ContainSingle();
     }
 }
