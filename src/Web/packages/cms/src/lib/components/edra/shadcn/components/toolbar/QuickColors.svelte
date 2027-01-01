@@ -29,7 +29,7 @@
 	const TILE =
 		'forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-md';
 	const TEXT_KEY = 'color-key forced-colors:bg-white';
-	const HIGHLIGHT_KEY = 'color-key forced-colors:bg-(--swatch) forced-colors:text-white';
+	const HIGHLIGHT_KEY = 'color-key forced-colors:bg-white forced-colors:bg-linear-to-r forced-colors:from-(--swatch)/45 forced-colors:to-(--swatch)/45 forced-colors:text-black';
 </script>
 
 <Popover.Root>

@@ -97,7 +97,7 @@
 >
   <!-- Severity dot -->
   <span
-    class="h-2.5 w-2.5 shrink-0 rounded-full {severityClass}"
+    class="h-2.5 w-2.5 shrink-0 rounded-full color-key {severityClass}"
     aria-label="Severity: {severityLabel(rule.severity ?? 'warning')}"
   ></span>
 

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { userEvent } from "vitest/browser";
 import type { Component } from "svelte";
+import { GoalOutcome } from "@nocturne/api-client";
+import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
+import GoalSummary from "#lib/components/goals/GoalSummary.svelte";
 import Swatch from "#lib/components/reports/custom/workspace/Swatch.svelte";
+import TooltipHarness from "./tooltip-background/TooltipHarness.test.svelte";
 import ColorFocusRange from "#lib/components/reports/year-overview/ColorFocusRange.test-harness.svelte";
 import ColorSwatchInput from "#lib/components/reports/year-overview/ColorSwatchInput.svelte";
 import { forceColors, markAround, painted, still } from "#lib/test-utils/forced-colors.js";
@@ -61,15 +65,38 @@ describe("a color key with forced colors", () => {
 
   it("keeps the color of the dot in a tooltip of LayerChart", async () => {
     await forceColors("light");
-    const dot = Object.assign(document.createElement("div"), {
-      className: "lc-tooltip-item-color",
-    });
-    dot.style.cssText = "width: 10px; height: 10px; background-color: rgb(30, 150, 252)";
-    document.body.append(dot);
-    const color = colorAt(dot, await painted(), [0.5, 0.5]);
-    dot.remove();
+    await render(TooltipHarness, { color: solid.color });
+    const area = document.querySelector("[data-testid=hit-area]")!;
+    const { left, top } = area.getBoundingClientRect();
+    const at = { clientX: left + 60, clientY: top + 60, bubbles: true };
+    area.dispatchEvent(new PointerEvent("pointermove", at));
+    await expect.poll(() => document.querySelector(".lc-tooltip-item-color")).not.toBeNull();
+    const dot = document.querySelector(".lc-tooltip-item-color")!;
 
-    expect(color).toEqual([30, 150, 252]);
+    await expect
+      .poll(async () => colorAt(dot, await painted(), [0.5, 0.5]))
+      .toEqual([30, 150, 252]);
+  });
+
+  it("shows a goal that is met apart from one that is not", async () => {
+    await forceColors("light");
+    const heads = await Promise.all(
+      [true, false].map(async (met) => {
+        const [head] = await shown(
+          GoalSummary as Component<never>,
+          {
+            goal: makeGoal({
+              progress: makeProgress({ met, outcome: met ? GoalOutcome.Met : GoalOutcome.NotMet }),
+            }),
+          },
+          "[data-testid=goal-terms] > span"
+        );
+        return head!;
+      })
+    );
+    const image = await painted();
+
+    expect(heads.map((head) => colorAt(head, image, [0.5, 0.5])[0])).toEqual([0, 255]);
   });
 
   it.each(["light", "dark"] as const)(

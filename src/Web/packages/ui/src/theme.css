@@ -240,8 +240,8 @@
 }
 
 /* Keeps the color of a small mark that says something by its color alone, such as the key of a chart: forced
-   colors remove it from HTML and leave it in the SVG of the chart. On a part of its own: text, borders and
-   the focus outline on the same element would keep the colors of the theme too. */
+   colors remove it from HTML and leave it in the SVG of the chart. Text, borders and the focus outline
+   on the same element keep the colors of the theme too: give them a system color, or the mark a part of its own. */
 @utility color-key {
   forced-color-adjust: none;
 }

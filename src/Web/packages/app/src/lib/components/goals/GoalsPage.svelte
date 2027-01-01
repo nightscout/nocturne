@@ -256,7 +256,7 @@
                         {#if stepReached}
                           <li class="flex items-center gap-1.5">
                             <span
-                              class="size-2 rounded-full bg-foreground"
+                              class="size-2 rounded-full bg-foreground color-key"
                               aria-hidden="true"
                             ></span>
                             Step reached

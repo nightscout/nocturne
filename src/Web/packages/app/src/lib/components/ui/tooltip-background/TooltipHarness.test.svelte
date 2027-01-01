@@ -1,5 +1,7 @@
 <script lang="ts">
   import { Chart, Svg, Tooltip } from "layerchart";
+
+  let { color }: { color?: string } = $props();
 </script>
 
 <Chart width={400} height={300} tooltipContext={{ mode: "manual" }}>
@@ -18,7 +20,7 @@
       {#snippet children({ data })}
         <Tooltip.Header value="Header" />
         <Tooltip.List>
-          <Tooltip.Item label="Value" value={data.value} />
+          <Tooltip.Item label="Value" value={data.value} {color} />
         </Tooltip.List>
       {/snippet}
     </Tooltip.Root>
