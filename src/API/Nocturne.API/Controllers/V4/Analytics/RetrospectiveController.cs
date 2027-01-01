@@ -51,6 +51,7 @@ public class RetrospectiveController : ControllerBase
     private readonly IBolusRepository _bolusRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IBasalSegmentService _basalSegments;
+    private readonly IExtendedBolusSchedule _extendedBolusSchedule;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IIobCobReader _iobCobReader;
     private readonly IIobCobSeriesReader _iobCobSeriesReader;
@@ -63,6 +64,7 @@ public class RetrospectiveController : ControllerBase
         IBolusRepository bolusRepository,
         IPumpSnapshotRepository pumpSnapshotRepository,
         IBasalSegmentService basalSegments,
+        IExtendedBolusSchedule extendedBolusSchedule,
         IStateSpanRepository stateSpanRepository,
         IIobCobReader iobCobReader,
         IIobCobSeriesReader iobCobSeriesReader,
@@ -76,6 +78,7 @@ public class RetrospectiveController : ControllerBase
         _bolusRepository = bolusRepository;
         _pumpSnapshotRepository = pumpSnapshotRepository;
         _basalSegments = basalSegments;
+        _extendedBolusSchedule = extendedBolusSchedule;
         _stateSpanRepository = stateSpanRepository;
         _iobCobReader = iobCobReader;
         _iobCobSeriesReader = iobCobSeriesReader;
@@ -304,7 +307,7 @@ public class RetrospectiveController : ControllerBase
         var endMills = dayEnd.ToUnixTimeMilliseconds();
         var fetchTo = dayEnd.UtcDateTime;
         var tempBasals = await InsulinDeliveryReader.ReadTempBasalsAsync(
-            _tempBasalRepository, _bolusRepository, _basalSegments, _stateSpanRepository,
+            _tempBasalRepository, _bolusRepository, _extendedBolusSchedule,
             dayStart.UtcDateTime, fetchTo, cancellationToken);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             _stateSpanRepository, _tempBasalRepository, _bolusRepository, _pumpSnapshotRepository, dayStart.UtcDateTime, fetchTo, cancellationToken);

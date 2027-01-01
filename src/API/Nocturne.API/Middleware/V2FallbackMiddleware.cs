@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.Routing.Template;
-using Nocturne.API.Helpers;
 
 namespace Nocturne.API.Middleware;
 
@@ -76,8 +75,8 @@ public class V2FallbackMiddleware
             {
                 _logger.LogDebug(
                     "V2FallbackMiddleware: no v2 route for '{OriginalPath}', serving it as '{NewPath}'",
-                    LogText.Sanitize(path.ToString()),
-                    LogText.Sanitize(rewritten.ToString())
+                    path.ToString(),
+                    rewritten.ToString()
                 );
             }
         }

@@ -37,13 +37,13 @@ public class PhonePageTests : IDisposable
         using var client = new TcpClient();
         await client.ConnectAsync(address.Host, address.Port);
         var stream = client.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
-        client.Client.Shutdown(SocketShutdown.Send);
         try
         {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
+            client.Client.Shutdown(SocketShutdown.Send);
             return await new StreamReader(stream).ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(20));
         }
-        catch (IOException)
+        catch (Exception closed) when (closed is IOException or SocketException)
         {
             return "";
         }

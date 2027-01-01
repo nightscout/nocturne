@@ -172,14 +172,12 @@ public class TenantSetupMiddleware
 
         if (gate.RecoveryMode)
         {
-            var orphanedSubjects = (await members.ListOrphanedMembersAsync(tenantId, ct))
-                .Select(s => new { Id = s.SubjectId, s.Name, s.Username })
-                .ToList();
+            var orphaned = await members.ListOrphanedMembersAsync(tenantId, ct);
 
             _logger.LogWarning(
                 "Tenant {TenantId} has orphaned subjects, returning 503 recovery_mode. " +
-                "Path={Path}, OrphanedSubjects={@OrphanedSubjects}",
-                tenantId, path, orphanedSubjects);
+                "Path={Path}, OrphanedSubjects={OrphanedSubjects}",
+                tenantId, path, string.Join(", ", orphaned.Select(s => s.SubjectId)));
 
             return SetupGate.RecoveryMode;
         }

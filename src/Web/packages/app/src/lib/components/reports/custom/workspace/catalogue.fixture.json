@@ -1321,6 +1321,18 @@
      "setting": false
     },
     {
+     "name": "extended_bolus",
+     "label": "Extended bolus",
+     "kind": "number",
+     "unit": "U/h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "scheduled",
      "label": "Scheduled basal",
      "kind": "number",
@@ -1354,6 +1366,7 @@
      "columns": [
       "time",
       "delivered",
+      "extended_bolus",
       "scheduled",
       "origin"
      ],
@@ -1396,6 +1409,7 @@
        "input": "fields",
        "fields": [
         "delivered",
+        "extended_bolus",
         "scheduled"
        ],
        "counts": [],
@@ -1440,6 +1454,7 @@
        "input": "fields",
        "fields": [
         "delivered",
+        "extended_bolus",
         "scheduled"
        ],
        "counts": [],

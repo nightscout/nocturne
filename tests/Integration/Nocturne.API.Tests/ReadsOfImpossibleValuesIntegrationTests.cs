@@ -2,8 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -234,27 +232,9 @@ public class ReadsOfImpossibleValuesIntegrationTests(ApiIntegrationTestFixture f
     /// <summary>Every GET with no id in its route, over the last day.</summary>
     private List<string> ReadUrls()
     {
-        var urls = Fixture.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.Parameters.Count == 0
-                        && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true)
-            .Select(e => (Route: e.RoutePattern.RawText!.TrimStart('/'), Action: e.Metadata.GetMetadata<ControllerActionDescriptor>()))
-            .Select(e => $"/{e.Route}?{string.Join('&', e.Action?.MethodInfo.GetParameters().Select(p => QueryOf(p.Name!, p.ParameterType)).OfType<string>() ?? [])}")
-            .Distinct()
-            .ToList();
+        var urls = ReadEndpoints.Urls(Fixture.Services, _now.AddDays(-1), _now);
         urls.Should().Contain(url => url.StartsWith("/api/v4/ChartData/dashboard", StringComparison.OrdinalIgnoreCase));
         return urls;
-    }
-
-    private string? QueryOf(string name, Type type)
-    {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        var isEnd = name.Contains("to", StringComparison.OrdinalIgnoreCase) || name.Contains("end", StringComparison.OrdinalIgnoreCase);
-        var at = isEnd ? _now : _now.AddDays(-1);
-        if (type == typeof(DateTime) || type == typeof(DateTimeOffset))
-            return $"{name}={at.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)}";
-        if (type == typeof(DateOnly))
-            return $"{name}={at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
-        return type == typeof(long) ? $"{name}={at.ToUnixTimeMilliseconds()}" : null;
     }
 
     private static string Truncated(string text) => text.Length <= 300 ? text : text[..300];

@@ -13,7 +13,6 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models.Identity;
@@ -361,7 +360,7 @@ public partial class SetupController : ControllerBase
         if (!string.IsNullOrEmpty(error))
         {
             // The provider's description can name the account, so only its error code is logged.
-            _logger.LogWarning("Setup OIDC provider returned error: {Error}", LogText.Quote(error));
+            _logger.LogWarning("Setup OIDC provider returned error: {Error}", error);
             ClearOidcStateCookie();
             return RedirectToSetup(SetupSignInFailure.SignInFailed);
         }

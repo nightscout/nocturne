@@ -160,7 +160,7 @@ public class TotalIobAgreementTests
         long at, IBolusRepository? boluses = null, ITempBasalRepository? temps = null, IStateSpanRepository? spans = null) =>
         new IobCobReader(
             _calculator, _cob.Object, boluses ?? Boluses(at), temps ?? TempBasals(at), _carbs.Object, _timeline,
-            _segments, spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
+            _segments, ExtendedBolusSchedules.Of(_segments), spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
 
     private IobController V1(IobCobReader reader) =>
         new(_calculator, reader, reader, new FakeTimeProvider(Reading));
@@ -823,7 +823,7 @@ public class TotalIobAgreementTests
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
-            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), Mock.Of<IPumpSnapshotRepository>(), _segments, MockStateSpans.Empty().Object, reader, reader,
+            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), Mock.Of<IPumpSnapshotRepository>(), _segments, ExtendedBolusSchedules.Of(_segments), MockStateSpans.Empty().Object, reader, reader,
             new CategoryReadContext(), TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };

@@ -27,7 +27,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Only the client's own id deletes a live treatment: a synthetic id is derived from content, which
 /// another record can share.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Nine)]
 [Trait("Category", "Integration")]
 public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
 {

@@ -184,6 +184,8 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
       return "the browser extension";
     case "windows-widget":
       return "the Windows 11 widget";
+    case "samsung-tv":
+      return "the Samsung TV app";
     default:
       return name;
   }

@@ -79,6 +79,7 @@ internal sealed class SetupWindow
         _content.BackgroundColor = Look.Of(theme.Page);
         Rebuild(page);
         _main.View.Hide();
+        _main.Rest();
         _shown = shown;
     }
 
@@ -114,6 +115,7 @@ internal sealed class SetupWindow
         _open = false;
         _content.Hide();
         _main.View.Hide();
+        _main.Rest();
         _window.BackgroundColor = Color.Transparent;
         _window.SetOpaqueState(false);
         _window.SetAcceptFocus(false);

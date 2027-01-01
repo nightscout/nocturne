@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Infrastructure.Data.Services;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -76,7 +77,7 @@ public class PredictionDeliveredBasalTests
         _iob = new IobCalculator(_therapy.Object, _sensitivity.Object, segments.Object, aps, pump, _stateSpans.Object);
         _reader = new IobCobReader(
             _iob, Mock.Of<ICobCalculator>(), _boluses.Object, _tempBasals.Object, _carbs.Object,
-            Mock.Of<ITherapyTimelineResolver>(), segments.Object, _stateSpans.Object, aps, pump,
+            Mock.Of<ITherapyTimelineResolver>(), segments.Object, ExtendedBolusSchedules.Of(segments.Object), _stateSpans.Object, aps, pump,
             TestTenantCache.Create(), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
     }
 

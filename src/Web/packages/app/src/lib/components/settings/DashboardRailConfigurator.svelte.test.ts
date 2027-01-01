@@ -2,6 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
 import { isBelow, onPhone } from "#lib/test-stubs/touch-device.js";
+import { dragOver, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import {
   LegacyConsumableKind,
   RailItemId,
@@ -150,6 +152,15 @@ describe("DashboardRailConfigurator", () => {
 
     await expect.element(list()).toBeVisible();
     expect(page.getByTestId("hidden-legacy-fallbacks").elements()).toHaveLength(0);
+  });
+
+  it("marks the pill a dragged one lands on, with forced colors", async () => {
+    await setup({});
+    await expect.element(list()).toBeVisible();
+    const [first, , third] = list().element().querySelectorAll("[data-rail-item]");
+
+    await startDrag(first);
+    expect(await markedBy(third, () => dragOver(third))).toBeGreaterThan(1);
   });
 });
 

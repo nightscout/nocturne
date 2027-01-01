@@ -12,4 +12,7 @@
     <!-- Pins Aspire.Hosting's transitive YamlDotNet; see Directory.Packages.props. -->
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="..\BannedSymbols.Parameters.txt" />
+  </ItemGroup>
 </Project>

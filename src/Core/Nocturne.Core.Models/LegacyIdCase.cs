@@ -53,8 +53,9 @@ public static class LegacyIdCase
 
     /// <summary>The values a query matches the legacy id column against for <paramref name="id"/>.</summary>
     /// <remarks>
-    /// The upper-case form finds the rows the legacy id backfill job has not lower-cased yet. It goes
-    /// once the job has run on every instance, and this returns <see cref="Stored"/> alone.
+    /// The upper-case form finds the rows the legacy id backfill job has not lower-cased, among them those that a version
+    /// which stores an id as sent wrote after the job ended, as after a rollback. It can go, and this return
+    /// <see cref="Stored"/> alone, only once a later pass has lower-cased those too.
     /// </remarks>
     public static IReadOnlyList<string> LookupForms(string id) =>
         IsUuidShaped(id) ? [id.ToLowerInvariant(), id.ToUpperInvariant()] : [id];

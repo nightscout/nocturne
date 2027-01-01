@@ -42,8 +42,17 @@ public static class GlucosePictures
         return picture;
     }
 
+    /// <summary>Where the newest glucose is in the picture, or null when there is none.</summary>
+    public static Place? Newest(GlucoseGraph? graph, Plot plot) =>
+        graph is { Dots: { Count: > 0 } dots } ? new Place(plot.Across(dots[dots.Count - 1].X), plot.Down(dots[dots.Count - 1].Y)) : null;
+
     /// <inheritdoc cref="Graph"/>
-    internal static void Add(Picture picture, GlucoseGraph graph, GlucoseField field, Plot plot, FieldSide side, double scale, Theme theme)
+    /// <param name="hasForecast">
+    /// Whether a forecast is beside the newest glucose. The line from the field then ends before it: a level line through
+    /// it would look like a forecast too.
+    /// </param>
+    internal static void Add(
+        Picture picture, GlucoseGraph graph, GlucoseField field, Plot plot, FieldSide side, double scale, Theme theme, bool hasForecast = false)
     {
         AddLimit(picture, graph.Low, theme.Ranges.Low.Rgb, plot, scale);
         AddLimit(picture, graph.High, theme.Ranges.High.Rgb, plot, scale);
@@ -73,7 +82,7 @@ public static class GlucosePictures
         if (old)
             AddOld(picture, newest, level, side, scale, theme);
         else
-            AddNewest(picture, newest, level, field, side, scale, theme);
+            AddNewest(picture, newest, hasForecast ? plot.Right + (6 * scale) : newest.X, level, field, side, scale, theme);
     }
 
     /// <summary>The arrow of a trend, or the two or three of them for a faster one.</summary>
@@ -94,9 +103,9 @@ public static class GlucosePictures
         ];
         Place[] shaft = [new(12 - Half, 5), new(12 + Half, 5), new(12 + Half, 19), new(12 - Half, 19)];
 
-        var color = theme.OnField(field).Rgb;
         var step = size * 3 / 4;
-        var picture = new Picture(size + (step * (trend.Count - 1)), size, theme.Field(field).Rgb);
+        var white = new Rgb(255, 255, 255);
+        var picture = new Picture(size + (step * (trend.Count - 1)), size, new Rgb(0, 0, 0));
         var (sin, cos) = (Math.Sin(trend.Degrees * Math.PI / 180), Math.Cos(trend.Degrees * Math.PI / 180));
         for (var i = 0; i < trend.Count; i++)
         {
@@ -106,11 +115,11 @@ public static class GlucosePictures
                 return new Place((((x * cos) - (y * sin) + 12) * size / 24) + (i * step), ((x * sin) + (y * cos) + 12) * size / 24);
             }
 
-            picture.Fill([.. head.Select(Turned)], _ => color);
-            picture.Fill([.. shaft.Select(Turned)], _ => color);
+            picture.Fill([.. head.Select(Turned)], _ => white);
+            picture.Fill([.. shaft.Select(Turned)], _ => white);
         }
 
-        return picture;
+        return picture.CutOut(theme.OnField(field).Rgb);
     }
 
     private static void AddLimit(Picture picture, GraphLine? line, Rgb color, Plot plot, double scale)
@@ -136,11 +145,11 @@ public static class GlucosePictures
     }
 
     private static void AddNewest(
-        Picture picture, Place newest, double level, GlucoseField field, FieldSide side, double scale, Theme theme)
+        Picture picture, Place newest, double tip, double level, GlucoseField field, FieldSide side, double scale, Theme theme)
     {
         var (from, to) = (theme.Field(field).Rgb, theme.Newest(field).Rgb);
         var half = 1.25 * scale;
-        var length = side.X - newest.X;
+        var length = side.X - tip;
         if (length > half * 2)
         {
             var wide = Math.Max(half, Math.Min(30 * scale, Math.Min(level - side.Top, side.Bottom - level)));
@@ -148,12 +157,12 @@ public static class GlucosePictures
             picture.Fill(
             [
                 .. Curve(wide, half, end).Select(p => new Place(side.X - p.Y, level - p.X)),
-                new Place(newest.X - half, level - half), new Place(newest.X - half, level + half),
+                new Place(tip - half, level - half), new Place(tip - half, level + half),
                 .. Curve(wide, half, end).Reverse().Select(p => new Place(side.X - p.Y, level + p.X)),
-            ], column => to.Towards(from, (column + 1 - newest.X) / length));
+            ], column => to.Towards(from, (column + 1 - tip) / length));
         }
 
-        picture.Line(newest with { Y = level }, newest, half * 2, to);
+        picture.Line(new Place(tip, level), newest with { X = tip }, half * 2, to);
         picture.Disc(newest, 10 * scale, theme.Page.Rgb);
         picture.Disc(newest, 10 * scale, to, 0.22);
         picture.Disc(newest, 6.5 * scale, to);

@@ -20,8 +20,16 @@ public class ChartPicturesTests
 
     private static DateTimeOffset Ago(double hours) => Now.AddHours(-hours);
 
-    private static ChartDrawing Draw(TreatmentChart chart, params ChartPart[] shown) =>
-        ChartPictures.Draw(Panel, chart, shown, Now, 800, 600, Plot, new FieldSide(800, 0, 600), 1, Colors);
+    private static ChartDrawing Draw(TreatmentChart chart, params ChartPart[] shown) => Draw(null, chart, shown);
+
+    private static ChartDrawing Draw(GlucoseForecast? forecast, TreatmentChart chart, params ChartPart[] shown) =>
+        ChartPictures.Draw(Panel with { Forecast = forecast }, chart, shown, Now, 800, 600, Plot, new FieldSide(800, 0, 600), 1, Colors);
+
+    /// <summary>With this an hour is 75 pixels, and now is at 550.</summary>
+    private static readonly GlucoseForecast Cone = new(TimeSpan.FromHours(2), false)
+    {
+        Cone = [new ForecastSpread(Now, 120, 120), new ForecastSpread(Now.AddHours(2), 60, 240), new ForecastSpread(Now.AddHours(4), 60, 240)],
+    };
 
     private static IEnumerable<string> Texts(ChartDrawing drawing) => drawing.Texts.Select(t => t.Text);
 
@@ -173,9 +181,77 @@ public class ChartPicturesTests
 
         hidden.Picture.Pixels.Should().Equal(empty);
         hidden.Texts.Should().BeEmpty();
-        chart.Parts.Should().Equal(All);
+        (Panel with { Chart = chart, Forecast = Cone }).Parts.Should().Equal(All);
         foreach (var part in All)
-            Draw(chart, part).Picture.Pixels.Should().NotEqual(empty, $"{part} shows something");
+            Draw(Cone, chart, part).Picture.Pixels.Should().NotEqual(empty, $"{part} shows something");
+    }
+
+    [Fact]
+    public void A_forecast_is_after_now_and_gives_its_room_back_when_it_is_hidden()
+    {
+        var chart = new TreatmentChart { PumpModes = [new ChartSpan(Ago(20), null, "", "pump-mode-automatic")] };
+        int[] Columns(Picture picture, int from, int to, Func<Rgb, bool> has) =>
+            [.. Enumerable.Range(0, 800).Where(x => Enumerable.Range(from, to - from).Any(y => has(picture.At(x, y))))];
+        var automatic = Colors.Page.Rgb.Towards(Colors.Chart.Modes.Automatic.Color, 0.6);
+
+        var (with, without) = (Draw(Cone, chart, ChartPart.Forecast, ChartPart.PumpModes).Picture, Draw(Cone, chart, ChartPart.PumpModes).Picture);
+
+        Columns(with, 0, 36, c => c == automatic).Max().Should().Be(547);
+        Columns(without, 0, 36, c => c == automatic).Max().Should().Be(697);
+        var area = On(Colors.Page.Rgb, Colors.Chart.Forecast.Main, 0.2);
+        Columns(with, 60, 600, c => c == area).Should().OnlyContain(x => x >= 550 && x < 700).And.Contain([600, 690]);
+        Columns(without, 60, 600, c => c != Colors.Page.Rgb).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_line_from_the_field_to_the_newest_glucose_does_not_run_through_the_forecast()
+    {
+        var strong = new GlucoseForecast(TimeSpan.FromHours(2), IsEstimate: true)
+        {
+            Lines =
+            [
+                new ForecastLine(ForecastCurve.Main, Strong: true, [new GlucosePoint(Now, 200), new GlucosePoint(Now.AddHours(2), 200)]),
+                new ForecastLine(ForecastCurve.Uam, Strong: false, [new GlucosePoint(Now, 220), new GlucosePoint(Now.AddHours(2), 220)]),
+            ],
+        };
+
+        var (with, without) = (Draw(strong, new TreatmentChart(), ChartPart.Glucose, ChartPart.Forecast), Draw(strong, new TreatmentChart(), ChartPart.Glucose));
+
+        Texts(with).Should().Contain("Forecast (estimate)");
+        Texts(without).Should().NotContain("Forecast (estimate)");
+        var (x, y) = ((int)with.Newest!.Value.X, (int)with.Newest.Value.Y);
+        x.Should().BeCloseTo(548, 2);
+        Enumerable.Range(x + 15, 130).Select(at => with.Picture.At(at, y)).Should().OnlyContain(c => c == Colors.Page.Rgb);
+        with.Picture.At(799, y).Should().Be(Colors.Field(GlucoseField.InRange).Rgb);
+        Enumerable.Range((int)without.Newest!.Value.X, 20).Select(at => without.Picture.At(at, y)).Should().NotContain(Colors.Page.Rgb);
+    }
+
+    [Theory]
+    [InlineData(401, false)]
+    [InlineData(39, true)]
+    public void That_a_forecast_is_an_estimate_stands_away_from_the_newest_glucose(double newest, bool above)
+    {
+        var history = Panel.History! with { Points = [new GlucosePoint(Now.AddHours(-3), 120), new GlucosePoint(Now.AddMinutes(-1), newest)] };
+
+        var drawing = ChartPictures.Draw(
+            Panel with { History = history, Forecast = Cone with { IsEstimate = true } }, new TreatmentChart(), [ChartPart.Glucose, ChartPart.Forecast],
+            Now, 800, 600, Plot, new FieldSide(800, 0, 600), 1, Colors);
+
+        var label = drawing.Texts.Single(t => t.Text == "Forecast (estimate)");
+        (label.Y < drawing.Newest!.Value.Y).Should().Be(above);
+        Math.Abs(label.Y - drawing.Newest.Value.Y).Should().BeGreaterThan(40);
+    }
+
+    [Fact]
+    public void Each_line_of_a_forecast_has_its_color_and_the_ones_beside_it_are_thinner()
+    {
+        byte[] Line(ForecastCurve curve, bool strong) => Draw(
+            new GlucoseForecast(TimeSpan.FromHours(2), false) { Lines = [new ForecastLine(curve, strong, [new GlucosePoint(Now, 200), new GlucosePoint(Now.AddHours(2), 200)])] },
+            new TreatmentChart(), ChartPart.Forecast).Picture.Pixels;
+
+        Enum.GetValues<ForecastCurve>().Select(c => Convert.ToHexString(Line(c, true))).Should().OnlyHaveUniqueItems();
+        int Lit(bool strong) => Line(ForecastCurve.Iob, strong).Chunk(4).Count(p => new Rgb(p[0], p[1], p[2]) != Colors.Page.Rgb);
+        Lit(false).Should().BePositive().And.BeLessThan(Lit(true));
     }
 
     [Fact]

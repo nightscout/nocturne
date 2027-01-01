@@ -1,4 +1,5 @@
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -25,7 +26,10 @@ using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.API.Services.Treatments;
 
-/// <summary>The V4 repositories the tables of <see cref="LegacyTreatmentTables"/> read and write through.</summary>
+/// <summary>
+/// The V4 repositories the tables of <see cref="LegacyTreatmentTables"/> read and write through, and who reads: a share is
+/// served less of a record than it holds (<see cref="TempBasalToTreatmentMapper.WithholdScheduledRate"/>).
+/// </summary>
 internal sealed record LegacyTreatmentRepositories(
     IBolusRepository Boluses,
     ICarbIntakeRepository CarbIntakes,
@@ -35,7 +39,8 @@ internal sealed record LegacyTreatmentRepositories(
     ITempBasalRepository TempBasals,
     IBolusCalculationRepository BolusCalculations,
     IProfileActivationRepository ProfileActivations,
-    ISitePlacementRepository SitePlacements
+    ISitePlacementRepository SitePlacements,
+    ICategoryReadContext Reader
 );
 
 /// <summary>

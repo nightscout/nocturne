@@ -4,7 +4,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
 /// Walks a tenant's stored APS snapshots in pages along <c>(sys_updated_at, id)</c>, which
-/// <c>ix_aps_snapshots_tenant_history</c> orders, for a one-off rewrite of them.
+/// <c>ix_aps_snapshots_tenant_history</c> orders, for a rewrite of them.
 /// </summary>
 /// <remarks>
 /// Each page is one statement and commits on its own, so an interrupted run keeps every committed page. A

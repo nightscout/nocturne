@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Tests.Infrastructure;
@@ -77,7 +78,7 @@ public partial class RetrospectiveControllerTests
     private RetrospectiveController CreateController(TimeProvider? timeProvider = null)
     {
         var reader = new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
-            _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
+            _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object, ExtendedBolusSchedules.Of(_basalSegments.Object),
             _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
             TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         return CreateController(reader, timeProvider);
@@ -91,10 +92,10 @@ public partial class RetrospectiveControllerTests
             _tempBasalRepoMock.Object,
             _bolusRepoMock.Object,
             Mock.Of<IPumpSnapshotRepository>(),
-            _basalSegments.Object,
+            _basalSegments.Object, ExtendedBolusSchedules.Of(_basalSegments.Object),
             _stateSpans.Object,
             pointReader ?? new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
-                _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
+                _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object, ExtendedBolusSchedules.Of(_basalSegments.Object),
                 _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             seriesReader,

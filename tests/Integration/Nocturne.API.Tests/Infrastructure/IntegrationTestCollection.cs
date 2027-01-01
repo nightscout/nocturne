@@ -31,8 +31,11 @@ public static class ApiIntegrationShards
     public const string Nine = "ApiIntegration9";
     public const string Ten = "ApiIntegration10";
     public const string Eleven = "ApiIntegration11";
+    public const string Twelve = "ApiIntegration12";
+    public const string Thirteen = "ApiIntegration13";
+    public const string Fourteen = "ApiIntegration14";
 
-    public static readonly IReadOnlyList<string> All = [One, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Eleven];
+    public static readonly IReadOnlyList<string> All = [One, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Eleven, Twelve, Thirteen, Fourteen];
 }
 
 [CollectionDefinition(ApiIntegrationShards.One)]
@@ -67,3 +70,12 @@ public class ApiIntegrationShard10 : ICollectionFixture<ApiIntegrationTestFixtur
 
 [CollectionDefinition(ApiIntegrationShards.Eleven)]
 public class ApiIntegrationShard11 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Twelve)]
+public class ApiIntegrationShard12 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Thirteen)]
+public class ApiIntegrationShard13 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Fourteen)]
+public class ApiIntegrationShard14 : ICollectionFixture<ApiIntegrationTestFixture>;
