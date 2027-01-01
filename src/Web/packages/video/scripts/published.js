@@ -44,8 +44,8 @@ export const wordsOf = (film) => ({
 });
 
 /**
- * What the page of a film says that the film does not show, its chapters, and the moment its thumbnail is taken at,
- * in seconds.
+ * What the page of a film says that the film does not show, its chapters, and the moment its
+ * thumbnail is taken at, in seconds.
  */
 export const watchOf = (film) => ({
   watch: { title: film.watch.title, description: film.watch.description },
@@ -54,8 +54,8 @@ export const watchOf = (film) => ({
 });
 
 /**
- * `film` with the notes it was published with, which set its times, or undefined when it has other scenes, beats or
- * actions now: its script then no longer says when its scenes start.
+ * `film` with the notes it was published with, which set its times, or undefined when it has other
+ * scenes, beats or actions now: its script then no longer says when its scenes start.
  */
 export function asPublished(film, { transcript, duration }) {
   const shape = (scenes, notes) => scenes.map((scene) => notes(scene).length).join();

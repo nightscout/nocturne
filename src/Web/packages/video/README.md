@@ -42,6 +42,11 @@ page. CI runs it on every film. It does not read a note: that a figure is right 
 The docs embed the films in `published/`, with the words of each in its `manifest.json`. Never correct
 either by hand: to change a published film, render it again.
 
+Each published film also has a page of its own in the docs, `/docs/videos/<id>`, which search engines read. The film
+says what the page shows: `watch` has its title, its description and the beat that the thumbnail is taken at, and
+`chapter` of each scene says what happens in it, for a reader who has not seen the film. None of this is in the film
+itself, so a change to it needs no render: `node scripts/publish.js --watch <name>`.
+
 - The `Render films` workflow (`.github/workflows/film-render.yml`) renders the films that you name and
   opens a pull request with them. Look at each film from start to end before you merge it.
 - On your machine, with ffmpeg on the PATH: `pnpm run build <name>` (`pnpm run build:features bots` for
@@ -145,7 +150,7 @@ parallel workers, so every frame must follow from its time alone:
 3. Build it (`pnpm run build <report>`) and run `node scripts/preview.js <report> <out.png>`: it
    mounts the page with no film, lists each card's title and chart count, names any remote function
    the fixture lacks, and saves a full-page screenshot.
-4. Write `src/films/<report>.js`. Build (which writes `compositions/<report>/`), and snapshot the moment each beat is on screen:
+4. Write `src/films/<report>.js`, with its `watch` and the `chapter` of each scene (see Publishing). Build (which writes `compositions/<report>/`), and snapshot the moment each beat is on screen:
    `pnpm run beats <report>` prints the times and the `--at` list for
    `pnpm exec hyperframes snapshot compositions/<report>`. Check that every point lands where its
    note says. The `report-videos` skill (`.claude/skills/`) has the full loop and the usual faults.

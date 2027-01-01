@@ -57,9 +57,9 @@ export function schedule({ scenes }) {
 }
 
 /**
- * The parts of a film, for the page where it is watched: each scene by its `chapter`, in whole seconds, as an
- * address gives them. One starts when the camera has come to its scene, and the next one ends it. The title card
- * and the logo are in none.
+ * The parts of a film, for the page where it is watched: each scene by its `chapter`, in whole
+ * seconds, as an address gives them. One starts when the camera has come to its scene, and the next
+ * one ends it. The title card and the logo are in none.
  */
 export function chaptersOf(film) {
   const { planned, outro } = schedule(film);

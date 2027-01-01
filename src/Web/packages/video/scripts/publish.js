@@ -5,8 +5,9 @@
  * composition name: a report (`agp`) or a feature film (`feature-bots`). Needs ffmpeg on PATH and a
  * current render in renders/<id>.mp4; with no ids it publishes every film that has a script.
  *
- * `--watch` needs no render: it writes again only what a film's `watch` and the `chapter` of its scenes say, and takes
- * the thumbnail from the published film. With no ids it does so for every published film.
+ * `--watch` needs no render: it writes again only what a film's `watch` and the `chapter` of its
+ * scenes say, and takes the thumbnail from the published film. With no ids it does so for every
+ * published film.
  *
  * The published files are committed, as the docs screenshots are, so the portal build needs neither
  * a render nor ffmpeg.

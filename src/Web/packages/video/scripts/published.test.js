@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosen, films, withOldNotes, wordsOf } from "./published.js";
+import { asPublished, chosen, films, watchOf, withOldNotes, wordsOf } from "./published.js";
 
 const film = (change = {}) => ({
   intro: { title: "Title", line: "Line" },
@@ -53,6 +53,49 @@ test("films are chosen by composition name, once each, and a wrong name is refus
   assert.deepEqual(chosen(["idp", "feature-bots", "idp"]), ["idp", "feature-bots"]);
   assert.throws(() => chosen(["idp", "bots"]), /Not a film: bots\./);
   assert.throws(() => chosen(["toString"]), /Not a film: toString\./);
+});
+
+const watched = (change) => {
+  const made = film(change);
+  made.watch = { title: "How", description: "What.", thumbnail: { scene: 0, beat: 1 } };
+  made.scenes[0].chapter = "Look at one";
+  return made;
+};
+
+test("a chapter starts when its scene is in view, and ends before the next one or the logo", () => {
+  const two = watched();
+  two.scenes.push({ ...two.scenes[0], chapter: "Look at two" });
+  // Title 3.6s, camera 1.4s, two beats of 1.1s and 3.4s, and 0.3s before the next scene.
+  assert.deepEqual(watchOf(two).chapters, [
+    { name: "Look at one", start: 5, end: 16 },
+    { name: "Look at two", start: 16, end: 25 },
+  ]);
+  assert.equal(watchOf(two).thumbnailAt, 12.2);
+});
+
+test("a published film keeps the times of the notes it was rendered with", () => {
+  const long = watched();
+  long.scenes[0].beats[1].note = "word ".repeat(40);
+  const published = { ...wordsOf(film()), duration: 21.7 };
+  assert.deepEqual(watchOf(asPublished(long, published)), watchOf(watched()));
+
+  assert.equal(asPublished(long, { ...published, duration: 30 }), undefined);
+  long.scenes[0].beats.pop();
+  assert.equal(asPublished(long, published), undefined);
+});
+
+test("every film says what its page shows", async () => {
+  const titles = new Set();
+  for (const [id, load] of Object.entries(films)) {
+    const script = await load();
+    const { watch, thumbnailAt, chapters } = watchOf(script);
+    assert.ok(watch.title && !titles.has(watch.title), `${id}: a title of its own`);
+    titles.add(watch.title);
+    const { length } = watch.description;
+    assert.ok(length >= 150 && length <= 160, `${id}: a description of 150 to 160 characters`);
+    assert.ok(thumbnailAt > chapters[0].start, `${id}: a thumbnail`);
+    assert.equal(new Set(chapters.map(({ name }) => name || id)).size, script.scenes.length, id);
+  }
 });
 
 test("every film of both kinds loads with the words the manifest keeps", async () => {
