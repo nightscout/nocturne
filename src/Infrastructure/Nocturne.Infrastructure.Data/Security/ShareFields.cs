@@ -10,8 +10,8 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.Infrastructure.Data.Security;
 
 /// <summary>
-/// Takes off a stored record what a public share may not have of it: the scheduled basal rate and the name of a
-/// profile. <see cref="ShareRlsPolicy"/> decides which rows a share reads, and this what it gets of each, so every
+/// Takes off a stored record what a public share may not have of it, a therapy setting: the scheduled basal rate, the
+/// insulin sensitivity, the carb ratio, the glucose target and the name of a profile. <see cref="ShareRlsPolicy"/> decides which rows a share reads, and this what it gets of each, so every
 /// read serves a share the same (<see cref="Interceptors.ShareFieldInterceptor"/>).
 /// </summary>
 /// <remarks>
@@ -21,7 +21,9 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// lists name fields at any depth. Left out on purpose: the <c>reason</c> and console text of an oref algorithm, which
 /// say "setting current basal of 1.2 as temp"; its <c>insulinReq</c>, since it sets a temp to the scheduled rate and
 /// twice that; the preferences OpenAPS and AAPS send along; a raw pump value, which can be a percentage; and a
-/// superbolus, which is two hours of the scheduled rate.
+/// superbolus, which is two hours of the scheduled rate. What an algorithm or a bolus calculator works out from a
+/// sensitivity, a ratio or a target goes with it, since the one follows from the other: <c>BGI</c>, <c>deviation</c>,
+/// <c>expectedDelta</c>, <c>snoozeBG</c>, <c>carbsReq</c>, a recommended bolus and the parts of a calculation.
 /// </para>
 /// <para>
 /// An estimate stays possible from what a share is meant to see: the temp an algorithm set for a given forecast and
@@ -49,16 +51,15 @@ public static class ShareFields
         uploaded:openaps uploaded:pump uploaded:uploader-string uploaded:uploader-null uploaded:uploader-battery
         uploaded:uploader-charging uploaded:only-uploader-charging
 
-        predicted startDate values recommendedBolus recommendedTempBasal recommended enacted requested rate duration received
+        predicted startDate values recommendedTempBasal recommended enacted requested rate duration received
         recieved bolusVolume bolus tempBasal tempBasalAdjustment automaticDoseRecommendation notice version failureReason
-        failureCode rileylinks signal radioFirmware bleFirmware connected state lastIdle rssi currentCorrectionRange minValue
-        maxValue forecastError velocity measurementDuration velocityUnits active multiplier hardware frequency lastTuned
+        failureCode rileylinks signal radioFirmware bleFirmware connected state lastIdle rssi
+        forecastError velocity measurementDuration velocityUnits active multiplier hardware frequency lastTuned
         firmwareVersion RSSI pumpRSSI RileyLinkBatteryVoltage
 
-        suggested algorithm runningDynamicIsf bg tick temp units smb eventualBG targetBG target_bg current_target snoozeBG
-        carbsReq carbsReqWithin deliverAt sensitivityRatio variable_sens isfMgdlForCarbs smbAllowed predBGs COB IOB
-        ZT UAM aCOB ISF CR BGI TDD deviation minDelta expectedDelta minGuardBG minPredBG threshold insulinForManualBolus
-        mealAssist activity bolussnooze netbasalinsulin bolusinsulin hightempinsulin netInsulin extendedBolusInsulin
+        suggested algorithm runningDynamicIsf bg tick temp units smb eventualBG
+        deliverAt sensitivityRatio smbAllowed predBGs COB IOB ZT UAM aCOB TDD minDelta minGuardBG minPredBG
+        activity bolussnooze netbasalinsulin bolusinsulin hightempinsulin netInsulin extendedBolusInsulin
         iobWithZeroTemp lastBolusTime lastTemp started_at id dosingMode iobForecast watchBattery scanDetails setFreq usedDefault
 
         Version LastBolus LastBolusAmount TempBasalAbsoluteRate TempBasalStart TempBasalRemaining ExtendedBolusAbsoluteRate
@@ -85,11 +86,10 @@ public static class ShareFields
         carbs protein fat fpuID foodType absorptionTime userEnteredAt userLastModifiedAt preBolus
         glucose glucoseType units isAnnouncement location arrow sensorCode transmitterId mode
 
-        bolusCalculatorResult version dateCreated targetBGLow targetBGHigh isf ic bolusIOB wasBolusIOBUsed basalIOB
-        wasBasalIOBUsed glucoseValue wasGlucoseUsed glucoseDifference glucoseInsulin glucoseTrend wasTrendUsed trendInsulin cob
-        wasCOBUsed cobInsulin wereCarbsUsed carbsInsulin otherCorrection wasSuperbolusUsed wasTempTargetUsed totalInsulin
-        percentageCorrection
-        eventTime iob insulincob bg insulinbg bgdiff foods gi insulincarbs othercorrection carbsneeded roundingcorrection
+        bolusCalculatorResult version dateCreated bolusIOB wasBolusIOBUsed basalIOB
+        wasBasalIOBUsed glucoseValue wasGlucoseUsed glucoseTrend wasTrendUsed cob
+        wasCOBUsed wereCarbsUsed otherCorrection wasSuperbolusUsed wasTempTargetUsed percentageCorrection
+        eventTime iob bg foods gi othercorrection
         _id name category subcategory portion portions unit energy quickpick hidden
         """);
 
@@ -111,8 +111,7 @@ public static class ShareFields
                 pump.AdditionalPropertiesJson = Served(pump.AdditionalPropertiesJson, OfStatus);
                 break;
             case ApsSnapshotEntity aps:
-                if (aps.AidAlgorithm != nameof(AidAlgorithm.Loop))
-                    aps.RecommendedBolus = null;
+                (aps.TargetBg, aps.RecommendedBolus) = (null, null);
                 aps.SuggestedJson = Served(aps.SuggestedJson, OfStatus);
                 aps.EnactedJson = Served(aps.EnactedJson, OfStatus);
                 aps.LoopJson = Served(aps.LoopJson, OfStatus);
@@ -131,6 +130,12 @@ public static class ShareFields
                 // The note of a switch names the profile.
                 if (record is DeviceEventEntity { EventType: nameof(DeviceEventType.ProfileSwitch) } change)
                     change.Notes = null;
+                if (record is BolusCalculationEntity calculation)
+                {
+                    (calculation.CarbRatio, calculation.InsulinRecommendation) = (null, null);
+                    (calculation.InsulinRecommendationForCarbs, calculation.InsulinRecommendationForCorrection) = (null, null);
+                }
+
                 record.AdditionalPropertiesJson = Served(record.AdditionalPropertiesJson, OfTreatment);
                 break;
         }

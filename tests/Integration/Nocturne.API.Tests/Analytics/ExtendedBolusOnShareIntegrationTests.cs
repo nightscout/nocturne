@@ -409,13 +409,17 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     private static IEnumerable<string> SettingsIn(JsonNode? node, string path) => node switch
     {
         JsonObject parts => parts.SelectMany(part =>
-            (part.Value is JsonValue or JsonArray && SettingNames.IsMatch(part.Key) ? [$"{path}.{part.Key} = {part.Value.ToJsonString()}"] : Array.Empty<string>())
+            (part.Value is JsonValue or JsonArray && SettingNames.IsMatch(part.Key) && !IsTheRangeOfTheSite(part.Value) ? [$"{path}.{part.Key} = {part.Value.ToJsonString()}"] : Array.Empty<string>())
             .Concat(SettingsIn(part.Value, $"{path}.{part.Key}"))),
         JsonArray items => items.SelectMany((item, i) => SettingsIn(item, $"{path}[{i}]")),
         JsonValue value when value.TryGetValue<double>(out var number) => Settings.Any(setting => Math.Abs(number - setting) < 1e-9) ? [$"{path} = {number}"] : [],
         JsonValue value when value.TryGetValue<string>(out var text) => SettingInText.IsMatch(text) ? [$"{path} = {text}"] : [],
         _ => [],
     };
+
+    /// <summary>70 to 180 mg/dL, which the site counts and colors every reader's glucose by.</summary>
+    private static bool IsTheRangeOfTheSite(JsonNode value) =>
+        value is JsonValue edge && edge.TryGetValue<double>(out var mgdl) && mgdl is 70 or 180;
 
     private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed];
 

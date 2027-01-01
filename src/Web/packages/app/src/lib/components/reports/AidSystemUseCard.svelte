@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import {
     Card,
     CardContent,
@@ -67,14 +68,16 @@
           {metrics?.aidActivePercent != null ? wholePercent(metrics.aidActivePercent) : "--"}
         </div>
       </div>
-      <div>
-        <div class="text-muted-foreground">Target</div>
-        <div class="font-semibold text-lg">
-          {metrics?.targetLow != null && metrics?.targetHigh != null
-            ? bgRange(metrics.targetLow, metrics.targetHigh)
-            : "--"}
+      {#if !page.data.isShareHost}
+        <div>
+          <div class="text-muted-foreground">Target</div>
+          <div class="font-semibold text-lg">
+            {metrics?.targetLow != null && metrics?.targetHigh != null
+              ? bgRange(metrics.targetLow, metrics.targetHigh)
+              : "--"}
+          </div>
         </div>
-      </div>
+      {/if}
       <div>
         <div class="text-muted-foreground">Site changes</div>
         <div class="font-semibold text-lg">
