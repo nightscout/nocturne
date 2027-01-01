@@ -45,7 +45,7 @@ public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpPost("describe")]
     [RemoteQuery]
-    [RequireScope(Scope.ConnectorsRead)]
+    [RequireScope(Scope.TenantSettings)]
     [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
     public async Task<ActionResult<GlookoModeStatus>> DescribeGlookoMode(
         [FromBody] Dictionary<string, bool> switches, CancellationToken cancellationToken = default) =>
