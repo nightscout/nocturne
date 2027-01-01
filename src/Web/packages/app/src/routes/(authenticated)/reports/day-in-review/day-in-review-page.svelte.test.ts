@@ -52,10 +52,12 @@ vi.mock("../treatments/data.remote", () => ({
   updateEntry: remoteCommand((input: unknown) => updateEntry(input)),
   createEntry: remoteCommand(vi.fn()),
 }));
+const goto = vi.hoisted(() => vi.fn(async (_url: string, _options?: unknown) => {}));
 const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   refreshAll,
+  goto,
 }));
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("svelte-sonner", () => ({ toast: toasts }));
@@ -86,6 +88,15 @@ it("opens on the patient's day and says what its figures leave out", async () =>
   expect(asked.excluded).toEqual([
     { startDate: "2026-03-15T10:00:00.000Z", endDate: "2026-03-16T10:00:00.000Z" },
   ]);
+});
+
+it("names the buttons that change the day", async () => {
+  await render(DayInReview, {});
+
+  await page.getByRole("button", { name: "Previous day" }).click();
+  expect(goto.mock.lastCall?.[0]).toBe("/reports/day-in-review?date=2026-03-15");
+  await page.getByRole("button", { name: "Next day" }).click();
+  expect(goto.mock.lastCall?.[0]).toBe("/reports/day-in-review?date=2026-03-17");
 });
 
 it("says that nothing was recorded on a day with no insulin and no carbs, not 0", async () => {
