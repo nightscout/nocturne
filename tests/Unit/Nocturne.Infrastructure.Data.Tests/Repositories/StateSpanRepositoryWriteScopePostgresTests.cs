@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -350,6 +351,50 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var written = await repository.BulkUpsertAsync([sent], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Kept.Should().Be(moved ? StateSpanCategory.DataExclusion : null);
+        if (moved)
+            await ShouldBeLeftAloneAsync(tenant);
+        else
+            (await RowAsync(tenant, "jogging")).StartTimestamp.Should().Be(Start.AddMinutes(5));
+    }
+
+    /// <param name="pull">Whether a Nightscout pull folds the status again, or a connector sends the span itself.</param>
+    /// <param name="moved">Whether a person moves the span while the sync runs.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_sync_leaves_a_span_that_a_person_moves_while_it_runs(bool pull, bool moved)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var move = new MoveBeforeTransaction(async () =>
+        {
+            await using var moving = Context(tenant);
+            await moving.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion))
+                .SetProperty(s => s.EditedFields, [nameof(StateSpan.Category)]));
+        });
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(() => moved ? TestContexts.Context(database.AppConnectionString, tenant, [move]) : Context(tenant)),
+            Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
+        var sent = Exercise("jogging", 5);
+        (sent.Category, sent.Source) = (StateSpanCategory.Override, "connector");
+        sent.Metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.DeviceStatusCollection,
+        };
+
+        if (pull)
+        {
+            using (NightscoutPull.Begin())
+                (await repository.BulkUpsertAsync([sent], WriteOrigin.Live)).Should().ContainSingle()
+                    .Which.Should().Match<StateSpanUpsert>(w => !w.HeldByAnotherSource && w.Kept == null);
+        }
+        else
+        {
+            await repository.UpsertStateSpanAsync(sent, WriteOrigin.Live);
+        }
+
         if (moved)
             await ShouldBeLeftAloneAsync(tenant);
         else
