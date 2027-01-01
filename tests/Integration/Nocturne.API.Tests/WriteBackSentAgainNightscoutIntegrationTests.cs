@@ -260,7 +260,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     /// <summary>
     /// Reads show the dose of a pump, which is not sent, so that Nightscout has it from the app's meal alone, or that of
     /// another app, which has a document of its own. The meal's document loses its carbs alone, and Nightscout goes on
-    /// holding what each app sent it.
+    /// holding what each app sent it. Of a dose that Nightscout had before, the meal brought its carbs alone.
     /// </summary>
     [Theory]
     [MemberData(nameof(DeletesOfHiddenCarbs))]
@@ -281,7 +281,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         async Task AssertHeldAsync()
         {
             (await StoredAsync(Treatments)).Select(DoseOf).Where(dose => dose != (0, 0)).Should().Equal((2, 0));
-            (await HeldAsync()).Should().Equal(behind == "pump" ? [(2d, 0d)] : [(2d, 0d), (2d, 0d)]);
+            (await HeldAsync()).Should().Equal(behind == "app" ? [(2d, 0d), (2d, 0d)] : [(2d, 0d)]);
         }
     }
 
@@ -315,7 +315,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         var grams = then switch { "restore" => 30, "note" => 0, _ => 35 };
         var held = await HeldAsync();
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behind == "pump" ? 2 : 4, grams));
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behind == "app" ? 4 : 2, grams));
     }
 
     /// <summary>
@@ -416,7 +416,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         async Task AssertHeldAsync(double carbs)
         {
-            (double, double)[] expected = behind == "pump" ? [(2, carbs)] : [(2, 0), (2, carbs)];
+            (double, double)[] expected = behind == "pump" ? [(2, carbs)] : [(2, 0), (0, carbs)];
             (await HeldAsync()).Should().BeEquivalentTo(expected);
         }
     }
@@ -469,7 +469,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await HideTheNextMealAsync(behind);
         await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
         (double, double)[] ofTheOther = behind == "pump" ? [] : [(2, 0)];
-        (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (2d, 30d)]);
+        var insulin = behind == "pulled and pump" ? 0d : 2d;
+        (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (insulin, 30d)]);
 
         foreach (var grams in new[] { 40, 20 })
         {
@@ -481,7 +482,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
             async Task AssertHeldAsync()
             {
-                (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (2d, (double)grams)]);
+                (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (insulin, (double)grams)]);
                 (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(2d, 0d), (0d, (double)grams)]);
             }
         }

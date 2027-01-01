@@ -251,19 +251,22 @@ public class TreatmentWriteBackSentRecordTests
         _recorded.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task AnEditOfARecordWhoseGroupHoldsAPulledCopy_IsSentAndKeptUnderThatCopysLegacyId()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfARecordWhoseGroupHoldsAPulledCopy_IsKeptUnderThatCopysLegacyId_WhileUpstreamHoldsIt(bool isThere)
     {
-        const string pulled = "5f00000000000000000000a1";
-        var upstream = new PreBolusSplittingNightscout();
+        var upstream = isThere ? HoldingOthers("\"insulin\":2") : new PreBolusSplittingNightscout();
         var edited = Meal(preBolus: null);
 
-        await Sink(upstream, pulled).OnUpdatedAsync(edited);
+        await Sink(upstream, OthersKey).OnUpdatedAsync(edited);
 
-        _sending.Should().ContainSingle().Which.Record.LegacyId.Should().Be(pulled);
-        _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(pulled, "the edit went onto the document upstream holds for the group");
+        var key = isThere ? OthersKey : Key;
+        _sending.Should().AllSatisfy(sending => sending.Record.LegacyId.Should().Be(key));
+        _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(key);
         _recorded.Single().RecordId.Should().Be(RecordId);
         edited.LegacyId.Should().Be(Key, "the announced treatment is not changed");
+        upstream.Documents.Should().ContainSingle();
     }
 
     private static string FingerprintOfServed(PreBolusSplittingNightscout upstream) =>

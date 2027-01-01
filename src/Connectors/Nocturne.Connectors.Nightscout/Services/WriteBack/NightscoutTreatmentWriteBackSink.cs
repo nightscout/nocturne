@@ -96,7 +96,8 @@ public class NightscoutTreatmentWriteBackSink(
     /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
     /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time. Carbs
     /// that a third document holds stay out of it, where they would count twice, and go to theirs when their amount
-    /// changed. So do those that would take the place of other carbs Nocturne stores of that document.
+    /// changed. Carbs that no other document holds go to one of their own: that of the app can hold other carbs, and a later
+    /// change of them alone finds it.
     /// </summary>
     private async Task<AsHeld> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
@@ -130,9 +131,9 @@ public class NightscoutTreatmentWriteBackSink(
 
                 (held.Carbs, held.Fat, held.Protein) = (null, null, null);
             }
-            else if (other is null && ofDocument?.Values.Contains(typeof(CarbIntake)) == true && !ofDocument.ContainsKey(carbs))
+            else if (other is null && !item.HasDoseBeside && ofDocument is { Count: > 0 } && !ofDocument.ContainsKey(carbs))
             {
-                carbsApart = CarbsOf(item, carbs, item.LegacyId, TreatmentTypes.CarbCorrection);
+                carbsApart = OwnCarbsOf(item, carbs);
                 (held.Carbs, held.Fat, held.Protein) = (null, null, null);
             }
         }
@@ -170,6 +171,14 @@ public class NightscoutTreatmentWriteBackSink(
         CarbTime = meal.CarbTime,
         KeepsUploadedRest = meal.KeepsUploadedRest,
     };
+
+    /// <summary><see cref="CarbsOf"/> for the document of the meal's own record, which its bolus is not in.</summary>
+    private static Treatment OwnCarbsOf(Treatment meal, Guid row)
+    {
+        var carbs = CarbsOf(meal, row, meal.LegacyId, TreatmentTypes.CarbCorrection);
+        carbs.IsHalfOfItsId = meal.LegacyId is not null;
+        return carbs;
+    }
 
     /// <param name="Key">The key of a document upstream holds a dose in, other than that of the dose's own record.</param>
     /// <param name="Documents">What upstream holds under it, or null when it could not say.</param>
@@ -246,7 +255,7 @@ public class NightscoutTreatmentWriteBackSink(
     /// <summary>
     /// Adds what upstream lacks of <paramref name="item"/>, a new dose that Nocturne counts as one with another copy of it:
     /// to <paramref name="creates"/> what goes in a document of its own, and to <paramref name="edits"/> what goes onto the
-    /// document that holds the dose. One whose document could not be read, or holds another amount, is sent whole, since
+    /// document that holds the doses without the rest. One whose document could not be read, or holds another amount, is sent whole, since
     /// nothing says that upstream has it.
     /// </summary>
     private async Task AddNotHeldAsync(Treatment item, List<Treatment> creates, HashSet<Treatment> edits, CancellationToken ct)
@@ -282,6 +291,12 @@ public class NightscoutTreatmentWriteBackSink(
             var bolus = item.ShallowCopy();
             (bolus.Carbs, bolus.Fat, bolus.Protein) = (null, null, null);
             creates.Add(bolus);
+        }
+        else if (item.CarbsRecordId is { } missing && ExtendedBolusPart.Of(item) is null)
+        {
+            var alone = OwnCarbsOf(item, missing);
+            alone.Notes = item.Notes;
+            creates.Add(alone);
         }
         else
         {
