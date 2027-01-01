@@ -235,7 +235,7 @@ public class AlertScreenTests
 
         var card = After(20).Cards.Should().ContainSingle().Subject;
         (card.AcknowledgeFailed, card.Selected).Should().Be((true, CardChoice.Hide));
-        _screen.TakeRequests().Should().BeEmpty("it already made its sound");
+        _screen.TakeRequests().Should().Equal([new PlaySound(alert.Key)], "nobody has answered it yet");
     }
 
     [Fact]
@@ -475,16 +475,49 @@ public class AlertScreenTests
     [InlineData(true, AlertSeverity.Critical, true)]
     [InlineData(false, AlertSeverity.Critical, false)]
     [InlineData(true, AlertSeverity.Warning, false)]
-    public void Only_a_critical_alert_sounds_once_unless_the_sound_is_off(bool on, AlertSeverity severity, bool sounds)
+    public void Only_a_critical_alert_sounds_unless_the_sound_is_off(bool on, AlertSeverity severity, bool sounds)
     {
         _screen.Settings = new AlertScreenSettings(Sound: on);
         var alert = Alert(severity);
 
         Show(alert);
-        After(5);
+        After(4);
         Show(alert);
 
         _screen.TakeRequests().Should().Equal(sounds ? [new PlaySound(alert.Key)] : []);
+    }
+
+    private int SoundsIn(int seconds)
+    {
+        for (var i = 0; i < seconds; i++)
+            After(1);
+        return _screen.TakeRequests().OfType<PlaySound>().Count();
+    }
+
+    [Fact]
+    public void The_sound_comes_again_while_a_large_card_is_up_and_not_once_it_is_a_pill()
+    {
+        // Two alerts at once still make one sound at a time.
+        Show(Alert(), Alert());
+        _screen.TakeRequests();
+
+        SoundsIn(59).Should().Be(11);
+        SoundsIn(60).Should().Be(0);
+    }
+
+    [Fact]
+    public void Hiding_an_alert_or_turning_the_sound_off_ends_the_sound()
+    {
+        Show(Alert());
+        SoundsIn(6).Should().Be(2);
+        _screen.Settings = new AlertScreenSettings(Sound: false);
+        SoundsIn(10).Should().Be(0);
+        _screen.Settings = new AlertScreenSettings();
+        SoundsIn(6).Should().BePositive();
+
+        Press(RemoteKey.Back).Should().BeTrue();
+        _screen.TakeRequests();
+        SoundsIn(10).Should().Be(0);
     }
 
     [Fact]

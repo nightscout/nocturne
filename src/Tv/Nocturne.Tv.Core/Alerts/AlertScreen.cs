@@ -13,6 +13,12 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// <summary>How long a critical card stays before it shrinks to a pill, and with it how long it keeps the remote.</summary>
     public static readonly TimeSpan LargeCardFor = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// How often the sound comes again while a large card is up, for someone who is not in front of the TV.
+    /// Hiding or acknowledging the alert ends it.
+    /// </summary>
+    public static readonly TimeSpan SoundEvery = TimeSpan.FromSeconds(5);
+
     /// <summary>How long a small card stays.</summary>
     public static readonly TimeSpan SmallCardFor = TimeSpan.FromSeconds(15);
 
@@ -57,6 +63,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     private bool _displayOn = true;
     private DateTimeOffset? _clockBefore;
     private DateTimeOffset _awakeSince = DateTimeOffset.MinValue;
+    private DateTimeOffset _soundAskedAt = DateTimeOffset.MinValue;
     private AlertKey? _controlled;
     private DateTimeOffset _controlledSince;
     private CardChoice _selected;
@@ -213,7 +220,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
                     tracked.CardSince = now;
                     if (tracked.Alert.Severity == AlertSeverity.Critical && Settings.Sound && !tracked.SoundAsked)
                     {
-                        tracked.SoundAsked = true;
+                        (tracked.SoundAsked, _soundAskedAt) = (true, now);
                         _requests.Add(new PlaySound(tracked.Alert.Key));
                     }
                 }
@@ -228,6 +235,15 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
         cards.Sort(ByUrgency);
         pills.Sort(ByUrgency);
+
+        // One sound for all the cards: two at once would only blur each other.
+        if (cards.Count > 0 && cards[0].Tracked is { SoundAsked: true, Alert.Severity: AlertSeverity.Critical } loudest
+            && Settings.Sound && now - _soundAskedAt >= SoundEvery)
+        {
+            _soundAskedAt = now;
+            _requests.Add(new PlaySound(loudest.Alert.Key));
+        }
+
         Control(cards.Count > 0 && cards[0].Tracked.Alert.Severity == AlertSeverity.Critical ? cards[0].Tracked : null, now);
 
         foreach (var ended in _ended)
