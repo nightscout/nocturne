@@ -188,7 +188,11 @@
                       </Button>
                     {/snippet}
                     {#snippet description()}
-                      Revoke this device? It stops receiving alerts until it connects again.
+                      {#if catalogQuery.current?.alertScreenKinds?.includes(device.kind ?? "")}
+                        Revoke this device? It stops showing alerts until you pair it again.
+                      {:else}
+                        Revoke this device? It stops receiving alerts until it connects again.
+                      {/if}
                     {/snippet}
                   </ConfirmDialog>
                 {/if}

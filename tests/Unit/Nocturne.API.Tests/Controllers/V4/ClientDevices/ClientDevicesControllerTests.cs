@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Authorization;
@@ -151,6 +153,31 @@ public class ClientDevicesControllerTests
             .ReturnsAsync(DeviceRemoval.Removed);
 
         (await _controller.Revoke(deviceId, CancellationToken.None)).Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task Revoke_asks_a_session_from_a_sign_in_link_to_sign_in()
+    {
+        var factory = new Mock<ProblemDetailsFactory>();
+        factory
+            .Setup(f => f.CreateProblemDetails(
+                It.IsAny<HttpContext>(), 403, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new ProblemDetails());
+        _controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(factory.Object).BuildServiceProvider();
+        _controller.HttpContext.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = Guid.CreateVersion7(), IsHandedOff = true,
+        });
+        _service
+            .Setup(s => s.DeleteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DeviceRemoval.NeedsAccountHolder);
+
+        var answer = (await _controller.Revoke(Guid.CreateVersion7(), CancellationToken.None)).Should().BeOfType<ObjectResult>().Subject;
+
+        answer.StatusCode.Should().Be(403);
+        answer.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Extensions["code"].Should().Be(RequireInteractiveSessionAttribute.SignInRequiredCode);
     }
 
     [Theory]
