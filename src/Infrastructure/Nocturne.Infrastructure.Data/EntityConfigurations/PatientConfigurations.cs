@@ -22,7 +22,7 @@ internal sealed class DeviceEntityConfiguration : IEntityTypeConfiguration<Devic
             .IsUnique()
             .HasFilter("deleted_at IS NULL");
 
-        // The nightly purge of deleted rows runs once for each tenant, and no other index holds them. So for the patient records.
+        // The nightly purge of deleted rows runs once for each tenant, and no other index holds them. The same holds for the patient records.
         entity
             .HasIndex(e => new { e.TenantId, e.DeletedAt })
             .HasDatabaseName("ix_devices_tenant_deleted_at")

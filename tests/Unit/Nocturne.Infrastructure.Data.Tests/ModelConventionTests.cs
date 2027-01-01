@@ -84,16 +84,21 @@ public class ModelConventionTests
     }
 
     /// <summary>
-    /// An index that holds the rows of every tenant without naming it lets the planner walk the others' to reach one
-    /// tenant's, and every write pays for it. One that leads with another uuid is exempt, and so is a unique one: each is
-    /// probed by a value that only one tenant's rows hold.
+    /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
+    /// to reach one tenant's. A unique one is exempt, since it is probed by a value of one row, and so is one that leads
+    /// with another uuid: a record's id is in one tenant only, and a person's is in few.
     /// </summary>
     [Fact]
-    public void NoIndexOfATenantTable_LeavesOutTheTenant()
+    public void NoIndexOfATenantTable_LeadsWithAnotherValueThanTheTenant()
     {
-        // Read across tenants: two sweeps, and the holders of one account.
+        // Read across tenants: three sweeps, and the holders of one account.
         string[] acrossTenants =
-            ["ix_job_ledger_due", "ix_tenant_members_next_reason_lapse_at", "ix_google_health_grant_holders_account_key"];
+        [
+            "ix_job_ledger_due", "ix_tenant_members_next_reason_lapse_at", "ix_connector_reset_jobs_state",
+            "ix_google_health_grant_holders_account_key",
+        ];
+        // Every read names the sender and the tenant.
+        const string namesBoth = "ix_external_notifications_sender_tenant_created";
         // The tables of sign-ins, grants, share links and the audit of them are not held to the rule yet.
         string[] notHeldYet =
         [
@@ -107,10 +112,10 @@ public class ModelConventionTests
         Model().GetEntityTypes()
             .Where(e => e.FindProperty(nameof(ITenantScoped.TenantId)) is not null)
             .SelectMany(e => e.GetIndexes())
-            .Where(i => !i.IsUnique && !Columns(i).Contains(nameof(ITenantScoped.TenantId))
+            .Where(i => !i.IsUnique && Columns(i).First() != nameof(ITenantScoped.TenantId)
                 && i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
             .Select(i => i.GetDatabaseName())
-            .Should().BeEquivalentTo(acrossTenants.Concat(notHeldYet));
+            .Should().BeEquivalentTo(acrossTenants.Concat(notHeldYet).Append(namesBoth));
     }
 
     /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>

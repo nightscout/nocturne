@@ -38,8 +38,12 @@ public class ActiveAtReadsTests : IAsyncLifetime
     {
         await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), Category = "PumpMode", State = "Automatic", Source = "a",
-            StartTimestamp = Instant.AddHours(-1), EndTimestamp = Instant,
+            Id = Guid.CreateVersion7(),
+            Category = "PumpMode",
+            State = "Automatic",
+            Source = "a",
+            StartTimestamp = Instant.AddHours(-1),
+            EndTimestamp = Instant,
         }));
 
         (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.PumpMode, null, Instant))).Should().BeNull();
@@ -152,7 +156,10 @@ public class ActiveAtReadsTests : IAsyncLifetime
             db.AlertRules.Add(rule);
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), AlertRuleId = rule.Id, StartedAt = Instant.AddHours(-1), EndedAt = Instant,
+                Id = Guid.CreateVersion7(),
+                AlertRuleId = rule.Id,
+                StartedAt = Instant.AddHours(-1),
+                EndedAt = Instant,
             });
         });
 

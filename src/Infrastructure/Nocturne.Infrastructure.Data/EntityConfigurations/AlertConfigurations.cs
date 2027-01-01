@@ -231,10 +231,10 @@ internal sealed class AlertDeliveryEntityConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<AlertDeliveryEntity> entity)
     {
-        // Named, since the partial index below also starts with the tenant and would replace it by convention
+        // Each alert sweep asks for the pending deliveries and for the recent failed ones.
         entity
-            .HasIndex(e => e.TenantId)
-            .HasDatabaseName("IX_alert_deliveries_tenant_id");
+            .HasIndex(e => new { e.TenantId, e.Status, e.CreatedAt })
+            .HasDatabaseName("ix_alert_deliveries_tenant_status_created_at");
 
         // Due retries, which every sweep of a tenant asks for
         entity

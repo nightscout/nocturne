@@ -21,8 +21,12 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
         AssertHeldAsync(
             id => new StateSpanEntity
             {
-                Id = Guid.CreateVersion7(), Category = "Exercise", State = "exercise",
-                StartTimestamp = DateTime.UtcNow.AddHours(-3), Source = "nightscout-connector", LegacyId = id,
+                Id = Guid.CreateVersion7(),
+                Category = "Exercise",
+                State = "exercise",
+                StartTimestamp = DateTime.UtcNow.AddHours(-3),
+                Source = "nightscout-connector",
+                LegacyId = id,
             },
             async ctx => (await ctx.GetBlockingLegacyIdsAsync<StateSpanEntity>(LookedUp.ToHashSet())).Held);
 
@@ -30,22 +34,33 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
     public Task HeartRates_HoldLiveRowsAndUserTombstones() =>
         AssertHeldAsync(id => new HeartRateEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddHours(-3), Bpm = 72, OriginalId = id,
+            Id = Guid.CreateVersion7(),
+            Timestamp = DateTime.UtcNow.AddHours(-3),
+            Bpm = 72,
+            OriginalId = id,
         });
 
     [Fact]
     public Task StepCounts_HoldLiveRowsAndUserTombstones() =>
         AssertHeldAsync(id => new StepCountEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddHours(-3), Metric = 800, OriginalId = id,
+            Id = Guid.CreateVersion7(),
+            Timestamp = DateTime.UtcNow.AddHours(-3),
+            Metric = 800,
+            OriginalId = id,
         });
 
     [Fact]
     public Task SleepSessions_HoldLiveRowsAndUserTombstones() =>
         AssertHeldAsync(id => new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(), StartTime = DateTime.UtcNow.AddHours(-9), EndTime = DateTime.UtcNow.AddHours(-1),
-            Source = "Synthetic", Type = "Overnight", DetectionMethod = "Auto", OriginalId = id,
+            Id = Guid.CreateVersion7(),
+            StartTime = DateTime.UtcNow.AddHours(-9),
+            EndTime = DateTime.UtcNow.AddHours(-1),
+            Source = "Synthetic",
+            Type = "Overnight",
+            DetectionMethod = "Auto",
+            OriginalId = id,
         });
 
     [Fact]
@@ -54,9 +69,14 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
         var tenant = await CreateTenantAsync();
         SleepSessionEntity Session(string source, string id) => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant,
-            StartTime = DateTime.UtcNow.AddHours(-9), EndTime = DateTime.UtcNow.AddHours(-1),
-            Source = source, Type = "Overnight", DetectionMethod = "Auto", OriginalId = id,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            StartTime = DateTime.UtcNow.AddHours(-9),
+            EndTime = DateTime.UtcNow.AddHours(-1),
+            Source = source,
+            Type = "Overnight",
+            DetectionMethod = "Auto",
+            OriginalId = id,
         };
 
         await using (var ctx = await OpenAsAppAsync(tenant))
@@ -131,6 +151,7 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
 
         return new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(conn, contextOwnsConnection: true)
-            .Options) { TenantId = tenant };
+            .Options)
+        { TenantId = tenant };
     }
 }

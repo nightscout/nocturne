@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -8,7 +10,7 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
-/// The reads of a tenant's notifications, tracker instances and compression lows, and the nightly purges of its archived
+/// The reads of a tenant's notifications, alert deliveries, tracker instances and compression lows, and the nightly purges of its archived
 /// notifications and deleted devices and patient records, beside other tenants with as many rows and the same people. The
 /// queries the repositories send are captured and explained as <c>nocturne_app</c>.
 /// </summary>
@@ -48,6 +50,19 @@ public sealed class TenantLedListIndexPlanTests(TenantLedListIndexPlanTests.Seed
                     INSERT INTO compression_low_suggestions (id, tenant_id, start_mills, end_mills, confidence, status, night_of, created_at)
                     SELECT gen_random_uuid(), @tid, g, g + 1, 1, CASE WHEN g % 2 = 0 THEN 'Pending' ELSE 'Dismissed' END, current_date - g, 0
                     FROM generate_series(1, 3000) g;
+                    WITH rule AS (
+                        INSERT INTO alert_rules (id, tenant_id, name, condition_type, sort_order, severity)
+                        VALUES (gen_random_uuid(), @tid, 'Low', 'threshold', 0, 'warning') RETURNING id),
+                    excursion AS (
+                        INSERT INTO alert_excursions (id, tenant_id, alert_rule_id, started_at)
+                        SELECT gen_random_uuid(), @tid, id, now() FROM rule RETURNING id),
+                    instance AS (
+                        INSERT INTO alert_instances (id, tenant_id, alert_excursion_id, triggered_at)
+                        SELECT gen_random_uuid(), @tid, id, now() FROM excursion RETURNING id)
+                    INSERT INTO alert_deliveries (id, tenant_id, alert_instance_id, channel_type, destination, status, created_at)
+                    SELECT gen_random_uuid(), @tid, id, 'webhook', 'd', CASE WHEN g % 500 = 0 THEN 'pending' ELSE 'delivered' END,
+                           now() - make_interval(hours => g)
+                    FROM instance, generate_series(1, 5000) g;
                     INSERT INTO devices (id, tenant_id, type, serial, deleted_at, deleted_by_user)
                     SELECT gen_random_uuid(), @tid, 't', g::text, CASE WHEN g % 100 = 0 THEN now() END, g % 100 = 0
                     FROM generate_series(1, 3000) g;
@@ -92,6 +107,29 @@ public sealed class TenantLedListIndexPlanTests(TenantLedListIndexPlanTests.Seed
         });
 
         plan.Descendants("Index Name").Should().Equal([index], plan.ToString());
+    }
+
+    [Theory]
+    [InlineData("the ones no one reported on")]
+    [InlineData("the sends that owe a fallback")]
+    [InlineData("the fallbacks not sent")]
+    public async Task The_deliveries_an_alert_sweep_asks_for_are_read_off_the_index_of_their_status(string read)
+    {
+        var now = DateTime.UtcNow;
+        var plan = await ReadPlanAsync("alert_deliveries", contexts =>
+        {
+            var alerts = new AlertRepository(contexts);
+            return read switch
+            {
+                "the ones no one reported on" => alerts.GetUnreportedDeliveriesAsync([ChannelType.Webhook], now, default),
+                "the sends that owe a fallback" => alerts.GetSendsOwingFallbackAsync([ChannelType.Webhook], now, now.AddHours(-1), default),
+                _ => alerts.GetUnsentFallbacksAsync(now, now.AddHours(-1), default),
+            };
+        });
+
+        plan.Descendants("Index Name").Where(name => name.StartsWith("ix_alert_deliveries_", StringComparison.OrdinalIgnoreCase))
+            .Should().Contain("ix_alert_deliveries_tenant_status_created_at", plan.ToString());
+        plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
     }
 
     [Theory]
@@ -148,11 +186,14 @@ public sealed class TenantLedListIndexPlanTests(TenantLedListIndexPlanTests.Seed
     }
 
     [Theory]
-    [InlineData("devices")]
-    [InlineData("patient_records")]
-    public async Task The_purge_of_deleted_rows_reads_the_deleted_of_one_tenant(string table)
+    [InlineData(typeof(DeviceEntity), "devices")]
+    [InlineData(typeof(PatientRecordEntity), "patient_records")]
+    public async Task The_purge_of_deleted_rows_reads_the_deleted_of_one_tenant(Type entity, string table)
     {
-        var plan = await WritePlanAsync(contexts => contexts.PurgeOlderThanAsync(db.Tenant, table, "deleted_at", TimeSpan.FromDays(30)));
+        await using var model = TestContexts.Context(db.AppConnectionString);
+        var plan = await WritePlanAsync(contexts => contexts.PurgeOlderThanAsync(
+            db.Tenant, table, "deleted_at", TimeSpan.FromDays(30),
+            userDeleteBlocksOf: model.Model.FindEntityType(entity), userDeletesOnly: PatientRecordRetention.Covers(entity)));
 
         plan.Descendants("Index Name").Should().Equal([$"ix_{table}_tenant_deleted_at"], plan.ToString());
     }

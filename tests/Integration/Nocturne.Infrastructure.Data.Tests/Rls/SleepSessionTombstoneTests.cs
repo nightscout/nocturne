@@ -166,10 +166,15 @@ public class SleepSessionTombstoneTests(RlsCompletenessFixture fx)
         {
             var row = new SleepSessionEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = ctx.TenantId, OriginalId = originalId, Source = "Fitbit",
+                Id = Guid.CreateVersion7(),
+                TenantId = ctx.TenantId,
+                OriginalId = originalId,
+                Source = "Fitbit",
                 StartTime = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc),
                 EndTime = new DateTime(2026, 1, 2, 6, 0, 0, DateTimeKind.Utc),
-                Type = "Overnight", DetectionMethod = "Auto", DeletedAt = DateTime.UtcNow,
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                DeletedAt = DateTime.UtcNow,
             };
             ctx.SleepSessions.Add(row);
             ctx.Entry(row).Property("DeletedByUser").CurrentValue = byUser;

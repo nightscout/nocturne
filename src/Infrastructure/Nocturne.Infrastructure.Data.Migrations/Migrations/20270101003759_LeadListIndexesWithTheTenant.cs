@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
-    /// Leads with the tenant the indexes of the notifications, tracker instances, compression lows, devices and patient
+    /// Leads with the tenant the indexes of the notifications, alert deliveries, tracker instances, compression lows, devices and patient
     /// records that a read uses, then drops the ones they replace and those of these and of other tenant tables that no
-    /// read uses. The ones on <c>deleted_at</c> alone are in no EF model, and the three on <c>tenant_id</c> alone are a
+    /// read uses. The ones on <c>deleted_at</c> alone are in no EF model, and the four on <c>tenant_id</c> alone are a
     /// prefix of a new one.
     /// All through <see cref="ConcurrentIndexBuilder"/>.
     /// </summary>
@@ -18,6 +18,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
         {
             ["ix_in_app_notifications_tenant_archived_user"] = "ON in_app_notifications (tenant_id, is_archived, user_id)",
             ["ix_in_app_notifications_tenant_user_type_source"] = "ON in_app_notifications (tenant_id, user_id, type, source_id)",
+            ["ix_alert_deliveries_tenant_status_created_at"] = "ON alert_deliveries (tenant_id, status, created_at)",
             ["ix_tracker_instances_tenant_completed_at"] = "ON tracker_instances (tenant_id, completed_at)",
             ["ix_compression_low_suggestions_tenant_night_of"] = "ON compression_low_suggestions (tenant_id, night_of)",
             ["ix_devices_tenant_deleted_at"] = "ON devices (tenant_id, deleted_at) WHERE deleted_at IS NOT NULL",
@@ -51,8 +52,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
             ["ix_migration_sources_mode"] = "ON migration_sources (mode)",
             ["ix_migration_runs_started_at"] = "ON migration_runs (started_at DESC)",
             ["ix_migration_runs_state"] = "ON migration_runs (state)",
-            ["ix_connector_reset_jobs_state"] = "ON connector_reset_jobs (state)",
             ["ix_alert_rules_managed_by"] = "ON alert_rules (managed_by) WHERE managed_by IS NOT NULL",
+            ["\"IX_alert_deliveries_tenant_id\""] = "ON alert_deliveries (tenant_id)",
             ["ix_alert_deliveries_status_created_at"] = "ON alert_deliveries (status, created_at)",
             ["ix_user_food_favorites_user_id"] = "ON user_food_favorites (user_id)",
             ["ix_devices_deleted_at"] = "ON devices (deleted_at) WHERE deleted_at IS NOT NULL",

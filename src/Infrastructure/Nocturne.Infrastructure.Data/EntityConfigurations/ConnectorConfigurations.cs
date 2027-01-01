@@ -50,6 +50,10 @@ internal sealed class ConnectorResetJobEntityConfiguration : IEntityTypeConfigur
         entity
             .HasIndex(j => j.TenantId)
             .HasDatabaseName("ix_connector_reset_jobs_tenant");
+
+        entity
+            .HasIndex(j => j.State)
+            .HasDatabaseName("ix_connector_reset_jobs_state");
     }
 }
 

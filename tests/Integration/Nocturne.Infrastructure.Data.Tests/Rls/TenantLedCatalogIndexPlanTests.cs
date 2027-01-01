@@ -149,11 +149,11 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
     }
 
     /// <summary>
-    /// The rule on the model (<c>ModelConventionTests.NoIndexOfATenantTable_LeavesOutTheTenant</c>) sees no index that
+    /// The rule on the model (<c>ModelConventionTests.NoIndexOfATenantTable_LeadsWithAnotherValueThanTheTenant</c>) sees no index that
     /// only a migration knows of.
     /// </summary>
     [Fact]
-    public async Task No_index_of_a_tenant_table_leaves_out_the_tenant_unknown_to_the_model()
+    public async Task No_index_of_a_tenant_table_leads_with_another_value_unknown_to_the_model()
     {
         await using var conn = await db.OpenMigratorConnectionAsync();
         await using var ctx = TestContexts.ContextOver(conn, db.Tenant);

@@ -256,12 +256,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("AlertRuleChannelId");
 
-                    b.HasIndex("TenantId")
-                        .HasDatabaseName("IX_alert_deliveries_tenant_id");
-
                     b.HasIndex("TenantId", "RetryAt")
                         .HasDatabaseName("ix_alert_deliveries_tenant_retry_at")
                         .HasFilter("retry_at IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("ix_alert_deliveries_tenant_status_created_at");
 
                     b.ToTable("alert_deliveries", (string)null);
                 });
@@ -2093,6 +2093,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("total_connectors");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_connector_reset_jobs_state");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("ix_connector_reset_jobs_tenant");
