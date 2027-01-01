@@ -41,6 +41,12 @@ You need a Samsung smart TV from **2022 or later**. An earlier model cannot inst
 The app has run on one real TV, a 2022 model of The Frame. Nobody tried it on other models
 yet, so it possibly does not work on yours.
 
+Nobody tried these things yet on a real TV:
+
+- If alerts come up over a device on an HDMI input, such as a console or a set-top box
+- If the app still runs after a whole night
+- If the app starts again by itself after a power cut
+
 TVs from other brands cannot use the app. To show glucose on them, open a
 [clock](/docs/sharing/clock) in the browser of the TV.
 
@@ -124,8 +130,8 @@ contains the number of your TV (the DUID), so it works on your TV and not on oth
 1. In Visual Studio Code, press **Ctrl + Shift + P**, and enter `Tizen: Create Certificate`.
 2. Select **Create Samsung Certificate**.
 3. Enter `nocturne-tv` as the profile name, and enter your name as the author.
-4. Make a password for the certificate. Use only letters and digits, and do not use the
-   password of an account.
+4. Make a password for the certificate. Use a minimum of 8 characters, with small letters,
+   capital letters and digits, and no other signs. Do not use the password of an account.
 5. Use the same password for the distributor certificate.
 6. Set **Privilege Level** to **Partner**.
 7. Select the DUID of your TV in the list. If the list is empty, connect the TV first.
@@ -197,8 +203,8 @@ in the same network as the TV. A guest network or mobile data does not work.
 5. Your site opens. If it shows its sign-in page, sign in.
 6. Make sure that the code is the same as the code on the TV, and approve the TV.
 
-The TV says **Connected**, and then it shows the glucose. Press **Back** to return to what
-was playing. The app continues to run, and it shows alerts from that moment.
+The TV says **Connected**. Press **OK**, and it shows the glucose. Press **Back** to return to
+what was playing. The app continues to run, and it shows alerts from that moment.
 
 If your phone cannot open the page, select **Enter the address here** on the TV, and use the
 remote.
@@ -215,7 +221,9 @@ The TV gets these permissions on your site:
 | `therapy.read`     | The scheduled basal and the profiles                       |
 | `alerts.readwrite` | To acknowledge alerts, only if you choose this             |
 
-The TV cannot change glucose data, treatments or alert rules.
+With these permissions, the TV cannot change glucose data or treatments. The app does not
+change alert rules, but the permission `alerts.readwrite` also allows that. Without it, the TV
+cannot change them.
 
 ### More than one person
 
@@ -227,6 +235,14 @@ One TV can follow a maximum of four people, such as two children with their own 
 To see the full graph of one person, select the person and press **OK**.
 
 ## Alerts on the TV
+
+<Callout type="warning" title="Not tried yet: HDMI, a whole night, a power cut">
+
+  Nobody knows yet if alerts come up over a device on an HDMI input, if the app still runs
+  after a whole night, or if it starts again after a power cut. Do a test in each of these
+  situations before you use the TV as one of your alarms.
+
+</Callout>
 
 The rules on your Nocturne site decide when an alert starts. See
 [Building a rule](/docs/alerts/building-rules). You do not need to change your rules for
@@ -243,7 +259,9 @@ critical and warning alerts.
 - If an alert ends, or if a person acknowledges or snoozes it in another place, the card
   goes away.
 - If the TV is off when an alert starts, the TV shows the alert when you turn it on.
-- If the TV loses the connection during a critical alert, the card becomes gray and stays.
+- If the TV has no connection for two minutes during a critical alert, the card stays. A large
+  card then says **No contact with Nocturne**, and a small card becomes gray. Before that, you
+  cannot see that the connection is lost.
 
 <Callout type="warning" title="A TV without a connection shows no alerts">
 
@@ -257,6 +275,10 @@ This does not mean that a person saw it. If a rule sends an alert only to a TV, 
 editor shows a warning.
 
 ### Hide or acknowledge an alert
+
+You can do this only while the **large card of a critical alert** is on the screen, for one
+minute. After that, and for a warning, the remote controls what is playing. Then acknowledge
+the alert in Nocturne.
 
 - **Hide:** press **Back** or **OK**. The TV does not show this alert again until it ends.
   Other alarms and other people still get it. Less serious alerts for that person also stay
@@ -272,7 +294,8 @@ The field beside the graph has the color of the range. It also shows the range i
 trend, the change and the age of the reading. An old reading is gray, and the field says
 **Old reading**.
 
-The TV uses the units and the colors that the person who approved it has on the site.
+The TV uses the units and the colors that the person who approved it has on the site. If the TV
+follows more than one person, it uses the colors of the first person for all of them.
 
 ### The full graph
 
@@ -284,7 +307,8 @@ When the app shows one person, the graph has the same parts as the graph on your
 - Alarms, and changes of a sensor, a site or a reservoir
 
 To hide a part, press **Right** to go to the list below the glucose, and press **OK** on the
-part. The TV remembers your choices for each person.
+part. Press **OK** again to show it. Overrides and profiles are hidden until you do this. The
+TV remembers your choices for each person.
 
 Stripes show a time for which the TV has no data, for example when the pump did not send
 data.
@@ -324,14 +348,22 @@ The app does not update itself. To install a new version:
 
 The TV keeps its connections and its settings.
 
+After an update of the TV itself, make sure that the app is still there, and that it shows the
+glucose.
+
 ### When the certificate expires
 
 A certificate from Samsung is valid for one year. After that, you cannot install or update
-the app with it. Create a new certificate as in [step 4](#4-create-a-certificate-for-your-tv),
-and build the app again.
+the app with it. Then:
 
-If the TV then refuses the new version, [remove the app](#remove-the-app) and install it
-again. You must then connect your site again.
+1. Do [step 4](#4-create-a-certificate-for-your-tv) again with a new profile name, such as
+   `nocturne-tv-2`. The extension does not accept the same name again.
+2. Do [step 5](#5-build-the-app) again. In the first command, replace `nocturne-tv` with the
+   new name. If you do not, the app gets the expired certificate again.
+3. Do [step 6](#6-install-it-on-the-tv) again.
+
+If the TV refuses the new version, [remove the app](#remove-the-app) and install it again. You
+must then connect your site again.
 
 Nobody knows yet if an installed app continues to run after the certificate expires. Write
 down the date, and do not depend on the TV.
@@ -339,9 +371,9 @@ down the date, and do not depend on the TV.
 ## Remove the app
 
 1. In the app, open **Settings** and select **Disconnect** for each person. This ends the
-   access of the TV to your site.
-2. Delete **Nocturne** in the **Apps** settings of the TV. You can also delete it from the
-   computer with `& $sdb uninstall NocturneTv`.
+   access of the TV to your site. If the TV has no connection at that moment, also remove its
+   access on your site, under **Site settings > Connectors & apps**.
+2. Delete **Nocturne** in the **Apps** settings of the TV.
 3. To disable Developer Mode, do [step 2](#2-enable-developer-mode-on-the-tv) again and
    set it to **Off**.
 
