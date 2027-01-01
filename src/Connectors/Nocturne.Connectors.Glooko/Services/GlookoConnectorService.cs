@@ -965,7 +965,8 @@ public class GlookoConnectorService
 
         landed &= await RemoveDeletedAsync(
             activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
-            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(
+                ConnectorSource, StateSpanCategory.PumpMode, ids, cancellationToken));
         landed &= await RemoveDeletedAsync(
             activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
             (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
@@ -1055,13 +1056,19 @@ public class GlookoConnectorService
                 held: context.InsulinHeld);
 
     /// <summary>As <see cref="RemoveUnrepeatedBasalsAsync"/>, for the pump modes.</summary>
-    private Task<bool> RemoveUnrepeatedModesAsync(
-        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken) =>
-        !MovesRows || modes.SkippedRecords > 0
-            ? Task.FromResult(true)
-            : RemoveDeletedAsync(
-                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(modes.Select(mode => mode.OriginalId!)),
-                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+    private async Task<bool> RemoveUnrepeatedModesAsync(
+        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken)
+    {
+        if (!MovesRows || modes.SkippedRecords > 0)
+            return true;
+
+        var removed = true;
+        foreach (var ofCategory in modes.GroupBy(mode => mode.Category, mode => mode.OriginalId!))
+            removed &= await RemoveDeletedAsync(
+                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(ofCategory),
+                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ofCategory.Key, ids, cancellationToken));
+        return removed;
+    }
 
     /// <summary>A Glooko feed that carries insulin.</summary>
     /// <param name="Id">Its V2 or SSV2 path, or the name of its V3 series.</param>

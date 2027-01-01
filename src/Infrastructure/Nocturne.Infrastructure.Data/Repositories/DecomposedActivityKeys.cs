@@ -125,6 +125,9 @@ public sealed class DecomposedActivityKeys(
         var (deleted, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
+            await DecomposedTreatmentTables.LockSpansAsync(db, keys, token);
+            var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, token);
+            spans = spans.Where(s => !moved.Contains(s.Id));
             var heartRates = db.HeartRates.FromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys);
             var stepCounts = db.StepCounts.FromSource(SourcedLegacyRows.Original<StepCountEntity>(), source, keys);
             var sessions = Sessions(db).FromSource(SessionKey, source, keys);

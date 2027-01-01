@@ -26,6 +26,15 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public static class DecomposedTreatmentTables
 {
     /// <summary>
+    /// Those of <paramref name="spans"/> that are in a category a person gave them
+    /// (<see cref="StateSpanRepository.InACategoryOfAPersonAsync"/>). A delete for a source that takes its records back spares
+    /// them, and reads them once they are locked (<see cref="LockSpansAsync"/>).
+    /// </summary>
+    public static async Task<Guid[]> SpansMovedByAPersonAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, CancellationToken ct) =>
+        [.. await StateSpanRepository.InACategoryOfAPersonAsync(db, await spans.Select(s => s.Id).ToArrayAsync(ct), ct)];
+
+    /// <summary>
     /// Locks the live spans stored under <paramref name="legacyIds"/>, and the copies deduplicated with them, to the
     /// commit, and returns those that are no treatment's, since a person moved them out of
     /// <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/>. A delete of the treatments' spans runs

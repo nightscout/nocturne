@@ -2310,6 +2310,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .. await DecomposedTreatmentTables.LockSpansAsync(db, spanDrops, ct),
                 .. drop.KeptRows.GetValueOrDefault(typeof(StateSpan)) ?? [],
                 .. await SpanRowIdsAsync(db, drop.KeptSpans, ct),
+                .. await MovedFromASourceAsync(db, StoredTreatmentSpans(db, spanDrops), ofASource: false, ct),
             ];
         foreach (var byCause in spanDrops.GroupBy(drop.CauseOf))
         {
@@ -6336,6 +6337,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return deleted;
     }
 
+    /// <summary>
+    /// Those of <paramref name="spans"/>, which are locked, that a person moved to another category, where a source takes
+    /// its record back: it does not take back what the person made of it. None for an app, which takes back its own.
+    /// </summary>
+    private static async Task<Guid[]> MovedFromASourceAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, bool ofASource, CancellationToken ct) =>
+        ofASource || NightscoutPull.IsUnderWay
+            ? await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, ct)
+            : [];
+
     private async Task<(int Count, Removals Removed)> SweepDecomposedTablesAsync(
         NocturneDbContext db, DecomposedDelete delete, CancellationToken ct)
     {
@@ -6357,8 +6368,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (delete.Spans is not null)
         {
             await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
+            var moved = await MovedFromASourceAsync(db, delete.Spans, delete.Source is not null, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
-                delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct));
+                delete.Spans.Where(s => !moved.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct));
         }
 
         foreach (var rows in delete.Rows.GroupBy(row => row.Model, row => row.Id))
