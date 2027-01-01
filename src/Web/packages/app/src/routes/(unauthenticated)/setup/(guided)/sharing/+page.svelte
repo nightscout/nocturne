@@ -12,7 +12,7 @@
   import CreateInviteCard from "#lib/components/members/CreateInviteCard.svelte";
   import GuestLinksSection from "#lib/components/members/GuestLinksSection.svelte";
   import PublicAccessCard from "#lib/components/members/PublicAccessCard.svelte";
-  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
+  import RolesUnread from "#lib/components/members/RolesUnread.svelte";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import {
     getSetupHub,
@@ -121,9 +121,11 @@
 
     {#if handedOff}
       <SignInGate reason="Sign in again to make an invite link." />
+    {:else if rolesQuery.current === undefined}
+      <RolesUnread query={rolesQuery} />
     {:else if ownerChoices.length}
       <CreateInviteCard
-        roles={rolesQuery.current ?? []}
+        roles={rolesQuery.current}
         roleChoices={ownerChoices}
         singleUseOnly
         offerHistoryLimit={false}
@@ -198,14 +200,10 @@
         {:else if
           (audience.id === "family" || audience.id === "school") && rolesQuery.current === undefined
         }
-          {#if rolesQuery.error}
-            <ReadFailed compact message="Could not load the roles." query={rolesQuery} />
-          {:else}
-            <ReadPending />
-          {/if}
+          <RolesUnread query={rolesQuery} />
         {:else if audience.id === "family"}
           <CreateInviteCard
-            roles={rolesQuery.current ?? []}
+            roles={rolesQuery.current}
             {roleChoices}
             onCreated={shared}
             onCancel={() => close("family")}

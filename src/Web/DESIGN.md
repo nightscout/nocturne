@@ -344,6 +344,15 @@ What is left of the Glucose Field on the screen as the page scrolls (`StickyGluc
 - **A screen less than 480px high** starts with the bar.
 - **Above other sticky bars:** they pin to `--app-sticky-top`, which is below it. The browser stops a focused control and a heading below it too.
 
+### Alert Bar (signature)
+The open alerts (`AlertBanner`), a row for each in the tint of its severity, above everything else on the page. It stays at the top of the screen as the page scrolls, above the Glucose Bar.
+
+- **A phone closes it to one row** once the rest has scrolled away: the severity, the name of one alert, whether it is snoozed or silent, how many more there are, and the answer. At large text the answer goes below the words. The row shows an alert that alarms before one that is snoozed or silent, then the highest severity, then the oldest. The snooze times and the details come back at the top of the page. A wide window keeps the whole bar, unless it takes more than a quarter of the screen.
+- **One set of rows.** The closed form is laid out from the same elements, and the answer keeps its place at the right, so it does not move under a finger.
+- **A press is for one alert.** The buttons of an alert that came or moved are off for half a second, so that a press meant for another one, or for what was there before, does not reach it.
+- **The keyboard opens it.** While the focus is in the bar, all of its controls are there.
+- **Nothing jumps.** The bar keeps its size in the page.
+
 ### Reading Line (signature)
 When Current glucose is the last widget, on a window from 768px, it is the Glucose Field, and on a phone the field is always on the chart. A line (`ReadingLine`) leads from the field to the newest reading of the chart. On a wide window the widgets and the chart are then one card with a single rule between them (`Card` with `joins`), or none in one column, where the field is on the chart. The chart's title and controls are below the plot.
 

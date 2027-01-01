@@ -667,6 +667,29 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who names the rows.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(InTheirDocumentAsync, ct);
+
+        async Task<IReadOnlySet<Guid>> InTheirDocumentAsync(CancellationToken token)
+        {
+            var own = (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).ToList();
+            var forms = LegacyIdCase.LookupForms(own.Select(send => send.LegacyId).OfType<string>());
+            var withoutThem = new HashSet<string?>();
+            foreach (var table in DecomposedTreatmentTables.All)
+                withoutThem.UnionWith((await table.KeptSendsUnderAsync(db, forms, token)).Where(send => send.IsOfThisHalfAlone).Select(send => LegacyIdCase.Stored(send.LegacyId)));
+            return own.Where(send => send.IsOfThisHalfAlone || send.LegacyId is null || !withoutThem.Contains(LegacyIdCase.Stored(send.LegacyId)))
+                .Select(send => send.Id).ToHashSet();
+        }
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         SentDeletedRowsAsync(rowIds, _ => true, ct);
 
