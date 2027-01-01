@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Jobs;
 /// <remarks>
 /// <para>
 /// The ledger holds every schedule and cursor, so a restart resumes where the last process stopped
-/// rather than replaying work: a row is due when its time has come, not when the process starts.
+/// rather than replaying work: a row is due when its time has come, not when the process starts, unless its job asks
+/// for that (<see cref="IScheduledJob.IsDueAtStart"/>).
 /// The claim leases a row for <see cref="LeaseLength"/>, renewed every <see cref="HeartbeatInterval"/> while
 /// the run lasts (<see cref="JobLeaseRenewal"/>), so replicas sharing the ledger never run one row at once,
 /// and a row whose holder died is claimable when its lease runs out. A run whose lease is lost is cancelled
@@ -33,7 +34,8 @@ namespace Nocturne.API.Services.Jobs;
 /// <para>
 /// A claim that fills every free slot, or all the room a group's <see cref="IScheduledJob.MaxConcurrency"/>
 /// left it, may have left due rows behind, so until a claim comes back short of both each finished run
-/// claims again at once; an idle ledger is read every <see cref="PollInterval"/>.
+/// claims again at once. So does one whose group was at its cap, as the claims made meanwhile left that
+/// group out. An idle ledger is read every <see cref="PollInterval"/>.
 /// </para>
 /// </remarks>
 public sealed class JobScheduler : BackgroundService
@@ -117,6 +119,7 @@ public sealed class JobScheduler : BackgroundService
         // Detach from the sequential hosted-service startup chain before touching anything.
         await Task.Yield();
 
+        var broughtForward = false;
         var enrolledAt = DateTimeOffset.MinValue;
         try
         {
@@ -125,6 +128,13 @@ public sealed class JobScheduler : BackgroundService
                 var wake = Volatile.Read(ref _wake);
                 try
                 {
+                    if (!broughtForward)
+                    {
+                        foreach (var job in _jobs.Values.Where(j => j.IsDueAtStart))
+                            await _ledger.BringForwardAsync(job.Name, _time.GetUtcNow(), stoppingToken);
+                        broughtForward = true;
+                    }
+
                     if (_time.GetUtcNow() - enrolledAt >= EnrolInterval)
                     {
                         await EnrolAsync(stoppingToken);
@@ -312,9 +322,9 @@ public sealed class JobScheduler : BackgroundService
         }
         finally
         {
-            _runningByGroup.AddOrUpdate(job.ConcurrencyGroup, 0, (_, n) => n - 1);
+            var wasAtCap = _runningByGroup.AddOrUpdate(job.ConcurrencyGroup, 0, (_, n) => n - 1) == job.MaxConcurrency - 1;
             Interlocked.Decrement(ref _running);
-            if (Volatile.Read(ref _backlog))
+            if (wasAtCap || Volatile.Read(ref _backlog))
                 Volatile.Read(ref _wake).TrySetResult();
             _metrics.RecordRun(lease.Job, outcome, _time.GetElapsedTime(started));
         }

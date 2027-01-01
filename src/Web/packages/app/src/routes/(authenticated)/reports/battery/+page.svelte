@@ -136,6 +136,7 @@
         <div class="flex gap-2 flex-wrap print:hidden">
           <Button
             variant={selectedDevice === null ? "default" : "outline"}
+            aria-pressed={selectedDevice === null}
             size="sm"
             onclick={() => (selectedDevice = null)}
           >
@@ -144,6 +145,7 @@
           {#each allDevices as device (device)}
             <Button
               variant={selectedDevice === device ? "default" : "outline"}
+              aria-pressed={selectedDevice === device}
               size="sm"
               onclick={() => (selectedDevice = device)}
             >

@@ -40,6 +40,7 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         "device_clock_observations",
         "alert_excursion_mutes",
         "alert_deliveries",
+        "alert_showings",
         "wrapped_links",
         "alert_hold_backs",
     ];
@@ -277,6 +278,14 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
             new AlertExcursionMuteEntity { Id = Track("alert_excursion_mutes", true), SubjectId = member.Id, AlertExcursionId = openSinceThreeDays.Id, CreatedAt = now.AddDays(-3) },
             new AlertExcursionMuteEntity { Id = Track("alert_excursion_mutes", false), SubjectId = member.Id, AlertExcursionId = endedTwoDaysAgo.Id, CreatedAt = now.AddDays(-4) },
             new AlertExcursionMuteEntity { Id = Track("alert_excursion_mutes", true), SubjectId = member.Id, AlertExcursionId = endedAnHourAgo.Id, CreatedAt = now.AddHours(-30) });
+
+        AlertShowingEntity Showing(AlertExcursionEntity excursion, bool visibleWhenClamped) => new()
+        {
+            Id = Track("alert_showings", visibleWhenClamped), AlertExcursionId = excursion.Id,
+            ClientDeviceId = Guid.CreateVersion7(), ShownAt = excursion.StartedAt,
+        };
+        db.AlertShowings.AddRange(
+            Showing(openSinceThreeDays, true), Showing(endedTwoDaysAgo, false), Showing(endedAnHourAgo, true));
 
         AlertDeliveryEntity Delivery(AlertInstanceEntity instance, bool visibleWhenClamped, string status) => new()
         {

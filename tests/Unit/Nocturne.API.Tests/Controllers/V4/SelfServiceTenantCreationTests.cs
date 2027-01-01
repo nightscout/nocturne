@@ -7,8 +7,10 @@ using Nocturne.API.Reports;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -96,4 +98,87 @@ public class SelfServiceTenantCreationTests
         // only correct while the bound section stays a single root-level "Operator".
         OperatorConfiguration.SectionName.Should().Be("Operator");
     }
+
+    private static readonly TenantCreatedDto Made = new(Guid.NewGuid(), "mine", "Mine", true, default);
+
+    /// <summary>The administrator's endpoint, called with a session or with the instance key.</summary>
+    private static Task<IActionResult> CreateAsAdmin(Mock<ITenantService> tenants, bool withInstanceKey, bool allowSelfService)
+    {
+        var context = AuthenticatedContext();
+        context.HttpContext.RequestServices = TestRequestServices.Build(clamped: false, also: s => s.AddActiveSubjects());
+        if (withInstanceKey)
+        {
+            context.HttpContext.Items["AuthContext"] =
+                new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true, AuthType = AuthType.InstanceKey };
+        }
+
+        return new TenantController(tenants.Object, Mock.Of<ITenantRoleService>()) { ControllerContext = context }
+            .Create(
+                new CreateTenantRequest("mine", "Mine"),
+                Options.Create(new OperatorConfiguration { AllowSelfServiceCreation = allowSelfService }), default);
+    }
+
+    [Fact]
+    public async Task AdminTenantCreation_ByASignedInPerson_IsForbiddenWhenSelfServiceIsDisabled()
+    {
+        var tenants = new Mock<ITenantService>(MockBehavior.Strict);
+
+        (await CreateAsAdmin(tenants, withInstanceKey: false, allowSelfService: false)).Should().BeOfType<ForbidResult>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AdminTenantCreation_ByASignedInPerson_MakesOnlyAValidSlug_AndThemItsOwner(bool valid)
+    {
+        var tenants = new Mock<ITenantService>(MockBehavior.Strict);
+        tenants.Setup(t => t.ValidateSlugAsync("mine", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SlugValidationResult(valid, valid ? null : "This name is reserved"));
+        tenants.Setup(t => t.CreateAsync("mine", "Mine", It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Made);
+
+        var result = await CreateAsAdmin(tenants, withInstanceKey: false, allowSelfService: true);
+
+        if (valid)
+            result.Should().BeOfType<CreatedAtActionResult>();
+        else
+            result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        tenants.Verify(
+            t => t.CreateAsync("mine", "Mine", It.IsAny<Guid>(), It.IsAny<CancellationToken>()), valid ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task AdminTenantCreation_WithTheInstanceKey_IsHeldToNeither()
+    {
+        var tenants = new Mock<ITenantService>(MockBehavior.Strict);
+        tenants.Setup(t => t.CreateWithoutOwnerAsync("mine", "Mine", It.IsAny<CancellationToken>())).ReturnsAsync(Made);
+
+        (await CreateAsAdmin(tenants, withInstanceKey: true, allowSelfService: false)).Should().BeOfType<CreatedAtActionResult>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheListedTenants_SayWhichTheCallerManages(bool withInstanceKey)
+    {
+        var (owned, member, other) = (Dto("owned"), Dto("member"), Dto("other"));
+        var tenants = new Mock<ITenantService>();
+        tenants.Setup(t => t.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([owned, member, other]);
+        tenants.Setup(t => t.GetTenantsForSubjectAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([owned, member]);
+        tenants.Setup(t => t.IsOwnerAsync(owned.Id, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var context = AuthenticatedContext();
+        if (withInstanceKey)
+        {
+            context.HttpContext.Items["AuthContext"] =
+                new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true, AuthType = AuthType.InstanceKey };
+        }
+
+        var listed = await new TenantController(tenants.Object, Mock.Of<ITenantRoleService>()) { ControllerContext = context }
+            .GetAll(default);
+
+        listed.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<List<ListedTenantDto>>()
+            .Which.Select(t => (t.Slug, t.CanManage)).Should().Equal(
+                ("owned", true), ("member", withInstanceKey), ("other", withInstanceKey));
+    }
+
+    private static TenantDto Dto(string slug) => new(Guid.NewGuid(), slug, slug, true, default);
 }

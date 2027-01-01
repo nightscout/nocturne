@@ -109,8 +109,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         };
         if (provider.Scopes is not null)
             entity.Scopes = [.. provider.Scopes];
-        if (provider.DefaultRoles is not null)
-            entity.DefaultRoles = [.. provider.DefaultRoles];
 
         lease.Context.OidcProviders.Add(entity);
         await SaveAsync(lease.Context, ct);
@@ -139,7 +137,6 @@ public class OidcProviderRepository : IOidcProviderRepository
             lease.Context.Entry(entity).Property(p => p.ClientSecretUnreadable).IsModified = true;
         }
         entity.Scopes = [.. edit.Scopes];
-        entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
         entity.Icon = edit.Icon;
@@ -280,7 +277,6 @@ public class OidcProviderRepository : IOidcProviderRepository
                     target.ClientSecretEncrypted = null;
                     target.ClientSecretUnreadable = false;
                     target.Scopes = ["openid", "email", "profile"];
-                    target.DefaultRoles = [];
                     target.IsEnabled = enabled;
                     target.DisplayOrder = int.MaxValue;
                     target.UpdatedAt = now;
@@ -356,7 +352,6 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.IsEnabled = config.IsEnabled;
             entity.DisplayOrder = config.DisplayOrder;
             entity.Scopes = [.. config.Scopes ?? []];
-            entity.DefaultRoles = [.. config.DefaultRoles ?? []];
             entity.Icon = config.Icon;
             entity.ButtonColor = config.ButtonColor;
             entity.TrustEmailForAccountMatching = config.TrustEmailForAccountMatching;
@@ -492,7 +487,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.DiscoveryDocumentJson,
         p.DiscoveryCachedAt,
         [.. p.Scopes],
-        [.. p.DefaultRoles],
         p.IsEnabled,
         p.DisplayOrder,
         p.Icon,

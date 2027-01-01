@@ -1,8 +1,9 @@
 /**
  * The settings pages, grouped by who they belong to, and who sees which of them.
  *
- * The sidebar and the settings index both render from here. Titles are built per call so they are
- * read in the current locale (see `app-navigation.svelte.ts`).
+ * The sidebar, the settings index, the command palette and the route guard of a tenantless host all
+ * read this one catalogue. Titles are built per call so they are read in the current locale (see
+ * `app-navigation.svelte.ts`).
  */
 import type { Component } from "svelte";
 import Bell from "@lucide/svelte/icons/bell";
@@ -26,6 +27,7 @@ import UserPlus from "@lucide/svelte/icons/user-plus";
 import Users from "@lucide/svelte/icons/users";
 import UsersRound from "@lucide/svelte/icons/users-round";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
+import { servedWithoutSite, type PageScope } from "#lib/navigation/page-scope.js";
 
 /** One settings destination. */
 export type SettingsLink = {
@@ -41,6 +43,9 @@ export type SettingsLink = {
   needsTeamReads?: boolean;
 };
 
+/** A settings page of the catalogue, which says what it belongs to. */
+export type CataloguedSettingsLink = SettingsLink & { pageScope: PageScope };
+
 /**
  * Who a group belongs to: the signed-in person, the site (tenant) they are a member of, or the
  * platform that hosts every site.
@@ -51,7 +56,7 @@ export interface SettingsGroup {
   id: SettingsGroupId;
   title: string;
   description: string;
-  links: SettingsLink[];
+  links: CataloguedSettingsLink[];
 }
 
 /** The viewer the settings are offered to. */
@@ -62,38 +67,45 @@ export interface SettingsViewer {
   isPlatformAdmin: boolean;
   /** Whether the viewer may read teams. Absent reads as they may. */
   canReadTeams?: boolean;
+  /** Whether the host resolves no site, which leaves out the site pages. */
+  tenantless?: boolean;
 }
 
-function settingsGroups(): SettingsGroup[] {
+export function settingsGroups(tenantless = false): SettingsGroup[] {
   return [
     {
       id: "personal",
       title: "My settings",
-      description:
-        "Your sign-in, your display, your notifications, your teams, and your linked chat accounts.",
+      description: tenantless
+        ? "Your sign-in, your display, and your teams."
+        : "Your sign-in, your display, your notifications, your teams, and your linked chat accounts.",
       links: [
         {
           title: "Account",
           description: "Profile, passkeys, authenticator apps, recovery codes, and sessions.",
           href: "/settings/account",
+          pageScope: "person",
           icon: User,
         },
         {
           title: "Appearance",
           description: "Theme, units, language, and display preferences.",
           href: "/settings/appearance",
+          pageScope: "person",
           icon: Palette,
         },
         {
           title: "Notifications",
           description: "The notifications that show in your bell.",
           href: "/settings/notifications",
+          pageScope: "site",
           icon: Bell,
         },
         {
           title: "Teams",
           description: "The teams that you are a member of.",
           href: "/settings/teams",
+          pageScope: "person",
           icon: UsersRound,
           needsTeamReads: true,
         },
@@ -101,6 +113,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Chat accounts",
           description: "Link a chat account to get alerts and data in Discord and other chat apps.",
           href: "/settings/integrations/chat",
+          pageScope: "site",
           icon: MessageCircle,
         },
       ],
@@ -114,6 +127,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Setup",
           description: "Do the guided setup checklist again.",
           href: "/setup",
+          pageScope: "site",
           icon: ListChecks,
           anyScope: ["*"],
         },
@@ -121,6 +135,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Site details",
           description: "The name and address of this site.",
           href: "/settings/site",
+          pageScope: "site",
           icon: Building,
           anyScope: ["tenant.settings"],
         },
@@ -128,6 +143,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Patient record",
           description: "Details, weight, and timezone history of the person monitored.",
           href: "/settings/patient",
+          pageScope: "site",
           icon: HeartPulse,
           anyScope: ["therapy.read"],
         },
@@ -135,6 +151,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Therapy",
           description: "Targets, basal rates, ratios, and treatment profiles.",
           href: "/settings/profile",
+          pageScope: "site",
           icon: Syringe,
           anyScope: ["therapy.read"],
         },
@@ -143,6 +160,7 @@ function settingsGroups(): SettingsGroup[] {
           description:
             "Sleep schedule, compression low detection, the source of steps and heart rate, and data cleanup.",
           href: "/settings/data-quality",
+          pageScope: "site",
           icon: ShieldCheck,
           anyScope: ["alerts.readwrite", "glucose.readwrite"],
         },
@@ -151,12 +169,14 @@ function settingsGroups(): SettingsGroup[] {
           description:
             "Data sources, your connected apps and API keys, and the move from Nightscout.",
           href: "/settings/connectors",
+          pageScope: "site",
           icon: Plug,
         },
         {
           title: "Sharing & privacy",
           description: "Members, invitations, and public sharing.",
           href: "/settings/members",
+          pageScope: "site",
           icon: Users,
           anyScope: [
             "members.invite",
@@ -170,6 +190,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Audit log",
           description: "Who read and changed the data on this site.",
           href: "/settings/audit",
+          pageScope: "site",
           icon: FileSearch,
           anyScope: ["audit.read"],
         },
@@ -184,6 +205,7 @@ function settingsGroups(): SettingsGroup[] {
           title: "Administration",
           description: "Identity providers and chat platform settings.",
           href: "/settings/admin",
+          pageScope: "server",
           icon: Shield,
           strict: true,
         },
@@ -191,24 +213,28 @@ function settingsGroups(): SettingsGroup[] {
           title: "All tenants",
           description: "All sites on this server, and platform administrators.",
           href: "/settings/admin/tenants",
+          pageScope: "server",
           icon: Building2,
         },
         {
           title: "Invite people",
           description: "Links that let people make their own site on this server.",
           href: "/settings/admin/invites",
+          pageScope: "server",
           icon: MailPlus,
         },
         {
           title: "Access requests",
-          description: "People who ask to join this server.",
+          description: "People who request access to a site on this server.",
           href: "/settings/access-requests",
+          pageScope: "server",
           icon: UserPlus,
         },
         {
           title: "Connector cursors",
           description: "Sync a connector again from a time you select.",
           href: "/settings/admin/connector-cursors",
+          pageScope: "server",
           icon: RefreshCw,
         },
       ],
@@ -216,7 +242,10 @@ function settingsGroups(): SettingsGroup[] {
   ];
 }
 
-/** Help and contribution pages. They are not settings, so no group carries them. */
+/**
+ * Help and contribution pages. They are not settings, so no group carries them. They call endpoints
+ * of a site, so a tenantless host leaves them out.
+ */
 export function helpLinks(): SettingsLink[] {
   return [
     {
@@ -240,16 +269,25 @@ export function helpLinks(): SettingsLink[] {
  * An offer is not a grant: each page's endpoints still answer on the server's terms.
  */
 export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
-  return settingsGroups()
+  return settingsGroups(viewer.tenantless)
     .filter((group) => group.id !== "platform" || viewer.isPlatformAdmin)
     .map((group) => ({
       ...group,
       links: group.links.filter(
         (link) =>
+          (!viewer.tenantless || servedWithoutSite(link.pageScope)) &&
           !(link.needsTeamReads && viewer.canReadTeams === false) &&
           (!link.anyScope ||
             link.anyScope.some((scope) => satisfiesScope(viewer.grantedScopes, scope)))
       ),
     }))
     .filter((group) => group.links.length > 0);
+}
+
+/** The pages of the catalogue a tenantless host serves. */
+export function tenantlessSettingsHrefs(): string[] {
+  return settingsGroups()
+    .flatMap((group) => group.links)
+    .filter((link) => servedWithoutSite(link.pageScope))
+    .map((link) => link.href);
 }

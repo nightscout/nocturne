@@ -7,6 +7,7 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -112,6 +113,16 @@ public class LowCoverageTests
     public async Task A_rule_whose_issues_could_not_be_determined_does_not_cover_lows()
     {
         (await CoversAsync(Rule(), null)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, false)]
+    [InlineData(DeviceKinds.Companion, true)]
+    public async Task A_rule_whose_only_channel_is_a_tv_does_not_cover_lows(string kind, bool covers)
+    {
+        var rule = RuleWith(new AlertRuleChannelSnapshot(Guid.NewGuid(), Guid.Empty, ChannelType.DeviceAction, kind, null, 0));
+
+        (await CoversAsync(rule, NoIssues)).Should().Be(covers);
     }
 
     [Fact]

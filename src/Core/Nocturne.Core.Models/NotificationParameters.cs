@@ -26,6 +26,9 @@ public static class NotificationParameters
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
 
+    /// <summary>The label of the API key, for each subtitle of <see cref="NotificationLabel.ApiKeyInRecords"/>.</summary>
+    public const string KeyName = "keyName";
+
     /// <summary>How many requests were refused, for <see cref="NotificationLabel.KeyRefusedSubtitle"/>.</summary>
     public const string RefusedCount = "refusedCount";
 

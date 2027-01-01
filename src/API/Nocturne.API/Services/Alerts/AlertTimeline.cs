@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -6,7 +8,7 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>An entry of an alarm's timeline as an alert read returns it.</summary>
 /// <param name="Kind">What happened, or <see cref="AlertTimelineEntryKind.Seen"/> for a receipt.</param>
-/// <param name="At">When it happened; for a receipt, when the actor saw the alarm.</param>
+/// <param name="At">When it happened; for a receipt, when the actor saw the alarm; for a showing, when the screen drew it.</param>
 /// <param name="ActorKind">What kind of actor did it; <see cref="AlertActorKind.System"/> for what Nocturne did.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for merging entries; never returned to a
@@ -19,6 +21,9 @@ namespace Nocturne.API.Services.Alerts;
 /// the name the rule that silenced the alarm, or reached nobody, had then, or null when it was gone; null
 /// for any other entry.
 /// </param>
+/// <param name="SoundPlayed">For <see cref="AlertTimelineEntryKind.Shown"/>, whether the screen played a sound; null for any other entry.</param>
+/// <param name="UndeliveredTo">For <see cref="AlertTimelineEntryKind.Undelivered"/>, the kind of device it did not reach; null for any other entry.</param>
+/// <param name="UndeliveredReason">For <see cref="AlertTimelineEntryKind.Undelivered"/>, why; null for any other entry.</param>
 public sealed record AlertTimelineEntry(
     AlertTimelineEntryKind Kind,
     DateTime At,
@@ -26,11 +31,14 @@ public sealed record AlertTimelineEntry(
     Guid? ActorId,
     string? ActorName,
     DateTime? SnoozedUntil,
-    string? SupersededBy = null);
+    string? SupersededBy = null,
+    bool? SoundPlayed = null,
+    string? UndeliveredTo = null,
+    AlertUndeliveredReason? UndeliveredReason = null);
 
 /// <summary>
-/// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>) and its receipts, in
-/// the order they happened.
+/// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>), its receipts, its
+/// showings and the devices it did not reach, in the order they happened.
 /// </summary>
 public static class AlertTimeline
 {
@@ -51,15 +59,52 @@ public static class AlertTimeline
         ILookup<Guid, AlertReceipt> receipts,
         CancellationToken ct)
     {
+        var showings = await AlertShowingService.ReadAsync(db, excursionIds, ct);
         var events = (await AlertExcursionEventLog.ReadAsync(db, excursionIds, ct)).ToLookup(e => e.ExcursionId);
+        var undelivered = await UndeliveredAsync(db, excursionIds, ct);
 
         return excursionIds
             .SelectMany(id => Merge(
-                    events[id].SelectMany(EntriesOf),
-                    receipts[id])
+                    events[id].SelectMany(EntriesOf).Concat(undelivered[id]),
+                    receipts[id],
+                    showings[id])
                 .Select(entry => (Id: id, Entry: entry)))
             .ToLookup(x => x.Id, x => x.Entry);
     }
+
+    /// <summary>
+    /// The first send of each excursion that reached no device, for each kind of device, unless a device of that
+    /// kind took a later one. A repeating alert has one for every repeat, which would say the same.
+    /// </summary>
+    private static async Task<ILookup<Guid, AlertTimelineEntry>> UndeliveredAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
+    {
+        var rows = await db.AlertDeliveries.AsNoTracking()
+            .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Status == "failed"
+                && excursionIds.Contains(d.AlertInstance!.AlertExcursionId)
+                && !db.AlertDeliveries.Any(later => later.ChannelType == ChannelType.DeviceAction && later.Status == "delivered"
+                    && later.Destination == d.Destination
+                    && later.AlertInstance!.AlertExcursionId == d.AlertInstance!.AlertExcursionId
+                    && later.CreatedAt > d.CreatedAt))
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => new { d.AlertInstance!.AlertExcursionId, d.Destination, d.LastError, d.CreatedAt })
+            .ToListAsync(ct);
+        return rows
+            .Select(d => (d.AlertExcursionId, d.Destination, d.CreatedAt, Reason: ReasonOf(d.LastError)))
+            .Where(d => d.Reason is not null)
+            .DistinctBy(d => (d.AlertExcursionId, d.Destination))
+            .ToLookup(d => d.AlertExcursionId, d => new AlertTimelineEntry(
+                AlertTimelineEntryKind.Undelivered, d.CreatedAt, AlertActorKind.System, null, null, null,
+                UndeliveredTo: d.Destination, UndeliveredReason: d.Reason));
+    }
+
+    private static AlertUndeliveredReason? ReasonOf(string? lastError) => lastError switch
+    {
+        DeviceActionProvider.NotConnected => AlertUndeliveredReason.NotConnected,
+        DeviceActionProvider.NotSetUp => AlertUndeliveredReason.NotSetUp,
+        DeviceActionProvider.RateLimited => AlertUndeliveredReason.RateLimited,
+        _ => null,
+    };
 
     /// <summary>
     /// One excursion's timeline, oldest first. Identical events (one acknowledgement snoozes every
@@ -67,7 +112,7 @@ public static class AlertTimeline
     /// acknowledgement or a mute by the same actor is left out.
     /// </summary>
     internal static IEnumerable<AlertTimelineEntry> Merge(
-        IEnumerable<AlertTimelineEntry> events, IEnumerable<AlertReceipt> receipts)
+        IEnumerable<AlertTimelineEntry> events, IEnumerable<AlertReceipt> receipts, IEnumerable<AlertShowing> showings)
     {
         var distinct = events.Distinct().ToList();
         var actions = distinct
@@ -82,7 +127,11 @@ public static class AlertTimeline
             .Select(r => new AlertTimelineEntry(
                 AlertTimelineEntryKind.Seen, r.SeenAt, r.ActorKind, r.ActorId, r.ActorLabel, null));
 
-        return distinct.Concat(seen).OrderBy(e => e.At);
+        var shown = showings.Select(s => new AlertTimelineEntry(
+            AlertTimelineEntryKind.Shown, s.ShownAt, AlertActorKind.Screen, s.ClientDeviceId, s.DeviceLabel, null,
+            SoundPlayed: s.SoundPlayed));
+
+        return distinct.Concat(seen).Concat(shown).OrderBy(e => e.At);
     }
 
     /// <summary>
