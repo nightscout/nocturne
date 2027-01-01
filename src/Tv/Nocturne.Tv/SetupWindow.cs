@@ -71,7 +71,7 @@ internal sealed class SetupWindow
         }
 
         var page = (SetupPage)view;
-        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Scan}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
         // Drawing the page again would lose what someone is typing.
         if (shown == _shown && (theme == _theme || _field is not null))
             return;
@@ -139,6 +139,12 @@ internal sealed class SetupWindow
             return;
         }
 
+        if (page.Scan is { } scan)
+        {
+            AddScan(page, scan);
+            return;
+        }
+
         _content.Add(Look.Line(page.Title, 160, 110, 1600, 100, 76, Look.Of(_theme.Text), Weight.Bold));
         if (page.Text is { } text)
             _content.Add(Look.Words(text, 160, 230, 1500, 140, 38, Look.Of(_theme.Muted)));
@@ -187,11 +193,23 @@ internal sealed class SetupWindow
         return field;
     }
 
+    private void Centered(string text, int y, int height, int pixels, Color color, Weight weight = Weight.Regular) =>
+        _content.Add(Look.Line(text, 80, y, 1760, height, pixels, color, weight, centered: true));
+
+    /// <summary>The page to enter the address on a phone, with the way to enter it here under it.</summary>
+    private void AddScan(SetupPage page, string scan)
+    {
+        Centered(page.Title, 50, 90, 64, Look.Of(_theme.Text), Weight.Bold);
+        _content.Add(Square(scan, 170));
+        Centered("Then enter your Nocturne address on your phone.", 690, 60, 40, Look.Of(_theme.Text), Weight.SemiBold);
+        Centered(page.Text ?? "", 754, 50, 32, Look.Of(_theme.Muted));
+        for (var i = 0; i < page.Rows.Count; i++)
+            _content.Add(Row(page.Rows[i], 660, 850 + (i * 104), 600, 88, 34, i == page.Selected, centered: true));
+        Centered("Press Back to cancel.", 1000, 44, 28, Look.Of(_theme.Muted));
+    }
+
     private void AddLogIn(string title, SetupLogIn logIn)
     {
-        void Centered(string text, int y, int height, int pixels, Color color, Weight weight = Weight.Regular) =>
-            _content.Add(Look.Line(text, 80, y, 1760, height, pixels, color, weight, centered: true));
-
         Centered(title, 50, 90, 64, Look.Of(_theme.Text), Weight.Bold);
         if (logIn.Scan is { } scan)
             _content.Add(Square(scan, 170));
@@ -216,13 +234,13 @@ internal sealed class SetupWindow
         return view;
     }
 
-    private View Row(SetupRow row, int x, int y, int width, int height, int pixels, bool selected)
+    private View Row(SetupRow row, int x, int y, int width, int height, int pixels, bool selected, bool centered = false)
     {
         const int Edge = 28;
         var view = Look.Box(x, y, width, height, selected ? Look.Of(_theme.Selected) : Look.Of(_theme.Row), 16);
         view.Add(Look.Line(
             row.Label, Edge, 0, width - (2 * Edge), height, pixels, selected ? Look.Of(_theme.OnSelected) : Look.Of(_theme.Text),
-            selected ? Weight.Bold : Weight.SemiBold));
+            selected ? Weight.Bold : Weight.SemiBold, centered));
         return view;
     }
 }

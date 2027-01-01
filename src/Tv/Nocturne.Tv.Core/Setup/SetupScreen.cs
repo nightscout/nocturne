@@ -20,6 +20,9 @@ public interface ISetupActions
 
     bool Follows(Uri address);
 
+    /// <summary>Serves the page on which a phone enters an address, or gives null when this TV cannot.</summary>
+    PhonePage? OpenPhonePage(Func<string, bool, Task<PhoneAnswer>> answer);
+
     /// <summary>Asks a site for a pairing code.</summary>
     Task<SitePairing> StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct);
 
@@ -64,6 +67,9 @@ public sealed class SetupScreen
     /// <summary>How many parts are in a line of the legend.</summary>
     public const int LegendColumns = 3;
 
+    private const string NoAddress = "That is not a web address. Check it and try again.";
+    private const string AlreadyConnected = "This TV is already connected to that address.";
+    private const string TooManyTries = "There were too many tries. Wait a few minutes, then try again.";
     private const string AskForCharts = "Show insulin and carbs";
 
     private readonly ISetupActions _actions;
@@ -127,7 +133,8 @@ public sealed class SetupScreen
             _selected = Math.Max(page.First, Math.Min(_selected, page.Rows.Length - 1));
             return new SetupPage(
                 page.Title, page.Text, page.LogIn, page.Field is null ? null : _typed ?? page.Field, page.Field is not null && _typing,
-                [.. page.Rows.Select(r => new SetupRow(r.Label))], _selected);
+                [.. page.Rows.Select(r => new SetupRow(r.Label))], _selected)
+            { Scan = page.Scan };
         }
     }
 
@@ -328,7 +335,7 @@ public sealed class SetupScreen
                 _actions.Settings = settings with { Sound = !settings.Sound };
                 break;
             case Setting.Add:
-                Go(() => AddressPage(null, ""));
+                Connect();
                 break;
             case Setting.Rename:
                 Go(() => NamePage(shown.One!));
@@ -412,7 +419,7 @@ public sealed class SetupScreen
                 AskForChart(one);
                 break;
             case RemoteKey.Ok:
-                Go(() => AddressPage(null, ""));
+                Connect();
                 break;
         }
 
@@ -494,6 +501,70 @@ public sealed class SetupScreen
         ], Close)
         { Field = person.Name };
 
+    /// <summary>
+    /// Begins with a page on a phone, where an address is easier to enter. It can always be entered here too: the phone can
+    /// be on another network.
+    /// </summary>
+    private void Connect()
+    {
+        var pairing = new CancellationTokenSource();
+        if (_actions.OpenPhonePage((entered, mayAcknowledge) => TakeFromPhoneAsync(entered, mayAcknowledge, pairing)) is not { } page)
+        {
+            Go(() => AddressPage(null, ""));
+            return;
+        }
+
+        _pairing = pairing;
+        pairing.Token.Register(page.Dispose);
+        Go(() => new Page("Scan to connect", "Your phone has to be on the same network as this TV.", [("Enter the address here", EnterHere)], Close)
+        { Scan = page.Address });
+    }
+
+    private void EnterHere()
+    {
+        Close();
+        Go(() => AddressPage(null, ""));
+    }
+
+    private async Task<PhoneAnswer> TakeFromPhoneAsync(string entered, bool mayAcknowledge, CancellationTokenSource stop)
+    {
+        if (AddressFrom(entered) is not { } address)
+            return new PhoneAnswer(NoAddress, null);
+        if (await AskScreenAsync(() => _actions.Follows(address), stop).ConfigureAwait(false))
+            return new PhoneAnswer(AlreadyConnected, null);
+
+        SitePairing pairing;
+        try
+        {
+            pairing = await _actions.StartPairingAsync(address, mayAcknowledge, stop.Token).ConfigureAwait(false);
+        }
+        catch (TooManyRequestsException)
+        {
+            return new PhoneAnswer(TooManyTries, null);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
+        {
+            return new PhoneAnswer(CouldNotConnect(address), null);
+        }
+
+        _ = Task.Run(() => FinishAsync(pairing, "Approve on your phone", mayAcknowledge, null, stop, () => Message("Not connected", CouldNotConnect(address))));
+        return new PhoneAnswer(null, pairing.Code.ToScan);
+    }
+
+    /// <summary>Asks something that only the thread that draws may answer.</summary>
+    private Task<bool> AskScreenAsync(Func<bool> question, CancellationTokenSource stop)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _post(() =>
+        {
+            if (_pairing == stop)
+                answer.TrySetResult(question());
+            else
+                answer.TrySetCanceled();
+        });
+        return answer.Task;
+    }
+
     private Page AddressPage(string? problem, string text) =>
         new("Nocturne address",
             problem ?? "Enter the address you open Nocturne with, for example alex.example.com. If yours starts with http://, enter that too.",
@@ -502,9 +573,9 @@ public sealed class SetupScreen
             {
                 var entered = _typed ?? text;
                 if (AddressFrom(entered) is not { } address)
-                    Go(() => AddressPage("That is not a web address. Check it and try again.", entered));
+                    Go(() => AddressPage(NoAddress, entered));
                 else if (_actions.Follows(address))
-                    Go(() => AddressPage("This TV is already connected to that address.", entered));
+                    Go(() => AddressPage(AlreadyConnected, entered));
                 else
                     Go(() => AcknowledgePage(address, entered));
             }),
@@ -540,25 +611,51 @@ public sealed class SetupScreen
 
     private async Task PairAsync(Uri address, string entered, bool mayAcknowledge, SiteLink? inPlaceOf, CancellationTokenSource stop)
     {
-        // Someone who left the page does not get it back, nor a link they no longer wait for.
-        void Show(Action action, Action? left = null) => _post(() =>
-        {
-            if (_pairing == stop)
-                action();
-            else
-                left?.Invoke();
-        });
-
+        Page Failed() => inPlaceOf is null
+            ? AddressPage(CouldNotConnect(address), entered)
+            : Message("Not changed", $"Could not connect to {address.Host}. Try again later.");
         try
         {
             var pairing = await _actions.StartPairingAsync(address, mayAcknowledge, stop.Token).ConfigureAwait(false);
-            var code = pairing.Code;
-            Show(() => Go(() => new Page(
-                code.ToScan is null ? "Log in on your phone or computer" : "Scan to log in", null, [], Close)
-            { LogIn = new SetupLogIn(code.ToScan, code.Address, code.Code) }));
+            await FinishAsync(
+                pairing, pairing.Code.ToScan is null ? "Log in on your phone or computer" : "Scan to log in", mayAcknowledge, inPlaceOf, stop, Failed).ConfigureAwait(false);
+        }
+        catch (TooManyRequestsException)
+        {
+            Show(stop, () => Go(() => Message("Not connected", TooManyTries)));
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
+        {
+            Show(stop, () => Go(Failed));
+        }
+        catch (Exception)
+        {
+            // Someone left the page.
+        }
+    }
 
+    /// <summary>
+    /// Does something on the screen, unless someone left the page: they do not get it back, nor a link they no longer
+    /// wait for.
+    /// </summary>
+    private void Show(CancellationTokenSource stop, Action action, Action? left = null) => _post(() =>
+    {
+        if (_pairing == stop)
+            action();
+        else
+            left?.Invoke();
+    });
+
+    /// <summary>Shows the code of a pairing, waits for someone to answer it, and follows the site when they approved it.</summary>
+    private async Task FinishAsync(
+        SitePairing pairing, string title, bool mayAcknowledge, SiteLink? inPlaceOf, CancellationTokenSource stop, Func<Page> failed)
+    {
+        var code = pairing.Code;
+        Show(stop, () => Go(() => new Page(title, null, [], Close) { LogIn = new SetupLogIn(code.ToScan, code.Address, code.Code) }));
+        try
+        {
             var (outcome, link) = await _actions.WaitForPairingAsync(pairing, stop.Token).ConfigureAwait(false);
-            Show(() =>
+            Show(stop, () =>
             {
                 if (link is not null && inPlaceOf is not null)
                 {
@@ -591,15 +688,9 @@ public sealed class SetupScreen
                     _actions.Abandon(link);
             });
         }
-        catch (TooManyRequestsException)
-        {
-            Show(() => Go(() => Message("Not connected", "There were too many tries. Wait a few minutes, then try again.")));
-        }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
         {
-            Show(() => Go(() => inPlaceOf is null
-                ? AddressPage($"Could not connect to {address.Host}. Check the address and try again.", entered)
-                : Message("Not changed", $"Could not connect to {address.Host}. Try again later.")));
+            Show(stop, () => Go(failed));
         }
         catch (Exception)
         {
@@ -607,7 +698,9 @@ public sealed class SetupScreen
         }
     }
 
-    /// <summary>The address of a site as someone types it with a remote, usually without a scheme.</summary>
+    private static string CouldNotConnect(Uri address) => $"Could not connect to {address.Host}. Check the address and try again.";
+
+    /// <summary>The address of a site as someone types it, usually without a scheme.</summary>
     private static Uri? AddressFrom(string text)
     {
         var full = text.Contains("://") ? text : "https://" + text;
@@ -626,6 +719,7 @@ public sealed class SetupScreen
     private sealed record Page(string Title, string? Text, (string Label, Action Choose)[] Rows, Action Back)
     {
         public SetupLogIn? LogIn { get; init; }
+        public string? Scan { get; init; }
         public string? Field { get; init; }
         public int First => Field is null ? 0 : OnField;
     }

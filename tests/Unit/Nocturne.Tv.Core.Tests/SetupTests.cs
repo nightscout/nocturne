@@ -316,6 +316,9 @@ public class SetupTests : IDisposable
         public AlertScreenSettings Settings { get; set; } = new();
         public bool Follows(Uri address) => Linked.Any(l => l.Address == address);
 
+        public bool HasPhonePage { get; set; }
+        public PhonePage? OpenPhonePage(Func<string, bool, Task<PhoneAnswer>> answer) => HasPhonePage ? PhonePage.Open(IPAddress.Loopback, answer) : null;
+
         public Task<SitePairing> StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct)
         {
             AskedToAcknowledge = mayAcknowledge;
@@ -394,6 +397,83 @@ public class SetupTests : IDisposable
         _actions.AskedToAcknowledge.Should().BeFalse();
         Choose("OK");
         Main.People.Should().ContainSingle().Which.Person.Should().Be(_actions.Linked[0].Person);
+    }
+
+    private static readonly HttpClient Phone = new(new HttpClientHandler { AllowAutoRedirect = false });
+
+    /// <summary>Sends the page on the phone while the screen goes on.</summary>
+    private HttpResponseMessage SendFromPhone(string address, bool mayAcknowledge = false)
+    {
+        Dictionary<string, string> fields = new() { ["address"] = address };
+        if (mayAcknowledge)
+            fields["acknowledge"] = "on";
+        var sending = Phone.PostAsync(Page.Scan, new FormUrlEncodedContent(fields));
+        while (!sending.IsCompleted)
+        {
+            if (_posted.TryTake(out var action, TimeSpan.FromMilliseconds(20)))
+                action();
+        }
+
+        return sending.GetAwaiter().GetResult();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_address_entered_on_a_phone_leads_the_phone_to_the_site_and_connects_the_TV(bool mayAcknowledge)
+    {
+        _actions.HasPhonePage = true;
+        Press(RemoteKey.Ok);
+        Page.Title.Should().Be("Scan to connect");
+
+        var answer = SendFromPhone("https://alex.example.test/settings", mayAcknowledge);
+
+        answer.Headers.Location.Should().Be(new Uri("https://alex.example.test/device"));
+        RunUntil("Approve on your phone");
+        Page.LogIn!.Code.Should().Be("ABCD-EFGH");
+        _actions.Approved.SetResult();
+        RunUntil("Connected");
+        _actions.Linked.Should().ContainSingle().Which.Address.Should().Be(new Uri("https://alex.example.test/"));
+        _actions.AskedToAcknowledge.Should().Be(mayAcknowledge);
+    }
+
+    [Fact]
+    public void The_phone_says_what_is_wrong_with_an_address_and_can_try_again()
+    {
+        _actions.HasPhonePage = true;
+        _actions.Linked.Add(LinkTo("sam"));
+        Press(RemoteKey.Ok);
+        string Said(string address) => SendFromPhone(address).Content.ReadAsStringAsync().GetAwaiter().GetResult();
+
+        Said("alex example").Should().Contain("That is not a web address");
+        Said("sam.example.test").Should().Contain("already connected");
+        _actions.SiteDown = true;
+        Said("alex.example.test").Should().Contain("Could not connect to alex.example.test");
+        _actions.SiteDown = false;
+        _actions.Registering = HttpStatusCode.TooManyRequests;
+        Said("alex.example.test").Should().Contain("too many tries");
+        Page.Title.Should().Be("Scan to connect");
+
+        _actions.Registering = null;
+        SendFromPhone("alex.example.test").StatusCode.Should().Be(HttpStatusCode.SeeOther);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_page_for_the_phone_is_gone_when_the_TV_no_longer_shows_it(bool entersHere)
+    {
+        _actions.HasPhonePage = true;
+        Press(RemoteKey.Ok);
+        var address = Page.Scan;
+
+        Press(entersHere ? RemoteKey.Ok : RemoteKey.Back);
+
+        if (entersHere)
+            Page.Title.Should().Be("Nocturne address");
+        else
+            On.Should().Be("Connect to Nocturne");
+        await FluentActions.Awaiting(() => Phone.GetAsync(address)).Should().ThrowAsync<HttpRequestException>();
     }
 
     [Fact]

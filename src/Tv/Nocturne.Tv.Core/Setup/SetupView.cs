@@ -44,7 +44,11 @@ public sealed record SetupRow(string Label, string? Value = null)
 /// <param name="Rows">What the remote can select.</param>
 /// <param name="Selected">The row it is on, or <see cref="SetupScreen.OnField"/>.</param>
 public sealed record SetupPage(
-    string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected) : SetupView;
+    string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected) : SetupView
+{
+    /// <summary>What a phone opens to enter the address there, on the page that begins with that.</summary>
+    public string? Scan { get; init; }
+}
 
 /// <summary>The ways to approve this TV.</summary>
 /// <param name="Scan">What a phone opens when it scans the page, or null when that does not fit in a QR code.</param>

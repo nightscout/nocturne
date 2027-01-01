@@ -266,6 +266,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     bool ISetupActions.Follows(Uri address) => _follower.Addresses.Contains(address);
 
+    PhonePage? ISetupActions.OpenPhonePage(Func<string, bool, Task<PhoneAnswer>> answer) => PhonePage.Open(PhonePage.HomeAddress(), answer);
+
     Task<SitePairing> ISetupActions.StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct) =>
         SitePairing.StartAsync(_http, address, mayAcknowledge, Now, ct);
 
