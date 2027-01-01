@@ -26,6 +26,9 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private static readonly TimeSpan SaveAgainEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ReadGlucoseEvery = TimeSpan.FromMinutes(1);
 
+    /// <summary>A site that takes in many readings tells of each of them.</summary>
+    private static readonly TimeSpan ReadGlucoseAtMostEvery = TimeSpan.FromSeconds(10);
+
     private readonly ConcurrentQueue<Action> _posted = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -38,6 +41,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private DateTimeOffset _checkArtAt;
     private DateTimeOffset _saveAgainAt;
     private DateTimeOffset _readGlucoseAt;
+    private DateTimeOffset _glucoseReadAt;
     private Guid? _charted;
     private bool _displayOn = true;
 
@@ -124,6 +128,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         // Only the app's own screen shows it.
         if (_setup.IsOpen && Now >= _readGlucoseAt)
         {
+            _glucoseReadAt = Now;
             _readGlucoseAt = Now + ReadGlucoseEvery;
             Guard("Glucose", () => _ = _follower.ReadGlucoseAsync(_charted));
         }
@@ -242,7 +247,14 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private (SiteClient Client, ISiteSignal Signal) Connect(SiteLink link)
     {
         var client = new SiteClient(_http, link, _storage, () => Now);
-        return (client, new SiteSignal(client));
+        return (client, new SiteSignal(client, () => _posted.Enqueue(ReadGlucoseSoon)));
+    }
+
+    private void ReadGlucoseSoon()
+    {
+        var soon = _glucoseReadAt + ReadGlucoseAtMostEvery;
+        if (soon < _readGlucoseAt)
+            _readGlucoseAt = soon;
     }
 
     /// <summary>Never takes a token, an address or a name: other apps can read the log.</summary>

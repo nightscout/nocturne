@@ -685,18 +685,17 @@ public class NightscoutWriteBackSinkTests
     }
 
     /// <summary>
-    /// A legacy id that is an ObjectId is its own wire key: the find under <c>_id</c> already asked
-    /// for it, so no string <c>_id</c> is looked for.
+    /// The find under <c>_id</c> asks for an ObjectId alone, and up to 15.0.6 a document keeps one its app gave as a string.
     /// </summary>
     [Fact]
-    public async Task TreatmentEdit_HeldNowhere_WithAnObjectIdLegacyId_IsNotLookedForUnderAStringId()
+    public async Task TreatmentEdit_HeldNowhere_WithAnObjectIdLegacyId_IsLookedForUnderAStringIdToo()
     {
         const string legacyId = "65a1b2c3d4e5f60718293a4b";
         var handler = Upstream("[]");
 
         await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
 
-        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Post);
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Get, HttpMethod.Post);
         IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
     }
 

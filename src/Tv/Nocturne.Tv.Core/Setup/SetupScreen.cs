@@ -245,7 +245,7 @@ public sealed class SetupScreen
     {
         var shown = _actions.PartsOf(one.Person);
         return new SetupChart(
-            one.Person, [.. (one.Panel.Chart?.Parts ?? []).Select(p => new LegendItem(p, TreatmentChart.NameOf(p), shown.Contains(p)))], null)
+            one.Person, [.. one.Panel.Parts.Select(p => new LegendItem(p, TreatmentChart.NameOf(p), shown.Contains(p)))], null)
         { Ask = one.MayChart ? null : AskForCharts };
     }
 

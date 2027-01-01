@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 using Xunit;
 
@@ -18,6 +19,30 @@ public class GlucoseGraphTests
         var graph = Graph(70, 180, false, (7, 100), (6, 36), (3, 153), (0, 270), (-0.1, 270));
 
         graph.Dots.Select(d => (d.X, d.Y)).Should().Equal((0, 1), (0.5, 0.5), (1, 0), (1, 0));
+    }
+
+    [Fact]
+    public void A_forecast_has_its_room_after_now_and_the_graph_is_as_high_as_it_is()
+    {
+        var forecast = new GlucoseForecast(TimeSpan.FromHours(2), false)
+        {
+            Cone = [new ForecastSpread(Now, 100, 100), new ForecastSpread(Now.AddHours(2), 90, 336), new ForecastSpread(Now.AddHours(3), 90, 600)],
+        };
+
+        var graph = GlucoseGraph.Of(new GlucoseHistory([new GlucosePoint(Now.AddHours(-2), 186), new GlucosePoint(Now.AddHours(1), 186)], null, false), Now, Theme.Nocturne, forecast);
+
+        graph.Dots.Select(d => (d.X, d.Y)).Should().Equal((0.5, 0.5), (0.75, 0.5));
+    }
+
+    [Theory]
+    [InlineData(null, "6 h ago 0, 3 h ago 0.5, Now 1")]
+    [InlineData(15, "6 h ago 0, 3 h ago 0.48, Now 0.96, +15 min 1")]
+    [InlineData(120, "6 h ago 0, 3 h ago 0.38, Now 0.75, +2 h 1")]
+    public void The_times_under_the_graph_say_where_now_is(int? minutes, string times)
+    {
+        var forecast = minutes is { } m ? new GlucoseForecast(TimeSpan.FromMinutes(m), false) : null;
+
+        string.Join(", ", GlucoseGraph.Times(forecast).Select(t => FormattableString.Invariant($"{t.Label} {t.X:0.##}"))).Should().Be(times);
     }
 
     [Fact]

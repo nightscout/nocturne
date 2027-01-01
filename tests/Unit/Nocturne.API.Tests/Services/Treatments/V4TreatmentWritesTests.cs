@@ -36,6 +36,9 @@ public class V4TreatmentWritesTests
     /// <summary>The rows upstream has a document of their own for.</summary>
     private readonly HashSet<Guid> _withADocument = [];
 
+    /// <summary>The rows of which Nocturne sent neither the dose nor a copy.</summary>
+    private readonly HashSet<Guid> _neverSent = [];
+
     private readonly RecentWrites _recent = new(TimeProvider.System);
 
     /// <summary>What another write does while the first document is on its way.</summary>
@@ -102,6 +105,8 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Intersect(_withADocument).ToHashSet());
         _sent.Setup(s => s.GetDeletedRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
+        _sent.Setup(s => s.GetRowsWithASentCopyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Except(_neverSent).ToHashSet());
         _sent.Setup(s => s.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -133,7 +138,7 @@ public class V4TreatmentWritesTests
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, bgChecks.Object, notes.Object, deviceEvents.Object,
                 tempBasals.Object, calculations.Object, Holding<IProfileActivationRepository, ProfileActivation>().Object,
-                Mock.Of<ISitePlacementRepository>()),
+                Mock.Of<ISitePlacementRepository>(), new Nocturne.Infrastructure.Data.Services.CategoryReadContext()),
             _sent.Object,
             Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant),
             _upstream.Object,
@@ -489,6 +494,51 @@ public class V4TreatmentWritesTests
         await SendAsync(carbs, EditedCarbs(carbs));
 
         Updates.Should().Equal(("meal", insulin, 25d));
+    }
+
+    /// <summary>A new bolus that reads hide behind another copy goes up when nothing there holds the dose.</summary>
+    /// <param name="sent">Whether Nocturne sent a copy of it.</param>
+    /// <param name="ofAConnector">Whether a connector stored the bolus itself.</param>
+    /// <param name="pulled">Whether the document of a pulled copy is still there; null when there is no such copy.</param>
+    /// <param name="goes">Whether it is sent.</param>
+    [Theory]
+    [InlineData(false, false, null, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    public async Task ANewHiddenBolus_IsSent_WhenNoDocumentHoldsIt(bool sent, bool ofAConnector, bool? pulled, bool goes)
+    {
+        _hidden.Add(_bolus.Id);
+        _unsent.Add(_bolus.Id);
+        if (!sent)
+            _neverSent.Add(_bolus.Id);
+        if (ofAConnector)
+            _connectors.Add(_bolus.Id);
+        if (pulled is not null)
+        {
+            _sent.Setup(s => s.GetHeldCopyKeyAsync(_bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+            _upstream.Setup(u => u.HoldsAsync("app-1", It.IsAny<CancellationToken>())).ReturnsAsync(pulled);
+        }
+
+        await SendAsync(Created(_bolus), _bolus);
+
+        _creates.Select(t => t.Insulin).Should().Equal(goes ? [4d] : new double?[] { });
+        _updates.Should().BeEmpty();
+    }
+
+    /// <summary>Nightscout has the bolus from another app, so that nothing of the meal was sent before its carbs.</summary>
+    [Fact]
+    public async Task NewCarbsBesideABolusOnlyAnotherAppsDocumentHolds_GoAsANewMeal()
+    {
+        var carbs = Carbs(null);
+        _unsent.Add(_bolus.Id);
+        _sent.Setup(s => s.GetHeldCopyKeyAsync(_bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+
+        await SendAsync(carbs, Created(carbs));
+
+        _creates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d));
+        _updates.Should().BeEmpty();
     }
 
     /// <summary>Another app sent the carbs of the pulled meal too, and reads show its row in place of the meal's.</summary>

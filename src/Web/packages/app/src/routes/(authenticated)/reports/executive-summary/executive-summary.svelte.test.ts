@@ -14,18 +14,15 @@ const report = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getReadingCount: vi.fn(),
   getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  useResourceContext: () => {},
   contextResource: () =>
     contextQuery(
       () => ({
-        readingCount: 0,
         timeZoneUnavailableReason: report.reason,
         analysis: {
           reliability: {

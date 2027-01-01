@@ -99,6 +99,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimelineAsync",
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadZoneAsync",
 
+        // The scheduled rate that divides an extended bolus, so a share gets the basal and the bolus its owner does. It
+        // returns the rate at the starts asked for, and nothing else of the schedule.
+        "src/API/Nocturne.API/Services/Analytics/ExtendedBolusSchedule.cs: ExtendedBolusSchedule.RatesAtAsync",
+
         // Which source of steps or heart rate owns a day, which depends on the whole day, the zone and the settings. Each
         // returns when a source is hidden, or the name and the newest time of each source whose newest record the caller
         // sees too. Neither returns a record.

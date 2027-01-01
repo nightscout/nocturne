@@ -13,30 +13,6 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>A bolus an upload with <c>isValid: false</c> takes back, which Nocturne had sent to Nightscout.</summary>
 public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private readonly string _uploadId = MongoObjectId.NewObjectId();
-
-    private JsonObject Uploaded(double insulin, double? carbs = null, bool? isValid = null) => And(Dated(_at), d =>
-    {
-        d["_id"] = _uploadId;
-        d["identifier"] = _uploadId;
-        d["app"] = OtherApp;
-        d["date"] = _at.ToUnixTimeMilliseconds();
-        d["eventType"] = carbs is null ? "Correction Bolus" : "Meal Bolus";
-        d["insulin"] = insulin;
-        if (carbs is not null)
-            d["carbs"] = carbs;
-        if (isValid is not null)
-            d["isValid"] = isValid;
-    });
-
-    /// <summary>Uploads over v1's POST or PUT, or v3's POST.</summary>
-    private Task UploadAsync(string over, JsonObject document) => over switch
-    {
-        "v1 PUT" => SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", document),
-        "v3 POST" => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v3/treatments", Without(document, "_id")),
-        _ => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document.DeepClone())),
-    };
-
     /// <summary>Adds carbs to the one bolus stored, which an upload of that bolus then leaves alone.</summary>
     private async Task<string> AddCarbsAsAnotherPersonAsync(double grams)
     {
@@ -255,7 +231,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await UploadAsync("v1 POST", Uploaded(2, carbs: 30, isValid: false));
 
-        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 60d)]);
+        // Up to 15.0.6 Nightscout holds one document of a time and type, and the edit gave the other app's that of the meal.
+        (await HeldAsync()).Should().BeEquivalentTo(IsOldest ? [(2d, 60d)] : new[] { (2d, 0d), (2d, 60d) });
     }
 
     /// <summary>Nightscout never got the bolus, so the take-back leaves only the other app's document of it.</summary>

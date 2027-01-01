@@ -428,7 +428,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     internal TreatmentClassification ClassifyTreatment(Treatment treatment)
     {
         var eventType = treatment.EventType?.Trim();
-        var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         // An unread dose counts as one that is there, so no other part changes kind because of it.
         var unread = treatment.UnreadDoses;
         var isNote = TreatmentTypes.Is(eventType, TreatmentTypes.Note) || TreatmentTypes.Is(eventType, TreatmentTypes.Announcement);
@@ -580,7 +579,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 Logger.LogInformation(
                     "Unrecognized event type '{EventType}', producing records based on data (insulin={HasInsulin}, nutrition={HasNutrition})",
-                    sanitizedEventTypeForLog, hasInsulin, hasNutrition);
+                    treatment.EventType, hasInsulin, hasNutrition);
             }
         }
 
@@ -673,7 +672,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
-                LogText.Sanitize(planned.Id));
+                planned.Id);
 
         // A write that removes nothing cannot join two live rows, and under the key the document would put both at one time.
         var twice = plans.Where(p => RemovesNothing && p.Value is { StoredTwice: not null, Echo: false }).ToList();
@@ -697,7 +696,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: the document read is under an id an earlier write-back used, and can be older than the record",
-                LogText.Sanitize(name.Key));
+                name.Key);
             return true;
         }
     }
@@ -3747,7 +3746,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 Logger.LogWarning(
                     "Refused to write a {EventType} under temp basal {LegacyId}",
-                    LogText.Sanitize(treatment.Treatment.EventType), LogText.Sanitize(id));
+                    treatment.Treatment.EventType, id);
                 result.SkippedUnsupported++;
                 result.WritesNothing(treatment.Index);
                 continue;
@@ -3895,7 +3894,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             else
             {
                 Unsupported++;
-                _eventTypes.Add(LogText.Sanitize(treatment.EventType));
+                _eventTypes.Add(treatment.EventType ?? "(none)");
             }
         }
 
@@ -5061,7 +5060,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (folded.Unmatched && stored.FoldedAgain.All(e => e.Transition != folded.By))
                 Logger.LogWarning(
                     "Pump Resume {LegacyId} but no open PumpMode/Suspended StateSpan to close",
-                    LogText.Sanitize(owner.Treatment.Id));
+                    owner.Treatment.Id);
         }
 
         foreach (var span in fold.EndRepeated())
@@ -7100,7 +7099,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             catch (TreatmentMappingException ex)
             {
                 Logger.LogWarning(ex, "Kept treatment {LegacyId} as stored: its upstream edit cannot be mapped",
-                    LogText.Sanitize(treatment.Id));
+                    treatment.Id);
             }
         }
 

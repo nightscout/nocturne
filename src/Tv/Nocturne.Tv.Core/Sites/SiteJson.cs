@@ -143,6 +143,7 @@ internal sealed record DisplayPreferences : IReadFromJson
     public string? GlucoseUnits { get; init; }
     public string? ColorTheme { get; init; }
     public string? GlucoseRangePalette { get; init; }
+    public ForecastPreferences? Prediction { get; init; }
 }
 
 internal sealed record SummaryAnswer : IReadFromJson

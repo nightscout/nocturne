@@ -39,6 +39,18 @@ public sealed class Picture
     /// <summary>Red, green, blue and opacity of each pixel, row by row.</summary>
     public byte[] Pixels { get; }
 
+    /// <summary>
+    /// What is white in this picture in the color <paramref name="ink"/>, and nothing where it is black, so that it can
+    /// lie on a background that changes.
+    /// </summary>
+    public Picture CutOut(Rgb ink)
+    {
+        var picture = new Picture(Width, Height, ink);
+        for (var i = 0; i < Pixels.Length; i += 4)
+            picture.Pixels[i + 3] = Pixels[i];
+        return picture;
+    }
+
     public Rgb At(int x, int y)
     {
         var i = ((y * Width) + x) * 4;
@@ -106,6 +118,29 @@ public sealed class Picture
             new(from.X + ((to.X - from.X) * along / length), from.Y + ((to.Y - from.Y) * along / length));
         for (double at = 0; at < length; at += dash + gap)
             Line(At(at), At(Math.Min(length, at + dash)), width, ink.Color, ink.Opacity);
+    }
+
+    /// <summary>A line in pieces along several places.</summary>
+    public void Dashes(IReadOnlyList<Place> places, double dash, double gap, double width, Ink ink)
+    {
+        var apart = dash + gap;
+        double start = 0;
+        for (var i = 1; i < places.Count; i++)
+        {
+            var (from, to) = (places[i - 1], places[i]);
+            var length = Math.Sqrt(((to.X - from.X) * (to.X - from.X)) + ((to.Y - from.Y) * (to.Y - from.Y)));
+            Place At(double along) => new(from.X + ((to.X - from.X) * along / length), from.Y + ((to.Y - from.Y) * along / length));
+            var end = start + length;
+            // Counted and not added up: a rest that is too small to add would never end, and the app would stand still.
+            for (var piece = (int)(start / apart); piece * apart < end; piece++)
+            {
+                var (near, far) = (Math.Max(start, piece * apart), Math.Min(end, (piece * apart) + dash));
+                if (near < far)
+                    Line(At(near - start), At(far - start), width, ink.Color, ink.Opacity);
+            }
+
+            start = end;
+        }
     }
 
     /// <summary>Fills a shape. What is outside the picture is left out.</summary>

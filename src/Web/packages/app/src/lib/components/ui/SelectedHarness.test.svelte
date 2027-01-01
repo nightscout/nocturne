@@ -3,6 +3,7 @@
   import { DataTable } from "@nocturne/charts";
   import { readReport } from "@nocturne/charts/core";
   import GlucosePickerCell from "#lib/components/alerts/GlucosePickerCell.svelte";
+  import DropZone from "#lib/components/clock-builder/DropZone.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Calendar } from "#lib/components/ui/calendar/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -129,6 +130,30 @@
       />
     </div>
   {/each}
+  <!-- A calendar reads which day today is when it is made. -->
+  {#key on}
+    <div data-testid="calendar-day today" data-within="[data-bits-day][data-value='2020-06-10']">
+      <Calendar type="single" placeholder={month} />
+    </div>
+  {/key}
+  <div
+    data-testid="range-calendar-day today"
+    data-within="[data-bits-day][data-value='2020-06-10']"
+  >
+    <RangeCalendar placeholder={month} today={day(on ? 10 : 20)} />
+  </div>
+  <div data-testid="glucose-picker-cell today" data-within="button">
+    <GlucosePickerCell date={day(10)} entries={[]} ceiling={300} inMonth isToday={on} />
+  </div>
+  <div data-testid="clock drop zone" data-within="[role=group]">
+    <DropZone
+      position="top"
+      isActive={on}
+      onDragOver={() => {}}
+      onDragLeave={() => {}}
+      onDrop={() => {}}
+    />
+  </div>
   <Sidebar.Provider class="min-h-0">
     <Sidebar.Menu>
       <Sidebar.MenuItem>

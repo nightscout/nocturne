@@ -335,7 +335,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Truncates the data tables and removes every tenant but the seeded one, for a clean slate
+    /// Empties the data tables and removes every tenant but the seeded one, for a clean slate
     /// between tests, then restores the <see cref="ApiSecret"/> grant.
     /// </summary>
     public async Task CleanupDatabaseAsync()
@@ -349,28 +349,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         await using var conn = new NpgsqlConnection(database.SuperuserConnectionString);
         await conn.OpenAsync();
 
-        // Refuse a stale list outright: a table dropped from the schema otherwise fails every
-        // test with the same error, far from its cause.
-        await using (var check = conn.CreateCommand())
-        {
-            check.CommandText = "SELECT t FROM unnest(@tables) AS t WHERE to_regclass('public.' || t) IS NULL";
-            check.Parameters.AddWithValue("tables", DataTables);
-            var missing = new List<string>();
-            await using (var reader = await check.ExecuteReaderAsync())
-            {
-                while (await reader.ReadAsync())
-                    missing.Add(reader.GetString(0));
-            }
-
-            if (missing.Count > 0)
-                throw new InvalidOperationException($"{nameof(DataTables)} names tables the schema no longer has: {string.Join(", ", missing)}");
-        }
-
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = $"TRUNCATE TABLE {string.Join(", ", DataTables)} CASCADE";
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await TableCleanup.EmptyAsync(conn, DataTables);
 
         await conn.ExecuteAsync("DELETE FROM tenants WHERE id <> @id", ("id", TenantId));
 
@@ -564,22 +543,15 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Takes <see cref="JobScheduler"/> out of a test host. A test that needs a job runs it itself.
+    /// Takes <see cref="JobScheduler"/> out of a test host, whose alert sweep would write into whichever test
+    /// runs. A test that needs a job runs it itself.
     /// </summary>
-    /// <remarks>
-    /// The cleanup's TRUNCATE takes its locks one table at a time while the scheduler's alert sweep
-    /// writes, and no order of the table list is safe from both of the sweep's orders. Its transition
-    /// (<see cref="Nocturne.API.Services.Alerts.ExcursionTransitionWriter"/>) reads a rule, then its
-    /// tracker state, then its timers and excursion: parent before child. Its lone insert of an alert
-    /// instance or delivery locks the child, then the parent in the foreign key check.
-    /// </remarks>
     internal static void RemoveJobScheduler(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobScheduler)));
 
     /// <summary>
     /// Takes <see cref="SampleDataLiveFeedService"/> out of a test host. Once a minute it writes the record tables for
-    /// every seeded demo person, so its writes would race the cleanup's TRUNCATE as the scheduler's did
-    /// (<see cref="RemoveJobScheduler"/>). No integration test needs it.
+    /// every seeded demo person, whichever test runs. No integration test needs it.
     /// </summary>
     internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));

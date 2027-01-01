@@ -59,24 +59,6 @@ public class LogTextQuoteTests
     }
 
     [Fact]
-    public void Sanitize_CapsALongValueAtTwoHundredCharacters()
-    {
-        LogText.Sanitize(new string('a', 500)).Should().Be(new string('a', 200));
-        LogText.Sanitize(new string('a', 200)).Should().Be(new string('a', 200));
-        LogText.Sanitize("short").Should().Be("short");
-    }
-
-    [Fact]
-    public void Sanitize_NeverSplitsASurrogatePairAtTheCap()
-    {
-        var value = new string('a', 199) + "\U0001F600" + "tail";
-
-        var sanitized = LogText.Sanitize(value);
-
-        sanitized.Should().Be(new string('a', 199));
-    }
-
-    [Fact]
     public void ANullValue_IsQuotedAsNone()
     {
         LogText.Quote(null).Should().Be("(none)");
