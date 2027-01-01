@@ -18,6 +18,8 @@
     automaticBolus: number;
     scheduledBasal?: number | null;
     additionalBasal?: number | null;
+    /** Whether the server leaves the two parts of the basal out for this viewer. */
+    basalSplitWithheld?: boolean;
     totalInsulin: number;
     carbIntakes?: CarbIntake[];
     onBolusClick?: (bolus: Bolus) => void;
@@ -33,6 +35,7 @@
     automaticBolus,
     scheduledBasal,
     additionalBasal,
+    basalSplitWithheld = false,
     totalInsulin,
     carbIntakes = [],
     onBolusClick,
@@ -132,7 +135,9 @@
             ...(scheduledBasal != null && additionalBasal != null
               ? { drill: "basal" as const }
               : {
-                  note: "The basal schedule is not known for part of this time. Scheduled and additional basal are not known.",
+                  note: basalSplitWithheld
+                    ? "This link does not show scheduled and additional basal."
+                    : "The basal schedule is not known for part of this time. Scheduled and additional basal are not known.",
                 }),
           },
           {

@@ -1774,7 +1774,8 @@ public class InsulinDeliveryStatistics
 
     /// <summary>
     /// Scheduled (profile) basal insulin in units for the period. Null when some basal delivered in the
-    /// period had no basal schedule in force, so its split into scheduled and additional is not known.
+    /// period had no basal schedule in force, so its split into scheduled and additional is not known, or when it is
+    /// withheld (<see cref="BasalSplitWithheld"/>).
     /// </summary>
     public double? ScheduledBasal { get; set; }
 
@@ -1783,6 +1784,19 @@ public class InsulinDeliveryStatistics
     /// <see cref="ScheduledBasal"/> is.
     /// </summary>
     public double? AdditionalBasal { get; set; }
+
+    /// <summary>
+    /// Whether the caller, a public share link, is not served <see cref="ScheduledBasal"/> and
+    /// <see cref="AdditionalBasal"/>. <see cref="TotalBasal"/> is whole.
+    /// </summary>
+    public bool BasalSplitWithheld { get; set; }
+
+    /// <summary>Takes off the split of the basal (<see cref="BasalSplitWithheld"/>).</summary>
+    public void WithholdBasalSplit()
+    {
+        (ScheduledBasal, AdditionalBasal, ScheduledBasalPerDay) = (null, null, null);
+        BasalSplitWithheld = true;
+    }
 
     /// <summary>
     /// Total insulin for the period: <see cref="TotalBolus"/> plus <see cref="TotalBasal"/>

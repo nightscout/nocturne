@@ -84,6 +84,26 @@ describe("InsulinDonutChart", () => {
     expect(container.textContent).not.toContain("Scheduled basal");
   });
 
+  it.each([
+    [true, "This link does not show scheduled and additional basal."],
+    [
+      false,
+      "The basal schedule is not known for part of this time. Scheduled and additional basal are not known.",
+    ],
+  ])("says why the split is missing when withheld is %s", async (basalSplitWithheld, note) => {
+    const { container } = await render(InsulinDonutChart, {
+      props: { ...props, scheduledBasal: null, additionalBasal: null, basalSplitWithheld },
+    });
+    const basal = container.querySelector("path[class*='transition-opacity']:not([role])")!;
+    const box = basal.getBoundingClientRect();
+    for (const type of ["pointerenter", "pointermove"])
+      basal.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, clientX: box.right - 4, clientY: box.top + 4 })
+      );
+
+    await expect.element(page.getByText(note)).toBeInTheDocument();
+  });
+
   it("draws one slice per manual bolus and opens the clicked bolus", async () => {
     const onBolusClick = vi.fn();
     const { container } = await render(InsulinDonutChart, { props: { ...props, onBolusClick } });
