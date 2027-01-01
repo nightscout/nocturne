@@ -456,6 +456,7 @@
               automaticBolus={delivery?.automaticBolus ?? 0}
               scheduledBasal={delivery?.scheduledBasal}
               additionalBasal={delivery?.additionalBasal}
+              basalSplitWithheld={delivery?.basalSplitWithheld}
               totalInsulin={delivery?.totalInsulin ?? 0}
               carbIntakes={dayData?.carbIntakes ?? []}
               onBolusClick={openBolusDialog}

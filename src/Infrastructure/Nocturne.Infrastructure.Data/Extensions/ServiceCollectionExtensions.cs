@@ -165,7 +165,8 @@ public static class ServiceCollectionExtensions
                 options.AddInterceptors(
                     sp.GetRequiredService<TenantConnectionInterceptor>(),
                     sp.GetRequiredService<MutationAuditInterceptor>(),
-                    sp.GetRequiredService<PreparedStatementRepairInterceptor>());
+                    sp.GetRequiredService<PreparedStatementRepairInterceptor>(),
+                    ShareFieldInterceptor.Instance);
             }
         );
 

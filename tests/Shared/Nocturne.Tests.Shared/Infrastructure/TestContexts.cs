@@ -120,7 +120,7 @@ public static class TestContexts
     }
 
     private static IInterceptor[] Interceptors(IInterceptor[]? after) =>
-        [new TenantConnectionInterceptor(), .. after ?? []];
+        [new TenantConnectionInterceptor(), ShareFieldInterceptor.Instance, .. after ?? []];
 
     private static NocturneDbContext Pinned(NocturneDbContext context, Guid? tenant)
     {

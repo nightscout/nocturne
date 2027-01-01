@@ -84,6 +84,23 @@ describe("InsulinDonutChart", () => {
     expect(container.textContent).not.toContain("Scheduled basal");
   });
 
+  it("says that a link does not show the split when the backend withholds it", async () => {
+    const { rerender } = await render(InsulinDonutChart, {
+      props: { ...props, scheduledBasal: null, additionalBasal: null, basalSplitWithheld: true },
+    });
+
+    await expect.element(page.getByText("Basal 6.3U")).toBeVisible();
+    (page.getByText("Basal 6.3U").element() as Element).scrollIntoView();
+    await expect
+      .element(page.getByText("This link does not show scheduled and additional basal."))
+      .toBeInTheDocument();
+
+    await rerender({ basalSplitWithheld: false });
+    await expect
+      .element(page.getByText(/The basal schedule is not known for part of this time/))
+      .toBeInTheDocument();
+  });
+
   it("draws one slice per manual bolus and opens the clicked bolus", async () => {
     const onBolusClick = vi.fn();
     const { container } = await render(InsulinDonutChart, { props: { ...props, onBolusClick } });
