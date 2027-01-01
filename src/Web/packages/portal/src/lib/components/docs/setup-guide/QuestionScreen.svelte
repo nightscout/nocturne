@@ -15,7 +15,7 @@
   import GuideHeading from "./GuideHeading.svelte";
   import NodeTile from "./NodeTile.svelte";
   import { endPart } from "./part-end.js";
-  import { misfitNotes, noteOf } from "./phone-notes.js";
+  import { misfitNotes, noteOf, runnerNote } from "./phone-notes.js";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
   import PhoneNote from "./PhoneNote.svelte";
@@ -70,6 +70,7 @@
   const misfits = $derived(guide.misfitsOf(id));
   const helps = $derived(guide.reading.asker.helps);
   const [misfitNote] = $derived(misfitNotes(misfits, helps));
+  const keepRunner = $derived(runnerNote(misfits));
   /** The apps of other questions that do not fit with this answer. */
   const unfitting = $derived(guide.misfitsWith(id, chosen));
   const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
@@ -118,6 +119,13 @@
     reason && !isSearch && otherPhone.length > 0 && misfits.length === 0
       ? { reason, text: shortListText(reason) }
       : undefined
+  );
+
+  /** Why the question is back, for the group of answers. */
+  const describedBy = $derived(
+    [misfitNote && !found && `${uid}-misfit`, keepRunner && `${uid}-runner`]
+      .filter(Boolean)
+      .join(" ") || undefined
   );
 
   function choose(options: string[]) {
@@ -358,8 +366,12 @@
         <h2 class="font-medium">Select again</h2>
         <div class="mt-1 text-sm">
           <PhoneNote {...misfitNote} from={id} id="{uid}-misfit" />
+          {#if keepRunner}<p id="{uid}-runner" class="mb-2">{keepRunner}</p>{/if}
         </div>
       </div>
+    {:else if keepRunner}
+      <!-- A search has its own note about the phone, and this stays. -->
+      <p id="{uid}-runner" class="mt-6 max-w-prose text-sm">{keepRunner}</p>
     {/if}
 
     {#if showsSearch}
@@ -399,7 +411,7 @@
         <div
           role="group"
           aria-labelledby="guide-heading"
-          aria-describedby={misfitNote && !found ? `${uid}-misfit` : undefined}
+          aria-describedby={describedBy}
           class="space-y-6"
         >
           {#each groups as group (group)}
@@ -448,7 +460,7 @@
           onValueChange={chooseOne}
           onkeydown={selectFocused}
           aria-labelledby="guide-heading"
-          aria-describedby={misfitNote && !found ? `${uid}-misfit` : undefined}
+          aria-describedby={describedBy}
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
