@@ -66,6 +66,9 @@ public sealed record Glucose(string Value, string? Unit, DateTimeOffset At, Time
     /// <summary>The insulin, the carbs and the rest of the chart, or null when they were not asked for or did not come.</summary>
     public TreatmentChart? Chart { get; init; }
 
+    /// <summary>Where the site expects the glucose to go, or null when it did not say.</summary>
+    public GlucoseForecast? Forecast { get; init; }
+
     /// <summary>Whether the site lets the TV show them.</summary>
     public bool MayChart { get; init; } = true;
 
@@ -124,6 +127,13 @@ public sealed record GlucosePanel(
     /// <summary>What the graph shows besides the glucose, or null for the glucose alone.</summary>
     public TreatmentChart? Chart { get; init; }
 
+    /// <summary>Where the glucose is expected to go, or null when nobody said or the glucose is too old to go by.</summary>
+    public GlucoseForecast? Forecast { get; init; }
+
+    /// <summary>The parts of the chart to name in its legend.</summary>
+    public IReadOnlyList<ChartPart> Parts =>
+        Chart is null ? [] : Forecast is null ? Chart.Parts : [.. Chart.Parts.Append(ChartPart.Forecast).OrderBy(p => p)];
+
     public static GlucosePanel Of(string? name, Glucose? glucose, bool inContact, DateTimeOffset now)
     {
         if (glucose is null)
@@ -149,7 +159,7 @@ public sealed record GlucosePanel(
                 _ => "Range not known",
             },
             glucose.Detail, Ago(age), glucose.History)
-        { Chart = glucose.Chart };
+        { Chart = glucose.Chart, Forecast = glucose.Forecast };
     }
 
     private static string Ago(TimeSpan age)

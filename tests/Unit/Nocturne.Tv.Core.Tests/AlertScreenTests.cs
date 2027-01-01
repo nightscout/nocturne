@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 using Xunit;
 
@@ -103,6 +104,21 @@ public class AlertScreenTests
     public void Each_range_is_named(GlucoseField range, string name)
     {
         GlucosePanel.Of(null, Reading("6.7") with { Range = range }, inContact: true, Start).State.Should().Be(name);
+    }
+
+    [Theory]
+    [InlineData(1, true, true)]
+    [InlineData(1, false, false)]
+    [InlineData(60, true, false)]
+    public void A_forecast_from_a_glucose_that_is_not_current_is_not_shown(int minutes, bool inContact, bool shown)
+    {
+        var glucose = Reading("6.7") with { Chart = new TreatmentChart(), Forecast = new GlucoseForecast(TimeSpan.FromMinutes(30), false) };
+
+        var panel = GlucosePanel.Of(null, glucose, inContact, glucose.At.AddMinutes(minutes));
+
+        (panel.Chart is not null, panel.Forecast is not null).Should().Be((true, shown));
+        ChartPart[] usual = [ChartPart.Glucose, ChartPart.Basal, ChartPart.Iob, ChartPart.Cob, ChartPart.Bolus, ChartPart.Carbs];
+        panel.Parts.Should().Equal(shown ? [.. usual, ChartPart.Forecast] : usual);
     }
 
     [Fact]

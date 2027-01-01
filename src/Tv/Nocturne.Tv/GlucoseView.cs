@@ -19,11 +19,12 @@ internal sealed class GlucoseView
     public const int Left = 168;
     public const int Right = 1896;
 
-    private const int FieldLeft = 1296;
-    private const int FieldWidth = Right - FieldLeft;
+    public const int FieldLeft = 1296;
+    public const int FieldWidth = Right - FieldLeft;
+    public const int Radius = 16;
+
     private const int TextLeft = FieldLeft + 32;
     private const int TextWidth = FieldWidth - 64;
-    private const int Radius = 16;
 
     private const int PictureLeft = Left + 8;
     private const int PictureWidth = FieldLeft - PictureLeft;
@@ -32,16 +33,26 @@ internal sealed class GlucoseView
     private const int ChartBottom = 1004;
     private const int FieldBottom = 784;
 
+    /// <summary>How long the graphs and the colors take to change into the next ones.</summary>
+    private const int Fade = 800;
+
     private static readonly HorizontalAlignment[] Sides = [HorizontalAlignment.Begin, HorizontalAlignment.Center, HorizontalAlignment.End];
 
     private readonly View _ring = Look.Box(0, 0, 0, 0, Color.Transparent, Radius + 8);
     private readonly View _inRing = Look.Box(0, 0, 0, 0, Color.Transparent, Radius);
-    private readonly View _graphs = Look.Screen();
+    private readonly View _stage = Look.Screen();
+    private readonly View _light = Look.Screen();
+    private readonly View _words = Look.Screen();
     private readonly View _legend = Look.Screen();
-    private readonly List<ImageUrl> _pictures = [];
+    private readonly List<ImageUrl> _arrows = [];
     private readonly List<ImageUrl> _swatches = [];
     private readonly GlucoseRows _rows = new();
+    private readonly Arrivals _arrivals = new();
 
+    private View _graphs = Look.Screen();
+    private List<ImageUrl> _pictures = [];
+    private Transition? _fade;
+    private Transition? _arrival;
     private Graphs? _shown;
     private (SetupChart? Chart, SetupFocus Focus, Theme Theme)? _shownBelow;
 
@@ -51,7 +62,10 @@ internal sealed class GlucoseView
     {
         View.Add(_ring);
         View.Add(_inRing);
-        View.Add(_graphs);
+        View.Add(_stage);
+        _stage.Add(_graphs);
+        View.Add(_light);
+        View.Add(_words);
         View.Add(_legend);
     }
 
@@ -65,13 +79,12 @@ internal sealed class GlucoseView
         var rows = _rows.Of([.. main.People.Select(p => (p.Person, p.Panel.Field))], top, now);
         ChartPart[] parts = [.. main.Chart?.Legend.Where(i => i.Shown).Select(i => i.Part) ?? []];
         var graphs = new Graphs([.. main.People.Select(p => p.Panel)], rows, parts, main.Chart is not null, top, theme);
+        if (_fade is { IsOver: true })
+            End(ref _fade);
+        if (_arrival is { IsOver: true })
+            End(ref _arrival);
         if (_shown is null || !graphs.IsSameAs(_shown))
-        {
-            _shown = null;
-            Look.Empty(_graphs, _pictures);
-            AddGraphs(graphs, now);
-            _shown = graphs;
-        }
+            Replace(graphs, _arrivals.Of(main.People), now);
 
         MoveRing(main, rows, theme);
         if (_shownBelow is not { } below || below.Focus != main.Focus || below.Theme != theme || !IsSame(below.Chart, main.Chart))
@@ -81,6 +94,64 @@ internal sealed class GlucoseView
             AddBelow(main, theme);
             _shownBelow = (main.Chart, main.Focus, theme);
         }
+    }
+
+    /// <summary>Ends what moves. What is drawn next is there at once, as nobody saw what was before it.</summary>
+    public void Rest()
+    {
+        End(ref _fade);
+        End(ref _arrival);
+        _arrivals.Forget();
+    }
+
+    private static void End(ref Transition? transition)
+    {
+        var ended = transition;
+        transition = null;
+        ended?.Dispose();
+    }
+
+    /// <summary>
+    /// Draws the graphs again: fading in over the ones there are when a glucose is new, and in their place otherwise. The
+    /// words of the fields never fade, as two numbers over each other can be read as neither.
+    /// </summary>
+    private void Replace(Graphs graphs, IReadOnlyList<int> arrived, DateTimeOffset now)
+    {
+        var last = _shown;
+        _shown = null;
+        End(ref _fade);
+        var isSamePlace = last is not null && last.Theme == graphs.Theme && last.Top == graphs.Top && last.Rows.SequenceEqual(graphs.Rows);
+        if (arrived.Count > 0 || !isSamePlace)
+            End(ref _arrival);
+        Look.Empty(_words, _arrows);
+        if (arrived.Count == 0 || !isSamePlace)
+        {
+            Look.Empty(_graphs, _pictures);
+            AddGraphs(graphs, now);
+        }
+        else
+        {
+            var (old, pictures) = (_graphs, _pictures);
+            (_graphs, _pictures) = (Look.Screen(), []);
+            _stage.Add(_graphs);
+            // Before the drawing, so that the old ones also go when that fails.
+            _fade = Transition.FadeIn(_graphs, Fade, () =>
+            {
+                Look.Empty(old, pictures);
+                _stage.Remove(old);
+                old.Dispose();
+            });
+            var dots = AddGraphs(graphs, now);
+            _arrival = Transition.Arrive(
+                _light,
+                [
+                    .. arrived.Select(i => graphs.IsOne
+                        ? (graphs.Panels[i].Field, graphs.Top, FieldBottom - graphs.Top, dots[i])
+                        : (graphs.Panels[i].Field, graphs.Rows[i].Top, graphs.Rows[i].Height, dots[i])),
+                ], graphs.Theme);
+        }
+
+        _shown = graphs;
     }
 
     private static bool IsSame(SetupChart? a, SetupChart? b) =>
@@ -104,19 +175,27 @@ internal sealed class GlucoseView
         _inRing.Show();
     }
 
-    private void AddGraphs(Graphs graphs, DateTimeOffset now)
+    /// <summary>Gives the place of the newest dot of each.</summary>
+    private List<Place?> AddGraphs(Graphs graphs, DateTimeOffset now)
     {
+        var dots = new List<Place?>();
         var theme = graphs.Theme;
         if (graphs.IsOne)
         {
             var (panel, top) = (graphs.Panels[0], graphs.Top);
             AddField(panel, top, FieldBottom - top, theme);
             if (panel is { Chart: { } chart, History: not null })
-                AddChart(panel, chart, graphs.Parts, top, now, theme);
+            {
+                dots.Add(AddChart(panel, chart, graphs.Parts, top, now, theme));
+                AddTimes(1016, ChartPictures.ForecastOf(panel, graphs.Parts), theme);
+            }
             else
-                AddGraph(panel, top, ChartBottom - top, 24, 8, FieldBottom - top, 2, now, theme);
-            AddHours(1016, theme);
-            return;
+            {
+                dots.Add(AddGraph(panel, top, ChartBottom - top, 24, 8, FieldBottom - top, 2, now, theme));
+                AddTimes(1016, null, theme);
+            }
+
+            return dots;
         }
 
         for (var i = 0; i < graphs.Panels.Count; i++)
@@ -124,11 +203,12 @@ internal sealed class GlucoseView
             var (top, height) = graphs.Rows[i];
             AddField(graphs.Panels[i], top, height, theme);
             // The corners of the picture would cover the round ones of the ring.
-            AddGraph(graphs.Panels[i], top + 6, height - 12, 16, 16, height - 12, SizesFor(height).Scale, now, theme);
+            dots.Add(AddGraph(graphs.Panels[i], top + 6, height - 12, 16, 16, height - 12, SizesFor(height).Scale, now, theme));
         }
 
         if (graphs.Panels.Count > 0)
-            AddHours(1020, theme);
+            AddTimes(1020, null, theme);
+        return dots;
     }
 
     /// <summary>The sizes in a field, and of the graph beside it. An age or a detail without a height is beside something else.</summary>
@@ -159,16 +239,16 @@ internal sealed class GlucoseView
                 nameWidth -= Look.WidthOf(label) + 24;
             }
 
-            _graphs.Add(label);
+            _words.Add(label);
         }
 
-        _graphs.Add(Look.Line(
+        _words.Add(Look.Line(
             panel.Name ?? "Current glucose", TextLeft, nameTop, nameWidth, sizes.NameHeight, sizes.Name,
             panel.Name is null ? color : strong, panel.Name is null ? Weight.SemiBold : Weight.Bold));
 
         var stateTop = top + height - sizes.Padding - sizes.StateHeight - sizes.DetailHeight;
         var state = Look.Line(panel.State, TextLeft, stateTop, TextWidth, sizes.StateHeight, sizes.State, strong, Weight.Bold);
-        _graphs.Add(state);
+        _words.Add(state);
         if (panel.Detail is { } detail)
         {
             var left = isHigh ? 0 : Look.WidthOf(state) + 24;
@@ -177,7 +257,7 @@ internal sealed class GlucoseView
                 isHigh ? sizes.DetailHeight : sizes.StateHeight, sizes.Detail, color, Weight.SemiBold);
             // Cut off it would say something else, and the arrow says it too.
             if (left + Look.WidthOf(label) <= TextWidth)
-                _graphs.Add(label);
+                _words.Add(label);
             else
                 label.Dispose();
         }
@@ -207,14 +287,14 @@ internal sealed class GlucoseView
 
         var digits = (int)Math.Ceiling(valueEach * size);
         Look.Resize(value, TextLeft, middle - (size * 65 / 100), digits + 24, size * 13 / 10, size);
-        _graphs.Add(value);
+        _words.Add(value);
         var beside = TextLeft + digits + (size * 16 / 100);
         // The digits are 0.7 of their size high.
         var (head, foot) = (middle - (size * 35 / 100), middle + (size * 35 / 100));
         if (panel.Trend is { } arrow)
         {
             var at = isLow || unit is null ? middle - (ArrowSize() / 2) : foot - (ArrowSize() * 9 / 10);
-            _graphs.Add(Look.Image(GlucosePictures.Arrow(arrow, ArrowSize(), panel.Field, theme), beside - (ArrowSize() / 10), at, _pictures));
+            _words.Add(Look.Image(GlucosePictures.Arrow(arrow, ArrowSize(), panel.Field, theme), beside - (ArrowSize() / 10), at, _arrows));
         }
 
         if (unit is null)
@@ -222,7 +302,7 @@ internal sealed class GlucoseView
         var left = isLow && panel.Trend is not null ? beside + (int)ArrowWidth() + 20 : beside;
         var line = UnitSize() * 13 / 10;
         Look.Resize(unit, left, isLow ? foot - UnitSize() : head - (UnitSize() * 3 / 10), (int)UnitWidth() + 24, line, UnitSize());
-        _graphs.Add(unit);
+        _words.Add(unit);
     }
 
     /// <summary>The glucose alone.</summary>
@@ -235,7 +315,8 @@ internal sealed class GlucoseView
     /// <param name="scale">How many pixels stand for one of the web app.</param>
     /// <param name="now">The right side of the graph.</param>
     /// <param name="theme">The colors.</param>
-    private void AddGraph(
+    /// <returns>Where its newest dot is.</returns>
+    private Place? AddGraph(
         GlucosePanel panel, int top, int height, int above, int below, int fieldBottom, double scale, DateTimeOffset now, Theme theme)
     {
         var graph = panel.History is { } history ? GlucoseGraph.Of(history, now, theme) : null;
@@ -248,15 +329,19 @@ internal sealed class GlucoseView
             label.HorizontalAlignment = HorizontalAlignment.End;
             _graphs.Add(label);
         }
+
+        return OnScreen(GlucosePictures.Newest(graph, plot), top);
     }
 
-    private void AddChart(
+    private static Place? OnScreen(Place? place, int top) => place is { } at ? new Place(PictureLeft + at.X, top + at.Y) : null;
+
+    private Place? AddChart(
         GlucosePanel panel, TreatmentChart chart, IReadOnlyCollection<ChartPart> parts, int top, DateTimeOffset now, Theme theme)
     {
         var height = ChartBottom - top;
         var plot = new Plot(PlotLeft - PictureLeft, 0, PlotRight - PictureLeft, height);
         var side = new FieldSide(PictureWidth, Radius, FieldBottom - top - Radius);
-        var (picture, texts) = ChartPictures.Draw(panel, chart, parts, now, PictureWidth, height, plot, side, scale: 2, theme);
+        var (picture, texts, newest) = ChartPictures.Draw(panel, chart, parts, now, PictureWidth, height, plot, side, scale: 2, theme);
         _graphs.Add(Look.Image(picture, PictureLeft, top, _pictures));
         foreach (var text in texts)
         {
@@ -267,16 +352,19 @@ internal sealed class GlucoseView
             label.HorizontalAlignment = Sides[(int)text.Side];
             _graphs.Add(label);
         }
+
+        return OnScreen(newest, top);
     }
 
-    private void AddHours(int top, Theme theme)
+    private void AddTimes(int top, GlucoseForecast? forecast, Theme theme)
     {
-        for (var i = 0; i < Sides.Length; i++)
+        const int Room = 200;
+        foreach (var time in GlucoseGraph.Times(forecast))
         {
-            var hours = GlucoseGraph.Hours * (2 - i) / 2;
-            var label = Look.Line(
-                hours == 0 ? "Now" : $"{hours} h ago", PlotLeft + (i * (PlotRight - PlotLeft - 200) / 2), top, 200, 40, 28, Look.Of(theme.Muted));
-            label.HorizontalAlignment = Sides[i];
+            var at = PlotLeft + (int)(time.X * (PlotRight - PlotLeft));
+            var left = time.Side == TextSide.Start ? at : time.Side == TextSide.Middle ? at - (Room / 2) : at - Room;
+            var label = Look.Line(time.Label, left, top, Room, 40, 28, Look.Of(theme.Muted));
+            label.HorizontalAlignment = Sides[(int)time.Side];
             _graphs.Add(label);
         }
     }
@@ -296,26 +384,27 @@ internal sealed class GlucoseView
         {
             _legend.Add(Look.Line(
                 chart.Selected is null ? "Press Right to choose what shows." : "Press OK to show or hide it.", FieldLeft + 12, 794, FieldWidth - 24, 40, 28, muted));
+            // With every part there is, five lines have to fit where there are four otherwise.
+            var (height, step) = chart.Legend.Count > 4 * SetupScreen.LegendColumns ? (40, 44) : (50, 56);
             for (var i = 0; i < chart.Legend.Count; i++)
             {
                 var (column, line) = (i % SetupScreen.LegendColumns, i / SetupScreen.LegendColumns);
-                AddPart(chart.Legend[i], chart.Legend[i].Part == chart.Selected, FieldLeft + (column * 201), 838 + (line * 56), theme);
+                AddPart(chart.Legend[i], chart.Legend[i].Part == chart.Selected, FieldLeft + (column * 201), 838 + (line * step), height, theme);
             }
         }
     }
 
-    private void AddPart(LegendItem item, bool on, int x, int y, Theme theme)
+    private void AddPart(LegendItem item, bool on, int x, int y, int height, Theme theme)
     {
-        const int Height = 50;
         var background = on ? theme.Selected : item.Shown ? theme.Row : theme.Page;
         var ink = Look.Of(on ? theme.OnSelected : item.Shown ? theme.Text : theme.Muted);
-        var box = Look.Box(x, y, 198, Height, Look.Of(background), 12);
-        var label = Look.Line(item.Name, 48, 0, 148, Height, 27, ink, item.Shown ? Weight.SemiBold : Weight.Regular);
+        var box = Look.Box(x, y, 198, height, Look.Of(background), 12);
+        var label = Look.Line(item.Name, 48, 0, 148, height, 27, ink, item.Shown ? Weight.SemiBold : Weight.Regular);
         // A hidden part is crossed out and has no color, as its color is not on the chart.
         if (item.Shown)
-            box.Add(Look.Image(ChartPictures.Swatch(item.Part, 32, 28, background, theme), 9, (Height - 28) / 2, _swatches));
+            box.Add(Look.Image(ChartPictures.Swatch(item.Part, 32, 28, background, theme), 9, (height - 28) / 2, _swatches));
         else
-            box.Add(Look.Box(10, (Height / 2) - 1, 38 + Look.WidthOf(label), 3, ink));
+            box.Add(Look.Box(10, (height / 2) - 1, 38 + Look.WidthOf(label), 3, ink));
         box.Add(label);
         _legend.Add(box);
     }
