@@ -81,6 +81,44 @@ describe("a chat adapter's own log", () => {
     expect(consoleLines).toEqual([]);
   });
 
+  it.each([
+    ["with text", "x"],
+    ["with a file", { markdown: "x", files: [{ data: Buffer.from("x"), filename: "x.txt" }] }],
+  ])(
+    "does not write the token of an interaction that Discord refused an answer to, %s",
+    async (_, message) => {
+      refuseEverything({ message: "Unknown interaction" });
+      const platform = PLATFORMS.find((p) => p.name === "discord")!;
+      const discord = platform.createAdapter({
+        ...CREDENTIALS["discord"]!,
+        applicationId: "998877665544332211",
+      });
+      const context = {
+        channelId: "discord:@me:112233445566778899",
+        interactionToken: "s3cret-token",
+        initialResponseSent: false,
+      };
+
+      await expect(
+        Reflect.get(discord, "requestContext").run({ slashCommand: context }, () =>
+          discord.postMessage("discord:@me:112233445566778899", message)
+        )
+      ).rejects.toThrow();
+      await expect(
+        Reflect.get(discord, "requestContext").run({ slashCommand: context }, () =>
+          discord.postMessage("discord:@me:112233445566778899", message)
+        )
+      ).rejects.toThrow();
+
+      expect(written).toContain("[discord] Discord interaction API error");
+      expect(written).toContain("/webhooks/(destination)/{token}/messages/@original");
+      expect(written).toContain("/webhooks/(destination)/{token}?wait=true");
+      expect(written).toContain("PATCH");
+      expect(written).not.toContain("s3cret");
+      expect(consoleLines).toEqual([]);
+    }
+  );
+
   it("does not name a short Telegram chat, also where the error quotes it", async () => {
     refuseEverything({ ok: false, error_code: 400, description: "no chat 7654321" });
 
