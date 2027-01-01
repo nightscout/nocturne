@@ -148,7 +148,7 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
     expect(said(text)).toContain("the token as Access Token");
     expect(said(text)).toContain("as Site URL, and select Continue");
-    expect(said(text)).toContain("Select “I have a token”, and enter the token");
+    expect(said(text)).toContain("select “I have a token”, and enter the token");
     expect(said(text)).toContain("also when the token is missing");
     expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
     expect(text.fixes.slice(0, 2).map(({ problem }) => problem)).toEqual([
