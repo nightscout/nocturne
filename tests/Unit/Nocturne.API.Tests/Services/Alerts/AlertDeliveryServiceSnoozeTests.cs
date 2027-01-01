@@ -11,6 +11,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -60,7 +61,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<InAppProvider>();
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<DeviceActionProvider>();
+        services.AddSingleton(DeviceActionProviders.WithCompanion(_factory, Tenant, _broadcast.Object));
         services.AddSingleton<ChatBotProvider>();
         services.AddSingleton<HomeAssistantProvider>();
         services.AddSingleton<HomeAssistantConnections>();
@@ -121,7 +122,8 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
     };
 
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0);
+        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0,
+            type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private static IReadOnlyList<AlertRuleChannelSnapshot> EveryChannel() =>
     [

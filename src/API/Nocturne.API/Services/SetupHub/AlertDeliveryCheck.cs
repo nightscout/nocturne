@@ -36,8 +36,8 @@ public sealed class AlertDeliveryCheck(
 {
     /// <summary>
     /// Channel types that reach someone with no Nocturne page open. <c>in_app</c> shows only in an
-    /// open, signed-in page, <c>web_push</c> reaches no browser at all, and <c>device_action</c> is
-    /// reported handled whether or not a device took it: a device running its own engine drops it.
+    /// open, signed-in page, <c>web_push</c> reaches no browser at all, and <c>device_action</c> shows
+    /// only while the device is on and connected, which this cannot promise for the next alert.
     /// </summary>
     public static bool DeliversWhileClosed(ChannelType type) =>
         type is not (ChannelType.InApp or ChannelType.WebPush or ChannelType.DeviceAction);

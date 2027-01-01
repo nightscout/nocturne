@@ -10,15 +10,18 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -48,7 +51,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
 
     private AlertDeliveryService CreateService(
         ILogger<AlertDeliveryService>? logger = null, IEngineAlarmRelay? alarmRelay = null,
-        HomeAssistantProvider? homeAssistant = null)
+        HomeAssistantProvider? homeAssistant = null, DeviceActionProvider? devices = null)
     {
         var services = new ServiceCollection();
         if (homeAssistant is not null)
@@ -57,9 +60,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         services.AddSingleton(_inApp.Object);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<InAppProvider>();
-        services.AddSingleton(new DeviceActionProvider(
-            _broadcast.Object, new MemoryCache(new MemoryCacheOptions()),
-            NullLogger<DeviceActionProvider>.Instance, TimeProvider.System));
+        services.AddSingleton(devices ?? DeviceActionProviders.WithCompanion(_factory, Tenant, _broadcast.Object));
 
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
@@ -113,7 +114,8 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     };
 
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0);
+        new(Guid.NewGuid(), Guid.NewGuid(), type, destination, null, 0,
+            type == ChannelType.DeviceAction ? """{"capabilities":["notify"]}""" : null);
 
     private async Task<AlertDeliveryEntity> SingleDeliveryAsync()
     {
@@ -407,6 +409,36 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         _broadcast.Verify(b => b.BroadcastDeviceActionAsync(
             It.Is<DeviceActionIntent>(i => i.Capabilities.SequenceEqual(new[] { "tray_flash" }))), Times.Once);
         (await SingleDeliveryAsync()).Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_device_action_with_no_device_connected_is_recorded_failed_and_still_pushed()
+    {
+        var service = CreateService(devices: DeviceActionProviders.Build(_factory.AsNocturneFactory(), _broadcast.Object));
+        var instanceId = await SeedInstanceAsync();
+
+        await service.DispatchAsync(
+            instanceId, [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)], Payload(instanceId), CancellationToken.None);
+
+        var row = await SingleDeliveryAsync();
+        (row.Status, row.LastError, row.DeliveredAt).Should().Be(("failed", DeviceActionProvider.NotConnected, null));
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_device_action_pushed_while_the_devices_cannot_be_read_stays_pending()
+    {
+        var unreadable = new Mock<INocturneDbContextFactory>();
+        unreadable.Setup(c => c.CreateAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("The connection pool has been exhausted"));
+        var service = CreateService(devices: DeviceActionProviders.Build(unreadable.Object, _broadcast.Object));
+        var instanceId = await SeedInstanceAsync();
+
+        await service.DispatchAsync(
+            instanceId, [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)], Payload(instanceId), CancellationToken.None);
+
+        (await SingleDeliveryAsync()).Status.Should().Be("pending");
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Once);
     }
 
     [Fact]

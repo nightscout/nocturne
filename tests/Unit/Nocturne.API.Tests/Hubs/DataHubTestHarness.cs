@@ -63,7 +63,7 @@ internal static class DataHubTestHarness
         var clients = new Mock<IHubCallerClients>();
         clients.SetupGet(c => c.Caller).Returns(Mock.Of<ISingleClientProxy>());
 
-        var hub = new DataHub(NullLogger<DataHub>.Instance, authorizer)
+        var hub = new DataHub(NullLogger<DataHub>.Instance, authorizer, new ClientDeviceConnections())
         {
             Context = callerContext.Object,
             Groups = Mock.Of<IGroupManager>(),
