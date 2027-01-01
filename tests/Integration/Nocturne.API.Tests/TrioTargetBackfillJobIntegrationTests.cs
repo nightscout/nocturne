@@ -61,12 +61,12 @@ public class TrioTargetBackfillJobIntegrationTests(ApiIntegrationTestFixture fix
     public async Task What_an_older_version_stored_after_the_walks_gets_its_target_and_nothing_from_long_before_is_read()
     {
         var tenant = await TrioTenantAsync();
-        var third = new DateTimeOffset(2026, 12, 1, 0, 15, 0, TimeSpan.Zero);
+        var afterThird = new DateTimeOffset(2026, 12, 1, 0, 16, 0, TimeSpan.Zero);
 
-        var outcome = await RunAsync(tenant, new JobCursor(At: third.AddDays(1), Page: -1));
+        var outcome = await RunAsync(tenant, new JobCursor(At: afterThird.AddDays(1), Page: -1));
 
         (await TargetsAsync(tenant)).Should().Equal(null, null, null, 104, 105);
-        outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor.Should().Match<JobCursor>(c => c.Page == -1 && c.At > third.AddDays(2));
+        outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor.Should().Match<JobCursor>(c => c.Page == -1 && c.At > afterThird.AddDays(2));
     }
 
     private async Task<TenantContext> TrioTenantAsync()
