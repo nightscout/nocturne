@@ -914,37 +914,24 @@ public class TenantSetupMiddlewareTests : IDisposable
         var orphanedSubjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = healthySubjectId,
-            Name = "Healthy",
-            IsActive = true,
-            IsSystemSubject = false,
+            Id = healthySubjectId, Name = "Healthy", IsActive = true, IsSystemSubject = false,
         });
         _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
-            Id = Guid.CreateVersion7(),
-            SubjectId = healthySubjectId,
-            CredentialId = System.Text.Encoding.UTF8.GetBytes("cred-1"),
-            PublicKey = [],
-            SignCount = 0,
+            Id = Guid.CreateVersion7(), SubjectId = healthySubjectId,
+            CredentialId = System.Text.Encoding.UTF8.GetBytes("cred-1"), PublicKey = [], SignCount = 0,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenantId,
-            SubjectId = healthySubjectId,
+            Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = healthySubjectId,
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
-            Id = orphanedSubjectId,
-            Name = "Orphaned",
-            IsActive = true,
-            IsSystemSubject = false,
+            Id = orphanedSubjectId, Name = "Orphaned", IsActive = true, IsSystemSubject = false,
         });
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = _tenantId,
-            SubjectId = orphanedSubjectId,
+            Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = orphanedSubjectId,
         });
         await _dbContext.SaveChangesAsync();
 

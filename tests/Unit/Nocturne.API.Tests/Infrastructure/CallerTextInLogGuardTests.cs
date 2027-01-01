@@ -108,13 +108,16 @@ public class CallerTextInLogGuardTests
     [InlineData("class H(ILogger log) : TenantHub { public void Join(string group) => log.LogDebug(\"{Group}\", group); }", 1)]
     [InlineData("class H(ILogger log) : Hub { private void Join(string group) => log.LogDebug(\"{Group}\", group); }", 0)]
     [InlineData("class S(ILogger log) { public void Join(string group) => log.LogDebug(\"{Group}\", group); }", 0)]
-    public void The_guard_starts_at_what_a_client_can_call(string source, int expected) =>
+    [InlineData("static class FoldedText { public static string Fold(string it) => it; } class C(ILogger log) : ControllerBase { [HttpGet] public void Get(string id) => log.LogDebug(\"{Id}\", FoldedText.Fold(id)); }", 0)]
+    public void The_guard_starts_at_what_a_client_can_call_and_ends_at_the_sanitiser(string source, int expected) =>
         LoggedRaw(source).Should().HaveCount(expected);
 
-    [Fact]
-    public void A_call_that_does_not_bind_is_reported()
+    [Theory]
+    [InlineData("store.Forget(id)")]
+    [InlineData("new Store(id)")]
+    public void A_call_that_does_not_bind_is_reported(string call)
     {
-        var compilation = RepoCompilation.BesideTheApi(new SourceFile("C.cs", "class C(IStore store) { void M(string id) => store.Forget(id); }"), Support);
+        var compilation = RepoCompilation.BesideTheApi(new SourceFile("C.cs", $"class C(IStore store) {{ void M(string id) => {call}; }}"), Support);
 
         new CallerText(compilation, compilation.SyntaxTrees).Unbound.Should().ContainSingle();
     }
@@ -266,8 +269,11 @@ public class CallerTextInLogGuardTests
                     }
 
                     break;
-                case BaseObjectCreationExpressionSyntax when model.GetOperation(node) is IObjectCreationOperation made:
-                    AddArguments(made.Arguments);
+                case BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } created:
+                    if (model.GetOperation(node) is IObjectCreationOperation made)
+                        AddArguments(made.Arguments);
+                    else if (model.GetOperation(node) is IInvalidOperation)
+                        Unbound.Add(created);
                     break;
                 case VariableDeclaratorSyntax { Initializer: { } initial } when model.GetDeclaredSymbol(node) is ILocalSymbol declared:
                     AddFlow(model.GetOperation(initial.Value), declared);
