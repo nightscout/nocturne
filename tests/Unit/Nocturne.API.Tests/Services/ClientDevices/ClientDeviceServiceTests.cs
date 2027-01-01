@@ -301,6 +301,25 @@ public class ClientDeviceServiceTests
         ctx.ClientDevices.Should().ContainSingle().Which.SubjectId.Should().Be(owner);
     }
 
+    [Theory]
+    [InlineData(DeviceKinds.Tv, true)]
+    [InlineData(DeviceKinds.Companion, true)]
+    [InlineData(DeviceKinds.Companion, false)]
+    public async Task RegisterAsync_by_another_credential_leaves_an_alert_screen_as_it_is(string kind, bool hasGrant)
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+
+        var act = () => svc.RegisterAsync(subject, Req("d1", kind), FullDeviceScopes, hasGrant ? Guid.NewGuid() : null);
+
+        await act.Should().ThrowAsync<ConflictRefusedException>();
+        var device = ctx.ClientDevices.AsNoTracking().Should().ContainSingle().Subject;
+        (device.Kind, device.GrantId).Should().Be((DeviceKinds.Tv, grant));
+        await svc.RegisterAsync(subject, Req("d1", DeviceKinds.Tv), FullDeviceScopes, grant);
+    }
+
     [Fact]
     public async Task RegisterAsync_isolates_install_id_across_tenants()
     {

@@ -138,9 +138,13 @@ public class ClientDeviceService : IClientDeviceService
     /// <summary>
     /// Updates an existing device row after confirming it belongs to the caller. An install id is
     /// unique per tenant but not per subject, so this guards against one member re-registering — and
-    /// thereby hijacking — another member's device.
+    /// thereby hijacking — another member's device. An alert screen keeps its install id for as long as its
+    /// grant, and pairs again under a new one. So another grant that registers it is another app, which would
+    /// silence the screen until the screen registers again.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The install id belongs to a different subject.</exception>
+    /// <exception cref="ConflictRefusedException">
+    /// The install id belongs to a different subject, or to an alert screen under another grant.
+    /// </exception>
     private async Task<ClientDeviceDto> UpdateExistingAsync(
         NocturneDbContext db,
         ClientDeviceEntity existing,
@@ -154,6 +158,12 @@ public class ClientDeviceService : IClientDeviceService
         {
             throw new ConflictRefusedException(
                 $"Install id '{request.InstallId}' is already registered to another user.");
+        }
+
+        if (DeviceKinds.IsAlertScreen(existing.Kind) && existing.GrantId is { } screenGrant && screenGrant != grantId)
+        {
+            throw new ConflictRefusedException(
+                $"Install id '{request.InstallId}' is already registered to an alert screen with its own access.");
         }
 
         Apply(existing, subjectId, request, capabilities, grantId);
