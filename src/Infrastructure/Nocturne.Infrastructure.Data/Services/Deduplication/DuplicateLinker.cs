@@ -193,8 +193,13 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             .ToDictionaryAsync(lr => lr.RecordId, lr => lr.SourceTimestamp, ct);
         List<DeduplicationInput> leaving = [.. corrected.Where(r => !linkedAt.ContainsKey(r.RecordId))];
         var correctedIds = corrected.Select(r => r.RecordId).ToHashSet();
-        foreach (var group in links.GroupBy(l => l.CanonicalId))
+        var exact = AgreesExactly(recordType);
+        foreach (var (group, ofSource) in links.GroupBy(l => l.CanonicalId).SelectMany(
+            group => group.GroupBy(l => l.DataSource, StringComparer.OrdinalIgnoreCase), (group, ofSource) => (group, ofSource)))
         {
+            if (!ofSource.Any(l => correctedIds.Contains(l.RecordId)))
+                continue;
+
             var primary = group.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault();
             var shown = primary is { } id ? info.GetValueOrDefault(id) : null;
             bool IsTheDoseShown(GroupLink link) =>
@@ -202,7 +207,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             long FromTheDoseShown(GroupLink link) =>
                 primary is { } lead ? Math.Abs(linkedAt[lead] - info[link.RecordId].Criteria.RepeatableAt!.Value) : 0;
 
-            var copies = group
+            var copies = ofSource
                 .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: not null })
                 .OrderByDescending(l => l.IsPrimary).ThenByDescending(IsTheDoseShown)
                 .ThenBy(FromTheDoseShown).ThenBy(l => correctedIds.Contains(l.RecordId)).ThenBy(l => l.RecordId)
@@ -211,17 +216,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             if (copies.Count == 0 || copies[0].Criteria.RepeatableChanged)
                 continue;
 
-            // Where copies can lie apart, one stays as long as it is close to a record that stays, as it joined: linking
+            // Of carbs, one stays as long as it is close to a record that stays, as it joined: linking
             // would only put it back.
-            var reach = RepeatReachMillis(recordType);
             List<(long At, MatchCriteria Criteria)> staying = [(copies[0].Criteria.RepeatableAt!.Value, copies[0].Criteria)];
-            if (reach > 0)
+            if (!exact)
                 staying.AddRange(group
                     .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: null })
                     .Select(l => (linkedAt[l.RecordId], info[l.RecordId].Criteria)));
             var apart = copies.Skip(1).Where(c => !c.Criteria.RepeatableChanged).ToList();
-            bool Stays(MatchCriteria copy) => staying.Exists(s =>
-                Math.Abs(s.At - copy.RepeatableAt!.Value) <= reach && CriteriaMatch(recordType, s.Criteria, copy, exact: reach == 0));
+            bool Stays(MatchCriteria copy) => exact
+                ? staying.TrueForAll(s => IsRepeat(recordType, s.Criteria, copy))
+                : staying.Exists(s => Math.Abs(s.At - copy.RepeatableAt!.Value) <= RepeatReachMillis(recordType, copy)
+                    && CriteriaMatch(recordType, s.Criteria, copy));
             for (int next; (next = apart.FindIndex(c => Stays(c.Criteria))) >= 0; apart.RemoveAt(next))
                 staying.Add((apart[next].Criteria.RepeatableAt!.Value, apart[next].Criteria));
 
