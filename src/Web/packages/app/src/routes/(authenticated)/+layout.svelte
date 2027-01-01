@@ -401,7 +401,7 @@
       <main
         id="main-content"
         tabindex="-1"
-        class="@container/main flex-1 overflow-x-clip focus:outline-none"
+        class="@container/main flex-1 overflow-x-clip outline-none"
       >
         {#if joinWelcome.component}
           <joinWelcome.component />

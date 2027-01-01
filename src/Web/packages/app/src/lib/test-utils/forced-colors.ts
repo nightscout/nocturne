@@ -1,9 +1,15 @@
 import { cdp, page } from "vitest/browser";
 
-/** Turns the browser's forced colors (Windows high contrast) on or off. */
-export const forceColors = (on: boolean) =>
+/**
+ * Turns the browser's forced colors (Windows high contrast) on, in a light or a dark palette, or
+ * off.
+ */
+export const forceColors = (palette: "light" | "dark" | false) =>
   cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "forced-colors", value: on ? "active" : "none" }],
+    features: [
+      { name: "forced-colors", value: palette ? "active" : "none" },
+      { name: "prefers-color-scheme", value: palette || "" },
+    ],
   });
 
 /** What the browser paints on the whole screen now. */
@@ -37,7 +43,7 @@ export function markAround(el: Element, before: ImageData, after: ImageData, rea
       const apart = Math.max(
         ...[0, 1, 2].map((k) => Math.abs(before.data[at + k]! - after.data[at + k]!))
       );
-      if (apart > 90) changed++;
+      if (apart > 128) changed++;
     }
   return changed / (2 * (box.width + box.height));
 }

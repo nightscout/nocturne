@@ -15,12 +15,14 @@
   import * as Item from "#lib/components/ui/item/index.js";
   import * as NavigationMenu from "#lib/components/ui/navigation-menu/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
+  import { RangeCalendar } from "#lib/components/ui/range-calendar/index.js";
   import * as Resizable from "#lib/components/ui/resizable/index.js";
   import { ScrollArea } from "#lib/components/ui/scroll-area/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
+  import ColorSwatchInput from "#lib/components/reports/year-overview/ColorSwatchInput.svelte";
   import TextareaAutosize from "@nocturne/ui/ui/textarea/textarea-autosize.svelte";
 
   let { code = $bindable("") }: { code?: string } = $props();
@@ -99,6 +101,26 @@
       <Resizable.Handle withHandle />
       <Resizable.Pane defaultSize={50}>b</Resizable.Pane>
     </Resizable.PaneGroup>
+  </div>
+  <!-- These two show the focus around the control, which is itself not painted. -->
+  <div
+    class="col-span-2"
+    data-testid="range-calendar select"
+    data-within="select"
+    data-around="span"
+  >
+    <RangeCalendar captionLayout="dropdown" />
+  </div>
+  <div data-testid="color-swatch" data-within="input" data-around="span">
+    <ColorSwatchInput color="#123456" label="a" onChange={() => {}} />
+  </div>
+  <div class="overflow-hidden">
+    <Tabs.Root value="a">
+      <Tabs.List variant="strip">
+        <Tabs.Trigger value="a" data-testid="tabs-trigger strip">a</Tabs.Trigger>
+        <Tabs.Trigger value="b">b</Tabs.Trigger>
+      </Tabs.List>
+    </Tabs.Root>
   </div>
   <Tabs.Root value="a">
     <Tabs.List>

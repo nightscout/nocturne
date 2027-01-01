@@ -69,7 +69,7 @@ describe("the focus ring of a checkbox card in the setup guide", () => {
 
   it("is an outline where forced colors remove it, on both kinds of card", async () => {
     const outline = (element: Element) => getComputedStyle(element).outlineStyle;
-    await forceColors(true);
+    await forceColors("light");
     try {
       box(FAMILY).element().focus();
       await userEvent.keyboard("{Tab}");

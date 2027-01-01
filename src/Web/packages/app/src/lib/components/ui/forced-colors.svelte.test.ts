@@ -7,29 +7,22 @@ import MenuHarness from "./MenuHarness.test.svelte";
 import SelectedHarness from "./SelectedHarness.test.svelte";
 
 /** Their mark is one pixel wide, or reaches around a part of them only. */
-const THIN = [
-  "tabs-trigger",
-  "badge",
-  "scroll-area",
-  "resizable-handle",
-  "input-otp",
-  "command-input",
-];
+const THIN = ["badge", "scroll-area", "resizable-handle", "input-otp", "command-input"];
 
 const still = Object.assign(document.createElement("style"), {
   textContent:
     "*, ::before, ::after { transition: none !important; animation: none !important; caret-color: transparent !important }",
 });
 
-/** Each control of a harness by its name. */
+/** Each control of a harness by its name, with what shows its focus. */
 const controls = () =>
   [...document.querySelectorAll<HTMLElement>("[data-testid]")]
     .filter((holder) => !holder.dataset.testid!.startsWith("__vitest"))
-    .map((holder): [string, HTMLElement] => {
-      const { testid, within } = holder.dataset;
+    .map((holder): [name: string, control: HTMLElement, marked: HTMLElement] => {
+      const { testid, within, around } = holder.dataset;
       const control = within ? holder.querySelector<HTMLElement>(within) : holder;
       if (!control) throw new Error(`No ${within} in ${testid}`);
-      return [testid!, control];
+      return [testid!, control, around ? control.closest<HTMLElement>(around)! : control];
     });
 
 describe("with forced colors", () => {
@@ -47,7 +40,7 @@ describe("with forced colors", () => {
   });
 
   it("the keyboard focus is painted around each shared control, and around no other", async () => {
-    await forceColors(true);
+    await forceColors("light");
     await render(FocusHarness);
     // A focus that a script gives is the keyboard's when a key came last.
     await userEvent.keyboard("{Shift}");
@@ -55,15 +48,15 @@ describe("with forced colors", () => {
     const unfocused = await painted();
 
     const weak: Record<string, number> = {};
-    for (const [name, control] of controls()) {
+    for (const [name, control, marked] of controls()) {
       control.focus();
       expect(document.activeElement, name).toBe(control);
-      const mark = markAround(control, unfocused, await painted());
-      if (mark < (THIN.includes(name) ? 0.7 : 1.7)) weak[name] = mark;
+      const mark = markAround(marked, unfocused, await painted());
+      if (mark < (THIN.includes(name) ? 0.4 : 1.2)) weak[name] = mark;
     }
 
     expect(controls().length).toBeGreaterThan(35);
-    expect(weak).toEqual({});
+    expect(Object.entries(weak).map(String)).toEqual([]);
   }, 60_000);
 
   it("adds no outline to the ring of other colors", async () => {
@@ -71,20 +64,20 @@ describe("with forced colors", () => {
     await userEvent.keyboard("{Shift}");
 
     const outlined = controls()
-      .filter(([, control]) => {
+      .filter(([, control, marked]) => {
         control.focus();
-        const { outlineStyle, outlineWidth } = getComputedStyle(control);
+        const { outlineStyle, outlineWidth } = getComputedStyle(marked);
         return outlineStyle !== "none" && outlineWidth !== "0px";
       })
       .map(([name]) => name);
 
-    expect(outlined).toEqual(["tabs-trigger", "badge", "scroll-area"]);
+    expect(outlined).toEqual(["tabs-trigger strip", "tabs-trigger", "badge", "scroll-area"]);
   });
 
   it.each(["dropdown", "context", "select", "command"] as const)(
     "the item that the arrow keys reach is painted apart in a %s menu",
     async (kind) => {
-      await forceColors(true);
+      await forceColors("light");
       await render(MenuHarness, { kind });
       if (kind === "context") await page.getByText("Open").click({ button: "right" });
       else if (kind === "command") (document.querySelector("input") as HTMLElement).focus();
@@ -110,11 +103,16 @@ describe("with forced colors", () => {
     }
   );
 
-  it.each(["light", "dark"])(
-    "a selected control differs from one that is not, %s",
-    async (mode) => {
-      document.documentElement.classList.toggle("dark", mode === "dark");
-      await forceColors(true);
+  it.each([
+    ["light", "light"],
+    ["light", "dark"],
+    ["dark", "light"],
+    ["dark", "dark"],
+  ] as const)(
+    "a selected control differs from one that is not, %s palette, %s theme",
+    async (palette, theme) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await forceColors(palette);
       const { rerender } = await render(SelectedHarness, { on: false });
       await expect.element(page.getByRole("checkbox")).toBeVisible();
       const off = await painted();
