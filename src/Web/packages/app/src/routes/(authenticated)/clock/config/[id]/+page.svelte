@@ -600,7 +600,7 @@
   <div
     class="group flex min-h-[40px] items-center gap-2 rounded-lg px-2 py-1 transition-colors {dragOverRowIndex ===
     rowIndex
-      ? 'bg-primary/20 ring-2 ring-primary'
+      ? 'bg-primary/20 ring-2 ring-primary drop-mark'
       : 'hover:bg-white/5'}"
     ondragover={(e) => handleDragOver(e, rowIndex)}
     ondragleave={handleDragLeave}

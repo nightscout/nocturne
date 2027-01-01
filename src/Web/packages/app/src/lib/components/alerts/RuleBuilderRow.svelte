@@ -206,9 +206,11 @@
     drag.begin(parent, index);
   }
 
+  // Each place keeps the event, or the group around it would mark itself instead.
   function onDragOverAbove(e: DragEvent): void {
     if (!drag.source) return;
     e.preventDefault();
+    e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     drag.overKey = `above:${rowKey}`;
   }
@@ -224,6 +226,7 @@
     if (inner.type !== "composite" || !inner.composite) return;
     if (drag.containsSource(child)) return;
     e.preventDefault();
+    e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     drag.overKey = `into:${inner._uid ?? ""}`;
   }
@@ -314,7 +317,7 @@
   ></div>
   {#if isOverAbove}
     <div
-      class="absolute -top-px left-0 right-0 h-0.5 bg-primary rounded-full pointer-events-none z-10"
+      class="absolute -top-px left-0 right-0 h-0.5 bg-primary forced-colors:bg-system-text rounded-full pointer-events-none z-10"
       aria-hidden="true"
     ></div>
   {/if}
@@ -323,10 +326,10 @@
     <div
       role="group"
       data-testid="alert-condition-group"
-      class="rounded-md border bg-background p-2 space-y-2 transition-colors"
+      class="rounded-md border bg-background p-2 space-y-2 transition-colors {isOverGroup
+        ? 'ring-2 ring-primary drop-mark'
+        : ''}"
       class:opacity-50={isDragSource}
-      class:ring-2={isOverGroup}
-      class:ring-primary={isOverGroup}
       draggable="true"
       ondragstart={startDrag}
       ondragend={() => drag.end()}
