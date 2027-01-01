@@ -755,10 +755,15 @@ jobs:
           pnpm --filter @nocturne/browser-extension run test
           pnpm --filter @nocturne/browser-extension run build
           pnpm --filter @nocturne/browser-extension run lint:firefox
+      - uses: ./.github/actions/setup-playwright
+        if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        with:
+          working-directory: src/Web/packages/screenshots
       - name: Documentation screenshots
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
           pnpm --filter @nocturne/screenshots run check
+          pnpm --filter @nocturne/screenshots run test
           pnpm --filter @nocturne/screenshots run validate
           pnpm --filter @nocturne/screenshots run check-refs
           pnpm --filter @nocturne/screenshots run check-embeds
