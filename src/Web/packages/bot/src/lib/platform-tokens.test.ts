@@ -5,7 +5,10 @@ describe("withoutPlatformTokens", () => {
   it.each([
     ["/webhooks/1100/s3cret-t_k.n/messages/@original", "/webhooks/1100/{token}/messages/@original"],
     ["/webhooks/1100/s3cret?wait=true", "/webhooks/1100/{token}?wait=true"],
-    ["https://discord.com/api/webhooks/1100/s3cret", "https://discord.com/api/webhooks/1100/{token}"],
+    [
+      "https://discord.com/api/webhooks/1100/s3cret",
+      "https://discord.com/api/webhooks/1100/{token}",
+    ],
     ["/api/v10/interactions/1100/s3cret/callback", "/api/v10/interactions/1100/{token}/callback"],
     [
       "https://hooks.slack.com/actions/T0A/21/s3cret",
@@ -17,8 +20,8 @@ describe("withoutPlatformTokens", () => {
     ["/file/bot123456%3As3cret/photos/1.jpg", "/file/{token}/photos/1.jpg"],
   ])("keeps the rest of %s", (address, shown) => {
     expect(withoutPlatformTokens(address)).toBe(shown);
-    expect(withoutPlatformTokens(`PATCH "${address}" (${address}), ${address}: no`)).toBe(
-      `PATCH "${shown}" (${shown}), ${shown}: no`
+    expect(withoutPlatformTokens(`PATCH "${address}" (${address}) and ${address} failed`)).toBe(
+      `PATCH "${shown}" (${shown}) and ${shown} failed`
     );
   });
 

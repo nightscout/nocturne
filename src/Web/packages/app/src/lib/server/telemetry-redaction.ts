@@ -80,9 +80,8 @@ export function redactShareHosts(text: string): string {
 
 /**
  * `pathname` with its credential segment, or the token of a chat platform the bot calls, replaced,
- * or undefined when it holds none. Empty segments
- * count for nothing, as the server's own routing drops them, and are kept as written; an escaped
- * route name is the name, as routing reads it.
+ * or undefined when it holds none. Empty segments count for nothing, as the server's own routing
+ * drops them, and are kept as written; an escaped route name is the name, as routing reads it.
  */
 export function redactCapabilityPath(pathname: string): string | undefined {
   const parts = pathname.split("/");

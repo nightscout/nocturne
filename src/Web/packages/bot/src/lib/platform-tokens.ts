@@ -1,7 +1,7 @@
 /**
  * The addresses of the chat platforms that hold a token: a Discord webhook or interaction, a Slack
- * webhook or response, and every call to Telegram. Who reads the token can act as the bot, or answer
- * in its place.
+ * webhook or response, and every call to Telegram. Who reads the token can act as the bot, or
+ * answer in its place.
  */
 const TOKEN_IN_PATH = [
   /(\/(?:webhooks|interactions)\/\d+\/)[^\s/?#"'`<>()]+/gi,
