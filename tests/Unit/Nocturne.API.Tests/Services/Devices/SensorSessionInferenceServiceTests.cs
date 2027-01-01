@@ -121,10 +121,10 @@ public class SensorSessionInferenceServiceTests
         _sensorStates.Object, _settings.Object, new FakeTimeProvider(Now),
         NullLogger<SensorSessionInferenceService>.Instance);
 
-    private static IEnumerable<SensorGlucose> Run(DateTime from, DateTime to)
+    private static IEnumerable<SensorGlucose> Run(DateTime from, DateTime to, double mgdl = 120)
     {
         for (var t = from; t <= to; t = t.AddMinutes(5))
-            yield return new SensorGlucose { Timestamp = t, UtcOffset = 600 };
+            yield return new SensorGlucose { Timestamp = t, UtcOffset = 600, Mgdl = mgdl };
     }
 
     private static string SyncIdentifierOfTheChange =>
@@ -166,6 +166,29 @@ public class SensorSessionInferenceServiceTests
                 && d.DataSource == DataSources.SensorSessionInference
                 && d.SyncIdentifier == SyncIdentifierOfTheChange),
             WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AWarmupGapFilledWithReadingsWithoutAValue_WritesTheSameStart()
+    {
+        _readings.AddRange(Run(OldSensorEnds.AddMinutes(1), NewSensorBegins.AddMinutes(-1), mgdl: 0));
+
+        await _service.InferAsync(From, Now);
+
+        _events.Verify(e => e.CreateAsync(
+            It.Is<DeviceEvent>(d => d.Timestamp == NewSensorBegins.AddMinutes(-30) && d.SyncIdentifier == SyncIdentifierOfTheChange),
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ACleanup_KeepsTheStartOfAWarmupGapFilledWithReadingsWithoutAValue()
+    {
+        _readings.AddRange(Run(OldSensorEnds.AddMinutes(1), NewSensorBegins.AddMinutes(-1), mgdl: 0));
+        _storedEvents.Add(Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30)));
+
+        await _service.CleanUpAsync();
+
+        VerifyNothingWritten();
     }
 
     [Fact]

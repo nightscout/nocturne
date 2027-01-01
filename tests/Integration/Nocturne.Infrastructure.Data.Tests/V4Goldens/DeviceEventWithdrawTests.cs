@@ -152,35 +152,6 @@ public class DeviceEventWithdrawTests
         var times = await repo.GetAttributedReadingTimesAsync(device.Id, T0.AddMinutes(-1), T0.AddMinutes(1), CancellationToken.None);
 
         times.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { Timestamp = T0.AddSeconds(10), UtcOffset = (int?)600, DataSource = DataSources.DexcomConnector });
-    }
-
-    [Fact]
-    public async Task AttributedReadingTimes_LeaveOutTheReadingsASensorUploadsWithoutAUsableValueWhileItWarmsUp()
-    {
-        using var scope = await _fx.BeginTenantScopeAsync(Guid.NewGuid());
-        var repo = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
-        var device = await RegisterCgmAsync(scope);
-        async Task UploadAsync(int minute, double mgdl, SensorGlucoseQuality? quality = null) =>
-            await repo.CreateAsync(new SensorGlucose
-            {
-                Timestamp = T0.AddMinutes(minute),
-                Mgdl = mgdl,
-                Quality = quality,
-                PatientDeviceId = device.Id,
-                DataSource = DataSources.DexcomConnector,
-                LegacyId = $"warm-up-{minute}",
-            }, WriteOrigin.Live, CancellationToken.None);
-
-        await UploadAsync(0, 120);
-        for (var minute = 5; minute < 20; minute += 5)
-            await UploadAsync(minute, 0);
-        for (var minute = 20; minute < 35; minute += 5)
-            await UploadAsync(minute, 110, SensorGlucoseQuality.Invalid);
-        await UploadAsync(35, 125, SensorGlucoseQuality.Uncertain);
-
-        var times = await repo.GetAttributedReadingTimesAsync(device.Id, T0, T0.AddHours(1), CancellationToken.None);
-
-        times.Select(r => r.Timestamp).Should().Equal(T0, T0.AddMinutes(35));
+            new { Timestamp = T0.AddSeconds(10), UtcOffset = (int?)600, DataSource = DataSources.DexcomConnector, Mgdl = 120d });
     }
 }
