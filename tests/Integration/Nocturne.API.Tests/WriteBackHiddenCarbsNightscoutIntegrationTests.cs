@@ -2,8 +2,11 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -235,5 +238,94 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(insulin ?? 0, 30);
         var held = (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => Number(d, "carbs") > 0).Subject;
         DateTimeOffset.Parse((string)held["created_at"]!).Should().Be(later);
+    }
+
+    /// <summary>A note changes no amount and no time.</summary>
+    [Theory]
+    [InlineData("v1 POST", null, "carbs")]
+    [InlineData("v4", null, "carbs")]
+    [InlineData("v1 POST", 2d, "carbs")]
+    [InlineData("v4", 2d, "carbs")]
+    [InlineData("v1 POST", 2d, "insulin")]
+    [InlineData("v4", 2d, "insulin")]
+    public async Task ANoteAlone_AddedToADoseThatAPumpReportsToo_LeavesItThereOnce(string over, double? insulin, string noted)
+    {
+        await ReportCarbsFromPumpAsync(30);
+        await SendHereAsync(over, insulin, 30, 7);
+
+        var shown = (await StoredAsync(Treatments)).Should().ContainSingle(d => Number(d, noted) > 0).Subject;
+        shown["notes"] = "lunch";
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", shown);
+
+        await AssertTotalAsync(insulin ?? 0, 30);
+        ((string?)(await TreatmentUpstreamAsync())["notes"]).Should().Be("lunch");
+    }
+
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v4")]
+    public async Task MoreCarbsInAMealWhoseCarbsAPumpReportsToo_AreHeldBesideThem(string over)
+    {
+        await ReportCarbsFromPumpAsync(30);
+        await SendHereAsync(over, 2, 30, 7);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        await CreateV4Async(Carbs, And(CarbsOf(10, (await db.Boluses.SingleAsync()).CorrelationId), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
+        await AssertTotalAsync(2, 40);
+    }
+
+    [Fact]
+    public async Task ABatchWithADoseThatAPumpReportsToo_SendsItsOtherChanges()
+    {
+        await ReportFromPumpAsync(2);
+        var temp = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", TempBasal(1));
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentHere(2, null, _at.AddSeconds(7)), TempBasal(2)));
+
+        var held = await TreatmentsUpstreamAsync();
+        held.Sum(d => DoseOf(d).Insulin).Should().Be(2);
+        Number(held.Should().ContainSingle(d => (string?)d["eventType"] == "Temp Basal").Subject, "absolute").Should().Be(2);
+
+        JsonObject TempBasal(double rate) => And(SentHere(null, null, _at.AddMinutes(-5)), d =>
+            (d["_id"], d["identifier"], d["eventType"], d["absolute"], d["rate"], d["duration"]) = (temp, temp, "Temp Basal", rate, rate, 30));
+    }
+
+    /// <summary>The connector corrects its record, or takes it back after a person changed it.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(2d, true)]
+    [InlineData(null, false)]
+    [InlineData(2d, false)]
+    public async Task AChangeByTheConnector_OfWhatThePumpReports_ReachesTheDocumentOfTheDose(double? insulin, bool isACorrection)
+    {
+        await using var scope = OpenScope();
+        var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+        (await treatments.PublishCarbIntakesAsync([FromThePump(30, "pump-carbs")], Pump, WriteOrigin.Live)).Should().BeTrue();
+        await SendHereAsync("v4", insulin, 30, 7);
+
+        if (isACorrection)
+        {
+            (await treatments.ReplaceChangedCarbIntakesAsync(
+                [new ChangedRecord<CarbIntake>(["pump-carbs"], 30, FromThePump(31, "pump-carbs-corrected"))], Pump, WriteOrigin.Live)).Should().Be(1);
+            await AssertTotalAsync(insulin ?? 0, 31);
+            return;
+        }
+
+        await EditDoseAsync("carbs", 45);
+        await AssertTotalAsync(insulin ?? 0, 45);
+        await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().DeleteFromSourceAsync(Pump, new HashSet<string> { "pump-carbs" }));
+        await AssertTotalAsync(insulin ?? 0, 30);
+
+        CarbIntake FromThePump(double grams, string key) => new()
+        {
+            Timestamp = _at.UtcDateTime.AddSeconds(5),
+            Carbs = grams,
+            LegacyId = key,
+            SyncIdentifier = key,
+            DataSource = Pump,
+            Device = Pump,
+        };
     }
 }

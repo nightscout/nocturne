@@ -1800,8 +1800,8 @@ internal class TreatmentService : ITreatmentService
         var document = written;
         try
         {
-            Guid[] dosed = [.. copies?.Dosed ?? LinkedCopies.None.Dosed];
-            if (dosed.Length > 0 && await _store.AreInTheDocumentOfAHiddenCopyAsync(dosed, CancellationToken.None)
+            if (copies is not null && !IsFromASource && written is { Insulin: not null } or { Carbs: not null }
+                && await _store.AreInTheDocumentOfAHiddenCopyAsync([.. RowsOf(written)], CancellationToken.None)
                 && (await SendMealsApartAsync([written], copies, gone, _ => true)).Count > 0)
                 return (null, true);
             if (await ReadingForUpstreamAsync(store => store.GetUpstreamDocumentAsync(written, CancellationToken.None)) is { } upstream)

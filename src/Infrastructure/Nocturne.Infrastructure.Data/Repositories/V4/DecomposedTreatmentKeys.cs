@@ -1136,6 +1136,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 }
 
                 var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, token);
+                if (links.Count == 0)
+                    return [];
+
                 var live = await LiveAmongAsync(db, links, token);
                 var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
                 var stayed = await StayedKeysAsync(db, [.. live], token, leftBehind: false);

@@ -51,7 +51,11 @@ public class V4TreatmentWritesTests
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
-    public V4TreatmentWritesTests() => Removes(_ => true);
+    public V4TreatmentWritesTests()
+    {
+        Removes(_ => true);
+        Copies();
+    }
 
     /// <summary>Has each deleted row that <paramref name="removed"/> picks give the document of its own key.</summary>
     private void Removes(Func<Guid, bool> removed, bool originals = false) =>
@@ -572,6 +576,34 @@ public class V4TreatmentWritesTests
 
         _updates.Should().ContainSingle();
         (_updates[0].Insulin, _updates[0].Carbs, _updates[0].CarbsRecordId).Should().Be((4, 25, carbs.Id));
+    }
+
+    /// <summary>A hidden dose its duplicate group is known by reads back as the connector's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfAHiddenDoseThatReadsBackAsTheConnectors_StaysInItsDocument(bool isTheBolus)
+    {
+        var carbs = Carbs(null);
+        (_bolus.CorrelationId, carbs.CorrelationId) = (null, null);
+        IV4Record own = isTheBolus ? _bolus : carbs;
+        V4RecordBase shown = isTheBolus ? new Bolus { Insulin = 6 } : new CarbIntake { Carbs = 40 };
+        (shown.Id, shown.LegacyId, shown.DataSource, shown.Timestamp) = (Guid.CreateVersion7(), "pump-1", DataSources.GlookoConnector, At);
+        _servedOtherwise[own.Id] = new Treatment
+        {
+            Id = own.Id.ToString(), RecordId = shown.Id, LegacyId = "pump-1", Mills = shown.Mills,
+            Insulin = isTheBolus ? 6 : null, Carbs = isTheBolus ? null : 40,
+        };
+        _behind.Add(new CopyBehindAConnectors(shown.Id, own.Id, IsSent: true));
+        _withADocument.Add(own.Id);
+
+        var changes = Collecting();
+        Wrote(changes, own);
+        await SendAsync(changes, own, shown);
+
+        _updates.Should().ContainSingle();
+        (_updates[0].RecordId, _updates[0].LegacyId, _updates[0].Insulin, _updates[0].Carbs).Should()
+            .Be((own.Id, null, isTheBolus ? 6 : null, isTheBolus ? null : 40));
     }
 
     [Fact]
