@@ -9,11 +9,6 @@ internal sealed class AlertRuleEntityConfiguration : IEntityTypeConfiguration<Al
     public void Configure(EntityTypeBuilder<AlertRuleEntity> entity)
     {
         entity
-            .HasIndex(r => r.ManagedBy)
-            .HasDatabaseName("ix_alert_rules_managed_by")
-            .HasFilter("managed_by IS NOT NULL");
-
-        entity
             .Property(r => r.StarterKind)
             .HasConversion<string>();
 
@@ -236,11 +231,6 @@ internal sealed class AlertDeliveryEntityConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<AlertDeliveryEntity> entity)
     {
-        // Pending delivery sweep
-        entity
-            .HasIndex(e => new { e.Status, e.CreatedAt })
-            .HasDatabaseName("ix_alert_deliveries_status_created_at");
-
         // Named, since the partial index below also starts with the tenant and would replace it by convention
         entity
             .HasIndex(e => e.TenantId)
