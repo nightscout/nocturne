@@ -2187,7 +2187,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// a group's carbs with one of its boluses (<see cref="LegacyTreatmentTables.MealHalf{T}"/>), so any other is sent
     /// without carbs that no one took out. The carbs go only with the bolus that was served with them before the
     /// batch, and stay when the caller's history clamp hides which one that was. Those under the legacy id of another live
-    /// bolus are that bolus's: a client that read the larger dose before the two shared a group sends it without them.
+    /// bolus are that bolus's: a client that read the larger dose before the two shared a group sends it without them. An
+    /// edit of the dose takes them out all the same when reads hide that bolus: no client has them with another.
     /// </summary>
     private static async Task<Drop> SparingMealCarbsInDoubtAsync(NocturneDbContext db, Drop drop, CancellationToken ct)
     {
@@ -2230,7 +2231,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         bool AreOfAnotherBolus(string meal, V4Models.CarbIntake carbs) =>
             LegacyIdCase.Stored(carbs.LegacyId) is { Length: > 0 } own && own != LegacyIdCase.Stored(meal)
-            && carbs.CorrelationId is { } group && boluses[group].Any(b => LegacyIdCase.Stored(b.LegacyId) == own);
+            && carbs.CorrelationId is { } group && boluses[group].Any(b => LegacyIdCase.Stored(b.LegacyId) == own && !(b.IsDuplicate && drop.Edited.Contains(meal)));
 
         List<Guid> spared = [];
         foreach (var going in new[] { drop.MealCarbs, drop.UnkeyedMealCarbs })
