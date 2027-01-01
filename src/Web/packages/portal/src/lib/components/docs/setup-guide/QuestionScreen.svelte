@@ -15,11 +15,19 @@
   import GuideHeading from "./GuideHeading.svelte";
   import NodeTile from "./NodeTile.svelte";
   import { endPart } from "./part-end.js";
+  import { misfitNotes, noteOf, runnerNote } from "./phone-notes.js";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
-  import { answerElsewhere, noAnswerText, searched } from "./questions.svelte.js";
+  import PhoneNote from "./PhoneNote.svelte";
+  import {
+    answerElsewhere,
+    noAnswerText,
+    phoneFor,
+    phoneQuestion,
+    searched,
+  } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterTitle } from "./text.svelte.js";
+  import { chapterTitle, phoneReason, shortListText, type PhoneReason } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
 
   interface Props {
@@ -52,6 +60,19 @@
       (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
       (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
   );
+  /** The phone of an earlier answer, for a question about apps. */
+  const reasonFor = (question: QuestionId): PhoneReason | undefined => {
+    const { asker } = guide.reading;
+    const phone = phoneFor(question, asker);
+    return phone && { about: phoneQuestion(question, asker), phone, helps: asker.helps };
+  };
+  const reason = $derived(reasonFor(id));
+  const misfits = $derived(guide.misfitsOf(id));
+  const helps = $derived(guide.reading.asker.helps);
+  const [misfitNote] = $derived(misfitNotes(misfits, helps));
+  const keepRunner = $derived(runnerNote(misfits));
+  /** The apps of other questions that do not fit with this answer. */
+  const unfitting = $derived(guide.misfitsWith(id, chosen));
   const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
   const forOther = $derived(
     editing
@@ -77,17 +98,44 @@
   const isLong = $derived(!inPart && current.options.length >= LONG);
   const showsSearch = $derived(searching || isLong);
   const shown = $derived(searched(current.options, query));
+  const isSearch = $derived(query.trim().length >= 2);
+  const otherPhone = $derived(current.otherPhone ?? []);
+  const foundOther = $derived(isSearch ? searched(otherPhone, query) : []);
   const groups = $derived([...new Set(shown.map((option) => option.group))]);
   // Someone who types "Loop" at the first question learns that it comes later.
   const elsewhere = $derived(
-    query.trim().length < 2 || shown.length > 0
+    !isSearch || shown.length > 0 || foundOther.length > 0
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
   );
 
+  /** What a search found for another phone, here or at another question. */
+  const found = $derived.by(() => {
+    if (reason && foundOther.length > 0) return noteOf(foundOther, reason);
+    const why = elsewhere?.otherPhone ? reasonFor(elsewhere.id) : undefined;
+    return elsewhere && why && noteOf([elsewhere], why);
+  });
+  const shortList = $derived(
+    reason && !isSearch && otherPhone.length > 0 && misfits.length === 0
+      ? { reason, text: shortListText(reason) }
+      : undefined
+  );
+
+  /** Why the question is back, for the group of answers. */
+  const describedBy = $derived(
+    [misfitNote && !found && `${uid}-misfit`, keepRunner && `${uid}-runner`]
+      .filter(Boolean)
+      .join(" ") || undefined
+  );
+
   function choose(options: string[]) {
     if (editing) draft = options;
-    else guide.answer(id, options);
+    // The apps that do not fit stay until the person goes on.
+    else
+      guide.answer(
+        id,
+        current.several ? [...options, ...misfits.map((m) => m.option.id)] : options
+      );
   }
 
   /** The logo on the card, which goes into the picture at the top of a phone. */
@@ -117,6 +165,7 @@
 
   function proceed() {
     const next = guide.after(id);
+    guide.returnTo = undefined;
     if (next) {
       open({ kind: "question", id: next });
       return;
@@ -135,6 +184,12 @@
     }
   }
 
+  /** The apps for another phone go out of the answer when the person goes on without them. */
+  function goOn() {
+    if (misfits.length > 0) guide.answer(id, chosen);
+    proceed();
+  }
+
   function save() {
     const before = guide.answers[id] ?? [];
     addsSteps = chosen.some((answer) => !before.includes(answer));
@@ -143,8 +198,11 @@
     proceed();
   }
 
+  /** To leave it open would delete the app, which fits again when the phone changes back. */
+  const waitsLater = $derived(misfits.length > 0);
+
   function keep() {
-    if (answeredBefore) open({ kind: "map" });
+    if (answeredBefore || waitsLater) open({ kind: "map" });
     else leaveOpen();
   }
 
@@ -254,7 +312,12 @@
               Make a free server
             </Button>
           </div>
-        {:else if !editing || (asked && !inPart)}
+        {:else if
+          !editing ||
+          (asked && !inPart) ||
+          id === "viewer" ||
+          (misfits.length > 0 && chosen.length === 0)
+        }
           <Button class="mt-4" variant="outline" onclick={leaveOpen}>
             Continue without an answer
           </Button>
@@ -300,6 +363,19 @@
       {/if}
     </div>
 
+    {#if misfitNote && !found}
+      <div class="mt-6 max-w-prose rounded-lg bg-muted/50 px-4 pt-4 pb-2" data-misfit>
+        <h2 class="font-medium">Select again</h2>
+        <div class="mt-1 text-sm">
+          <PhoneNote {...misfitNote} from={id} id="{uid}-misfit" />
+          {#if keepRunner}<p id="{uid}-runner" class="mb-2">{keepRunner}</p>{/if}
+        </div>
+      </div>
+    {:else if keepRunner}
+      <!-- A search has its own note about the phone, and this stays. -->
+      <p id="{uid}-runner" class="mt-6 max-w-prose text-sm">{keepRunner}</p>
+    {/if}
+
     {#if showsSearch}
       <InputGroup.Root class="mt-6 max-w-sm">
         <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
@@ -318,15 +394,28 @@
 
     <div class="mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
-      <p class="max-w-prose text-muted-foreground" aria-live="polite" data-no-answer>
-        {#if elsewhere}
-          {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
+      <div aria-live="polite" data-no-answer>
+        {#if found}
+          <p class="sr-only">
+            {#if shown.length > 0}In the list: {formatList(shown.map(({ title }) => title))}.{/if}
+            {phoneReason(found.reason)}
+            {found.text}
+          </p>
+        {:else if elsewhere}
+          <p class="max-w-prose text-muted-foreground">
+            {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
+          </p>
         {:else if shown.length === 0}
-          {noAnswerText(id)}
+          <p class="max-w-prose text-muted-foreground">{noAnswerText(id)}</p>
         {/if}
-      </p>
+      </div>
       {#if shown.length > 0 && current.several}
-        <div role="group" aria-labelledby="guide-heading" class="space-y-6">
+        <div
+          role="group"
+          aria-labelledby="guide-heading"
+          aria-describedby={describedBy}
+          class="space-y-6"
+        >
           {#each groups as group (group)}
             <div>
               {#if group}
@@ -373,6 +462,7 @@
           onValueChange={chooseOne}
           onkeydown={selectFocused}
           aria-labelledby="guide-heading"
+          aria-describedby={describedBy}
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
@@ -381,6 +471,14 @@
             </ChoiceCard>
           {/each}
         </RadioGroup>
+      {/if}
+      {#if found ?? shortList}
+        <div
+          class={["max-w-prose text-sm text-muted-foreground", shown.length > 0 && "mt-4"]}
+          data-phone-note
+        >
+          <PhoneNote {...(found ?? shortList)!} from={id} />
+        </div>
       {/if}
     </div>
 
@@ -417,6 +515,18 @@
     >
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite">
+        {#if unfitting.length > 0}
+          <p class="mb-3 max-w-prose text-sm" data-asks-again>
+            {misfitNotes(unfitting, helps)
+              .map(({ text }) => text)
+              .join(" ")}
+            {#if editing}
+              If you save this answer, the guide asks you to select again.
+            {:else}
+              If you continue, the guide asks you to select again.
+            {/if}
+          </p>
+        {/if}
         {#if undone.length > 0}
           <p class="mb-3 max-w-prose text-sm">
             This changes parts that you finished:
@@ -434,12 +544,12 @@
         <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>
           <Button size="lg" variant="ghost-muted" onclick={keep}>
-            {answeredBefore ? "Keep my old answer" : "Leave it open"}
+            {waitsLater ? "Decide later" : answeredBefore ? "Keep my old answer" : "Leave it open"}
           </Button>
         </div>
       {:else}
         <div class="flex flex-wrap items-center gap-2">
-          <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
+          <Button size="lg" disabled={chosen.length === 0} onclick={goOn}>Continue</Button>
           <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
           {@render backButton()}
         </div>

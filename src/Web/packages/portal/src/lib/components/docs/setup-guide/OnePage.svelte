@@ -19,6 +19,7 @@
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
+  import { misfitText } from "./phone-notes.js";
   import { chapterTitle, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
@@ -68,6 +69,17 @@
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
 
+  {#if guide.misfits.length > 0}
+    <p class="mt-4" data-misfit>
+      {misfitText(guide.misfits, asker.helps)}
+      {#if guide.misfits.some(({ question }) => question !== "displays")}
+        This page does not have all the steps yet. Open the guide, select again, and then print this
+        page.
+      {:else}
+        The steps on this page do not use them. Before you start, open the guide and select again.
+      {/if}
+    </p>
+  {/if}
   {#if guide.unreadable || guide.asksForApp}
     <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
   {/if}

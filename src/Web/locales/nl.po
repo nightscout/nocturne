@@ -1187,6 +1187,7 @@ msgstr ""
 
 #: ../cms/src/translations/TranslationEditor.svelte
 #: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 #: ../ui/src/lib/components/ui/calendar/calendar-next-button.svelte
 #: ../ui/src/lib/components/ui/pagination/pagination-next-button.svelte
 #: ../ui/src/lib/components/ui/range-calendar/range-calendar-next-button.svelte
@@ -72777,9 +72778,8 @@ msgstr ""
 #~ msgid "A glucose display that you buy. Nobody checked yet that it works with Nocturne."
 #~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "An app for followers"
-msgstr ""
+#~ msgid "An app for followers"
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "Not yet in Nocturne"
@@ -77310,9 +77310,8 @@ msgstr ""
 msgid "If a phone does show the glucose, go back and select that phone."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "If you use Loop, Trio or AAPS, you select it in a later question."
-msgstr ""
+#~ msgid "If you use Loop, Trio or AAPS, you select it in a later question."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "Most people use the app that comes with the sensor. Without an answer, the plan uses that app."
@@ -79514,3 +79513,186 @@ msgid "# data type read"
 msgid_plural "# data types read"
 msgstr[0] ""
 msgstr[1] ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "This page does not have all the steps yet. Open the guide, select again, and then print this page."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "The steps on this page do not use them. Before you start, open the guide and select again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change this answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change the answer about the phone that shows the readings"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change the answer about the phone of that person"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change the answer about your own phone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Your finished steps stay."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Check your answers"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Select again"
+msgstr ""
+
+#. 0: formatList(shown.map(({ title }) => title))
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "In the list: {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "If you save this answer, the guide asks you to select again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "If you continue, the guide asks you to select again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Decide later"
+msgstr ""
+
+#. 0: misfitText(guide.misfits, guide.reading.asker.helps)
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "{0} The guide asks you to select again. <0/>"
+msgstr ""
+
+#. 0: chosen("viewer")
+#: ../portal/src/lib/components/docs/setup-guide/question-text.svelte.ts
+msgid "Phone to see the glucose: {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "On the phone of the person who looks at the glucose"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "No phone shows the readings."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An iPhone shows the readings."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An Android phone shows the readings."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "That person will see the glucose on an iPhone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "That person will see the glucose on an Android phone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "You want to see the glucose on an iPhone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "You want to see the glucose on an Android phone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} need a phone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} needs a phone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} are only for an Android phone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} is only for an Android phone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} are only for an iPhone."
+msgstr ""
+
+#. 0: names
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} is only for an iPhone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This list has no phone apps."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This list has no Android apps."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This list has no iPhone apps."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Select what runs the pump now. Do not change what runs the pump because of this guide. Talk to the care team first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The apps and the phone do not match"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The app and the phone do not match"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nobody checked yet that this app can run this pump."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Loop, Trio and AAPS run on a phone. If you use one of them, go back and select its phone. Then you can select the app in a later question."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "On which phone will that person see the glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "On which phone do you want to see the glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select the phone of the person who looks at the glucose."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select your own phone. It can be different from the phone that shows the readings now."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The next question then has only the apps for that phone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "For both kinds of phone, continue without an answer. The guide then shows the apps for both."
+msgstr ""

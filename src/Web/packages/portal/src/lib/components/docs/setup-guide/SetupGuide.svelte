@@ -47,6 +47,11 @@
   // later one of the same thing can need a step that is not done.
   $effect(() => {
     if (screen.kind !== "step" || place) return;
+    // The step can be of an app that does not fit the phone, and the map says so.
+    if (guide.misfits.length > 0) {
+      open({ kind: "map" }, { replace: true });
+      return;
+    }
     const near = guide.next && guide.nextStep(guide.next);
     if (near) open({ kind: "step", id: near.id, stuck: false }, { replace: true });
   });

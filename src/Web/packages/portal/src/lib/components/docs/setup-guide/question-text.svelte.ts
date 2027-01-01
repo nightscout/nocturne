@@ -17,11 +17,12 @@ export function questionText(
 ): string {
   const text = stepText(step, chapter.id, guide.stepReader);
   const { sensor, pump, system, hosting, start } = guide.reading.selections;
-  const chosen = (id: "glucose" | "phone" | "pump" | "runner") =>
+  const chosen = (id: "glucose" | "phone" | "pump" | "runner" | "viewer") =>
     formatList(guide.selected(id).map(({ title }) => title));
   const facts = [
     sensor && `Glucose: ${chosen("glucose")}`,
     guide.stepReader.phone && `Phone: ${chosen("phone")}`,
+    guide.answered("viewer") && `Phone to see the glucose: ${chosen("viewer")}`,
     pump && pump !== "none" && `Pump: ${chosen("pump")}`,
     system && `What runs the pump: ${chosen("runner")}`,
     step.product && `This step is about: ${product(step.product).name}`,

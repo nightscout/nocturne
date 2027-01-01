@@ -299,6 +299,7 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
       return voice(asker, "On your devices", `On ${asker.name}'s devices`, "On their devices");
     case "viewer":
       if (app) return `On the device that has ${app}`;
+      if (!asker.self) return "On the phone of the person who looks at the glucose";
       return phone === NO_PHONE ? "On your phone" : "On the phone that shows the glucose";
     case "wearer": {
       const { name } = asker;

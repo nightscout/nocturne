@@ -20,6 +20,8 @@
   import PartNeeds from "./PartNeeds.svelte";
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
+  import PhoneNote from "./PhoneNote.svelte";
+  import { misfitNotes, runnerNote } from "./phone-notes.js";
   import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
@@ -31,7 +33,7 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, phoneText, waitText } from "./text.svelte.js";
+  import { chapterTitle, coveredText, misfitTitle, phoneText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -58,13 +60,18 @@
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
-      (chapter) => chapter !== next && !guide.finished(chapter) && !isCovered(chapter)
+      (chapter) =>
+        // The card of the next part has its place, unless apps do not fit.
+        (chapter !== next || misfits.length > 0) && !guide.finished(chapter) && !isCovered(chapter)
     )
   );
   /** The parts before the first glucose. All the others can wait. */
   const needed = $derived(waiting.filter((chapter) => !chapter.optional));
   const rest = $derived(waiting.filter((chapter) => chapter.optional));
-  const openQuestions = $derived(guide.questions.filter((id) => !guide.answered(id)));
+  const openQuestions = $derived(
+    guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
+  );
+  const misfits = $derived(misfitNotes(guide.misfits, asker.helps));
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -106,11 +113,13 @@
 
   function go(chapter: Chapter) {
     const step = guide.nextStep(chapter);
-    if (step) {
+    const asks = chapter.asks[0];
+    // A part can wait for an answer after its steps are done.
+    if (step && !(asks && guide.isDone(step))) {
       guide.takeUp(chapter);
       open({ kind: "step", id: step.id, stuck: false });
-    } else if (chapter.asks.length > 0) {
-      open({ kind: "question", id: QUESTION_OF[chapter.asks[0]] });
+    } else if (asks) {
+      open({ kind: "question", id: QUESTION_OF[asks] });
     }
   }
 
@@ -213,7 +222,7 @@
         >
           Select a phone
         </Button>
-      {:else if asker.sensorApps.length > 0}
+      {:else if guide.question("app").options.length > 1}
         <Button
           variant="subtle"
           size="inline"
@@ -225,7 +234,32 @@
       {/if}
     {/if}
 
-    {#if next}
+    {#if misfits.length > 0}
+      <section
+        class="mt-6 rounded-xl border border-border bg-card p-6"
+        aria-labelledby="map-misfit"
+        data-misfit
+      >
+        <p class="text-sm text-muted-foreground">Next</p>
+        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
+          {misfitTitle(guide.misfits.length > 1)}
+        </h2>
+        {#each misfits as { reason, text } (reason.about)}
+          <div class="mt-3"><PhoneNote {reason} {text} oneOfTwo={misfits.length > 1} /></div>
+        {/each}
+        {#if runnerNote(guide.misfits)}<p class="mt-3">{runnerNote(guide.misfits)}</p>{/if}
+        {#if guide.done.length > 0}
+          <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
+        {/if}
+        <Button
+          size="cta"
+          class="mt-5"
+          onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
+        >
+          Check your answers
+        </Button>
+      </section>
+    {:else if next}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-next"
@@ -412,7 +446,8 @@
               <span class="min-w-0 flex-1">
                 <span class="block text-sm text-muted-foreground">{guide.question(id).title}</span>
                 <span class="block">
-                  {formatList(guide.selected(id).map((option) => option.title)) || "No answer"}
+                  {formatList(guide.selected(id).map((option) => option.title)) ||
+                    (guide.misfitsOf(id).length > 0 ? "Select again" : "No answer")}
                 </span>
               </span>
               <span class="text-sm underline underline-offset-4">Change</span>
