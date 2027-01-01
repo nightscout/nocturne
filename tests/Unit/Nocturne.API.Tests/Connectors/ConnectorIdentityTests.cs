@@ -96,8 +96,8 @@ public class ConnectorIdentityTests
     {
         var brands = DeviceCatalog.GetAll()
             .Where(device => device is { Category: DeviceCategory.InsulinPump, Pump: not null })
-            .Select(device => device.Name.Split(' ')[0])
-            .Distinct()
+            .SelectMany(device => new[] { device.Name.Split(' ')[0], device.Manufacturer })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var named = ConnectorInstallers.Types()
@@ -108,6 +108,7 @@ public class ConnectorIdentityTests
                 .Where(brand => r.Description.Contains(brand, StringComparison.OrdinalIgnoreCase))
                 .Select(brand => (r.ConnectorId, brand)));
 
-        named.Should().BeEquivalentTo([("tandem", "t:slim"), ("twiist", "twiist")]);
+        named.Should().BeEquivalentTo(
+            [("carelink", "Medtronic"), ("tandem", "t:slim"), ("tandem", "Tandem"), ("twiist", "twiist")]);
     }
 }

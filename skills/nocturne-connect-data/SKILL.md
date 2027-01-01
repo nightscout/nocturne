@@ -55,7 +55,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | Loop, AAPS, Trio, iAPS, xDrip+, xDrip4iOS, Zukka, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
 
 Paths are under `https://getnocturne.dev`. Omnipod has no account to sign in to; its data comes
-through Glooko or a looping app.
+through Glooko, a looping app or, except for Omnipod 5, Tidepool.
 
 mylife Cloud ends on 31 December 2026 in Australia and Canada, and soon in other countries. CamAPS FX
 data then comes through Glooko. Tell the person the limits before they rely on it: the data arrives
