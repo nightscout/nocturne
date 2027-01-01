@@ -322,7 +322,7 @@ fn parse_first_arg(value: &serde_json::Value) -> Option<DeviceNotificationMirror
 
 /// `POST {server}/hubs/data/negotiate?negotiateVersion=1` (bearer) → the base URL that answered
 /// and the connection token, or the connectionId without one. That base URL is https for a server
-/// saved with http behind a proxy that redirects it, and a WebSocket follows no redirect.
+/// saved with http behind a proxy that redirects it, so that the socket's token is not sent over http.
 async fn negotiate(server: &str, token: &str) -> Result<(String, String), String> {
     let client = crate::http::client()?;
 
@@ -535,6 +535,8 @@ mod tests {
         let event = connection.recv().await.unwrap();
 
         assert!(matches!(event, HubEvent::DeviceAction));
+        // Without it, a hub that waits for a record that was never sent would wait forever.
+        drop(connection);
         let (asked, records) = hub.await.unwrap();
         assert_eq!(asked, "/hubs/data?id=c%2Ft&access_token=a%2Bt");
         assert_eq!(records[0], r#"{"protocol":"json","version":1}"#);
@@ -547,14 +549,16 @@ mod tests {
     async fn a_server_that_opens_no_socket_is_an_error_without_the_token() {
         use crate::http::tests::{ok, Server};
 
+        let wrong_key = "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n\
+             upgrade: websocket\r\nsec-websocket-accept: wrong\r\n\r\n";
+        let plain = Server::http(ok("{}"));
+        let wrong_key = Server::http(wrong_key.to_string());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let closed = format!("http://{}", listener.local_addr().unwrap());
         drop(listener);
-        let wrong_key = "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n\
-             upgrade: websocket\r\nsec-websocket-accept: wrong\r\n\r\n";
         for (server, expected) in [
-            (Server::http(ok("{}")).url, "HTTP 200"),
-            (Server::http(wrong_key.to_string()).url, "key"),
+            (plain.url, "HTTP 200"),
+            (wrong_key.url, "key"),
             (closed, "error sending request"),
         ] {
             let url = format!("{server}/hubs/data?access_token=secret");
