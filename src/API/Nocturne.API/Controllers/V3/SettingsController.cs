@@ -171,7 +171,7 @@ public class SettingsController : BaseV3Controller<Settings>
     {
         _logger.LogDebug(
             "V3 settings by ID endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -188,7 +188,7 @@ public class SettingsController : BaseV3Controller<Settings>
         var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { settings }, parameters.Fields).First();
 
-        _logger.LogDebug("Successfully returned settings with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully returned settings with ID {Id}", id);
 
         // Upstream's v3 READ answers {status, result}; AAPS reads the document from result.
         return CreateV3SuccessResponse(result);
@@ -358,7 +358,7 @@ public class SettingsController : BaseV3Controller<Settings>
     {
         _logger.LogDebug(
             "V3 settings update endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -375,7 +375,7 @@ public class SettingsController : BaseV3Controller<Settings>
         }
         catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Invalid JSON in V3 settings update request for ID {Id}", LogText.Sanitize(id));
+            _logger.LogWarning(ex, "Invalid JSON in V3 settings update request for ID {Id}", id);
             return CreateV3ErrorResponse(400, "Invalid request data");
         }
 
@@ -407,7 +407,7 @@ public class SettingsController : BaseV3Controller<Settings>
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.CreatedAt = CreatedAtOf(settingsData);
         var outcome = await _settings.PutSettingsAsync(id, settings, cancellationToken);
-        _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", LogText.Sanitize(id), outcome);
+        _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", id, outcome);
 
         return outcome switch
         {
@@ -481,7 +481,7 @@ public class SettingsController : BaseV3Controller<Settings>
             return await SettingsMissingAsync(id, cancellationToken);
         }
 
-        _logger.LogDebug("Patched settings with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Patched settings with ID {Id}", id);
         return V3Patched();
     }
 

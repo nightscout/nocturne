@@ -112,7 +112,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     {
         _logger.LogDebug(
             "V3 devicestatus by ID endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -266,7 +266,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogInformation("Updating device status {Id}", LogText.Sanitize(id));
+        _logger.LogInformation("Updating device status {Id}", id);
 
         // Nightscout V3 Strict Validation: app field is required for PUT
         if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("app", out _))

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
@@ -108,7 +107,7 @@ public class MealMatchActionHandler(
             default:
                 logger.LogWarning(
                     "Unknown action {ActionId} for meal match notification {NotificationId}",
-                    LogText.Sanitize(actionId), notificationId);
+                    actionId, notificationId);
                 return NotificationActionResult.NotHandled;
         }
     }

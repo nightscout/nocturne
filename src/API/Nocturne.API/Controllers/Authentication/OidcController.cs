@@ -241,7 +241,7 @@ public class OidcController : ControllerBase
         // Handle provider errors
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error: {Error}", LogText.Quote(error));
+            _logger.LogWarning("OIDC provider returned error: {Error}", error);
             ClearStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -504,7 +504,7 @@ public class OidcController : ControllerBase
 
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on link callback: {Error}", LogText.Quote(error));
+            _logger.LogWarning("OIDC provider returned error on link callback: {Error}", error);
             ClearLinkStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -555,7 +555,7 @@ public class OidcController : ControllerBase
         ClearLinkStateCookie();
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", LogText.Quote(error));
+            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", error);
             return ProviderError(error, errorDescription, iss, fromRecovery: true);
         }
 

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Nocturne.API.Helpers;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Translations;
 
 namespace Nocturne.API.Services;
@@ -14,6 +14,8 @@ namespace Nocturne.API.Services;
 /// </summary>
 public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHubPrClient> logger)
 {
+    private const int MaxDetailLength = 200;
+
     public HttpClient CreateClient(string? pat) => GitHubApi.CreateClient(httpClientFactory, pat);
 
     /// <summary>Returns null when the file does not exist on the ref.</summary>
@@ -125,7 +127,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            logger.LogWarning(ex, "Failed to clean up branch {Branch} after error", LogText.Sanitize(branch));
+            logger.LogWarning(ex, "Failed to clean up branch {Branch} after error", branch);
         }
     }
 
@@ -141,7 +143,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
             return problem.ValueKind == JsonValueKind.Object
                 && problem.TryGetProperty("detail", out var value) && value.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(value.GetString())
-                ? LogText.Sanitize(value.GetString())
+                ? FoldedText.Capped(value.GetString()!, MaxDetailLength)
                 : null;
         }
         catch (JsonException)

@@ -210,7 +210,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             if (!tables.TryGetValue(entry.Type.ToLowerInvariant(), out var table))
             {
                 result.SkippedUnsupported++;
-                unsupportedTypes.Add(LogText.Sanitize(entry.Type));
+                unsupportedTypes.Add(entry.Type);
                 continue;
             }
 

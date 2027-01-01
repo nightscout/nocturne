@@ -57,8 +57,8 @@ public class TimeQueryService : ITimeQueryService
     {
         _logger.LogDebug(
             "Executing time query - prefix: {Prefix}, regex: {Regex}, storage: {Storage}, field: {Field}",
-            LogText.Sanitize(prefix),
-            LogText.Sanitize(regex),
+            prefix,
+            regex,
             storage,
             fieldName
         );
@@ -86,11 +86,11 @@ public class TimeQueryService : ITimeQueryService
     {
         _logger.LogDebug(
             "Executing slice query - storage: {Storage}, field: {Field}, type: {Type}, prefix: {Prefix}, regex: {Regex}",
-            LogText.Sanitize(storage),
-            LogText.Sanitize(field),
-            LogText.Sanitize(type),
-            LogText.Sanitize(prefix),
-            LogText.Sanitize(regex)
+            storage,
+            field,
+            type,
+            prefix,
+            regex
         );
 
         var timePatterns = _braceExpansionService.PrepareTimePatterns(prefix, regex, field);
@@ -142,10 +142,10 @@ public class TimeQueryService : ITimeQueryService
     ) {
         _logger.LogDebug(
             "Generating time query echo - prefix: {Prefix}, regex: {Regex}, storage: {Storage}, field: {Field}",
-            LogText.Sanitize(prefix),
-            LogText.Sanitize(regex),
-            LogText.Sanitize(storage),
-            LogText.Sanitize(fieldName)
+            prefix,
+            regex,
+            storage,
+            fieldName
         );
 
         // Prepare time patterns

@@ -15,6 +15,7 @@ using Xunit;
 
 namespace Nocturne.Aspire.ServiceDefaults.Tests.Logging;
 
+[Collection(nameof(Console))]
 public class ServiceDefaultsLoggingTests
 {
     private const string OtlpEndpoint = "http://127.0.0.1:1";

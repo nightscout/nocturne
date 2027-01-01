@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Interfaces;
@@ -114,12 +113,11 @@ public class ConnectorSyncService : IConnectorSyncService
 
     private async Task<SyncResult> RunAsync(string connectorId, SyncRequest request, CancellationToken ct)
     {
-        var loggedConnectorId = LogText.Sanitize(connectorId);
 
         if (request.WindowError() is { } windowError)
         {
             _logger.LogWarning(
-                "Refused manual sync for connector {ConnectorId}: {WindowError}", loggedConnectorId, windowError);
+                "Refused manual sync for connector {ConnectorId}: {WindowError}", connectorId, windowError);
             return new SyncResult
             {
                 Success = false,
@@ -145,7 +143,7 @@ public class ConnectorSyncService : IConnectorSyncService
             if (executor is null)
             {
                 _logger.LogWarning(
-                    "Unknown or disabled connector {ConnectorId}", loggedConnectorId);
+                    "Unknown or disabled connector {ConnectorId}", connectorId);
                 return new SyncResult
                 {
                     Success = false,
@@ -158,26 +156,26 @@ public class ConnectorSyncService : IConnectorSyncService
                 ? ((JobRowHold?)null, false)
                 : await JobRowHold.TryAsync(
                     _ledger, actor, $"connector:{executor.ConnectorId}", tenantId, _timeProvider,
-                    (trouble, error) => LogHoldTrouble(loggedConnectorId, trouble, error),
+                    (trouble, error) => LogHoldTrouble(connectorId, trouble, error),
                     ct);
             if (busy)
-                return AlreadyRunning(connectorId, loggedConnectorId, ledgerHeld: true);
+                return AlreadyRunning(connectorId, ledgerHeld: true);
 
             await using (hold)
             {
                 using var lease = _runGuard.TryAcquire(tenantId, connectorId);
                 if (lease is null)
-                    return AlreadyRunning(connectorId, loggedConnectorId, ledgerHeld: false);
+                    return AlreadyRunning(connectorId, ledgerHeld: false);
 
                 using var run = hold is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, hold.Lost);
-                _logger.LogInformation("Manual sync triggered for connector {ConnectorId}", loggedConnectorId);
+                _logger.LogInformation("Manual sync triggered for connector {ConnectorId}", connectorId);
 
                 var result = await executor.ExecuteSyncAsync(scope.ServiceProvider, request, run?.Token ?? ct, _progressReporter);
                 result.DurationMs = ElapsedMs(started);
 
                 _logger.LogInformation(
                     "Manual sync for {ConnectorId} completed: Success={Success}, Message={Message}",
-                    loggedConnectorId,
+                    connectorId,
                     result.Success,
                     result.Message
                 );
@@ -189,7 +187,7 @@ public class ConnectorSyncService : IConnectorSyncService
         {
             _logger.LogWarning(
                 "Connector {ConnectorId} is not registered (likely disabled)",
-                loggedConnectorId
+                connectorId
             );
             return new SyncResult
             {
@@ -203,7 +201,7 @@ public class ConnectorSyncService : IConnectorSyncService
             _logger.LogError(
                 ex,
                 "Error during manual sync for connector {ConnectorId}",
-                loggedConnectorId
+                connectorId
             );
             return new SyncResult
             {
@@ -215,30 +213,30 @@ public class ConnectorSyncService : IConnectorSyncService
         }
     }
 
-    private void LogHoldTrouble(string loggedConnectorId, HoldTrouble trouble, Exception? error)
+    private void LogHoldTrouble(string connectorId, HoldTrouble trouble, Exception? error)
     {
         if (trouble == HoldTrouble.Retrying)
             _logger.LogWarning(
                 error, "Manual sync for connector {ConnectorId} could not renew its ledger lease; retrying at the next beat",
-                loggedConnectorId);
+                connectorId);
         else if (trouble == HoldTrouble.CancellationFailed)
             _logger.LogWarning(
-                error, "A callback stopping the manual sync for connector {ConnectorId} threw", loggedConnectorId);
+                error, "A callback stopping the manual sync for connector {ConnectorId} threw", connectorId);
         else if (trouble == HoldTrouble.ReleaseFailed)
             _logger.LogWarning(
                 error, "Manual sync for connector {ConnectorId} could not release its ledger row; it frees itself when the lease ends",
-                loggedConnectorId);
+                connectorId);
         else
             _logger.LogWarning(
                 error, "Manual sync for connector {ConnectorId} lost its ledger lease ({Trouble}); stopping it",
-                loggedConnectorId, trouble);
+                connectorId, trouble);
     }
 
-    private SyncResult AlreadyRunning(string connectorId, string loggedConnectorId, bool ledgerHeld)
+    private SyncResult AlreadyRunning(string connectorId, bool ledgerHeld)
     {
         _logger.LogInformation(
             "Refused manual sync for connector {ConnectorId}: a sync for this connector is already running",
-            loggedConnectorId);
+            connectorId);
         return new SyncResult
         {
             Success = false,

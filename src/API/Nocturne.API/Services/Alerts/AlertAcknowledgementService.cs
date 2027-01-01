@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Helpers;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
@@ -113,7 +112,7 @@ internal sealed class AlertAcknowledgementService(
 
         logger.LogInformation(
             "Acknowledged {ExcursionCount} excursions and {InstanceCount} instances for tenant {TenantId} by {AcknowledgedBy}",
-            written.Answered.Count, written.InstanceCount, tenantId, LogText.Sanitize(acknowledgedBy));
+            written.Answered.Count, written.InstanceCount, tenantId, acknowledgedBy);
 
         return [.. written.Answered];
     }
@@ -230,7 +229,7 @@ internal sealed class AlertAcknowledgementService(
 
         logger.LogInformation(
             "Acknowledged excursion {ExcursionId} ({InstanceCount} instances) by {AcknowledgedBy}",
-            excursionId, written.InstanceCount, LogText.Sanitize(acknowledgedBy));
+            excursionId, written.InstanceCount, acknowledgedBy);
 
         return AlertAcknowledgementOutcome.Acknowledged;
     }

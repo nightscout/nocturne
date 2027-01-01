@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -63,7 +62,7 @@ public class NotificationV1Service : INotificationV1Service
             _logger.LogDebug(
                 "Processing notification acknowledgment for level {Level}, group {Group}",
                 request.Level,
-                LogText.Sanitize(request.Group)
+                request.Group
             );
 
             var currentTime = now.ToUnixTimeMilliseconds();
@@ -76,7 +75,7 @@ public class NotificationV1Service : INotificationV1Service
                 _logger.LogWarning(
                     "Alarm has already been snoozed - level: {Level}, group: {Group}",
                     request.Level,
-                    LogText.Sanitize(request.Group)
+                    request.Group
                 );
                 return new NotificationAckResponse
                 {
@@ -89,7 +88,7 @@ public class NotificationV1Service : INotificationV1Service
             _logger.LogInformation(
                 "Acknowledged alarm - level: {Level}, group: {Group}, silenceTime: {SilenceTime}ms",
                 request.Level,
-                LogText.Sanitize(request.Group),
+                request.Group,
                 silenceTime
             );
 
@@ -137,7 +136,7 @@ public class NotificationV1Service : INotificationV1Service
                 ex,
                 "Error acknowledging notification for level {Level}, group {Group}",
                 request.Level,
-                LogText.Sanitize(request.Group)
+                request.Group
             );
             return new NotificationAckResponse
             {

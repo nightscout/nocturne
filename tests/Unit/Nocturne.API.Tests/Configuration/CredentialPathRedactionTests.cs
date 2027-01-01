@@ -65,6 +65,22 @@ public partial class CredentialPathRedactionTests
         _otlpFactory.Services.GetServices<ILoggerProvider>().Should().ContainSingle(p => p is OpenTelemetryLoggerProvider);
     }
 
+    [Fact]
+    public void A_credential_with_a_line_break_in_it_is_redacted_whole_and_stays_on_one_line()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenCredential");
+
+            logger.LogWarning("Broken credential {Path} of {Name}", $"/api/v4/alert-invites/\u0001{guid}", "a\nb");
+
+            var log = factory.Logs.Single(l => l.Message.StartsWith("Broken credential"));
+            log.Message.Should().Be("Broken credential /api/v4/alert-invites/{token} of a b", "the {0} sink is clean", sink);
+            log.AllText.Should().NotContain(text => text.Contains(guid) || text.Contains('\n'));
+        }
+    }
+
     [Theory]
     [InlineData("GET", "/api/v2/authorization/request/{0}", "/api/v2/authorization/request/{accessToken}")]
     [InlineData("GET", "/api/v4/member-invites/{0}/info", "/api/v4/member-invites/{token}/info")]

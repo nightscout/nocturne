@@ -9,8 +9,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
-using Microsoft.Extensions.Logging;
-using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V3;
@@ -92,17 +90,7 @@ public class V3FoodFilterTests
     public async Task AFilterAppliesBeforeThePage() =>
         (await NamesFor("type$eq=food&skip=1&limit=1")).Should().Equal("apple");
 
-    [Fact]
-    public async Task AFilterThatIsNotJson_WritesNoLineBreakToTheLog()
-    {
-        var logger = new ListLogger<FoodController>();
-
-        await NamesFor("filter=a%0Ab", logger);
-
-        logger.Warnings.Should().ContainSingle().Which.Should().Contain("filter: a b");
-    }
-
-    private static async Task<string[]> NamesFor(string query, ILogger<FoodController>? logger = null)
+    private static async Task<string[]> NamesFor(string query)
     {
         var foods = new Mock<IFoodRepository>();
         foods
@@ -111,7 +99,7 @@ public class V3FoodFilterTests
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Pantry);
         var controller = new FoodController(
-            foods.Object, Mock.Of<IFoodService>(), Mock.Of<IDocumentProcessingService>(), logger ?? NullLogger<FoodController>.Instance)
+            foods.Object, Mock.Of<IFoodService>(), Mock.Of<IDocumentProcessingService>(), NullLogger<FoodController>.Instance)
         {
             ControllerContext = new() { HttpContext = new DefaultHttpContext { Request = { QueryString = new QueryString("?" + query) } } },
         };
