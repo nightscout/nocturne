@@ -277,6 +277,13 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct);
 
+    /// <summary>The group of each row, deleted ones included, that has one of the legacy ids or row ids: null for one in none.</summary>
+    internal abstract Task<List<Guid?>> GroupsEverUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct);
+
+    /// <summary>Whether a row of the table, a deleted one included, is in one of <paramref name="groups"/>.</summary>
+    internal abstract Task<bool> HasEverInGroupAsync(NocturneDbContext db, Guid[] groups, CancellationToken ct);
+
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
@@ -601,6 +608,16 @@ internal sealed class DecomposedTreatmentTable<T>(
                 .Select(e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId)).ToListAsync(token),
             ct);
     }
+
+    internal override Task<List<Guid?>> GroupsEverUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct) =>
+        rowsOf(db).IncludingDeleted().AsNoTracking()
+            .Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+            .Select(e => e.CorrelationId == Guid.Empty ? null : e.CorrelationId).ToListAsync(ct);
+
+    internal override Task<bool> HasEverInGroupAsync(NocturneDbContext db, Guid[] groups, CancellationToken ct) =>
+        rowsOf(db).IncludingDeleted().AsNoTracking()
+            .AnyAsync(e => e.CorrelationId != null && groups.Contains(e.CorrelationId.Value), ct);
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)

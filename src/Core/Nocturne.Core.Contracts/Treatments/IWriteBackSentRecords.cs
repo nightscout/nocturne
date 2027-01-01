@@ -207,6 +207,14 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default);
 
     /// <summary>
+    /// The kinds of record Nocturne has held of one treatment, deleted ones included: those of <paramref name="rowIds"/>,
+    /// of the rows with <paramref name="key"/> as their legacy id, and of the rows in the group of either. A part of its
+    /// document that is of no such kind was never stored, so nobody took it out here.
+    /// </summary>
+    Task<IReadOnlySet<Type>> GetKindsEverStoredAsync(
+        string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Whether a live record under <paramref name="key"/>, its legacy id or else its uuid, says that a send of Nocturne's under
     /// that key was accepted, so upstream has a document of its own for it. A record that went in the document of another
     /// key does not count.

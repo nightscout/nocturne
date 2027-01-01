@@ -449,6 +449,12 @@ public class NightscoutTreatmentWriteBackSink(
             var carbsForms = WriteBackCarbsForms(document.Id);
             if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", carbsForms), ct) is not { } split)
                 return false;
+            foreach (var copy in held)
+            {
+                if (await HoldsUnstoredAsync(copy.Read<Treatment>(), [treatment], document.Id, rows, ct))
+                    return false;
+            }
+
             copies.Add((
                 document.Id, [.. held.Where(copy => !document.IsNocturnes || IsWritten(copy, document.Id))],
                 split.Count > 0 ? carbsForms : null));
@@ -552,6 +558,17 @@ public class NightscoutTreatmentWriteBackSink(
         // An identifier query with no forms would match every treatment upstream.
         if (WrittenForms(written) is { Count: > 0 } forms)
         {
+            if (LeavesPartsOut(config))
+            {
+                if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", forms), ct) is not { } own)
+                    return false;
+                foreach (var copy in own)
+                {
+                    if (await HoldsUnstoredAsync(copy.Read<Treatment>(), [], document.Id, [], ct))
+                        return false;
+                }
+            }
+
             await RemoveSplitCopiesAsync(config, written, carriesCarbs: false, ct);
             removed = await RemoveAsync(config, forms, ct);
         }
@@ -562,9 +579,14 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
 
         foreach (var copy in held)
-            removed &= await RemoveAsync(config, copy, ct);
+            removed &= !await HoldsUnstoredAsync(copy.Read<Treatment>(), [], document.Id, [], ct) && await RemoveAsync(config, copy, ct);
         return removed;
     }
+
+    /// <summary>Whether the connector stores only some kinds of the records of a treatment, so a document can hold others.</summary>
+    private static bool LeavesPartsOut(NightscoutConnectorConfiguration config) =>
+        !(config.SyncBoluses && config.SyncCarbIntake && config.SyncManualBG && config.SyncBolusCalculations
+            && config.SyncNotes && config.SyncDeviceEvents);
 
     /// <summary>
     /// The forms of <see cref="UpstreamIdentityJson.TreatmentWireForms"/> only write-back puts in an
@@ -808,7 +830,8 @@ public class NightscoutTreatmentWriteBackSink(
         if (Preferred(copies, forms) is { } copy)
         {
             var identifier = copy.Identifier!;
-            await ReplacesAsync(edited, item, copy, ct);
+            if (!await ReplacesAsync(edited, item, copy, ct))
+                return false;
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
                 return await PostAsync(config, item, copy, copy.Id, identifier, ct);
@@ -828,7 +851,8 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
         if (byId.FirstOrDefault() is { } original)
         {
-            await ReplacesAsync(edited, item, original, ct);
+            if (!await ReplacesAsync(edited, item, original, ct))
+                return false;
             return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
@@ -838,7 +862,8 @@ public class NightscoutTreatmentWriteBackSink(
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
-                await ReplacesAsync(edited, item, imported, ct);
+                if (!await ReplacesAsync(edited, item, imported, ct))
+                    return false;
                 // Up to 15.0.6 a POST by an app that gave the document this id stored it as a string.
                 if (MongoObjectId.IsObjectId(legacyId))
                     return await RewriteAsync(config, item, imported, ct, isAnothers: true);
@@ -854,13 +879,55 @@ public class NightscoutTreatmentWriteBackSink(
     /// <paramref name="copy"/>, and gives both the values of it they would lose (<see cref="UploadedRest.TakeLost"/>), so
     /// the fingerprint the rows keep is of the document as it goes.
     /// </summary>
-    private Task ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    /// <returns>False, and nothing is to be sent, when the copy holds a part Nocturne never stored (<see cref="HoldsUnstoredAsync"/>).</returns>
+    private async Task<bool> ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
     {
         var replaced = copy.Read<Treatment>();
         UploadedRest.TakeLost(item, replaced);
         if (!ReferenceEquals(edited, item))
             UploadedRest.TakeLost(edited, replaced);
-        return ReplacesAsync(edited, WriteBackFingerprint.Of(replaced), ct);
+        if (await HoldsUnstoredAsync(replaced, [item, edited], edited.LegacyId, [.. RowsOf(edited)], ct))
+            return false;
+
+        await ReplacesAsync(edited, WriteBackFingerprint.Of(replaced), ct);
+        return true;
+    }
+
+    /// <summary>
+    /// The parts a document can hold that a write without them takes out of it, each with the kinds of record that hold
+    /// such a part here. A part told by its event type is lost to a write of another one.
+    /// </summary>
+    private static readonly (Func<Treatment, bool> IsIn, Type[] Kinds)[] DocumentParts =
+    [
+        (t => t.Insulin is > 0, [typeof(Bolus), typeof(TempBasal)]),
+        (t => t.Carbs is > 0 || t.Fat is > 0 || t.Protein is > 0, [typeof(CarbIntake), typeof(BolusCalculation)]),
+        (t => ExtendedBolusPart.Of(t) is not null, [typeof(TempBasal)]),
+        (t => !string.IsNullOrWhiteSpace(t.Notes), [typeof(Note), typeof(DeviceEvent), typeof(ProfileActivation), typeof(StateSpan)]),
+        (t => TreatmentTypes.IsTempBasal(t.EventType), [typeof(TempBasal)]),
+        (t => TreatmentTypes.Is(t.EventType, TreatmentTypes.BgCheck), [typeof(BGCheck)]),
+        (t => TreatmentTypes.Is(t.EventType, TreatmentTypes.BolusWizard), [typeof(BolusCalculation)]),
+        (t => t.EventType is { } type && TreatmentTypeMaps.DeviceEventTypeMap.ContainsKey(type.Trim()), [typeof(DeviceEvent)]),
+    ];
+
+    /// <summary>
+    /// Whether <paramref name="document"/> holds a part that none of <paramref name="written"/> has and that Nocturne
+    /// never stored, so nobody took it out here: the switch of its kind is or was off, or the source added it since the
+    /// last pull. To write over such a document, or to delete it, would take a dose away at the source that Nocturne does
+    /// not know. The change then stays here alone, as one that upstream refused does.
+    /// </summary>
+    private async Task<bool> HoldsUnstoredAsync(
+        Treatment document, IReadOnlyCollection<Treatment> written, string? key, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    {
+        var lost = DocumentParts.Where(part => part.IsIn(document) && !written.Any(part.IsIn)).ToList();
+        if (lost.Count == 0)
+            return false;
+
+        var stored = await sentRecords.GetKindsEverStoredAsync(key, rows, ct);
+        if (lost.TrueForAll(part => part.Kinds.Any(stored.Contains)))
+            return false;
+
+        logger.LogInformation("Left a treatment as it is at Nightscout: it holds a part that Nocturne does not store");
+        return true;
     }
 
     /// <summary>
