@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { page as pageState } from "$app/state";
+import { afterEach, describe, expect, it } from "vitest";
 import { SensorRangeSide, type ApsSnapshot } from "#lib/api/index.js";
 import ApsStateCard from "./ApsStateCard.svelte";
 
@@ -61,5 +62,23 @@ describe("ApsStateCard", () => {
 
     await expect.element(page.getByText("0.42U")).toBeVisible();
     await expect.element(page.getByText("Reason", { exact: true })).not.toBeInTheDocument();
+  });
+
+  describe("through a share link", () => {
+    const own = pageState.data;
+    afterEach(() => {
+      pageState.data = own;
+    });
+
+    it.each([
+      [false, 1],
+      [true, 0],
+    ])("has a target unless the link lacks it (%s)", async (isShareHost, count) => {
+      pageState.data = { ...own, isShareHost };
+      await render(ApsStateCard, { props: { snapshot } });
+
+      await expect.element(page.getByText("0.42U")).toBeVisible();
+      expect(page.getByText("Target", { exact: true }).elements()).toHaveLength(count);
+    });
   });
 });

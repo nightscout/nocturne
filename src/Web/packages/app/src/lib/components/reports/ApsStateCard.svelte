@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import type { ApsSnapshot } from "#lib/api/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -104,16 +105,18 @@
         </div>
 
         <!-- Target BG -->
-        <div>
-          <div class="text-muted-foreground">Target</div>
-          <div class="font-medium tabular-nums">
-            {#if snapshot.targetBg}
-              {bgText(snapshot.targetBg, units)} {unitLabel}
-            {:else}
-              <Minus class="h-4 w-4 text-muted-foreground" />
-            {/if}
+        {#if !page.data.isShareHost}
+          <div>
+            <div class="text-muted-foreground">Target</div>
+            <div class="font-medium tabular-nums">
+              {#if snapshot.targetBg}
+                {bgText(snapshot.targetBg, units)} {unitLabel}
+              {:else}
+                <Minus class="h-4 w-4 text-muted-foreground" />
+              {/if}
+            </div>
           </div>
-        </div>
+        {/if}
 
         <!-- Sensitivity -->
         <div>

@@ -641,7 +641,10 @@ function whereInApp(
       ];
     case "loopfollow":
       return [
-        `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${site} as URL, and the token as Access Token.`,
+        `In the first setup of LoopFollow, enter ${site} as Site URL, and select Continue.`,
+        "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token.",
+        "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token.",
+        "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number.",
       ];
     case "xdrip4ios":
     case "zukka":
@@ -1275,8 +1278,6 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
-    // LoopFollow tests a site with /api/v1/status.json, which answers 200 to a request without a token.
-    const untested = id === "loopfollow";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
@@ -1284,12 +1285,6 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
-            ]
-          : []),
-        ...(untested
-          ? [
-              "The first setup asks only for the address, and not for the token.",
-              "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number.",
             ]
           : []),
       ],
@@ -1301,15 +1296,21 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."
           : undefined,
       fixes: [
-        untested
-          ? {
-              problem: "LoopFollow shows no glucose",
-              fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
-            }
-          : {
-              problem: `${name} says that the secret or the token is wrong`,
-              fix: "Copy it again. Make sure that there is no space before or after it.",
-            },
+        {
+          problem:
+            id === "loopfollow"
+              ? "LoopFollow still says that the site needs a token"
+              : `${name} says that the secret or the token is wrong`,
+          fix: "Copy it again. Make sure that there is no space before or after it.",
+        },
+        ...(id === "loopfollow"
+          ? [
+              {
+                problem: "LoopFollow shows no glucose",
+                fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
+              },
+            ]
+          : []),
         {
           problem: "I cannot find the Nightscout settings",
           fix: `They can have a different place in some versions. The documentation of ${name} shows it.`,
