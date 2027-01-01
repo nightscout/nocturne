@@ -6,6 +6,8 @@
     loadTopWidget,
     topWidgetPlaceholder,
   } from "./widget-registry";
+  import type { ChartJoin } from "./chart-join.svelte.js";
+  import DashboardGlucoseField from "./DashboardGlucoseField.svelte";
   import CurrentGlucoseWidget from "./widgets/CurrentGlucoseWidget.svelte";
   import TddWidget from "./widgets/TddWidget.svelte";
   import TirChartWidget from "./widgets/TirChartWidget.svelte";
@@ -18,19 +20,41 @@
     widgets: WidgetId[];
     /** Maximum number of widgets to show (default 3) */
     maxWidgets?: number;
+    /**
+     * Shows Current glucose as the field that the chart below continues, with no edge between the
+     * two. Give it only while that widget is the last one.
+     */
+    join?: ChartJoin;
   }
 
-  let { widgets, maxWidgets = MAX_TOP_WIDGETS }: Props = $props();
+  let { widgets, maxWidgets = MAX_TOP_WIDGETS, join }: Props = $props();
+
+  /** The field takes the columns that a shorter row leaves empty. */
+  const FREE_COLUMNS: Record<number, string> = {
+    1: "@2xl:col-span-3",
+    2: "@2xl:col-span-2",
+  };
+  /** The card does not cut its corners off, for the bar to leave it. */
+  const CORNERS: Record<number, string> = {
+    1: "rounded-t-[calc(var(--radius-xl)-1px)]",
+    2: "@2xl:rounded-tr-[calc(var(--radius-xl)-1px)]",
+    3: "@2xl:rounded-tr-[calc(var(--radius-xl)-1px)]",
+  };
 
   const displayWidgets = $derived(knownTopWidgets(widgets).slice(0, maxWidgets));
 </script>
 
-<Card size="flush" class="@container">
+<Card size="flush" joins={join && "next"} class="@container {join ? 'relative z-30' : ''}">
   <div
     class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0"
   >
     {#each displayWidgets as widgetId (widgetId)}
-      {#if widgetId === WidgetId.BgDelta}
+      {#if widgetId === WidgetId.BgDelta && join}
+        <DashboardGlucoseField
+          {join}
+          class={[FREE_COLUMNS[displayWidgets.length], CORNERS[displayWidgets.length]]}
+        />
+      {:else if widgetId === WidgetId.BgDelta}
         <!-- The default widgets are imported with the grid, so the server renders their values. -->
         <CurrentGlucoseWidget />
       {:else if widgetId === WidgetId.TirChart}

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
@@ -11,8 +12,8 @@ public readonly record struct SourceConnection(Guid TenantId, string ConnectorId
 /// <summary>
 ///     When each scheduled sync may ask a source whose address other tenants of this process ask too. A
 ///     source that limits by address limits them together, so they take turns: each sync has a slot of its
-///     own, and a refusal for too many requests (429) holds the others for a short time and spreads the
-///     slots further apart.
+///     own, and a refusal for too many requests (429, or what <see cref="SourceLimit"/> takes for one) holds
+///     the others for a short time and spreads the slots further apart.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -64,7 +65,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     /// <summary>
     ///     How many slots before its own a connection limited again and again has free at a limited address, so
     ///     that a sync of several requests, as one that signs in first is, finds room for them. Only a
-    ///     connection that got an answer before its 429 has them. After <see cref="MaxRoomySyncs"/> limited
+    ///     connection that got an answer before its limit has them. After <see cref="MaxRoomySyncs"/> limited
     ///     syncs in a row it has them for one sync in <see cref="RoomyEvery"/>, since an account that stays
     ///     limited would take them from the others, and one that has yet to sign in would never without them.
     /// </summary>
@@ -124,7 +125,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
         return asked.Asking(connection, now);
     }
 
-    /// <summary>Records an answer other than a 429 to a request sent at <paramref name="askedAt"/>.</summary>
+    /// <summary>Records an answer other than a limit to a request sent at <paramref name="askedAt"/>.</summary>
     internal void Answered(SourceConnection connection, DateTimeOffset askedAt)
     {
         if (_addressOf.TryGetValue(connection, out var address))
@@ -132,7 +133,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
     }
 
     /// <summary>
-    ///     Records a 429 to a request sent at <paramref name="askedAt"/>. A scheduled sync counts once, however
+    ///     Records a limit answered to a request sent at <paramref name="askedAt"/>. A scheduled sync counts once, however
     ///     many of its requests were refused. One that is not <paramref name="scheduled"/> tells of the address
     ///     only: it tries again by itself, and the scheduled syncs of its connection go on as they were.
     /// </summary>
@@ -214,7 +215,7 @@ public sealed class SourcePace(TimeProvider clock, Func<double> jitter) : IConne
             public int LimitedSyncs;
             public bool LimitedNow;
 
-            /// <summary>Whether it got an answer other than a 429 since its last sync that met no limit.</summary>
+            /// <summary>Whether it got an answer other than a limit since its last sync that met no limit.</summary>
             public bool WasAnswered;
         }
 

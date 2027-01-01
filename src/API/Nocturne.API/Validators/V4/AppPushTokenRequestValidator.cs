@@ -14,8 +14,23 @@ public class AppPushTokenRequestValidator : AbstractValidator<AppPushTokenReques
     {
         RuleFor(x => x.Kind)
             .MaximumLength(ColumnLengths.AppPushToken.Kind)
-            .Must(kind => kind == AppPushTokenKinds.Widget)
-            .WithMessage($"The kind must be {AppPushTokenKinds.Widget}. This server takes no other kind.");
+            .Must(kind => kind == AppPushTokenKinds.Widget || IsLiveActivity(kind))
+            .WithMessage($"The kind must be {AppPushTokenKinds.Widget}, {string.Join(" or ", AppPushTokenKinds.LiveActivity)}.");
+        RuleFor(x => x.LiveActivityTurnedOn)
+            .Equal(true)
+            .When(x => IsLiveActivity(x.Kind))
+            .WithMessage("Turn the Live Activity on first. The server keeps no token of it before.");
+        RuleFor(x => x.ActivityStartedMills)
+            .InclusiveBetween(0, DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            .WithMessage("The start must be in Unix milliseconds.");
+        RuleFor(x => x.ActivityStartedMills)
+            .NotNull()
+            .When(x => x.Kind == AppPushTokenKinds.LiveActivityUpdate)
+            .WithMessage("The start of the activity is missing.");
+        RuleFor(x => x.ActivityStartedMills)
+            .Null()
+            .When(x => x.Kind != AppPushTokenKinds.LiveActivityUpdate)
+            .WithMessage($"Only the kind {AppPushTokenKinds.LiveActivityUpdate} has the start of an activity.");
         RuleFor(x => x.InstallId)
             .NotEmpty()
             .MaximumLength(ColumnLengths.AppPushToken.InstallId)
@@ -34,4 +49,6 @@ public class AppPushTokenRequestValidator : AbstractValidator<AppPushTokenReques
             .WithMessage("The environment must be sandbox or production.");
         RuleFor(x => x.AppId).NotEmpty().MaximumLength(ColumnLengths.AppPushToken.AppId);
     }
+
+    private static bool IsLiveActivity(string? kind) => kind is not null && AppPushTokenKinds.IsLiveActivity(kind);
 }

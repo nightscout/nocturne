@@ -133,14 +133,24 @@
             <div class="flex items-center gap-2">
               <RefreshCw class="h-4 w-4 text-muted-foreground" />
               <span class="font-medium">{analysis.siteChangeCount}</span>
-              <span class="text-muted-foreground">site changes analyzed</span>
+              <span class="text-muted-foreground">
+                {plural(analysis.siteChangeCount, [
+                  "site change analyzed",
+                  "site changes analyzed",
+                ])}
+              </span>
             </div>
             {#if analysis.averageDaysBetweenChanges}
               <Separator orientation="vertical" class="h-4" />
               <div class="flex items-center gap-2">
                 <Calendar class="h-4 w-4 text-muted-foreground" />
                 <span class="font-medium">{analysis.averageDaysBetweenChanges}</span>
-                <span class="text-muted-foreground">days between changes (avg)</span>
+                <span class="text-muted-foreground">
+                  {plural(analysis.averageDaysBetweenChanges, [
+                    "day between changes (avg)",
+                    "days between changes (avg)",
+                  ])}
+                </span>
               </div>
             {/if}
           </div>
@@ -198,8 +208,9 @@
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
-            These are averages across {analysis.siteChangeCount ?? 0} site changes in this window,
-            not a per-change result.
+            These are averages across
+            {plural(analysis.siteChangeCount ?? 0, ["# site change", "# site changes"])} in this
+            window, not a per-change result.
           </p>
         </CardContent>
       </Card>

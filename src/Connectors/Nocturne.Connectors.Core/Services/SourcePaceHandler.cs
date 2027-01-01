@@ -1,4 +1,3 @@
-using System.Net;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Infrastructure.Outbound;
@@ -10,7 +9,7 @@ namespace Nocturne.Connectors.Core.Services;
 ///     answered.
 /// </summary>
 /// <remarks>
-///     It sends every request and hands on every answer as it came, so a connector meets a 429 the same way
+///     It sends every request and hands on every answer as it came, so a connector meets a limit the same way
 ///     whoever else asks its source. The waiting is the scheduler's, before a sync starts.
 /// </remarks>
 internal sealed class SourcePaceHandler(SourcePace pace, TimeProvider clock) : DelegatingHandler
@@ -38,7 +37,7 @@ internal sealed class SourcePaceHandler(SourcePace pace, TimeProvider clock) : D
             throw;
         }
 
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        if (SourceLimit.IsLimit(request, response.StatusCode))
         {
             call.IsLimited = call.EndsOnLimit;
             pace.Refused(connection, askedAt, response.RetryAfter(clock.GetUtcNow()), call.IsScheduled);

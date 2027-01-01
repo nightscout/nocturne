@@ -744,7 +744,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// A table of <see cref="IWireHashedKey"/> rows is read by the stored hash once each row of the tenant has it. Until
     /// then, and on any other table, no index holds the hash, so the statement names the predicate of the partial
     /// <c>(tenant_id, legacy_id)</c> index that holds the rows it asks for. The planner then walks the
-    /// tenant's entries of that index rather than every row of the table.
+    /// tenant's entries of that index, or of another that leads with the tenant and holds those rows, rather than every
+    /// row of the table.
     /// </remarks>
     private static async Task<IQueryable<TEntity>> WhereLegacyIdHashesToAsync(
         NocturneDbContext ctx, string objectId, bool deleted, CancellationToken ct)
@@ -1316,13 +1317,41 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     private async Task<TModel> AnnounceAsync(RowUpdate written, WriteOrigin origin, CancellationToken ct)
     {
         var updated = ToDomain(written.Entity);
-        if (written.MateriallyChanged)
-            await RaiseBroadcastAsync(
-                [], [updated], [], origin, ct, vacated: [written.Before], hidden: HiddenCopies([written.Entity]));
-        else
-            await ReportWrittenAsync();
-        await AnnouncePromotedAsync(written.Promoted, written.MateriallyChanged ? [updated.Id] : [], origin, ct);
+        await AnnouncingCommittedAsync(
+            new BulkWrite<TModel>([updated], 0)
+            {
+                Updated = written.MateriallyChanged ? [updated] : [],
+                Unchanged = written.MateriallyChanged ? [] : [updated],
+            },
+            async () =>
+            {
+                if (written.MateriallyChanged)
+                    await RaiseBroadcastAsync(
+                        [], [updated], [], origin, ct, vacated: [written.Before], hidden: HiddenCopies([written.Entity]));
+                else
+                    await ReportWrittenAsync();
+                await AnnouncePromotedAsync(written.Promoted, written.MateriallyChanged ? [updated.Id] : [], origin, ct);
+            });
         return updated;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="announce"/>, what follows the commit of <paramref name="committed"/>, and answers with that.
+    /// An exception carries it (<see cref="CommittedWrite"/>).
+    /// </summary>
+    protected static async Task<BulkWrite<TModel>> AnnouncingCommittedAsync(BulkWrite<TModel> committed, Func<Task> announce)
+    {
+        try
+        {
+            await announce();
+        }
+        catch (Exception ex)
+        {
+            CommittedWrite.Attach(ex, committed);
+            throw;
+        }
+
+        return committed;
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{T}.BulkUpsertByLegacyIdAsync" />
@@ -1510,6 +1539,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             Restored = restore.Restored.Select(ToDomain).ToList(),
             Conflicts = restore.Conflicts,
+            Hidden = restore.Hidden,
         };
     }
 
@@ -1662,7 +1692,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             },
             standsWithoutCheck: deleted => deleted.Count == 0,
             ct: ct);
-        await BroadcastDeleteAsync(ctx, result, origin, ct);
+        await BroadcastDeleteAsync(result, origin, ct);
         return result;
     }
 
@@ -1763,12 +1793,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             },
             standsWithoutCheck: _ => false,
             ct: ct);
-        await BroadcastDeleteAsync(ctx, result, origin, ct);
+        await BroadcastDeleteAsync(result, origin, ct);
         return result.Count;
     }
 
     private async Task BroadcastDeleteAsync(
-        NocturneDbContext ctx, AuditedSoftDeleteResult<TEntity> result, WriteOrigin origin, CancellationToken ct)
+        AuditedSoftDeleteResult<TEntity> result, WriteOrigin origin, CancellationToken ct)
     {
         if (result.Collapsed)
         {
@@ -1777,8 +1807,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
         else
         {
-            var promoted = await LoadAsync(ctx, result.Promoted, ct);
-            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
+            var promoted = await LoadToAnnounceAsync(result.Promoted);
+            IReadOnlyList<TModel> updated = [.. promoted, .. await LoadToAnnounceAsync(result.Reidentified)];
             await RaiseBroadcastAsync(
                 [], updated, result.Entities.Select(ToDomain).ToList(), origin, ct,
                 promoted: promoted, reannounced: true, deletedCopies: result.Copies);
@@ -2064,22 +2094,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them. The write
-    /// has committed and is still to be announced, so this neither fails nor is cancelled.
+    /// The live records of <paramref name="ids"/>, in a context of their own, which has not tracked them. The write that
+    /// changed them beside its own has committed and is still to be announced, so this neither fails nor is cancelled.
     /// </summary>
-    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves)
+    private protected async Task<IReadOnlyList<TModel>> LoadToAnnounceAsync(IReadOnlyCollection<Guid> ids)
     {
-        if (moves.Separated.Count == 0)
+        if (ids.Count == 0)
             return [];
 
         try
         {
             await using var ctx = await ContextFactory.CreateAsync(CancellationToken.None);
-            return await LoadAsync(ctx, [.. moves.Separated], CancellationToken.None);
+            return await LoadAsync(ctx, ids, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            Logger.LogWarning(ex, "The {Type} rows that left their duplicate group could not be read", typeof(TModel).Name);
+            Logger.LogWarning(ex, "The {Type} rows of the duplicate groups that a write changed could not be read", typeof(TModel).Name);
             return [];
         }
     }
@@ -2397,7 +2427,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             HeldByAnother = [.. upserts.HeldByAnother.Select(ToDomain)],
         };
 
-        try
+        await AnnouncingCommittedAsync(committed, async () =>
         {
             Replaced? gone;
             var judgedAgain = await ToJudgeAgainAsync(ctx, upserts);
@@ -2415,7 +2445,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     joined: moves.Joined,
                     regrouped: regrouped,
                     outranked: moves.Hidden,
-                    separated: await LoadSeparatedAsync(moves));
+                    separated: await LoadToAnnounceAsync(moves.Separated));
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);
@@ -2435,12 +2465,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 await PublishAsync(
                     [], gone.Shown, gone.Deleted, hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], [], origin,
                     CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            CommittedWrite.Attach(ex, committed);
-            throw;
-        }
+        });
 
         Logger.LogSkippedDeleted(typeof(TModel).Name, upserts.SkippedDeleted);
         Logger.LogUnchanged(typeof(TModel).Name, upserts.Unchanged.Count);
@@ -2684,7 +2709,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             try
             {
-                await row.AnnounceAsync(ctx, origin, CancellationToken.None);
+                await row.AnnounceAsync(origin, CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -2712,18 +2737,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var written = await AnnounceAsync(ctx, upserts, flips, dropped: [], origin, CancellationToken.None);
         List<TEntity> silent = [.. upserts.Unchanged, .. upserts.UpdatedInPlace.Except(upserts.MateriallyChanged)];
 
-        try
+        return await AnnouncingCommittedAsync(written, async () =>
         {
             if (retired && silent.Count > 0)
                 await RaiseBroadcastAsync([], [.. silent.Select(e => Answered(upserts, e))], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
-        }
-        catch (Exception ex)
-        {
-            CommittedWrite.Attach(ex, written);
-            throw;
-        }
-
-        return written;
+        });
     }
 
     private static async Task StampNoEarlierAsync(
@@ -2783,7 +2801,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return await deleted.Select(e => e.SysUpdatedAt).SingleAsync(ct);
         }
 
-        public override Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct) =>
-            _retired is { } retired ? repository.BroadcastDeleteAsync(ctx, retired, origin, ct) : Task.CompletedTask;
+        public override Task AnnounceAsync(WriteOrigin origin, CancellationToken ct) =>
+            _retired is { } retired ? repository.BroadcastDeleteAsync(retired, origin, ct) : Task.CompletedTask;
     }
 }

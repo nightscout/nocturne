@@ -72,6 +72,27 @@ public class ErroneousReadingsServiceTests
     }
 
     [Fact]
+    public async Task AFingerStickWithoutAValue_IsNotAReadingOfZero_AndDoesNotHideOneThatHasAValue()
+    {
+        SetupCanonical(Invalid(0, 50), Invalid(5, 48), Invalid(10, 52));
+        _meters.Setup(m => m.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new MeterGlucose { Timestamp = Onset.AddMinutes(5), Mgdl = 0 }]);
+        _checks.Setup(c => c.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new BGCheck { Timestamp = Onset.AddMinutes(5), Glucose = 110, GlucoseType = GlucoseType.Finger },
+                new BGCheck { Timestamp = Onset.AddMinutes(8), Glucose = 0, GlucoseType = GlucoseType.Finger },
+            ]);
+
+        var report = await Service().GetAsync(From, To, Everything);
+
+        report.Days.Single().Episodes.Single().MeterReadings.Select(m => m.Mgdl).Should().Equal(110);
+    }
+
+    [Fact]
     public async Task TheDays_AreCutInThePatientsZone()
     {
         _therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("Pacific/Auckland");

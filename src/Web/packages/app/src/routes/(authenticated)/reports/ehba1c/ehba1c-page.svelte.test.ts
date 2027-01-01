@@ -123,6 +123,20 @@ it("holds a print until it can say what each year leaves out", async () => {
   await expect.element(page.getByText("2025: 1h 30m")).toBeVisible();
 });
 
+it("tells a share that lab results are not available, and offers no way to add one", async () => {
+  appPage.data = { isShareHost: true, effectivePermissions: ["glucose.read", "reports.read"] };
+  onTestFinished(() => {
+    appPage.data = {};
+  });
+  await render(EHbA1cPage, {});
+
+  await expect.element(page.getByText("Not available with your access: Lab results")).toBeVisible();
+  await expect.element(page.getByText("No lab results added yet")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Add lab result" }))
+    .not.toBeInTheDocument();
+});
+
 it("marks the estimates that rest on readings past the range of the sensor", async () => {
   applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
   Object.assign(timelinePoints[0], { outsideSensorRange: { belowPercent: 0, abovePercent: 9 } });

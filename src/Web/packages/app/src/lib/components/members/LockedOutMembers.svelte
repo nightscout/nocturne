@@ -5,7 +5,9 @@
   import { FormError } from "#lib/forms/index.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, isRefusal } from "#lib/forms/submit-error.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import Copy from "@lucide/svelte/icons/copy";
   import Check from "@lucide/svelte/icons/check";
   import UserRoundKey from "@lucide/svelte/icons/user-round-key";
@@ -26,9 +28,15 @@
 
   /**
    * Shown to a signed-in visitor. Only a member administrator gets a list back; anyone else is
-   * refused and sees nothing.
+   * refused and sees nothing, also when the read fails before the refusal.
    */
   const members = getLockedOutMembers();
+  const failed = $derived(
+    members.current === undefined &&
+      !!members.error &&
+      !isRefusal(members.error) &&
+      satisfiesScope(page.data.effectivePermissions ?? [], "members.manage")
+  );
   const copyFeedback = createCopyFeedback();
 
   const refusalMessages: Record<RecoveryIssueRefusal, string> = {
@@ -64,7 +72,9 @@
   }
 </script>
 
-{#if members.current && members.current.length > 0}
+{#if failed}
+  <ReadFailed compact message="Could not load the members who cannot sign in." query={members} />
+{:else if members.current && members.current.length > 0}
   <Card.Root class="w-full max-w-md">
     <Card.Header>
       <Card.Title class="text-base">Members who cannot sign in</Card.Title>

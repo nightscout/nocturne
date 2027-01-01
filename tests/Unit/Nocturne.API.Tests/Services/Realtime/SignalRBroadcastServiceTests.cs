@@ -422,19 +422,37 @@ public class SignalRBroadcastServiceTests
     public async Task The_web_overlay_is_cleared_from_an_all_clear_until_the_next_alarm(AlarmClearReach reach)
     {
         var tenant = SettableTenantAccessor.Resolved().TenantId;
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse("nothing is known yet");
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse("nothing is known yet");
 
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
-        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
-        _overlayAlarms.IsCleared(Guid.NewGuid()).Should().BeFalse("it is another tenant's");
+        _overlayAlarms.Current(tenant).Cleared.Should().BeTrue();
+        _overlayAlarms.Current(Guid.NewGuid()).Cleared.Should().BeFalse("it is another tenant's");
 
         await _service.BroadcastUrgentAlarmAsync(new NotificationBase { Title = "Urgent low" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, reach);
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task An_alarm_sounds_on_until_the_all_clear_of_its_group_and_level(int level)
+    {
+        var tenant = SettableTenantAccessor.Resolved().TenantId;
+        var alarm = new NotificationBase { Title = "Low", Level = level, Group = "loop" };
+        await (level == 2 ? _service.BroadcastUrgentAlarmAsync(alarm) : _service.BroadcastAlarmAsync(alarm));
+
+        await _service.BroadcastClearAlarmAsync(
+            new NotificationBase { Clear = true, Level = level, Group = "default" }, AlarmClearReach.Every);
+        _overlayAlarms.Current(tenant).Sounding.Should().ContainSingle().Which.RaiseId.Should().Be(alarm.RaiseId!.Value);
+        await _service.BroadcastClearAlarmAsync(
+            new NotificationBase { Clear = true, Level = level, Group = "loop" }, AlarmClearReach.WebOverlay);
+
+        _overlayAlarms.Current(tenant).Sounding.Should().BeEmpty();
     }
 
     [Fact]
@@ -444,11 +462,11 @@ public class SignalRBroadcastServiceTests
         await _service.BroadcastAlarmAsync(new NotificationBase { Title = "High" });
 
         await _service.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, new NotificationBase { Clear = true });
-        _overlayAlarms.IsCleared(tenant).Should().BeFalse();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeFalse();
 
         await _service.BroadcastClearAlarmAsync(new NotificationBase { Clear = true }, AlarmClearReach.WebOverlay);
         await _service.BroadcastEngineAlarmAsync(HubEvent.EngineAlarm, new NotificationBase { Title = "Low" });
-        _overlayAlarms.IsCleared(tenant).Should().BeTrue();
+        _overlayAlarms.Current(tenant).Cleared.Should().BeTrue();
     }
 
     [Fact]

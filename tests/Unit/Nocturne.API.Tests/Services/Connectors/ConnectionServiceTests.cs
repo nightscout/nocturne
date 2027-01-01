@@ -744,6 +744,30 @@ public class ConnectionServiceTests
     }
 
     [Theory]
+    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", ConnectionStatus.Active, AapsSettingsNotPermitted.TokenRefused)]
+    [InlineData("""{"site":"a","notPermitted":"TokenRefused"}""", ConnectionStatus.Error, null)]
+    [InlineData("""{"site":"a"}""", ConnectionStatus.Active, null)]
+    [InlineData("""{"site":"a","notPermitted":"SomethingElse"}""", ConnectionStatus.Active, null)]
+    [InlineData(null, ConnectionStatus.Active, null)]
+    public async Task AConnectorShowsWhyItsSiteDoesNotGiveTheSettingsOfAaps(
+        string? stored, ConnectionStatus status, AapsSettingsNotPermitted? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "nightscout", Name = "nightscout", Status = status, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.NightscoutConnector, ConnectorAapsSettings.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.AapsSettingsNotPermitted.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("""{"uploadedAt":1767258000000,"seenAt":1767258100000,"pumpTime":"x"}""", 1767258000000)]
     [InlineData("""{"uploadedAt":0}""", null)]
     [InlineData("""{"uploadedAt":-5}""", null)]
@@ -1027,5 +1051,22 @@ public class ConnectionServiceTests
             .Should().Be(DataSourceDeleteError.NotFound);
         _dataSources.Verify(d => d.DeleteWrittenDataAsync(
             It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ASourceWithNoConnectionNamesTheKeyItsLatestRecordsAreReadBy()
+    {
+        var token = Grant(OAuthGrantTypes.Direct, "AAPS");
+        _grantRecords.Add(token);
+        _buckets.AddRange(
+        [
+            Bucket(SourceDataTypes.Glucose, null, null, "loop://iPhone", 5),
+            Bucket(SourceDataTypes.Glucose, token.Id, null, "AAPS", 5),
+        ]);
+
+        var overview = await ListAsync();
+
+        overview.OtherSources.Should().ContainSingle().Which.RecordsKey.Should().Be("source:loop://iPhone");
+        overview.Connections.Should().ContainSingle().Which.Streams.Should().ContainSingle().Which.RecordsKey.Should().BeNull();
     }
 }

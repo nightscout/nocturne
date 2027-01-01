@@ -177,6 +177,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "API key to replace",
       description: "An app uses an API key with full access.",
     },
+    [InAppNotificationType.ApiKeyRefused]: {
+      name: "Refused keys",
+      description:
+        "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
+    },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",
       description: "Nocturne corrected the times of data from a device with a wrong clock.",

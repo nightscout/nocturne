@@ -30,10 +30,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <item>An auditable, soft-deletable record takes the audited soft-delete path, which stamps the
 ///   <c>deleted_by_user</c> flag the soft-delete dedup reads to block re-import
 ///   (<see cref="SoftDeleteDedupExtensions"/>).</item>
-/// <item>A soft-deletable record that is not auditable (the activity tables) takes the same path,
+/// <item>A soft-deletable record that is not auditable (the activity tables, the system events) takes the same path,
 ///   which soft-deletes and stamps it and records the bulk summary. Its create path reads the stamp on
-///   a row holding the record's sync key or primary key, so it blocks re-import the same way; once
-///   released, a record keyed by its primary key revives its row in place.</item>
+///   a row holding the record's sync key, primary key or original id, so it blocks re-import the same way; once
+///   released, a record keyed by its primary key or original id revives its row in place.</item>
 /// </list>
 /// A device status's extras row follows its status (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device
 /// status tables, uncounted and unannounced, since no alert or cache reads its writes; a release revives no row. A
@@ -171,6 +171,23 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         foreach (var table in V4RecordTables.Attributed)
             buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
         return buckets;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<ArrivedRecords>> LatestArrivalsAsync(
+        RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var arrivals = new List<ArrivedRecords>();
+        foreach (var table in V4RecordTables.Arrivals.Where(t => readable.Models.Contains(t.Model)))
+        {
+            var records = await table.LatestArrivalsAsync(db, origin, readable, arrivedSince, limit, ct);
+            if (records.Count > 0)
+                arrivals.Add(new ArrivedRecords(table.Model, records));
+        }
+
+        return arrivals;
     }
 
     /// <inheritdoc/>

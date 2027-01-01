@@ -1,47 +1,51 @@
 import { render } from "vitest-browser-svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 
-const state = vi.hoisted(() => ({
-  page: { url: new URL("http://sam.localhost/reports") },
-  replaceState: vi.fn(),
-  startSequence: vi.fn(),
-}));
+const startSequence = vi.hoisted(() => vi.fn());
 
-vi.mock("$app/state", () => ({ page: state.page }));
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-  replaceState: state.replaceState,
-}));
 vi.mock("@nocturne/coach", () => ({
-  getCoachMarkContext: () => ({ clearQuiet: () => {}, startSequence: state.startSequence }),
+  getCoachMarkContext: () => ({ clearQuiet: () => {}, startSequence }),
 }));
 
 import CoachParamHandler from "./CoachParamHandler.svelte";
 
+/** Longer than the wait before a sequence starts. */
+const startWait = () => new Promise((resolve) => setTimeout(resolve, 150));
+
 beforeEach(() => {
-  state.replaceState.mockReset();
-  state.startSequence.mockReset();
+  startSequence.mockReset();
 });
 
 describe("CoachParamHandler", () => {
   it("strips the coach param from the URL and starts its sequence", async () => {
-    state.page.url = new URL("http://sam.localhost/reports?range=7d&coach=agp-tour");
+    livePage("http://sam.localhost/reports?range=7d&coach=agp-tour");
 
     await render(CoachParamHandler);
 
-    expect(String(state.replaceState.mock.calls[0][0])).toBe(
-      "http://sam.localhost/reports?range=7d"
-    );
-    await vi.waitFor(() => expect(state.startSequence).toHaveBeenCalledWith("agp-tour"));
+    await vi.waitFor(() => expect(startSequence).toHaveBeenCalledWith("agp-tour"));
+    expect(shownAddress().href).toBe("http://sam.localhost/reports?range=7d");
+  });
+
+  it("does not start the sequence again when the page loads its data again", async () => {
+    livePage("http://sam.localhost/reports?coach=agp-tour");
+    await render(CoachParamHandler);
+    await vi.waitFor(() => expect(startSequence).toHaveBeenCalledOnce());
+
+    reloadPageData();
+    await startWait();
+
+    expect(startSequence).toHaveBeenCalledOnce();
   });
 
   it("does nothing for a URL without the param", async () => {
-    state.page.url = new URL("http://sam.localhost/reports?range=7d");
+    livePage("http://sam.localhost/reports?range=7d");
 
     await render(CoachParamHandler);
-    await new Promise((r) => setTimeout(r, 150));
+    await startWait();
 
-    expect(state.replaceState).not.toHaveBeenCalled();
-    expect(state.startSequence).not.toHaveBeenCalled();
+    expect(shownAddress().href).toBe("http://sam.localhost/reports?range=7d");
+    expect(startSequence).not.toHaveBeenCalled();
   });
 });

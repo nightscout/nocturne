@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -22,6 +24,7 @@ public class DeviceStatusExtras
     /// <summary>
     /// Tenant identifier for row-level security.
     /// </summary>
+    [JsonIgnore]
     public Guid TenantId { get; set; }
 
     /// <summary>

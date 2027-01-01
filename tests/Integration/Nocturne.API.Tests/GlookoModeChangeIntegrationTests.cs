@@ -53,7 +53,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
     /// <summary>The kinds of record that every day of the account holds, by the table they are stored in.</summary>
     private static readonly string[] Kinds =
-        ["pump bolus", "pen bolus", "pen basal", "bolus carbs", "meal", "scheduled", "suspend", "suspended", "check", "glucose", "reservoir", "food", "food of meal"];
+        ["pump bolus", "pen bolus", "pen basal", "bolus carbs", "meal", "scheduled", "suspend", "suspended", "check", "glucose", "reservoir", "food", "food of meal", "alarm"];
 
     private readonly List<DateTime> _days = [Recent, Old];
     private bool _refused;
@@ -62,7 +62,6 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     public override async Task DisposeAsync()
     {
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync(Connector));
-        await InScopeAsync(services => services.GetRequiredService<ISystemEventRepository>().DeleteBySourceAsync(DataSources.GlookoConnector));
         await base.DisposeAsync();
     }
 
@@ -289,7 +288,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         Add("check", await db.BGChecks.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("glucose", await db.SensorGlucose.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("reservoir", await db.DeviceEvents.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
-        Add("alarm", (await db.SystemEvents.Select(row => row.Mills).ToListAsync()).Select(at => at.ToUtcDateTime()));
+        Add("alarm", (await db.SystemEvents.Where(row => row.DeletedAt == null).Select(row => row.Mills).ToListAsync()).Select(at => at.ToUtcDateTime()));
         Add("food", (await db.ConnectorFoodEntries.Select(row => row.ConsumedAt).ToListAsync()).Select(at => at.UtcDateTime));
         Add("food of meal", await db.TreatmentFoods
             .Join(db.CarbIntakes.Where(row => row.DeletedAt == null), food => food.CarbIntakeId, row => row.Id, (_, row) => row.Timestamp)
@@ -323,8 +322,8 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await SyncAsync(from: Old.AddDays(-1));
 
         var stored = await StoredAsync();
-        stored.Should().OnlyHaveUniqueItems().And.Contain("alarm recent");
-        stored.Where(row => !row.StartsWith("automatic", StringComparison.Ordinal) && !row.StartsWith("alarm", StringComparison.Ordinal))
+        stored.Should().OnlyHaveUniqueItems();
+        stored.Where(row => !row.StartsWith("automatic", StringComparison.Ordinal))
             .Should().BeEquivalentTo([.. All("recent"), .. wholeHistory ? All("old") : []]);
     }
 
@@ -444,9 +443,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     private async Task<int> LiveAsync(string row) => (await StoredAsync()).Count(stored => stored == row);
 
     /// <summary>Has the account read in <paramref name="mode"/> as a release without this change did, over the records of another one.</summary>
-    private Task ForceAsync(GlookoReadMode mode) => InScopeAsync(services =>
+    private Task ForceAsync(GlookoReadMode mode) => StateAsync(new GlookoReadState(mode));
+
+    private Task StateAsync(GlookoReadState state) => InScopeAsync(services =>
         services.GetRequiredService<IConnectorConfigurationRepository>().SetVendorStateAsync(
-            Connector, ConnectorVendorStateKeys.ReadMode, new GlookoReadState(mode).ToJson(), CancellationToken.None));
+            Connector, ConnectorVendorStateKeys.ReadMode, state.ToJson(), CancellationToken.None));
 
     /// <summary>The settings can change without the page, as those of the server configuration do.</summary>
     [Fact]
@@ -615,6 +616,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3, "v3IncludeCgmBackfill", "glucose", SyncDataType.Glucose)]
     [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncManualBG", "check", SyncDataType.ManualBG)]
     [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncDeviceEvents", "reservoir", SyncDataType.DeviceEvents)]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncDeviceEvents", "alarm", SyncDataType.DeviceEvents)]
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V2, "syncFood", "food", SyncDataType.Food)]
     public async Task A_kind_that_was_off_at_the_change_stays_and_is_asked_about_when_it_is_turned_on(
         GlookoReadMode before, GlookoReadMode after, string setting, string kind, SyncDataType type)
@@ -711,10 +713,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await after.Boluses.Where(row => row.DeletedAt == null).Select(row => row.Id).ToListAsync()).Should().Equal(id);
     }
 
+    /// <summary>V3 reads the recent days again and not the old ones, so its delete of the doses would not end the doubling.</summary>
     [Theory]
     [InlineData(GlookoReadMode.Ssv2, true)]
     [InlineData(GlookoReadMode.V3, false)]
-    public async Task Days_that_two_modes_stored_are_found_and_repaired_where_the_mode_reads_again(GlookoReadMode inUse, bool repairsAll)
+    public async Task Days_that_two_modes_stored_are_repaired_only_when_the_mode_reads_all_of_them_again(GlookoReadMode inUse, bool repairsAll)
     {
         await ConfigureAsync(GlookoReadMode.V3);
         await SyncAsync(from: Old.AddDays(-1));
@@ -722,18 +725,115 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await ForceAsync(GlookoReadMode.Ssv2);
         await SyncAsync();
         (await LiveAsync("check recent")).Should().Be(2);
+        (await LiveAsync("alarm recent")).Should().Be(2);
         await ConfigureAsync(inUse);
         await ForceAsync(inUse);
 
         (await DescribeAsync()).Should().BeEquivalentTo(
-            new { InUse = inUse, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = repairsAll });
+            new { InUse = inUse, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = repairsAll, TwiceBeforeImport = !repairsAll });
+        var stored = await StoredAsync();
+        (await ConfirmAsync()).Should().Be(repairsAll ? GlookoModeChangeOutcome.Changed : GlookoModeChangeOutcome.NotWaiting);
+        if (!repairsAll)
+        {
+            (await StoredAsync()).Should().BeEquivalentTo(stored);
+            return;
+        }
+
+        await SyncAsync();
+
+        (await StoredAsync()).Where(row => row.EndsWith("recent", StringComparison.Ordinal)).Should().OnlyHaveUniqueItems()
+            .And.Contain("alarm recent");
+        (await DescribeAsync()).StoredTwice.Should().BeFalse();
+    }
+
+    /// <summary>The records of a type that is off would stay doubled, and the page would offer the same delete of the doses again.</summary>
+    [Fact]
+    public async Task Doubled_records_of_a_type_that_is_off_offer_no_repair_until_it_is_on()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncManualBG"] = false);
+        var (stored, doses) = (await StoredAsync(), await LiveIdsAsync());
+        stored.Count(row => row == "check recent").Should().Be(2);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new
+            {
+                NeedsConfirmation = false,
+                StoredTwice = true,
+                RepairsStoredTwice = false,
+                NotImportedTwice = new[] { SyncDataType.ManualBG },
+                TwiceBeforeImport = false,
+            });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.NotWaiting);
+        (await StoredAsync()).Should().BeEquivalentTo(stored);
+        (await LiveIdsAsync()).Should().BeEquivalentTo(doses);
+
+        await StateAsync(new GlookoReadState(GlookoReadMode.Ssv2, NotReadAgain: [nameof(DeviceEvent)]));
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { NeedsConfirmation = true, OnlyTurnedOn = true, StoredTwice = true, RepairsStoredTwice = false });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await LiveIdsAsync()).Should().BeEquivalentTo(doses, "the import is about the device events alone");
+
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { StoredTwice = true, RepairsStoredTwice = true, NotImportedTwice = Array.Empty<SyncDataType>() });
         (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
         await SyncAsync();
 
-        // No delete reaches alarms, so those that are there twice stay.
-        (await StoredAsync()).Where(row => row.EndsWith("recent", StringComparison.Ordinal) && row != "alarm recent")
-            .Should().OnlyHaveUniqueItems();
-        (await DescribeAsync()).StoredTwice.Should().Be(!repairsAll);
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("check recent");
+        (await DescribeAsync()).StoredTwice.Should().BeFalse();
+    }
+
+    /// <summary>A change that waits for another reason goes ahead, and repairs the types that are on.</summary>
+    [Theory]
+    [InlineData(GlookoReadMode.V2, false)]
+    [InlineData(GlookoReadMode.Ssv2, true)]
+    public async Task Doubled_records_of_a_type_that_is_off_hold_up_no_other_change(GlookoReadMode asked, bool stopped)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        _days.Remove(Old);
+        await SyncAsync();
+        await StateAsync(new GlookoReadState(GlookoReadMode.Ssv2, DeleteStopped: stopped));
+        await ConfigureAsync(asked, settings => settings["syncManualBG"] = false);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            NeedsConfirmation = true,
+            OnlyTurnedOn = false,
+            RepairsStoredTwice = false,
+            NotImportedTwice = new[] { SyncDataType.ManualBG },
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await LiveAsync("check recent")).Should().Be(2);
+        (await LiveAsync("meal recent")).Should().Be(1);
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { InUse = asked, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = false });
+    }
+
+    /// <summary>The repair deletes the doses too, which is more than a doubled marker asks for.</summary>
+    [Fact]
+    public async Task An_alarm_that_two_modes_stored_alone_asks_for_no_repair()
+    {
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var alarm = await db.SystemEvents.AsNoTracking().FirstAsync();
+            (alarm.Id, alarm.OriginalId) = (Guid.CreateVersion7(), "glooko_alarm_other");
+            db.SystemEvents.Add(alarm);
+            await db.SaveChangesAsync();
+        }
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
     }
 
     /// <summary>A delete of everything leaves no record of the other mode, so the next sync may read from the start again.</summary>

@@ -61,7 +61,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         TreatmentTelling? telling = null,
         TimeProvider? clock = null,
         ServedFoodNames? foodNames = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling, treatmentService)
     {
         _clock = clock ?? TimeProvider.System;
         _foodNames = foodNames;
@@ -487,7 +487,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             using (PushSystemAudit())
             {
-                var written = await _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken);
+                var written = (await SendingChangedAsync(
+                    () => _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken))).Count;
                 if (written > 0)
                 {
                     Logger.LogInformation(
@@ -607,8 +608,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         using (PushSystemAudit())
         {
             await ReportedTempBasals.SettleAsync(_basalRateResolver, newRates, cancellationToken);
-            written = await _treatmentService.ChangingByConnectorAsync(
-                () => Task.FromResult<IReadOnlyCollection<Guid>>([.. corrected.Select(row => row.Id)]), WriteAsync);
+            written = await WriteAsync();
         }
 
         Logger.LogInformation(
@@ -623,8 +623,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 // An upsert would insert a row deleted since it was read.
                 var live = await StoredRedate.ReadAsync(
                     _repositories.TempBasals, rows.Select(row => row.LegacyId!), source, cancellationToken);
-                updated.AddRange((await _repositories.TempBasals.BulkUpsertAsync(
-                    rows.Where(row => live.ContainsKey(row.LegacyId!)), origin, cancellationToken)).Updated);
+                updated.AddRange((await SendingChangedAsync(() => _repositories.TempBasals.BulkUpsertAsync(
+                    rows.Where(row => live.ContainsKey(row.LegacyId!)), origin, cancellationToken))).Updated);
             }
 
             return updated;

@@ -26,6 +26,7 @@ describe("data type labels", () => {
       BolusCalculations: "bolus calculations",
       Notes: "notes",
       DeviceEvents: "device events",
+      DeviceAlarms: "device alarms",
       StateSpans: "state spans",
       DeviceStatus: "device status records",
       TempBasals: "temp basals",

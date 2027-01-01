@@ -533,4 +533,22 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             ? PumpSnapshotMapper.ToDomainModel(entity)
             : null;
 
+    /// <inheritdoc />
+    public async Task<PumpSnapshot?> GetLastWithLevelAsync(PumpSnapshot snapshot, PumpLevel level, CancellationToken ct = default)
+    {
+        var (device, deviceId, from) = (snapshot.Device, snapshot.DeviceId, snapshot.Timestamp - CareLinkLevels.LastLevelReach);
+        // The steps of an open window share what it holds, so there the reach of each is only checked on the answer.
+        var shared = HistoryReadWindow.Current is not null;
+        return await NewestAsync(
+            $"last {level} of {device} {deviceId}", snapshot.Timestamp, rows => WithLevel(shared ? rows : rows.InWindow(from, null)),
+            e => e, e => e.Timestamp, ct) is { } entity && entity.Timestamp >= from
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
+
+        IQueryable<PumpSnapshotEntity> WithLevel(IQueryable<PumpSnapshotEntity> rows) =>
+            level == PumpLevel.Reservoir
+                ? rows.Where(e => (e.Device == device && e.DeviceId == deviceId && e.Reservoir > 0)
+                    || (e.DataSource == DataSources.ManualEntry && e.Reservoir != null))
+                : rows.Where(e => e.Device == device && e.DeviceId == deviceId && e.BatteryPercent > 0);
+    }
 }

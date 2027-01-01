@@ -33,6 +33,7 @@
     resolveTargetRange,
     formatActogramDay,
   } from "./actogram";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     day: ActogramDay;
@@ -74,7 +75,7 @@
 
 <div class="h-(--row-h)" style:--row-h="{height}px">
   <ChartSummary
-    text={`${formatActogramDay(day)}: ${data.length} marks and ${bgData.length} glucose readings.`}
+    text={`${formatActogramDay(day)}: ${plural(data.length, ["# mark", "# marks"])} and ${plural(bgData.length, ["# glucose reading", "# glucose readings"])}.`}
   />
   <Chart
     data={bgChartData}

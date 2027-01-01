@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber, wholePercent } from "#lib/utils/formatting.js";
+  import { wholePercent } from "#lib/utils/formatting.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
@@ -22,6 +22,7 @@
   import type { ImportResult } from "./Finish.svelte";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { plural } from "#lib/utils/plural.js";
 
   let {
     jobId,
@@ -359,9 +360,9 @@
         {:else if !error && phase === MigrationPhase.Counting}
           Counting the records in Nightscout
         {:else if !error && remaining && !done}
-          <TimeRemaining {remaining} /> &middot; {formatNumber(totalMigrated)} records
+          <TimeRemaining {remaining} /> &middot; {plural(totalMigrated, ["# record", "# records"])}
         {:else}
-          {formatNumber(totalMigrated)} records imported
+          {plural(totalMigrated, ["# record imported", "# records imported"])}
         {/if}
       </p>
     </div>

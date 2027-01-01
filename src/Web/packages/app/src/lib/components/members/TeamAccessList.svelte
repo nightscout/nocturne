@@ -1,6 +1,7 @@
 <script lang="ts">
   import UsersRound from "@lucide/svelte/icons/users-round";
   import TeamAccessCard from "#lib/components/members/TeamAccessCard.svelte";
+  import type { RolesQuery } from "#lib/components/members/RolesUnread.svelte";
   import { REACH_THEIR_GROUPS } from "#lib/teams/staff-reach.svelte.js";
   import type { TenantRoleDto, TenantTeamAccess } from "@nocturne/api-client";
 
@@ -15,9 +16,7 @@
      * load.
      */
     roles: TenantRoleDto[] | undefined;
-    /** The site's roles did not load. */
-    rolesFailed: boolean;
-    onRetryRoles: () => void;
+    rolesQuery?: RolesQuery | null;
     /** The caller reads only the last 24 hours, so the access they set must keep that limit. */
     limitForced: boolean;
     /** When the caller's direct access ends, which bounds the end they set. */
@@ -37,8 +36,7 @@
     canStop,
     canDecide,
     roles,
-    rolesFailed,
-    onRetryRoles,
+    rolesQuery,
     limitForced,
     callerAccessEndsAt,
     currentSubjectId,
@@ -90,8 +88,7 @@
         {canStop}
         {canDecide}
         {roles}
-        {rolesFailed}
-        {onRetryRoles}
+        {rolesQuery}
         {limitForced}
         {callerAccessEndsAt}
         {currentSubjectId}

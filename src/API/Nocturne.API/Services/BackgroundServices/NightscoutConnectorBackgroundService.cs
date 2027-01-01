@@ -104,12 +104,12 @@ public class NightscoutConnectorBackgroundService
     public async Task StartRealtimeListenersAsync(CancellationToken cancellationToken)
     {
         var tenants = await _activeTenants.GetAsync(cancellationToken);
-        await StopInactiveListenersAsync(_socketClients, tenants, DisconnectAndDisposeAsync);
-
-        await StartListenersAsync(
+        await SuperviseListenersAsync(
+            _socketClients,
             tenants,
             (tenant, ct) => StartListenerForTenantAsync(
                 new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct),
+            DisconnectAndDisposeAsync,
             cancellationToken);
     }
 
@@ -589,7 +589,7 @@ public class NightscoutConnectorBackgroundService
     /// Disposes <paramref name="client"/>, telling the site first only while it is connected: a client
     /// that lost its connection would post the disconnect to a session the site has dropped. The site gets
     /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/> to answer: the client waits for its Close frame, and one that sends
-    /// anything but that would hold the supervision pass of every tenant.
+    /// anything but that would never end the stop.
     /// </summary>
     private async Task DisconnectAndDisposeAsync(SocketIO client)
     {
@@ -616,22 +616,7 @@ public class NightscoutConnectorBackgroundService
         using var stopped = _reconnects;
         await stopped.CancelAsync();
 
-        foreach (var (tenantId, client) in _socketClients)
-        {
-            try
-            {
-                await DisconnectAndDisposeAsync(client);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning(
-                    ex,
-                    "Error disconnecting Socket.IO client for tenant {TenantId}",
-                    tenantId);
-            }
-        }
-
-        _socketClients.Clear();
+        await StopListenersAsync(_socketClients, DisconnectAndDisposeAsync);
         _reconnects = new CancellationTokenSource();
 
         Logger.LogInformation("Stopped all Nightscout real-time listeners");

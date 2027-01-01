@@ -6,7 +6,14 @@ import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resourc
 /** What the server knows of the site. It is the one thing that two browsers share. */
 const site = vi.hoisted(() => ({
   completed: false,
-  runs: [] as { id: string; state: MigrationJobState }[],
+  runs: [] as {
+    id: string;
+    state: MigrationJobState;
+    from?: string;
+    documentsMigrated?: number;
+  }[],
+  /** The Nightscout address that is saved now. */
+  address: "a.example",
   recentDataReady: false,
   hasFailures: false,
   failureCause: undefined as MigrationFailureCause | undefined,
@@ -16,9 +23,25 @@ const site = vi.hoisted(() => ({
   connectors: {} as Record<string, boolean>,
   appSends: false,
   historyUnreadable: false,
+  connectorsUnreadable: false,
   timezone: undefined as string | undefined,
   refusesCompletion: false,
 }));
+/** The runs, as the server compares each with the saved address. */
+const history = () =>
+  site.runs.map(({ from, ...run }) => ({
+    ...run,
+    hasFailures: site.hasFailures,
+    isFromSavedNightscout: from && site.connectors.nightscout ? from === site.address : undefined,
+  }));
+const connectorStatus = () =>
+  Object.entries(site.connectors).map(([connectorName, hasSecrets]) => ({
+    connectorName,
+    hasSecrets,
+    hasDatabaseConfig: true,
+    isEnabled: true,
+  }));
+const dataSources = () => (site.appSends ? [{ sourceType: "xdrip", entriesLast24h: 12 }] : []);
 const calls = vi.hoisted(() => ({ record: vi.fn(), leave: vi.fn(), start: vi.fn() }));
 
 vi.mock("./setup.remote", () => ({
@@ -49,20 +72,27 @@ vi.mock("water-ui", async (importOriginal) => ({
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
 vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
-  getHistory: () => createQueryResource(async () => [...site.runs]),
+  getHistory: () => createQueryResource(async () => history()),
   getStatus: (id: string) =>
     createQueryResource(async () => ({
       ...site.runs.find((run) => run.id === id),
       progressPercentage: 40,
       failureCause: site.failureCause,
-      collectionProgress: {},
+      collectionProgress: Object.fromEntries(
+        site.runs
+          .filter((run) => run.id === id && run.documentsMigrated !== undefined)
+          .map(({ documentsMigrated }) => ["entries", { documentsMigrated }])
+      ),
       recentDataReady: site.recentDataReady,
       hasFailures: site.hasFailures,
     })),
   startFromConnector: async (connector: string) => {
     calls.start(connector);
+    if (site.runs.some((run) => run.state === MigrationJobState.Running))
+      throw new Error("already running");
     const run = {
       id: `job-${site.runs.length + 1}`,
+      from: site.address,
       state: site.startsFail ? MigrationJobState.Failed : MigrationJobState.Running,
     };
     site.runs = [run, ...site.runs];
@@ -80,8 +110,15 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getServicesOverview: () => remoteQuery(() => null),
-  getActiveDataSources: () => remoteQuery(() => []),
+  getActiveDataSources: () => remoteQuery(() => dataSources()),
   getUploaderSetup: () => remoteQuery(() => null),
+}));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
+  getAllConnectorStatus: () =>
+    createQueryResource(async () => {
+      if (site.connectorsUnreadable) throw new Error("down");
+      return connectorStatus();
+    }),
 }));
 vi.mock("./steps/NightscoutConnect.svelte", async () => ({
   default: (await import("#lib/test-stubs/Complete.test-stub.svelte")).default,
@@ -128,16 +165,10 @@ async function open(session: Kept = [], load = session.length > 0 ? "reload" : "
     resume: site.completed
       ? null
       : resumePoint({
-          history: site.historyUnreadable ? undefined : site.runs,
-          connectors: Object.entries(site.connectors).map(([connectorName, hasSecrets]) => ({
-            connectorName,
-            hasSecrets,
-            hasDatabaseConfig: true,
-            isEnabled: true,
-          })),
-          dataSources: site.appSends ? [{ sourceType: "xdrip", entriesLast24h: 12 }] : [],
+          history: site.historyUnreadable ? undefined : history(),
+          connectors: connectorStatus(),
+          dataSources: dataSources(),
           timezone: site.timezone,
-          outcome: { state: site.runs[0]?.state, hasFailures: site.hasFailures },
         }),
   };
   return render(SetupRoute);
@@ -177,6 +208,7 @@ beforeEach(async () => {
   Object.assign(site, {
     completed: false,
     runs: [],
+    address: "a.example",
     recentDataReady: false,
     hasFailures: false,
     failureCause: undefined,
@@ -184,6 +216,7 @@ beforeEach(async () => {
     connectors: {},
     appSends: false,
     historyUnreadable: false,
+    connectorsUnreadable: false,
     timezone: undefined,
     refusesCompletion: false,
   });
@@ -468,6 +501,157 @@ describe("setup closed during the import", () => {
       })
       .toBeVisible();
     await expect.element(button("Try again")).not.toBeInTheDocument();
+  });
+});
+
+describe("another API secret after an import that copied nothing", () => {
+  beforeEach(() => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Completed, documentsMigrated: 0 }];
+    site.hasFailures = true;
+    // Setup would be recorded as complete at the end, and then it does not open again.
+    site.refusesCompletion = true;
+  });
+
+  it("shows how it ended when setup only opens again, and starts none", async () => {
+    await open();
+
+    await expect.element(step(6)).toBeVisible();
+    await expect.element(page.getByText(/Nothing was copied from Nightscout/)).toBeVisible();
+    expect(calls.start).not.toHaveBeenCalled();
+  });
+
+  it("starts one import once Nightscout was saved again, and no second one beside it", async () => {
+    const view = await open();
+    await page.getByRole("button", { name: /Connect Nightscout/ }).click();
+    await expect.element(step(3)).toBeVisible();
+    expect(calls.start).not.toHaveBeenCalled();
+    await button("Stub: complete").click();
+    await expect.element(step(4)).toBeVisible();
+    await button("Continue").click();
+
+    await expect.element(page.getByText("40%")).toBeVisible();
+    expect(site.runs.map(({ id }) => id)).toEqual(["job-2", "job-1"]);
+    await view.unmount();
+
+    await open();
+    await expect.element(copying()).toMatchTextContent(/still running/);
+    expect(calls.start).toHaveBeenCalledOnce();
+  });
+});
+
+describe("another Nightscout address after an import", () => {
+  async function importFrom(address: string) {
+    site.address = address;
+    await connectNightscout();
+    await button("Continue").click();
+    await expect.element(step(5)).toBeVisible();
+  }
+
+  async function saveAddress(address: string) {
+    await page.getByRole("button", { name: /Connect Nightscout/ }).click();
+    await expect.element(step(3)).toBeVisible();
+    site.address = address;
+    await button("Stub: complete").click();
+    await expect.element(step(4)).toBeVisible();
+  }
+
+  const starts = () => site.runs.map(({ from }) => from).reverse();
+
+  it("starts an import of the new address, and not one more for the same one", async () => {
+    await open();
+    await importFrom("a.example");
+    site.runs[0].state = MigrationJobState.Completed;
+    await expect.element(page.getByText("100%")).toBeVisible();
+
+    await saveAddress("a.example");
+    await button("Continue").click();
+    await expect.element(page.getByText("100%")).toBeVisible();
+    expect(starts()).toEqual(["a.example"]);
+
+    await saveAddress("b.example");
+    await button("Continue").click();
+    await expect.element(page.getByText("40%")).toBeVisible();
+    expect(starts()).toEqual(["a.example", "b.example"]);
+  });
+
+  it.each([MigrationJobState.Completed, MigrationJobState.Failed])(
+    "opens in another browser before the new import when the old one is %s",
+    async (state) => {
+      site.connectors = { nightscout: true };
+      site.runs = [{ id: "job-1", state, from: "a.example" }];
+      site.address = "b.example";
+
+      await open();
+
+      await expect.element(step(4)).toBeVisible();
+      await expect.element(done()).toMatchTextContent(/The import starts after this step/);
+      await button("Continue").click();
+      await expect.element(page.getByText("40%")).toBeVisible();
+      expect(starts()).toEqual(["a.example", "b.example"]);
+    }
+  );
+
+  it("does not show an import of the old address that still runs as the new one", async () => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Running, from: "a.example" }];
+    site.address = "b.example";
+    await open();
+    await button("Continue").click();
+
+    await expect.element(step(5)).toBeVisible();
+    await expect.element(page.getByText(/could not start the import/)).toBeVisible();
+    await expect.element(page.getByText("40%")).not.toBeInTheDocument();
+    site.runs[0].state = MigrationJobState.Completed;
+    await button("Try again").click();
+
+    await expect.element(page.getByText("40%")).toBeVisible();
+    expect(starts()).toEqual(["a.example", "b.example"]);
+  });
+});
+
+describe("the end of a tab that connected nothing", () => {
+  async function skipSource(meanwhile: () => void) {
+    await open();
+    await toPath();
+    await button("Continue").click();
+    await button("Continue").click();
+    await expect.element(button("Stub: skip")).toBeVisible();
+    meanwhile();
+    await button("Stub: skip").click();
+    await expect.element(step(6)).toBeVisible();
+  }
+  const nothing = () => page.getByText(/have not connected a data source yet/);
+
+  it.each([
+    ["a service", () => (site.connectors = { dexcom: true }), /Your data source is saved/],
+    ["an app", () => (site.appSends = true), /phone app is sending readings/],
+  ])("says that another browser connected %s", async (_, meanwhile, says) => {
+    await skipSource(meanwhile);
+
+    await expect.element(page.getByText(says)).toBeVisible();
+    await expect.element(nothing()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["nothing is connected", () => {}],
+    ["a service has no sign-in yet", () => (site.connectors = { dexcom: false })],
+  ])("says that there is no source when %s", async (_, meanwhile) => {
+    await skipSource(meanwhile);
+
+    await expect.element(nothing()).toBeVisible();
+  });
+
+  it.each([
+    ["the site cannot be asked", () => (site.connectorsUnreadable = true)],
+    ["Nightscout has no API secret", () => (site.connectors = { nightscout: false })],
+  ])("claims nothing when %s", async (_, meanwhile) => {
+    await skipSource(meanwhile);
+
+    await expect
+      .element(page.getByText("You can connect a data source from Settings at any time."))
+      .toBeVisible();
+    await expect.element(nothing()).not.toBeInTheDocument();
   });
 });
 

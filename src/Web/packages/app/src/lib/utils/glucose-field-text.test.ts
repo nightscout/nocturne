@@ -79,6 +79,7 @@ describe("glucoseFieldText", () => {
       direction: null,
       detail: "",
       age: `26 min ago, at ${time(mills)}`,
+      barAge: "26 min ago",
     });
     expect(text.name).not.toMatch(/rising|\+7|In range/);
   });

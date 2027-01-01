@@ -2,12 +2,11 @@
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import {
     formatInsulinToCarbRatio,
-    formatNumber,
     formatNumericDate,
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
     wholePercent,
-    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
@@ -17,6 +16,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import PieChart from "@lucide/svelte/icons/chart-pie";
@@ -140,7 +140,15 @@
   </Card>
 {/snippet}
 
-{#if insulinResource.current}
+{#if insulinResource.current?.nothingRecorded}
+  <EmptyState
+    art="report-pages"
+    variant="card"
+    title="No insulin data available"
+    headingLevel={2}
+    body="No insulin and no carbs were recorded in this period."
+  />
+{:else if insulinResource.current}
   <div class="@container space-y-8">
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-4 print:hidden">
@@ -165,7 +173,9 @@
         <span class="text-muted-foreground/50">•</span>
         <span>{plural(dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{insulinStats.insulinEventCount ?? 0} insulin events</span>
+        <span>
+          {plural(insulinStats.insulinEventCount ?? 0, ["# insulin event", "# insulin events"])}
+        </span>
       </div>
       <ReliabilityBadge reliability={insulinStats?.reliability} />
     </div>
@@ -182,12 +192,12 @@
         },
         {
           label: "Basal",
-          value: percentFigure(insulinStats.basalPercent ?? 0, 0),
+          value: percentOrDash(insulinStats.basalPercent, 0),
           note: `${(insulinStats.totalBasal ?? 0).toFixed(1)}U total`,
         },
         {
           label: "Bolus",
-          value: percentFigure(insulinStats.bolusPercent ?? 0, 0),
+          value: percentOrDash(insulinStats.bolusPercent, 0),
           note: `${(insulinStats.totalBolus ?? 0).toFixed(1)}U total`,
           // @wc-include
           detail: `manual ${(insulinStats.manualBolus ?? 0).toFixed(1)} U / automatic ${(insulinStats.automaticBolus ?? 0).toFixed(1)} U`,
@@ -209,7 +219,11 @@
       ]}
     />
 
-    <BasalScheduleNote hours={insulinStats.basalScheduleMissingHours} class="text-sm" />
+    <BasalScheduleNote
+      hours={insulinStats.basalScheduleMissingHours}
+      withheldHours={insulinStats.basalScheduleWithheldHours}
+      class="text-sm"
+    />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">
@@ -350,7 +364,8 @@
 
     <div class="space-y-1 text-center text-xs text-muted-foreground">
       <p class="print:hidden">
-        Report generated from {formatNumber(insulinStats.manualBolusCount)} manual boluses between
+        Report generated from
+        {plural(insulinStats.manualBolusCount ?? 0, ["# manual bolus", "# manual boluses"])} between
         {formatNumericDate(startDate)} and {formatNumericDate(endDate)}
       </p>
       <p class="text-muted-foreground/60">

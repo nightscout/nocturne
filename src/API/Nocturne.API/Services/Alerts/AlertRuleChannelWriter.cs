@@ -116,7 +116,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                             + "delivered to the member who saves it, and this caller is not a "
                             + "member of this site."
                         : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be the subject "
-                            + $"id of a member of this site; got '{ch.Destination}'.";
+                            + "id of a member of this site.";
                 }
 
                 ch.Destination = member.Value.ToString();
@@ -149,8 +149,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             if (!ChannelDestinations.IsWellFormed(ch.ChannelType, ch.Destination))
             {
                 return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be "
-                    + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}; "
-                    + $"got '{ch.Destination}'.";
+                    + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}.";
             }
         }
 
@@ -192,7 +191,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         if (string.IsNullOrWhiteSpace(ch.Destination) || !DeviceKinds.IsValid(ch.Destination))
         {
             return $"A device_action channel's destination must be a device kind "
-                + $"({string.Join(", ", DeviceKinds.All)}); got '{ch.Destination}'.";
+                + $"({string.Join(", ", DeviceKinds.All)}).";
         }
 
         var requested = DeviceCapabilities.ParseRequestedCapabilities(SerializeMetadata(ch.Metadata));

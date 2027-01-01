@@ -2,6 +2,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Demo;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -269,16 +270,17 @@ public sealed class ScalarAuthProvider
         // Keyed on the slug rather than the request host so the entry is evictable when the
         // opt-in is toggled, and so ports and schemes — both caller-supplied — collapse onto
         // one entry instead of pinning one each.
-        var cacheKey = TenantCacheKey(slug);
-        if (_cache.TryGetValue(cacheKey, out ResolvedDocsTenant? cached) && cached is not null)
-            return cached;
+        return await _cache.GetOrLoadAsync(TenantCacheKey(slug), () => LoadTenantAsync(slug, baseHost, ct));
+    }
 
+    private async Task<LoadedValue<ResolvedDocsTenant>> LoadTenantAsync(string? slug, string baseHost, CancellationToken ct)
+    {
         var tenant = slug is null
             ? await _tenants.FindSoleTenantAsync(ct)
             : await _tenants.FindBySlugAsync(slug, ct) is { IsActive: true } bySlug ? bySlug : null;
 
         if (tenant is null)
-            return null;
+            return default;
 
         var resolved = new ResolvedDocsTenant(
             tenant.Id,
@@ -288,9 +290,7 @@ public sealed class ScalarAuthProvider
 
         // Same TTL as the client cache, so a demo reset — which clears the tenant's OAuth clients —
         // heals both within the same couple of minutes.
-        _cache.Set(cacheKey, resolved, ClientCacheTtl);
-
-        return resolved;
+        return new(resolved, ClientCacheTtl);
     }
 
     /// <summary>
@@ -308,8 +308,8 @@ public sealed class ScalarAuthProvider
     /// </summary>
     public static void EvictTenant(IMemoryCache cache, string slug)
     {
-        cache.Remove(TenantCacheKey(slug));
-        cache.Remove(TenantCacheKey(null));
+        cache.Evict(TenantCacheKey(slug));
+        cache.Evict(TenantCacheKey(null));
     }
 
     /// <summary>

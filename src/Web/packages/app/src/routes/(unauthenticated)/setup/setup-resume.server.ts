@@ -1,5 +1,4 @@
-import { MigrationJobState } from "#lib/api/index.js";
-import { findSetupImport, resumePoint, type SetupResume } from "./setup-resume";
+import { resumePoint, type SetupResume } from "./setup-resume";
 
 const READ_TIMEOUT_MS = 5000;
 
@@ -20,17 +19,10 @@ export async function setupResumeFor(
     read((signal) => api.tenantSettings.getUnitsAndTimezone(undefined, false, signal)),
   ]);
 
-  const run = findSetupImport(history);
-  const outcome =
-    run?.id && run.state === MigrationJobState.Completed
-      ? await read((signal) => api.migration.getStatus(run.id!, signal))
-      : undefined;
-
   return resumePoint({
     history,
     connectors,
     dataSources,
     timezone: units?.timezone,
-    outcome,
   });
 }

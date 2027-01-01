@@ -334,6 +334,35 @@ The current reading as a solid field (`CurrentGlucoseField`), for the dashboard.
 - **Focus:** `--ring` is the text colour of the field for each control on it.
 - **Screen readers:** the field is one image, named with the reading, its range word, and its age. A new reading is spoken once, without the age, so the minutes are not spoken.
 
+### Glucose Bar (signature)
+What is left of the Glucose Field on the screen as the page scrolls (`StickyGlucoseField`): the value, the unit, the arrow, the range word, and the age, on the colour of the field. It is 44px high on a window from 768px and 56px below that, and higher with large text.
+
+- **One set of parts.** The parts of the field move to their places in the bar, so each of them is on the page one time, and at every step it can be read and touches no other. The change, the title, and the battery go.
+- **Nothing jumps.** The field keeps its size in the page.
+- **On a phone** (a window below 768px) the field is always at the top of the dashboard, from edge to edge, whatever widgets are chosen. It is the header there, so it holds the menu button in every state, and the bar keeps the button. The chart is directly below it, then the status values, the chart's title and controls, the notices, and the other widgets. Every other page keeps the header that hides on scroll.
+- **Reduced motion, large text, and names that take two lines:** no part moves. The field scrolls away as any content, and the parts change over to the bar with a short fade.
+- **A screen less than 480px high** starts with the bar.
+- **Above other sticky bars:** they pin to `--app-sticky-top`, which is below it. The browser stops a focused control and a heading below it too.
+
+### Alert Bar (signature)
+The open alerts (`AlertBanner`), a row for each in the tint of its severity, above everything else on the page. It stays at the top of the screen as the page scrolls, above the Glucose Bar.
+
+- **A phone closes it to one row** once the rest has scrolled away: the severity, the name of one alert, whether it is snoozed or silent, how many more there are, and the answer. At large text the answer goes below the words. The row shows an alert that alarms before one that is snoozed or silent, then the highest severity, then the oldest. The snooze times and the details come back at the top of the page. A wide window keeps the whole bar, unless it takes more than a quarter of the screen.
+- **One set of rows.** The closed form is laid out from the same elements, and the answer keeps its place at the right, so it does not move under a finger.
+- **A press is for one alert.** The buttons of an alert that came or moved are off for half a second, so that a press meant for another one, or for what was there before, does not reach it.
+- **The keyboard opens it.** While the focus is in the bar, all of its controls are there.
+- **Nothing jumps.** The bar keeps its size in the page.
+
+### Reading Line (signature)
+When Current glucose is the last widget, on a window from 768px, it is the Glucose Field, and on a phone the field is always on the chart. A line (`ReadingLine`) leads from the field to the newest reading of the chart. On a wide window the widgets and the chart are then one card with a single rule between them (`Card` with `joins`), or none in one column, where the field is on the chart. The chart's title and controls are below the plot.
+
+- **The line is decoration.** The field says all of it in words, so the line is hidden from screen readers and takes no pointer.
+- **Path:** straight down from the field to a reading under it, else along the seam and down. It ends on the reading that the chart reports, never on a position of its own.
+- **Colour:** the field's at the top. At the reading it is the range colour in light mode, and its text grade (`--glucose-*-text`) in dark mode, with an edge in the surface colour where it crosses the lanes.
+- **Old reading:** dotted and grey, to a hollow point.
+- **No line** when the newest reading is not in view, there is no value, or the chart lacks the reading on the field. The chart can draw a new reading up to a minute after the field shows it, and until then the line stays on the one before it, in that reading's colour.
+- **Motion:** the line comes down once, and with reduced motion it fades in.
+
 ### Charts
 Charts are drawn with layerchart. The main glucose chart stacks lanes over a shared time axis: basal (scheduled pale, temp full, with a hatched pattern for gaps), pump mode, glucose points coloured by range against target bands, predictions (a cone or per-input lines), and IOB/COB. A vertical rule marks "now" and the last pump sync. Chart fills and strokes use the chart tokens, and labels use the `entry-*` text grades. Textures from `CHART_TEXTURES` give print and colour-blind readers a second channel.
 

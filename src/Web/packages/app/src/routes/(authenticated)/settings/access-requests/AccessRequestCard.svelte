@@ -7,7 +7,8 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
-  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
+  import RolesUnread from "#lib/components/members/RolesUnread.svelte";
   import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import PermissionCategorySelector from "#lib/components/rbac/PermissionCategorySelector.svelte";
@@ -154,10 +155,8 @@
       </div>
     {/if}
 
-    {#if optionsQuery?.error}
-      <ReadFailed message="Could not load the roles of the site. Reload the page to try again." />
-    {:else if optionsQuery && !options}
-      <ReadPending />
+    {#if optionsQuery && !options}
+      <RolesUnread query={optionsQuery} />
     {:else if options}
       {#if options.dataOnly}
         <p class="text-sm text-muted-foreground">

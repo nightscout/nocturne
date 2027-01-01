@@ -176,10 +176,10 @@ public record TenantOverviewPoint(DateTime Timestamp, double Mgdl, bool StartsRu
 public record TenantOverviewTherapy(double Iob, bool IobKnown, double Cob, bool CobKnown);
 
 /// <summary>
-/// Latest pump snapshot values. Each is null when no snapshot reported it. <c>SnapshotAt</c> is when the
-/// values were true: the pump clock of the snapshot, or its upload time when it has none.
+/// Latest pump levels. Each is null when no snapshot reported it. <c>ReservoirAt</c> and <c>PumpBatteryAt</c> are when
+/// each was true: the pump clock of the snapshot it came from, or its upload time when it has none.
 /// </summary>
-public record TenantOverviewDevices(double? ReservoirUnits, int? PumpBatteryPercent, DateTime? SnapshotAt);
+public record TenantOverviewDevices(double? ReservoirUnits, DateTime? ReservoirAt, int? PumpBatteryPercent, DateTime? PumpBatteryAt);
 
 /// <summary>Why a person needs attention.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TenantOverviewAttentionKind>))]

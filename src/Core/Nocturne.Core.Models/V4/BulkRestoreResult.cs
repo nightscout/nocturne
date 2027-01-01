@@ -15,6 +15,12 @@ public class BulkRestoreResult<T>
     /// </summary>
     public IReadOnlyList<Guid> Conflicts { get; init; } = [];
 
+    /// <summary>
+    /// Ids of <see cref="Restored"/> records that v4 lists do not show, because they already showed another
+    /// copy of the same record in their place. A restored span that ended the one shown is not named.
+    /// </summary>
+    public IReadOnlyList<Guid> Hidden { get; init; } = [];
+
     public BulkRestoreResult<TOut> Map<TOut>(Func<T, TOut> map)
-        => new() { Restored = Restored.Select(map).ToList(), Conflicts = Conflicts };
+        => new() { Restored = Restored.Select(map).ToList(), Conflicts = Conflicts, Hidden = Hidden };
 }

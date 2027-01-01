@@ -51,7 +51,7 @@ server can create the owner account.
 
 - [Connect your apps and devices](/docs/connecting-apps).
 - To show Nocturne on a Home Assistant dashboard in a webpage card, set **Show in a
-  dashboard** to the address of Home Assistant, such as `https://ha.example.com:8123`.
+  dashboard** to the address of Home Assistant, such as `https://homeassistant.example.com:8123`.
 
 ## Backups
 

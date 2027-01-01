@@ -159,13 +159,10 @@
   );
   const dataSummaryQuery = $derived(activeId ? getConnectorDataSummary(activeId) : null);
   const capabilitiesQuery = $derived(activeId ? getConnectorCapabilities(activeId) : null);
-  retainQuery(() => schemaQuery);
-  retainQuery(() => configQuery);
   retainQuery(() => effectiveConfigQuery);
   retainQuery(() => dataSummaryQuery);
   retainQuery(() => capabilitiesQuery);
   const statusQuery = $derived(canSetUp ? getAllConnectorStatus() : null);
-  retainQuery(() => statusQuery);
 
   // --- Derived data from queries ---
   const servicesOverview = $derived(servicesOverviewQuery.current ?? null);
@@ -557,7 +554,7 @@
   {:else if error}
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 pt-6">
-        <AlertCircle class="h-5 w-5 text-destructive" />
+        <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
         <div>
           <p class="font-medium">Error</p>
           <p class="text-sm text-muted-foreground">{error}</p>

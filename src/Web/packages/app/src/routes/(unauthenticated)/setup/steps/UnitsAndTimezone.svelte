@@ -21,6 +21,8 @@
     timezone: string;
     /** True while `timezone` is this device's own zone rather than a stored or imported one. */
     timezoneDetected: boolean;
+    /** True until it is known what is saved, or what Nightscout uses. */
+    reading?: boolean;
     nightscout?: NightscoutDisplaySettings | null;
     nightscoutUnavailable?: boolean;
     voice: PatientVoice;
@@ -31,6 +33,7 @@
     units = $bindable(),
     timezone = $bindable(),
     timezoneDetected,
+    reading = false,
     nightscout,
     nightscoutUnavailable = false,
     voice,
@@ -148,7 +151,11 @@
       {/snippet}
       {#snippet hint()}
         <p class="text-xs text-muted-foreground">
-          {#if timezoneDetected}
+          {#if !timezone && reading}
+            We are reading your settings. This can take a few minutes.
+          {:else if !timezone}
+            We could not read your settings. Select a timezone.
+          {:else if timezoneDetected}
             Detected from this device. Change it if you usually live somewhere else.
           {:else if voice.kind === "self"}
             Times of day, like overnight alerts and daily reports, follow your timezone.

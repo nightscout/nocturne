@@ -468,7 +468,7 @@ describe("a page whose socket went silent", () => {
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
 
     expect(values(store)).toEqual([["a", 90]]);
-    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Synced 1 missed data points");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Synced 1 missed data point");
   });
 
   it.each([

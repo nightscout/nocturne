@@ -61,7 +61,15 @@ public interface IMigrationJobService
 
     /// <exception cref="KeyNotFoundException">Thrown when the migration job is not found for the given tenant.</exception>
     Task CancelAsync(Guid tenantId, Guid jobId);
-    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId);
+    /// <summary>Lists the calling tenant's migration jobs, newest first.</summary>
+    /// <param name="tenantId">The tenant whose jobs are listed.</param>
+    /// <param name="savedNightscoutUrl">
+    /// The address the tenant's Nightscout connector has now, for <see cref="MigrationJobInfo.IsFromSavedNightscout"/>.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default);
+
     Task<TestMigrationConnectionResult> TestConnectionAsync(
         TestMigrationConnectionRequest request,
         CancellationToken ct = default
@@ -328,16 +336,31 @@ public class MigrationJobService : IMigrationJobService
             _logger.LogInformation("Cancel requested for migration job {JobId} which is no longer running", jobId);
     }
 
-    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId)
+    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync();
+        await using var db = await _contexts.CreateAsync(ct);
 
         var runs = await db.MigrationRuns.AsNoTracking()
             .Where(r => r.TenantId == tenantId)
             .OrderByDescending(r => r.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(ct);
+        var infos = runs.Select(MigrationJob.InfoFromRecord).ToList();
+        if (string.IsNullOrEmpty(savedNightscoutUrl))
+            return infos;
 
-        return runs.Select(MigrationJob.InfoFromRecord).ToList();
+        var saved = MigrationJob.ApiSourceIdentifier(
+            savedNightscoutUrl, MigrationJob.ResolveInstanceKey(_serviceProvider.GetService<IConfiguration>()));
+        var savedSources = await db.MigrationSources
+            .Where(s => s.TenantId == tenantId && s.SourceIdentifier == saved)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        return
+        [
+            .. runs.Zip(infos, (run, info) => info.Mode == MigrationMode.Api
+                ? info with { IsFromSavedNightscout = savedSources.Contains(run.SourceId) }
+                : info),
+        ];
     }
 
     private async Task<MigrationRunEntity?> FindRunAsync(Guid tenantId, Guid jobId)
@@ -1443,6 +1466,7 @@ internal class MigrationJob
             HasFailures = HasFailures(state, outcomes),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
             FailureCause = RunFailureCause(state, run.ErrorMessage),
+            DocumentsMigrated = outcomes.Sum(c => c.DocumentsMigrated),
             DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }
@@ -3277,6 +3301,7 @@ internal class MigrationJob
     {
         var collectionName = "subjects";
         BeginCollection(collectionName, "subjects");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -3379,7 +3404,8 @@ internal class MigrationJob
                             TokenHash: tokenHash,
                             LegacyTokenDigest: legacyDigest,
                             CreatedBySubjectId: starter?.SubjectId,
-                            ExpiresAt: starter?.AccessEndsAt),
+                            ExpiresAt: starter?.AccessEndsAt,
+                            RoleNames: RolesConferring(scopes, subject.Roles, nocturneRoles)),
                         token);
                     await unit.Context.SaveChangesAsync(token);
                     return grantId;
@@ -3395,10 +3421,12 @@ internal class MigrationJob
                 throw new MigrationSourceException(
                     "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", LogText.Sanitize(subject.MongoId ?? subject.Id));
                 totalFailed++;
+                if (!IsRefused(ex))
+                    RecordStoreFailure(collectionName);
                 dbContext.ChangeTracker.Clear();
             }
         }
@@ -3452,6 +3480,29 @@ internal class MigrationJob
         List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
         (roleNames ?? []).Where(name => name != "denied")
             .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
+
+    /// <summary>
+    /// <paramref name="roleNames"/>, when they confer exactly <paramref name="scopes"/> here too; null otherwise.
+    /// A client that writes a listed token back gives it what the names confer at that time
+    /// (<c>AuthorizationService.ResolveScopesAsync</c>). So each name must have a definition here, or one made later
+    /// could widen the token, and a name that is also a permission string must confer no more as one, which is how
+    /// it is read when its role is gone.
+    /// </summary>
+    private static List<string>? RolesConferring(
+        IReadOnlySet<string> scopes, List<string> roleNames, Dictionary<string, AuthRole> nocturneRoles)
+    {
+        if (!roleNames.All(nocturneRoles.ContainsKey))
+            return null;
+
+        var held = Scope.Normalize(scopes);
+        var conferred = Scope.Normalize(
+            ScopeTranslator.FromPermissions(roleNames.SelectMany(name => nocturneRoles[name].Permissions)));
+        var asPermissions = ScopeTranslator.FromPermissions(roleNames);
+        return held.All(scope => Scope.Satisfies(conferred, scope))
+            && conferred.Concat(asPermissions).All(scope => Scope.Satisfies(held, scope))
+                ? roleNames
+                : null;
+    }
 
     /// <summary>
     /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on

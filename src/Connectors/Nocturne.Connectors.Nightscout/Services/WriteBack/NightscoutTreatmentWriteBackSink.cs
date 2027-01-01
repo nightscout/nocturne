@@ -96,7 +96,7 @@ public class NightscoutTreatmentWriteBackSink(
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item.StaysUnderItsId)
+        if (item.StaysUnderItsId || item.GoesUnderItsId)
             return held;
 
         // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted
@@ -127,6 +127,9 @@ public class NightscoutTreatmentWriteBackSink(
         await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held
             ? held.Any(copy => !IsWritten(copy, key))
             : null;
+
+    public async Task<bool?> HoldsAsync(string key, CancellationToken ct = default) =>
+        await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held ? held.Count > 0 : null;
 
     /// <remarks>
     /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back

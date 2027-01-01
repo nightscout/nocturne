@@ -1,6 +1,6 @@
 <script lang="ts">
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
-  import { formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { formatNumericDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
     Card,
@@ -143,7 +143,7 @@
         <span class="text-muted-foreground/50">•</span>
         <span>{plural(dateInfo.dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{basalStats.count} basal events</span>
+        <span>{plural(basalStats.count, ["# basal event", "# basal events"])}</span>
       </div>
     </div>
 
@@ -151,10 +151,14 @@
 
     <FigureStrip
       figures={[
-        { label: "Avg rate", value: basalStats.avgRate.toFixed(2), unit: "U/hr" },
+        {
+          label: "Avg rate",
+          value: basalStats.count > 0 ? basalStats.avgRate.toFixed(2) : "--",
+          unit: "U/hr",
+        },
         {
           label: "Total basal",
-          value: basalStats.totalDelivered.toFixed(1),
+          value: basalStats.count > 0 ? basalStats.totalDelivered.toFixed(1) : "--",
           // @wc-include
           unit: "units delivered",
         },
@@ -173,7 +177,11 @@
       ]}
     />
 
-    <BasalScheduleNote hours={analysisQuery.current?.basalScheduleMissingHours} class="text-sm" />
+    <BasalScheduleNote
+      hours={analysisQuery.current?.basalScheduleMissingHours}
+      withheldHours={analysisQuery.current?.basalScheduleWithheldHours}
+      class="text-sm"
+    />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">
@@ -247,7 +255,10 @@
                 <h4 class="font-medium">Suspend/zero temp basals</h4>
                 <p class="text-sm text-muted-foreground">
                   <strong>{tempBasalInfo.zeroTemps}</strong>
-                  zero or suspend temp basals were recorded.
+                  {plural(tempBasalInfo.zeroTemps, [
+                    "zero or suspend temp basal was recorded.",
+                    "zero or suspend temp basals were recorded.",
+                  ])}
                 </p>
               </div>
             {/if}
@@ -282,7 +293,8 @@
 
     <div class="space-y-1 text-center text-xs text-muted-foreground">
       <p class="print:hidden">
-        Report generated from {formatNumber(basalStats.count)} basal events between
+        Report generated from
+        {plural(basalStats.count, ["# basal event", "# basal events"])} between
         {formatNumericDate(dateInfo.from)} and {formatNumericDate(dateInfo.to)}
       </p>
       <p class="text-muted-foreground/60">

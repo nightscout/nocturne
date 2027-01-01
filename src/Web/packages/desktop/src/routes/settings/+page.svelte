@@ -45,7 +45,7 @@
   let floatOpen = $state(false);
   let togglingFloat = $state(false);
   let unlistenFloatClosed: (() => void) | undefined;
-  let unlistenLinked: (() => void) | undefined;
+  let unlistenLinkChanged: (() => void) | undefined;
 
   const selectedClockName = $derived(clockFaces.find((c) => c.id === preferences.clockId)?.name);
 
@@ -63,6 +63,17 @@
     } finally {
       loadingClocks = false;
     }
+  }
+
+  async function readLink() {
+    clockFaces = [];
+    try {
+      linked = await invoke<boolean>("companion_is_linked");
+    } catch {
+      // Treat an unreadable link state as not linked — the floating clock stays gated.
+      linked = false;
+    }
+    if (linked) refreshClocks();
   }
 
   function selectClock(value: string | undefined) {
@@ -131,12 +142,7 @@
     } catch {
       // Version is informational — leave it blank if unavailable.
     }
-    try {
-      linked = await invoke<boolean>("companion_is_linked");
-    } catch {
-      // Treat an unreadable link state as not linked — the floating clock stays gated.
-    }
-    if (linked) refreshClocks();
+    await readLink();
     try {
       floatOpen = await invoke<boolean>("is_floating_clock_open");
     } catch {
@@ -146,16 +152,13 @@
     unlistenFloatClosed = await listen("floating-clock-closed", () => {
       floatOpen = false;
     });
-    // If a source is linked while Settings is open, enable the picker and load the user's clocks.
-    unlistenLinked = await listen("companion-linked", () => {
-      linked = true;
-      refreshClocks();
-    });
+    // The clocks are those of the linked server, so a link that starts or ends here changes them.
+    unlistenLinkChanged = await listen("companion-link-changed", readLink);
   });
 
   onDestroy(() => {
     unlistenFloatClosed?.();
-    unlistenLinked?.();
+    unlistenLinkChanged?.();
   });
 </script>
 

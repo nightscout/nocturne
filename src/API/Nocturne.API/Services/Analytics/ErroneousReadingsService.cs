@@ -77,6 +77,7 @@ public class ErroneousReadingsService(
             .Concat((await checksTask)
                 .Where(c => c.GlucoseType != GlucoseType.Sensor)
                 .Select(c => new ErroneousEpisodeMeterReading { Mills = c.Mills, Mgdl = c.Mgdl }))
+            .Where(m => GlucoseStatistics.IsReading(m.Mgdl))
             .DistinctBy(m => m.Mills);
 
         var report = ErroneousReadingEpisodes.Build(

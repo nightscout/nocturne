@@ -15,14 +15,16 @@ import { MarkFailedRequestSchema } from "@nocturne/api-client/schemas";
 import { isAlertSend } from "../lib/alert-send.js";
 import { createMemoryState, type MemoryStateAdapter } from "@chat-adapter/state-memory";
 
-vi.mock("../lib/logger.js", () => ({
-  createLogger: () => ({
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  }),
-}));
+const logged: unknown[][] = [];
+
+vi.mock("../lib/logger.js", () => {
+  const write = (...line: unknown[]) => void logged.push(line);
+  return { createLogger: () => ({ info: write, warn: write, error: write, debug: write }) };
+});
+
+/** Every line logged, with the message and the stack of each error in it. */
+const loggedText = () =>
+  logged.flat().map((part) => (part instanceof Error ? `${part.stack}` : JSON.stringify(part)));
 
 const buttonValue = (node: unknown, id: string) =>
   cardButtons(node).find((b) => b.id === id)?.value;
@@ -32,6 +34,7 @@ const ADAPTERS_WITH_DM = ["discord", "slack", "telegram", "whatsapp", "resend"];
 let state: MemoryStateAdapter;
 
 beforeEach(async () => {
+  logged.length = 0;
   state = createMemoryState();
   await state.connect();
 });
@@ -334,6 +337,38 @@ describe("AlertDeliveryHandler outcome reporting", () => {
       error: "channel_not_found",
       failure: ChatSendFailure.Unknown,
     });
+  });
+
+  it.each([
+    ["resend_email", "s3cret@mail.example"],
+    ["telegram_group", "-1009988776655"],
+    ["whatsapp_dm", "+15550001111"],
+  ])("logs and reports no part of where a %s alert goes", async (channelType, destination) => {
+    const quoted = new Error(`No chat ${destination.replace("+", "")} at ${destination}`);
+    const bits = createBot();
+    bits.post.mockRejectedValueOnce(quoted).mockRejectedValueOnce(quoted);
+    const { api, markFailed, markDelivered } = createApi();
+    const handler = new AlertDeliveryHandler(bits.bot, api);
+
+    await handler.deliver(createEvent(channelType, destination));
+    await handler.deliverNotice({
+      deliveryId: "delivery-2",
+      channelType,
+      destination,
+      kind: RelayNoticeKind.RelayStopped,
+      site: "acme",
+      since: "2026-01-01T00:00:00Z",
+      tenantSlug: "acme",
+      clock: {},
+    });
+    await handler.deliver(createEvent(channelType, destination));
+
+    expect(markFailed).toHaveBeenCalledTimes(2);
+    expect(markDelivered).toHaveBeenCalledOnce();
+    const written = [...loggedText(), JSON.stringify(markFailed.mock.calls)].join("\n");
+    expect(written).toContain("No chat (destination) at");
+    expect(written).toContain("Alert delivered via");
+    expect(written).not.toContain(destination.replace("+", ""));
   });
 
   it("tells the API the relay failed the send, so the alert falls back", async () => {
@@ -1069,6 +1104,17 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
       failure: ChatSendFailure.Refused,
       platformMessageId: undefined,
     });
+  });
+
+  it("logs and reports a refused template without where it went", async () => {
+    bits.post.mockRejectedValueOnce(WINDOW_REFUSAL());
+    sendTemplate.mockRejectedValueOnce(new Error(`No WhatsApp user ${WA_ID}`));
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    const written = [...loggedText(), JSON.stringify(apiBits.markFailed.mock.calls)].join("\n");
+    expect(written).toContain("The alert template failed for delivery-1: Error: No WhatsApp user");
+    expect(written).not.toContain(WA_ID);
   });
 
   it("records Meta's reason when the template is refused as well", async () => {

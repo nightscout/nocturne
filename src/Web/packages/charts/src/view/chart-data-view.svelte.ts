@@ -309,6 +309,8 @@ export interface ChartDataView {
   readonly minIOB: number | undefined;
   readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
+  /** The read scopes of the categories the viewer's access left out; empty before the first read. */
+  readonly withheldCategories: readonly string[];
   /** The settings whose absence left an IOB in `iobData` null; empty when the server gave none. */
   readonly iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
@@ -471,6 +473,7 @@ export function createChartDataView(
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
+  const withheldCategories = $derived(serverChartData?.withheldCategories ?? []);
   const iobMissingSettings = $derived(serverChartData?.iobMissingSettings ?? []);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
@@ -902,6 +905,9 @@ export function createChartDataView(
     },
     get maxBasalRate() {
       return maxBasalRate;
+    },
+    get withheldCategories() {
+      return withheldCategories;
     },
     get iobMissingSettings() {
       return iobMissingSettings;

@@ -7,6 +7,12 @@ import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn(), getGrantOptions: vi.fn(), getSites: vi.fn() }));
+const roles = vi.hoisted(() => ({
+  /** The requests whose roles are not read. */
+  unread: new Set<string>(),
+  error: undefined as unknown,
+  refresh: vi.fn(),
+}));
 let unread: unknown;
 
 const HOME = "33333333-3333-3333-3333-333333333333";
@@ -19,9 +25,12 @@ let options: AccessRequestGrantOptions;
 
 vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
   getPendingRequests: () => unread ?? remoteQuery(() => requests),
-  getGrantOptions: (arg: unknown) => {
+  getGrantOptions: (arg: { subjectId: string }) => {
     mocks.getGrantOptions(arg);
-    return remoteQuery(() => options);
+    return remoteQuery(() => (roles.unread.has(arg.subjectId) ? undefined : options), {
+      error: () => roles.error,
+      refresh: () => roles.refresh(arg.subjectId),
+    });
   },
   approve: mocks.approve,
   deny: () => Promise.resolve(),
@@ -46,7 +55,9 @@ async function approveSamAsViewer() {
 
 describe("access requests approval", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    roles.unread.clear();
+    roles.error = undefined;
     requests.splice(
       0,
       requests.length,
@@ -79,6 +90,78 @@ describe("access requests approval", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says on the request that its roles did not load, and offers them after a retry", async () => {
+    const [sam, jo] = requests.map((r) => r.subjectId!);
+    roles.unread.add(sam);
+    roles.error = new Error("no answer");
+    roles.refresh.mockImplementationOnce(async (subjectId: string) => {
+      roles.unread.delete(subjectId);
+      roles.error = undefined;
+    });
+    await render(AccessRequestsPage);
+
+    const failed = page.getByText("Could not load the roles.");
+    await expect.element(failed).toBeVisible();
+    expect(failed.elements()).toHaveLength(1);
+    expect(page.getByText("Roles", { exact: true }).elements()).toHaveLength(1);
+    expect(page.getByRole("checkbox", { name: "Viewer" }).elements()).toHaveLength(1);
+    expect(page.getByRole("button", { name: "Deny" }).elements()).toHaveLength(2);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect
+      .poll(() => page.getByRole("checkbox", { name: "Viewer" }).elements().length)
+      .toBe(2);
+    expect(failed.elements()).toHaveLength(0);
+    expect(roles.refresh).toHaveBeenCalledExactlyOnceWith(sam);
+    expect(roles.refresh).not.toHaveBeenCalledWith(jo);
+  });
+
+  it("keeps the roles that it has when a later read of them fails", async () => {
+    roles.error = new Error("no answer");
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+  });
+
+  it("offers no approval while the roles are not read", async () => {
+    requests.splice(1, 1);
+    roles.unread.add(requests[0].subjectId!);
+    roles.error = new Error("no answer");
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Could not load the roles.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(page.getByRole("button", { name: /Direct permissions/ }).elements()).toHaveLength(0);
+  });
+
+  it("says that the roles load", async () => {
+    requests.splice(1, 1);
+    roles.unread.add(requests[0].subjectId!);
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Sam")).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  });
+
+  it("does not speak of the roles before a site is selected, and does when those of the site did not load", async () => {
+    requests.splice(1, 1);
+    requests[0] = { ...requests[0], siteId: undefined, siteName: undefined };
+    roles.unread.add(requests[0].subjectId!);
+    roles.error = new Error("no answer");
+    await render(AccessRequestsPage);
+
+    const site = page.getByLabelText("Site", { exact: true });
+    await expect.element(site).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+
+    await site.click();
+    await page.getByRole("option", { name: /Other site/ }).click();
+    await expect.element(page.getByText("Could not load the roles.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
   it("says what a Follower can see and do, beside its box", async () => {

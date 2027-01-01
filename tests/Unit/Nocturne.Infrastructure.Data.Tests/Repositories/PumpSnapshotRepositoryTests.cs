@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -468,5 +470,70 @@ public class PumpSnapshotRepositoryTests : IDisposable
         var result = await _repository.GetLatestAsync(asOf: null, CancellationToken.None);
 
         result.Should().BeNull();
+    }
+
+    private static readonly DateTime Gap = new(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+    private const string Pump = "CareLink BLE";
+
+    [Theory]
+    [InlineData(PumpLevel.Battery)]
+    [InlineData(PumpLevel.Reservoir)]
+    public async Task GetLastWithLevelAsync_reads_the_newest_level_of_the_same_pump(PumpLevel level)
+    {
+        var (device, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        Add("older", 60, 60);
+        Add("newest", 40, 40);
+        Add("a zero stored before", 20, 0);
+        Add("no level", 15, null);
+        Add("another serial", 10, 70, deviceId: other);
+        Add("another uploader", 9, 71, name: "loop://phone");
+        Add("later", -5, 72);
+        Add("another tenant", 8, 73, tenant: TenantB);
+        await _context.SaveChangesAsync();
+        var gap = new PumpSnapshot { Timestamp = Gap, Device = Pump, DeviceId = device };
+
+        var last = await _repository.GetLastWithLevelAsync(gap, level);
+
+        last!.PumpStatus.Should().Be("newest");
+
+        void Add(string note, int minutesBefore, int? value, Guid? deviceId = null, string name = Pump, Guid? tenant = null) =>
+            _context.PumpSnapshots.Add(new PumpSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant ?? TenantA,
+                Timestamp = Gap.AddMinutes(-minutesBefore),
+                Device = name,
+                DeviceId = deviceId ?? device,
+                BatteryPercent = value,
+                Reservoir = value,
+                PumpStatus = note,
+            });
+    }
+
+    [Fact]
+    public async Task GetLastWithLevelAsync_reads_a_typed_reservoir_but_no_level_older_than_its_reach()
+    {
+        var gap = new PumpSnapshot { Timestamp = Gap, Device = Pump };
+        _context.PumpSnapshots.Add(Row(CareLinkLevels.LastLevelReach + TimeSpan.FromMinutes(1), Pump, null));
+        await _context.SaveChangesAsync();
+        (await _repository.GetLastWithLevelAsync(gap, PumpLevel.Reservoir)).Should().BeNull();
+        (await _repository.GetLastWithLevelAsync(gap, PumpLevel.Battery)).Should().BeNull();
+
+        _context.PumpSnapshots.Add(Row(TimeSpan.FromHours(1), null, DataSources.ManualEntry));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetLastWithLevelAsync(gap, PumpLevel.Reservoir))!.Timestamp.Should().Be(Gap.AddHours(-1));
+        (await _repository.GetLastWithLevelAsync(gap, PumpLevel.Battery)).Should().BeNull("a person types in no battery");
+
+        PumpSnapshotEntity Row(TimeSpan before, string? name, string? source) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            Timestamp = Gap - before,
+            Device = name,
+            DataSource = source,
+            Reservoir = 90,
+            BatteryPercent = 90,
+        };
     }
 }

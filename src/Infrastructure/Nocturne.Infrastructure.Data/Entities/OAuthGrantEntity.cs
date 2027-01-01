@@ -54,8 +54,10 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
     public List<string> Scopes { get; set; } = new();
 
     /// <summary>
-    /// The roles <see cref="Scopes"/> were worked out from, as the v2 subjects API was given them; null on
-    /// a grant made any other way or before this column existed. Only shown: a role that changes later leaves the scopes as they are.
+    /// The roles <see cref="Scopes"/> were worked out from, as the v2 subjects API was given them or as an
+    /// imported token had them on its source. Null on a grant made any other way or before this column existed,
+    /// and on an imported token whose roles confer something else here. Only shown: a role that changes later
+    /// leaves the scopes as they are.
     /// </summary>
     [Column("role_names")]
     public List<string>? RoleNames { get; set; }
@@ -286,7 +288,8 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
         string? legacySecretHash = null,
         string? legacyTokenDigest = null,
         Guid? createdBySubjectId = null,
-        DateTime? expiresAt = null)
+        DateTime? expiresAt = null,
+        IEnumerable<string>? roleNames = null)
     {
         if (tokenHash is null && legacySecretHash is null && legacyTokenDigest is null)
         {
@@ -307,6 +310,7 @@ public class OAuthGrantEntity : ITenantScoped, IAuditable, IEntityCreated
             LegacyTokenDigest = legacyTokenDigest,
             CreatedBySubjectId = createdBySubjectId,
             ExpiresAt = expiresAt,
+            RoleNames = roleNames?.ToList(),
             IsMigrated = true,
         };
     }
