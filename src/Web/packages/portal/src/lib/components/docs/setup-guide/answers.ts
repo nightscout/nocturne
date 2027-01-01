@@ -308,7 +308,8 @@ export function planOf(reading: Reading, done: readonly string[]): Plan {
       const doses = now(each.doses);
       if (!doses || doses === each.what) return [];
       const by = [...new Set(each.by.flatMap((id) => now(id) ?? []))];
-      return [{ ...each, by, doses }];
+      const lacksGlucose = plan.glucoseBy === "nightscout" && !after;
+      return [{ ...each, by, doses, ...(lacksGlucose ? { lacksGlucose } : {}) }];
     }),
   };
 }

@@ -290,8 +290,20 @@ function noTherapyText(doses: ProductId): string[] {
 }
 
 /** Why the plan has no steps for an account, and what to do when it is on already. */
-export function leftOutText({ what, by, doses, later }: Plan["leftOut"][number]): string[] {
+export function leftOutText({
+  what,
+  by,
+  doses,
+  later,
+  lacksGlucose,
+}: Plan["leftOut"][number]): string[] {
   const { name } = productOf(what);
+  if (lacksGlucose) {
+    return [
+      `In this plan, ${productOf(doses).name} sends the insulin and the carbs, and no source has the glucose. Connect ${name} only for the glucose.`,
+      `Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”. If they are on, a dose or a meal can count two times.`,
+    ];
+  }
   if (later) {
     return [
       `Nightscout can send the same data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,

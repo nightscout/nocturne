@@ -144,6 +144,8 @@
           <h2 class="break-after-avoid text-lg font-semibold print:text-base">
             {#if account.later}
               Connect later: {product(account.what).name}
+            {:else if account.lacksGlucose}
+              Only for the glucose: {product(account.what).name}
             {:else}
               Already covered: {product(account.what).name}
             {/if}
