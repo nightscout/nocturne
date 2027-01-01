@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
@@ -16,7 +17,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.ValueGenerators;
 using Nocturne.Infrastructure.Data.Logging;
@@ -126,21 +127,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         _options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
             ?.ApplicationServiceProvider;
 
-    /// <summary>Whether this context was first used as a share, so that <see cref="ShareFieldInterceptor"/> is on it.</summary>
-    internal bool WithholdsShareFields { get; private set; }
-
     /// <inheritdoc />
-    /// <remarks>
-    /// Runs at the first use of a context, when its reader is set. Only a share gets the interceptor: with one of its
-    /// kind EF Core allocates for every row it reads, which makes a long read many times slower.
-    /// </remarks>
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        if (!IsShareContext)
-            return;
-        optionsBuilder.AddInterceptors(ShareFieldInterceptor.Instance);
-        WithholdsShareFields = true;
-    }
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.ReplaceService<IStructuralTypeMaterializerSource, ShareFieldMaterializerSource>();
 
     private Guid? _tenantPin;
 

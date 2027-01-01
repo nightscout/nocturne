@@ -12,7 +12,7 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// <summary>
 /// Takes off a stored record what a public share may not have of it: the scheduled basal rate and the name of a
 /// profile. <see cref="ShareRlsPolicy"/> decides which rows a share reads, and this what it gets of each, so every
-/// read serves a share the same (<see cref="Interceptors.ShareFieldInterceptor"/>).
+/// read serves a share the same (<see cref="ShareFieldMaterializerSource"/>).
 /// </summary>
 /// <remarks>
 /// <para>

@@ -92,11 +92,11 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
         context.AuditContext.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IAuditContext>());
     }
 
-    /// <summary>EF Core makes an interceptor of rows cost every read, so a context of another reader has none.</summary>
+    /// <summary>With an interceptor of rows EF Core allocates for each row of every read, for every reader.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Only_a_context_of_a_share_withholds_fields(bool share)
+    public async Task No_context_has_an_interceptor_of_rows(bool share)
     {
         await using var scope = _provider.CreateAsyncScope();
         Resolve(scope, ScopeTenant);
@@ -105,9 +105,7 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
 
         await using var context = await Factory(scope).CreateForTenantAsync(ScopeTenant);
 
-        (context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()!.Interceptors ?? [])
-            .OfType<IMaterializationInterceptor>().Should().HaveCount(share ? 1 : 0);
-        context.WithholdsShareFields.Should().Be(share);
+        context.GetService<IInterceptors>().Aggregate<IMaterializationInterceptor>().Should().BeNull();
     }
 
     [Fact]
