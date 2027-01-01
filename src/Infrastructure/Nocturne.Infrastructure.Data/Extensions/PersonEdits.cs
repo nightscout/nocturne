@@ -773,6 +773,29 @@ public static class PersonEdits
     /// <summary>The properties that the marked fields of <paramref name="row"/> are stored in, as the audit log names them.</summary>
     internal static IReadOnlySet<string> PropertiesMarked(object row) => PropertiesOf(row, markedAlone: true);
 
+    /// <summary>The fields a person can change on <paramref name="row"/>, each with the properties it is stored in.</summary>
+    internal static IReadOnlyList<(string Name, IReadOnlyList<string> Properties)> EditableFields(object row)
+    {
+        return row switch
+        {
+            BolusEntity => Of(BolusFields),
+            CarbIntakeEntity => Of(CarbIntakeFields),
+            BGCheckEntity => Of(BGCheckFields),
+            DeviceEventEntity => Of(DeviceEventFields),
+            NoteEntity => Of(NoteFields),
+            TempBasalEntity => Of(TempBasalFields),
+            BasalInjectionEntity => Of(BasalInjectionFields),
+            SensorGlucoseEntity => Of(SensorGlucoseFields),
+            MeterGlucoseEntity => Of(MeterGlucoseFields),
+            CalibrationEntity => Of(CalibrationFields),
+            BolusCalculationEntity => Of(BolusCalculationFields),
+            StateSpanEntity span => Of(FieldsOf(span.EditedFields)),
+            _ => [],
+        };
+
+        static IReadOnlyList<(string, IReadOnlyList<string>)> Of<T>(Field<T>[] fields) => [.. fields.Select(f => (f.Name, f.Properties))];
+    }
+
     private static IReadOnlySet<string> PropertiesOf(object row, bool markedAlone)
     {
         return row switch

@@ -38,6 +38,9 @@ public static class DuplicateCopyFill
         (typeof(DeviceEvent), nameof(DeviceEvent.LatestPossibleMills)),
     ];
 
+    /// <summary>Whether <paramref name="property"/> of <paramref name="type"/> says what state the record is in, so that none is a value too.</summary>
+    public static bool IsState(Type type, string property) => State.Contains((type, property));
+
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Fillable = new();
 
     /// <summary>Fills <paramref name="primary"/> in place from <paramref name="copies"/>, in their order.</summary>
