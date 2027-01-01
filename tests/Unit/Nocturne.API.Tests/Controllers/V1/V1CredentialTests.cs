@@ -9,7 +9,8 @@ namespace Nocturne.API.Tests.Controllers.V1;
 
 /// <summary>
 /// v1 status answers 401 to a credential that did not sign the request in, which LoopFollow shows as an invalid token,
-/// and to an empty one, for which it asks for a token. A request that names none gets 200. Every v1 401 has the body of Nightscout's <c>sendJSONStatus</c>.
+/// and to an empty one, for which it asks for a token. A request that names none gets 200. Every v1 401 has the body
+/// of Nightscout's <c>sendJSONStatus</c>.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.Name)]
 [Trait("Category", "Unit")]

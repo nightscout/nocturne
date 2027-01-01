@@ -641,8 +641,9 @@ function whereInApp(
     case "loopfollow":
       return [
         `In the first setup of LoopFollow, enter ${site} as Site URL, and select Continue.`,
-        "LoopFollow then shows “Add a token”. Select “I have a token”, and enter the token.",
-        "If LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token.",
+        "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token.",
+        "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token.",
+        "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number.",
       ];
     case "xdrip4ios":
     case "zukka":
@@ -1295,14 +1296,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           : undefined,
       fixes: [
         {
-          problem: `${name} says that the secret or the token is wrong`,
+          problem:
+            id === "loopfollow"
+              ? "LoopFollow still says that the site needs a token"
+              : `${name} says that the secret or the token is wrong`,
           fix: "Copy it again. Make sure that there is no space before or after it.",
         },
         ...(id === "loopfollow"
           ? [
               {
-                problem: "LoopFollow does not show “Add a token”",
-                fix: "An older Nocturne accepts the address alone. Open Menu, then Settings, and select Nightscout. Enter the token as Access Token.",
+                problem: "LoopFollow shows no glucose",
+                fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
               },
             ]
           : []),

@@ -149,10 +149,13 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(said(text)).toContain("the token as Access Token");
     expect(said(text)).toContain("as Site URL, and select Continue");
     expect(said(text)).toContain("Select “I have a token”, and enter the token");
-    expect(text.sees).toBe("A glucose number in LoopFollow.");
-    const unasked = "LoopFollow does not show “Add a token”";
-    expect(text.fixes.map(({ problem }) => problem)).toContain(unasked);
-    expect(enter("sugarmate").fixes.map(({ problem }) => problem)).not.toContain(unasked);
+    expect(said(text)).toContain("also when the token is missing");
+    expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
+    expect(text.fixes.slice(0, 2).map(({ problem }) => problem)).toEqual([
+      "LoopFollow still says that the site needs a token",
+      "LoopFollow shows no glucose",
+    ]);
+    expect(said(enter("sugarmate"))).not.toContain("also when the token");
     expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me/);
   });
 
