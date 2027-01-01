@@ -24,9 +24,6 @@ namespace Nocturne.API.Services.V4;
 /// </remarks>
 internal sealed class AapsModeHistory
 {
-    /// <summary>The prefix of the key of a stopped loop, followed by the id of the snapshot that starts it.</summary>
-    public const string LoopStoppedPrefix = "aaps-loop-stopped:";
-
     private readonly Track _modes;
     private readonly Track _suspensions;
     private readonly Track _stops;
@@ -44,7 +41,7 @@ internal sealed class AapsModeHistory
             pumpModes.Where(s => !PumpModeLines.IsSuspension(s.State)), EndOfSilentMode);
         _suspensions = new(StateSpanCategory.PumpMode, PumpSuspensionSpanKeys.StatusPrefix,
             pumpModes.Where(s => PumpModeLines.IsSuspension(s.State)), EndOfSilentSuspension);
-        _stops = new(StateSpanCategory.LoopSuspension, LoopStoppedPrefix,
+        _stops = new(StateSpanCategory.LoopSuspension, PumpModeSpanKeys.LoopStoppedPrefix,
             loopSuspensions.Where(s => s.State != nameof(LoopSuspensionState.Running)), EndOfSilentMode);
     }
 

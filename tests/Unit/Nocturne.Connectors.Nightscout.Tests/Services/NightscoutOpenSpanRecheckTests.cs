@@ -244,6 +244,25 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
+    /// <summary>A span that a person moved to another category stays, so it is as gone in the next sync.</summary>
+    [Fact]
+    public async Task An_open_override_that_stays_when_it_is_gone_is_not_looked_up_at_every_sync()
+    {
+        var harness = new Harness("15.0.8") { DeletesNothing = true };
+        harness.Upstream.Add(Override2, DaysAgo.AddHours(1), Indefinite);
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(Override2, DaysAgo.AddHours(1).UtcDateTime));
+
+        await harness.SyncAsync();
+        harness.Clock.Advance(TimeSpan.FromHours(1));
+        await harness.SyncAsync();
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
+
+        harness.Clock.Advance(TimeSpan.FromHours(6));
+        await harness.SyncAsync();
+        harness.Deleted.Should().HaveCount(2, "the person can have moved it back");
+    }
+
     /// <summary>The search of every date reads the whole collection. The recheck reads by <c>_id</c> and near the time.</summary>
     [Fact]
     public async Task An_open_override_gone_from_the_source_is_deleted_although_the_search_of_every_date_is_cut_off()
@@ -1800,6 +1819,8 @@ public class NightscoutOpenSpanRecheckTests
 
         public bool FailPublish { get; set; }
 
+        public bool DeletesNothing { get; set; }
+
         /// <summary>Whether the store holds no treatment to resume after, so a sync with no start has no crawl start.</summary>
         public bool NoneStored { get; set; }
 
@@ -1884,7 +1905,7 @@ public class NightscoutOpenSpanRecheckTests
             treatments
                 .Setup(p => p.DeleteTreatmentsAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
                 .Callback<string, IReadOnlySet<string>, CancellationToken>((_, ids, _) => Deleted.Add(ids))
-                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => ids.Count);
+                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => DeletesNothing ? 0 : ids.Count);
 
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);

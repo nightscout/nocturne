@@ -8,6 +8,7 @@ using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -132,8 +133,8 @@ public class GlookoTempBasalReconcileIntegrationTests(ApiIntegrationTestFixture 
 
         (await publisher.Treatments.DeleteTempBasalsAsync("another-connector", basals.TransformV2ToTempBasals(gone).DeletedIds)).Should().Be(0);
         (await publisher.Treatments.DeleteTempBasalsAsync(Source, basals.TransformV2ToTempBasals(gone).DeletedIds)).Should().Be(1);
-        (await publisher.Metadata.WithdrawStateSpansAsync("another-connector", modeId)).Should().Be(0);
-        (await publisher.Metadata.WithdrawStateSpansAsync(Source, modeId)).Should().Be(1);
+        (await publisher.Metadata.WithdrawStateSpansAsync("another-connector", StateSpanCategory.PumpMode, modeId)).Should().Be(0);
+        (await publisher.Metadata.WithdrawStateSpansAsync(Source, StateSpanCategory.PumpMode, modeId)).Should().Be(1);
 
         (await StoredAsync()).Where(row => row.Deleted).Should().ContainSingle();
         (await publisher.Metadata.GetStateSpansKeyedAsync(modeId)).Should().BeEmpty();

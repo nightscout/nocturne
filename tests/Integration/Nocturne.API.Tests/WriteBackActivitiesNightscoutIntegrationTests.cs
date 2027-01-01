@@ -104,7 +104,7 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
             if (write.Method != "DELETE" && Interlocked.Exchange(ref gone, 1) == 0)
                 await PublishingAsync(p => asCopied
                     ? p.Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Pump, ["reported"])
-                    : p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "reported" }));
+                    : p.Metadata.WithdrawStateSpansAsync(Pump, StateSpanCategory.Exercise, new HashSet<string> { "reported" }));
         };
         var served = (await StoredAsync(Activities)).Should().ContainSingle().Subject;
 
@@ -120,7 +120,7 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
         await PublishAsync(WriteOrigin.Live, Span(0, 30));
         await SendTheOneAsync();
 
-        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "reported" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, StateSpanCategory.Exercise, new HashSet<string> { "reported" }))).Should().Be(1);
 
         await AssertNightscoutHoldsAsync();
         await SyncAsync();

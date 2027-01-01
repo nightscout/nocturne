@@ -2550,7 +2550,7 @@ public partial class TandemE2eSyncTests
             Task.FromResult(0);
         public Task<int> WithdrawSystemEventsAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
             Task.FromResult(0);
-        public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
+        public Task<int> WithdrawStateSpansAsync(string source, StateSpanCategory category, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>

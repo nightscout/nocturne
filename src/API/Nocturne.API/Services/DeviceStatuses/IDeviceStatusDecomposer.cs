@@ -25,7 +25,7 @@ internal interface IDeviceStatusDecomposer
     /// It alone then names the status.</param>
     /// <returns>The decomposition, or <see langword="null"/> when nothing is stored under
     /// <paramref name="storedId"/>.</returns>
-    Task<DecompositionResult?> ReplaceAsync(
+    Task<DeviceStatusDecomposition?> ReplaceAsync(
         string storedId, DeviceStatus deviceStatus, WriteOrigin origin, CancellationToken ct = default,
         Guid? anchorId = null);
 

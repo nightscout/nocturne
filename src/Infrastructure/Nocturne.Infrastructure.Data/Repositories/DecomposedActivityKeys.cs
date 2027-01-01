@@ -91,10 +91,13 @@ public sealed class DecomposedActivityKeys(
         string source, DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
+        // The delete below spares a span that a person moved, so it is not named as one the source can lose.
+        var spans = Spans(db).AsNoTracking().Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to)
+            .Where(s => s.Source == source);
+        var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, ct);
         List<StoredLegacyId> stored =
         [
-            .. await Spans(db).AsNoTracking().Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to)
-                .StoredFromSource(SourcedLegacyRows.Spans, source).ToListAsync(ct),
+            .. await spans.Where(s => !moved.Contains(s.Id)).StoredFromSource(SourcedLegacyRows.Spans, source).ToListAsync(ct),
             .. await db.HeartRates.AsNoTracking().Where(h => h.Timestamp >= from && h.Timestamp <= to)
                 .StoredFromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source).ToListAsync(ct),
             .. await db.StepCounts.AsNoTracking().Where(s => s.Timestamp >= from && s.Timestamp <= to)
@@ -127,6 +130,9 @@ public sealed class DecomposedActivityKeys(
         var (deleted, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
+            await DecomposedTreatmentTables.LockSpansAsync(db, keys, token);
+            var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, token);
+            spans = spans.Where(s => !moved.Contains(s.Id));
             var heartRates = db.HeartRates.FromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys);
             var stepCounts = db.StepCounts.FromSource(SourcedLegacyRows.Original<StepCountEntity>(), source, keys);
             var sessions = Sessions(db).FromSource(SessionKey, source, keys);

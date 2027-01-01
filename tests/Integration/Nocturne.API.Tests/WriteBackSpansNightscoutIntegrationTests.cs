@@ -135,7 +135,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         await AssertTheFirstAloneIsHeldAsync(Times(0, 20));
         await PublishAsync(origin, Span(StateSpanCategory.TemporaryTarget, 30, 40, "later"));
         await AssertTheFirstAloneIsHeldAsync(Times(0, 30));
-        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "later" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, StateSpanCategory.TemporaryTarget, new HashSet<string> { "later" }))).Should().Be(1);
         await AssertTheFirstAloneIsHeldAsync(open);
 
         async Task AssertTheFirstAloneIsHeldAsync((DateTime At, double?) times)
@@ -155,7 +155,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         await EditTheOneAsync();
         (await TreatmentsUpstreamAsync()).Should().ContainSingle();
 
-        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "reported" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, category, new HashSet<string> { "reported" }))).Should().Be(1);
 
         await AssertNightscoutHoldsAsync();
         await SyncAsync();

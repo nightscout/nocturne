@@ -183,6 +183,9 @@ internal sealed class GlookoAccount
     /// <summary>The ids of the rows a sync removed by id.</summary>
     public List<string> Removed { get; } = [];
 
+    /// <summary>The state spans among <see cref="Removed"/>, each with the category it was withdrawn as.</summary>
+    public List<(StateSpanCategory Category, string Id)> RemovedSpans { get; } = [];
+
     public GlookoConnectorConfiguration Config { get; } = new()
     {
         ConnectSource = ConnectSource.Glooko,
@@ -376,7 +379,10 @@ internal sealed class GlookoAccount
                         .ToDictionary(carb => carb.LegacyId!));
 
             if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
+            {
                 _account.Removed.AddRange(ids);
+                _account.RemovedSpans.AddRange(args.OfType<StateSpanCategory>().SelectMany(category => ids.Select(id => (category, id))));
+            }
 
             if (returned == typeof(Task<DateTime?>))
                 return Task.FromResult(_account.LatestStored);
