@@ -155,7 +155,7 @@
                 teamId,
                 groupId: group.id ?? "",
               })}
-              class="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none @md:px-6"
+              class="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-hidden focus-visible:-outline-offset-2 @md:px-6"
             >
               <span class="min-w-0 flex-1">
                 <span class="block truncate font-medium">{group.name}</span>

@@ -416,7 +416,7 @@
                 <li class="min-w-0" data-testid="agp-day">
                   <a
                     href={resolve(`reports/day-in-review?date=${day.date}`)}
-                    class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="group block rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                     data-testid="agp-day-link"
                   >
                     <p class="truncate text-2xs text-muted-foreground group-hover:text-foreground">

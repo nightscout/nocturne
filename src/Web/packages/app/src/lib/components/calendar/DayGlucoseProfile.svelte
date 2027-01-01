@@ -26,7 +26,7 @@
 <!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
 <button
   type="button"
-  class="absolute inset-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset rounded-lg"
+  class="absolute inset-0 cursor-pointer focus:outline-hidden focus:-outline-offset-2 focus:ring-2 focus:ring-primary focus:ring-inset rounded-lg"
   {onclick}
 >
   <ChartSummary text={`Open the report for ${date}.`} />

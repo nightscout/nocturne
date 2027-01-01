@@ -54,7 +54,7 @@
 <!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
 <button
   type="button"
-  class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-primary rounded"
+  class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-hidden focus:ring-2 focus:ring-primary rounded"
   {onclick}
 >
   <!-- The day cell states the percentages, so the bar only names the report it opens. -->

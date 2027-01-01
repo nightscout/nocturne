@@ -177,6 +177,9 @@
      every theme; --border and --input do not. */
   --color-control: color-mix(in srgb, var(--foreground) 55%, var(--background));
   --color-ring: var(--ring);
+  /* Forced colors replace every other color, so what a fill or a border says there takes one of these. */
+  --color-system-text: CanvasText;
+  --color-system-highlight: Highlight;
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
