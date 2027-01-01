@@ -243,10 +243,10 @@ function step(
   rest: Omit<PlanStep, "id" | "kind"> = {}
 ): PlanStep {
   const owner = about.length > 0 ? unique(about).sort().join("+") : "nocturne";
-  // With something else to leave off, a finished step is open again. The last part turns on what
-  // Nightscout brought, so that is not the same as what another source brings.
+  // With something else to leave off, a finished step is open again. The last part turns on what the
+  // first account left off for Nightscout, so a source that brings it later opens the step too.
   const off = rest.leavesOff
-    ?.map(({ kind, by }) => (by === "nightscout" ? `${kind}-nightscout` : kind))
+    ?.map(({ kind, untilNightscoutIsOff }) => (untilNightscoutIsOff ? `${kind}-nightscout` : kind))
     .join("+");
   const more = [rest.need, off].filter(Boolean);
   return { ...rest, id: [owner, kind, ...more].join("/"), kind };

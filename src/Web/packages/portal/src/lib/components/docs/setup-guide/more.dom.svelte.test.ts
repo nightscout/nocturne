@@ -204,11 +204,13 @@ describe("the steps", () => {
     // Nothing else has the glucose, and the second account leaves off what the first one has.
     guide.answer("glucose", ["dexcom-one-plus"]);
     guide.answer("more", ["gluroo", "nocturneremote"]);
-    const same = "enter-account/glucose-nightscout+insulin-nightscout+carbs-nightscout";
-    showStep(`gluroo/${same}`);
+    showStep("gluroo/enter-account/glucose-nightscout+insulin-nightscout+carbs-nightscout");
     expect(body()).toContain("is off already, leave all the switches that start with “Sync” on.");
-    showStep(`nocturneremote/${same}`);
+    showStep("nocturneremote/enter-account/glucose+insulin+carbs");
     expect(body()).not.toContain("is off already");
+    guide.answer("more", ["tidepool"]);
+    showStep("nightscout/turn-off-nightscout-connector");
+    expect(body()).toContain("Tidepool does not send therapy settings. When they change");
   });
 
   it("have the same warning on paper", () => {

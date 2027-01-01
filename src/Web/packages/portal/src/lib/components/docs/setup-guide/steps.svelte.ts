@@ -352,9 +352,11 @@ const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
       staysOff.length > 0 ? `, but leave ${switchesOf(product, goesWithOne(staysOff))} off` : "";
     return [
       `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data came from Nightscout.`,
-      ...(kinds.includes("insulin") && hasType(product, "Profiles")
+      ...(kinds.includes("insulin")
         ? [
-            "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now.",
+            hasType(product, "Profiles")
+              ? "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now."
+              : `${name} does not send therapy settings. When they change, enter them in Nocturne.`,
           ]
         : []),
     ];
