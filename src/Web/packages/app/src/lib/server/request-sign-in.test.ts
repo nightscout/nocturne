@@ -119,7 +119,7 @@ describe("signInAddressForRequest", () => {
       );
       const url = new URL(`${ORIGIN}/reports?range=7d`);
       expect(
-        signInAddressForRequest({ isRemoteRequest: false, isDataRequest: false, url, request })
+        signInAddressForRequest({ isRemoteRequest: false, isDataRequest: true, url, request })
       ).toBe(loginFor("/reports?range=7d"));
     });
 

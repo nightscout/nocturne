@@ -7,17 +7,15 @@ import { addressShownFor, createShownAddressFetch } from "./loaded-address";
 const ORIGIN = "https://nocturne.test";
 const OLD = `${ORIGIN}/settings/account?linked=success`;
 const at = (href: string) => new URL(href, ORIGIN);
-const shallow = (href: string) => ({ params: null, route: null, url: at(href) });
+const show = (href: string) => vi.stubGlobal("window", { location: at(href) });
 
 beforeEach(() => {
   page.url = at(OLD);
-  page.shallow = shallow("/settings/account?tab=security");
-  vi.stubGlobal("window", { location: at("/settings/account?tab=security") });
+  show("/settings/account?tab=security");
 });
 
 afterEach(() => {
   page.url = new URL("http://localhost");
-  page.shallow = null;
   Object.assign(navigation, { to: null, type: null });
   vi.unstubAllGlobals();
 });
@@ -28,7 +26,7 @@ describe("addressShownFor", () => {
   });
 
   it("is the page's own address where nothing changed it", () => {
-    page.shallow = null;
+    show(OLD);
     expect(addressShownFor(at(OLD))).toBe("/settings/account?linked=success");
   });
 
@@ -41,9 +39,15 @@ describe("addressShownFor", () => {
     }
   );
 
+  it("is the target of a navigation to the address that the page on screen came from", () => {
+    Object.assign(navigation, { to: { url: at(OLD) }, type: "goto" });
+
+    expect(addressShownFor(at(OLD))).toBe("/settings/account?linked=success");
+  });
+
   it("is what Back shows, not the address that the entry loads from", () => {
     page.url = at("/reports");
-    page.shallow = null;
+    show("/settings/account");
     Object.assign(navigation, { to: { url: at("/settings/account") }, type: "popstate" });
 
     expect(addressShownFor(at(OLD))).toBe("/settings/account");
@@ -71,7 +75,7 @@ describe("createShownAddressFetch", () => {
 
   it("knows the page by its query, however that is encoded", async () => {
     page.url = at("/reports?q=a%20b");
-    page.shallow = shallow("/reports");
+    show("/reports");
 
     const headers = await sent(`${ORIGIN}/reports/__data.json?q=a+b&x-sveltekit-invalidated=1`);
     expect(headers.get(SHOWN_ADDRESS_HEADER)).toBe("/reports");
@@ -79,7 +83,7 @@ describe("createShownAddressFetch", () => {
 
   it("names it for the front page", async () => {
     page.url = at("/?welcome=1");
-    page.shallow = shallow("/");
+    show("/");
 
     const headers = await sent(`${ORIGIN}/__data.json?welcome=1&x-sveltekit-invalidated=1`);
     expect(headers.get(SHOWN_ADDRESS_HEADER)).toBe("/");
@@ -94,7 +98,7 @@ describe("createShownAddressFetch", () => {
   });
 
   it("adds nothing where the address is the page's own", async () => {
-    page.shallow = null;
+    show(OLD);
     expect((await sent(DATA)).has(SHOWN_ADDRESS_HEADER)).toBe(false);
   });
 });

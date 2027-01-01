@@ -1,5 +1,4 @@
 import { navigating, page } from "$app/state";
-import { shownAddress } from "#lib/navigation/shown-address.js";
 import { SHOWN_ADDRESS_HEADER } from "#lib/navigation/sign-in-address.js";
 
 type Address = Pick<URL, "pathname" | "search">;
@@ -16,13 +15,15 @@ const samePage = (a: Address, b: Address): boolean =>
 /**
  * The path and query that the browser shows, or will show, for a page that loads from `url`.
  *
- * Where `replaceState` or `pushState` changed the address ({@link shownAddress}), the router still
- * loads the page from the old one: on a reload of the page data, and on Back or Forward to the
- * entry. Each other load, also one ahead of a click, is of the address that will be shown.
+ * A page can change its address without a navigation. The router still loads the page from the old
+ * address: on a reload of the page data, and on Back or Forward to the entry, which the browser
+ * shows before the load starts. Each other load, also one ahead of a click, is of the address that
+ * will be shown.
  */
 export function addressShownFor(url: Address): string {
-  if (navigating.type === "popstate" && navigating.to) return pathOf(navigating.to.url);
-  return pathOf(samePage(url, page.url) ? shownAddress() : url);
+  const shown =
+    navigating.type === "popstate" || (navigating.to === null && samePage(url, page.url));
+  return pathOf(shown ? window.location : url);
 }
 
 /** The page whose server data a request asks for, or null for each other request. */
@@ -51,6 +52,7 @@ export function createShownAddressFetch(originalFetch: typeof fetch): typeof fet
     if (samePage(new URL(shown, window.location.origin), asked)) return originalFetch(input, init);
     const headers = new Headers(init?.headers);
     headers.set(SHOWN_ADDRESS_HEADER, shown);
-    return originalFetch(input, { ...init, headers });
+    // Not a copy: in development SvelteKit marks the object as its own, and warns without the mark.
+    return originalFetch(input, Object.assign(init ?? {}, { headers }));
   };
 }

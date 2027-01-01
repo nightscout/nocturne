@@ -785,14 +785,13 @@ describe("(authenticated) layout load — a session that ended since the server 
 
   it("returns to the address that is shown, without a parameter that the page dropped", async () => {
     page.url = new URL(`https://acme.${BASE}/reports?range=7d`);
-    page.shallow = { params: null, route: null, url: new URL(`https://acme.${BASE}/reports`) };
+    vi.stubGlobal("window", { location: new URL(`https://acme.${BASE}/reports`) });
     try {
       await expect(locationOf(navigate({ cookie: "" }))).resolves.toBe(
         "/auth/login?returnUrl=%2Freports"
       );
     } finally {
       page.url = new URL("http://localhost");
-      page.shallow = null;
     }
   });
 
