@@ -692,12 +692,8 @@ public class V4TreatmentWritesTests
         { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
         _servedOtherwise[_bolus.Id] = new Treatment
         {
-            Id = _bolus.Id.ToString(),
-            RecordId = _bolus.Id,
-            Mills = _bolus.Mills,
-            EventType = TreatmentTypes.MealBolus,
-            LegacyId = _bolus.LegacyId,
-            Insulin = _bolus.Insulin,
+            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
         };
         await SendAsync(carbs, changes);
 
@@ -1031,10 +1027,7 @@ public class V4TreatmentWritesTests
 
     private static DeviceEvent SiteChange(string? source = null) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Timestamp = At,
-        EventType = DeviceEventType.SiteChange,
-        DataSource = source,
+        Id = Guid.CreateVersion7(), Timestamp = At, EventType = DeviceEventType.SiteChange, DataSource = source,
     };
 
     /// <summary>No repository reports the event of a site that was written on its own, so the site alone has it sent.</summary>
