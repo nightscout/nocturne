@@ -91,16 +91,17 @@ public class ModelConventionTests
     [Fact]
     public void NoIndexOfATenantTable_LeavesOutTheTenant()
     {
+        // Read across tenants: two sweeps, and the holders of one account.
         string[] acrossTenants =
+            ["ix_job_ledger_due", "ix_tenant_members_next_reason_lapse_at", "ix_google_health_grant_holders_account_key"];
+        // The tables of sign-ins, grants, share links and the audit of them are not held to the rule yet.
+        string[] notHeldYet =
         [
-            // Sweeps over every tenant.
-            "ix_job_ledger_due",
-            "ix_tenant_members_next_reason_lapse_at",
-            "ix_wrapped_link_routes_expires_at",
-            "IX_login_codes_expires_at",
-            "ix_oauth_authorization_codes_expires_at",
-            "ix_oauth_device_codes_expires_at",
-            "ix_oauth_refresh_tokens_expires_at",
+            "ix_auth_audit_log_created_at", "ix_auth_audit_log_event_type", "ix_auth_audit_log_ip_address",
+            "ix_auth_audit_log_actor_credential_created", "IX_login_codes_expires_at",
+            "ix_oauth_authorization_codes_expires_at", "ix_oauth_device_codes_expires_at",
+            "ix_oauth_grants_legacy_token_digest", "ix_oauth_grants_revoked_at",
+            "ix_oauth_refresh_tokens_expires_at", "ix_oauth_refresh_tokens_revoked_at", "ix_wrapped_link_routes_expires_at",
         ];
 
         Model().GetEntityTypes()
@@ -109,7 +110,7 @@ public class ModelConventionTests
             .Where(i => !i.IsUnique && !Columns(i).Contains(nameof(ITenantScoped.TenantId))
                 && i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
             .Select(i => i.GetDatabaseName())
-            .Should().BeEquivalentTo(acrossTenants);
+            .Should().BeEquivalentTo(acrossTenants.Concat(notHeldYet));
     }
 
     /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>

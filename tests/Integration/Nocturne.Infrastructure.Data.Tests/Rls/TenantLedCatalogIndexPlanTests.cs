@@ -164,7 +164,7 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
         var stored = await conn.QueryAsync("""
             SELECT i.indexname FROM pg_indexes i
             JOIN information_schema.columns c ON c.table_schema = i.schemaname AND c.table_name = i.tablename AND c.column_name = 'tenant_id'
-            WHERE i.schemaname = 'public' AND i.indexdef NOT LIKE '% USING btree (tenant_id%'
+            WHERE i.schemaname = 'public' AND i.indexdef LIKE 'CREATE INDEX %' AND i.indexdef NOT LIKE '% USING btree (tenant_id%'
             """, reader => reader.GetString(0));
 
         stored.Should().Contain("ix_aps_snapshots_correlation_id");
