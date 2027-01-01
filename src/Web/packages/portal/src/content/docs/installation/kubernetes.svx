@@ -29,6 +29,8 @@ has every setting, Argo CD, managed databases and telemetry.
 You need:
 
 - Kubernetes 1.27 or newer, and Helm 3.10 or newer.
+- A terminal with Bash. On Windows, run the commands in
+  [WSL](https://learn.microsoft.com/windows/wsl/install).
 - A Nocturne release that is newer than 0.4.1. A first install with older charts does
   not finish on your own database.
 - A PostgreSQL 17 server that the cluster can connect to, with its administrator

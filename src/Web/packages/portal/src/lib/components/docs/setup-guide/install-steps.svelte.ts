@@ -121,7 +121,12 @@ function lastWords(guide: SharedGuideId, ownDomain: boolean): Words {
     case "install-script":
       return {
         title: "Run the installer",
-        body: [SAVE_KEY(), SAVE_ENV(), CLAIM()],
+        body: [
+          "Type the commands in the window that is connected to the server.",
+          SAVE_KEY(),
+          SAVE_ENV(),
+          CLAIM(),
+        ],
         device: "server",
         sees: "The word “Done” from the installer.",
         fixes: [DNS(), TOKEN(), RUN_AGAIN(), PROVIDER()],
@@ -245,11 +250,11 @@ const WORDS: Readonly<
     fixes: [
       {
         problem: "I cannot connect",
-        fix: "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server.",
+        fix: "Make sure that the address and the user name are correct, and that the server is on. If ssh does not work, look again for a console on the page of the hosting company.",
       },
       {
         problem: "The server does not accept the password",
-        fix: "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it.",
+        fix: "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the hosting company says how to use it.",
       },
       PROVIDER(),
     ],

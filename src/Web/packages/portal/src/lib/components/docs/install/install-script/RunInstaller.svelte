@@ -1,5 +1,7 @@
 <script lang="ts">
   import More from "../More.svelte";
+  import Only from "../Only.svelte";
+  import ConnectServer from "./ConnectServer.svelte";
   import Callout from "@nocturne/cms/components/Callout.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
   import Domain from "../Domain.svelte";
@@ -30,6 +32,12 @@
     server and run the two commands.
   </p>
 {/if}
+<Only on="page">
+  <details class="mb-4">
+    <summary class={SUMMARY}>How to connect to your server</summary>
+    <div class="mt-3"><ConnectServer /></div>
+  </details>
+</Only>
 <CodeBlock code={runCommand} class="mb-4" />
 {#if !guide.host || guide.duckDns}
   <p class="text-muted-foreground mb-4">

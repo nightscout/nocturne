@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HostingChoice } from "./hosting.svelte.js";
+import { hosting } from "../hosting/hosting.svelte.js";
+import { DocsChoice } from "./choice.svelte.js";
 
 const KEY = "nocturne-docs:hosting";
+const PATHS = ["managed", "self-host"] as const;
+const newChoice = (suggest?: () => "managed" | null) => new DocsChoice(KEY, PATHS, suggest);
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>();
@@ -32,32 +35,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("HostingChoice", () => {
+describe("DocsChoice", () => {
   it("shows both paths until the reader chooses", () => {
-    const choice = new HostingChoice();
+    const choice = newChoice();
     expect(choice.current).toBeNull();
     expect(choice.shows("managed")).toBe(true);
     expect(choice.shows("self-host")).toBe(true);
   });
 
   it("shows only the chosen path once the reader chooses", () => {
-    const choice = new HostingChoice();
+    const choice = newChoice();
     choice.choose("managed");
     expect(choice.shows("managed")).toBe(true);
     expect(choice.shows("self-host")).toBe(false);
   });
 
   it("always shows content that is for neither path", () => {
-    const choice = new HostingChoice();
+    const choice = newChoice();
     choice.choose("self-host");
     expect(choice.shows(undefined)).toBe(true);
   });
 
   it("remembers the choice for the next page", () => {
-    new HostingChoice().choose("self-host");
+    newChoice().choose("self-host");
     expect(localStorage.getItem(KEY)).toBe("self-host");
 
-    const next = new HostingChoice();
+    const next = newChoice();
     next.start();
     expect(next.started).toBe(true);
     expect(next.current).toBe("self-host");
@@ -65,14 +68,14 @@ describe("HostingChoice", () => {
 
   it("ignores a stored value that is not a path", () => {
     localStorage.setItem(KEY, "cloud");
-    const choice = new HostingChoice();
+    const choice = newChoice();
     choice.start();
     expect(choice.started).toBe(true);
     expect(choice.current).toBeNull();
   });
 
   it("reads storage only on the first start", () => {
-    const choice = new HostingChoice();
+    const choice = newChoice();
     choice.start();
     localStorage.setItem(KEY, "managed");
     choice.start();
@@ -81,11 +84,45 @@ describe("HostingChoice", () => {
 
   it("still works for the page load when storage is blocked", () => {
     vi.stubGlobal("localStorage", blockedStorage());
-    const choice = new HostingChoice();
+    const choice = newChoice();
     choice.start();
     expect(choice.started).toBe(true);
     choice.choose("managed");
     expect(choice.current).toBe("managed");
     expect(choice.shows("self-host")).toBe(false);
   });
+
+  it("shows content for several values when one of them is chosen", () => {
+    const choice = newChoice();
+    choice.choose("managed");
+    expect(choice.shows(["managed", "self-host"])).toBe(true);
+    expect(choice.shows(["self-host"])).toBe(false);
+  });
+
+  it("starts on the suggestion, and does not store it", () => {
+    const choice = newChoice(() => "managed");
+    choice.start();
+    expect(choice.current).toBe("managed");
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("prefers the stored choice to the suggestion", () => {
+    localStorage.setItem(KEY, "self-host");
+    const choice = newChoice(() => "managed");
+    choice.start();
+    expect(choice.current).toBe("self-host");
+  });
+
+  it("ignores a choice that is not one of its values", () => {
+    const choice = newChoice();
+    choice.choose("cloud");
+    expect(choice.current).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+it("keeps the choice of the hosting where earlier versions of the docs kept it", () => {
+  localStorage.setItem(KEY, "managed");
+  hosting.start();
+  expect(hosting.current).toBe("managed");
 });
