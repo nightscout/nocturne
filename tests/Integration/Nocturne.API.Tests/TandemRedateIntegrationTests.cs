@@ -522,6 +522,34 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         sent.Should().BeEquivalentTo(moved.Concat(ended).Select(row => row.Id));
     }
 
+    /// <summary>As <see cref="What_a_redate_moves_or_ends_is_sent_upstream"/>, for a state span.</summary>
+    [Fact]
+    public async Task A_state_span_a_redate_moves_is_sent_upstream()
+    {
+        await ExecuteAsync(
+            """
+            INSERT INTO state_spans (id, tenant_id, category, state, source, original_id, start_timestamp, end_timestamp)
+            VALUES (@id, @tenant, 'Exercise', 'Exercise', @source, 'tandem_usermode_7-97', @start, @end)
+            """,
+            ("id", Guid.CreateVersion7()), ("tenant", Fixture.TenantId), ("source", Source), ("start", Utc(11, 30)), ("end", Utc(12, 45)));
+        var sent = new List<StateSpan?>();
+        var treatments = new Mock<ITreatmentService>();
+        treatments.Setup(t => t.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<StateSpan?>>>>()))
+            .Returns(async (Func<Task<IReadOnlyList<StateSpan?>>> change) =>
+            {
+                var changed = await change();
+                sent.AddRange(changed);
+                return changed;
+            });
+
+        (await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, Apply: true),
+            TandemPumpLogJson.PumpLogs([ExerciseMode(97, "2026-11-03T06:30:00", 3), .. Events], [ClockChange]), treatments: treatments.Object))
+            .Problem.Should().BeNull();
+
+        sent.Should().ContainSingle().Which!.StartTimestamp.Should().Be(Utc(10, 30));
+    }
+
     private static readonly string[] BolusBeforeTheSet =
     [
         Logs.Basal(100, "2026-11-03T07:00:00"),

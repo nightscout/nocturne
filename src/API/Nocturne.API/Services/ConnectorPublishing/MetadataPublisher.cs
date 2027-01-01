@@ -353,7 +353,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             using var system = PushSystemAudit();
             using var scope = UpstreamFingerprintScope.Open(
                 FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
-            var written = await ChangingSpansAsync(() => _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken));
+            var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
             RecordRefused(written.Rejected.Count);
             return written.Count;
         }
@@ -430,8 +430,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<int> WithdrawActivitiesAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
     {
-        var deleted = await DeletingAsync(async () => await _activityKeys.WithdrawUneditedSpansAsync(
-            source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken));
+        IReadOnlySet<string> deleted;
+        using (PushSystemAudit())
+            deleted = await _activityKeys.WithdrawUneditedSpansAsync(
+                source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
         return await AnnounceDeletedActivitiesAsync(deleted);
     }

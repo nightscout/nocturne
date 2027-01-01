@@ -13,6 +13,8 @@ internal static class ConnectorWrites
     {
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<bool>>>())).Returns((Func<Task<bool>> delete) => delete());
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> delete) => delete());
+        service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<CopiedRow>>>>()))
+            .Returns((Func<Task<IReadOnlyList<CopiedRow>>> delete) => delete());
         Withdrawing<CarbIntake>();
         Withdrawing<Note>();
         Changing<Bolus>();
