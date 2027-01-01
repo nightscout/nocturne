@@ -535,7 +535,7 @@ mod tests {
         let event = connection.recv().await.unwrap();
 
         assert!(matches!(event, HubEvent::DeviceAction));
-        // Without it, a hub that waits for a record that was never sent would wait forever.
+        // A hub that still waits for a record then fails at once.
         drop(connection);
         let (asked, records) = hub.await.unwrap();
         assert_eq!(asked, "/hubs/data?id=c%2Ft&access_token=a%2Bt");
