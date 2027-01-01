@@ -206,7 +206,7 @@
       <Collapsible.Root open={expanded || isEditing} variant="outline">
         <div
           class="flex items-center gap-2 rounded-t-lg px-2 py-1.5 text-sm {isEditing
-            ? 'bg-primary/5'
+            ? 'bg-primary/5 system-mark'
             : ''}"
         >
           <Collapsible.Trigger class="group flex flex-1 min-w-0 items-center gap-2 text-left">

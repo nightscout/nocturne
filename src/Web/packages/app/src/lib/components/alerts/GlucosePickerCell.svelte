@@ -67,9 +67,9 @@
     inMonth ? "border-border/60" : "border-transparent opacity-40",
     disabled && "cursor-not-allowed opacity-30",
     !disabled && "hover:bg-muted/40",
-    (selected || isStart || isEnd) && "ring-2 ring-primary border-primary",
+    (selected || isStart || isEnd) && "ring-2 ring-primary border-primary system-mark",
     isToday && !(selected || isStart || isEnd) && "ring-1 ring-primary/60",
-    inRange && !isStart && !isEnd && "bg-primary/10 border-primary/30"
+    inRange && !isStart && !isEnd && "bg-primary/10 border-primary/30 system-mark"
   )}
 >
   <span

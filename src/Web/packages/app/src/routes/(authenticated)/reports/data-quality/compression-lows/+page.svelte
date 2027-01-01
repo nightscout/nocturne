@@ -502,9 +502,9 @@
             >
               <div
                 class="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-muted/50 {isActive
-                  ? 'ring-2 ring-primary'
+                  ? 'ring-2 ring-primary system-mark'
                   : isSelected
-                    ? 'ring-2 ring-primary/50 bg-primary/5'
+                    ? 'ring-2 ring-primary/50 bg-primary/5 system-mark'
                     : ''}"
               >
                 <div class="flex items-center gap-3">
