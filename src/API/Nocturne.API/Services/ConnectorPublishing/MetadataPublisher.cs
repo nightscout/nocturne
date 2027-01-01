@@ -353,7 +353,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             using var system = PushSystemAudit();
             using var scope = UpstreamFingerprintScope.Open(
                 FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
-            var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
+            var written = await ChangingSpansAsync(() => _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken));
             RecordRefused(written.Rejected.Count);
             return written.Count;
         }
@@ -430,10 +430,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<int> WithdrawActivitiesAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
     {
-        IReadOnlySet<string> deleted;
-        using (PushSystemAudit())
-            deleted = await _activityKeys.WithdrawUneditedSpansAsync(
-                source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+        var deleted = await DeletingAsync(async () => await _activityKeys.WithdrawUneditedSpansAsync(
+            source, ids, await _auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken));
 
         return await AnnounceDeletedActivitiesAsync(deleted);
     }
@@ -482,10 +480,25 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 profileSpans.Select(ConnectorProfileActivations.FromSpan), source, origin, cancellationToken))
             return false;
 
-        var withoutEnd = 0;
         try
         {
             using var system = PushSystemAudit();
+            var withoutEnd = await ChangingSpansAsync(WriteAsync);
+            if (withoutEnd > 0)
+                Logger.LogWarning(
+                    "{Count} state spans from {Source} were not written: each would leave a data exclusion with no end",
+                    withoutEnd, source);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, spans, source);
+            return false;
+        }
+
+        async Task<int> WriteAsync()
+        {
+            var withoutEnd = 0;
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
             {
                 // Source is the connector writing the row here, not one carried in the payload:
@@ -515,16 +528,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
             }
 
-            if (withoutEnd > 0)
-                Logger.LogWarning(
-                    "{Count} state spans from {Source} were not written: each would leave a data exclusion with no end",
-                    withoutEnd, source);
-            return true;
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            LogPublishFailure(ex, spans, source);
-            return false;
+            return withoutEnd;
         }
     }
 
@@ -717,14 +721,15 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
     {
         var stored = await _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
-        var withdrawn = 0;
-        using (PushSystemAudit())
+        return await DeletingAsync(WithdrawAsync);
+
+        async Task<int> WithdrawAsync()
         {
+            var withdrawn = 0;
             foreach (var span in stored.Where(span => span.Source == source))
                 withdrawn += (await _stateSpanService.WithdrawStateSpanAsync(span.Id!, WriteOrigin.Live, cancellationToken)).Count;
+            return withdrawn;
         }
-
-        return withdrawn;
     }
 
     /// <inheritdoc />

@@ -164,7 +164,7 @@ internal sealed class CopiedRecords(
                 copiedRows.DeleteUneditedAsync(kind, source, keys, auditedSince, cancellationToken);
             deleted = kind == CopiedRowKind.Food && foodNames is not null
                 ? await foodNames.AnnouncingFoodsAsync(DeleteStoredAsync, cancellationToken)
-                : await DeleteStoredAsync();
+                : await treatments.DeletingByConnectorAsync(DeleteStoredAsync);
         }
 
         if (kind == CopiedRowKind.Food)

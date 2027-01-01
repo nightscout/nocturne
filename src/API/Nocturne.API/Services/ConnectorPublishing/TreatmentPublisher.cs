@@ -209,13 +209,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         }
     }
 
-    /// <inheritdoc cref="ITreatmentService.DeletingByConnectorAsync"/>
-    private async Task<T> DeletingAsync<T>(Func<Task<T>> delete)
-    {
-        using (PushSystemAudit())
-            return await _treatmentService.DeletingByConnectorAsync(delete);
-    }
-
     private async Task<int> DeleteUnchangedAsync<TRecord>(
         IReadOnlyList<TRecord> rows, Func<TRecord, Task<bool>> delete)
         where TRecord : class, IV4Record

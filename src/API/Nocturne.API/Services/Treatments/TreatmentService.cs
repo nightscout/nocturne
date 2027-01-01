@@ -562,23 +562,44 @@ internal class TreatmentService : ITreatmentService
             // The delete can fail after its commit, and the next pull finds nothing left to delete.
             var copies = WrittenCopies();
             await _told.TellWriteAsync(ToldChanges.None, [], copies, began);
-            await SendDeletedByConnectorAsync(copies?.DeletedRows ?? []);
+            await SendWrittenByConnectorAsync(copies);
         }
     }
 
     /// <inheritdoc />
     /// <remarks>What it deletes beside treatments is passed over.</remarks>
-    public async Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete)
+    public Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete) => SendingWrittenByConnectorAsync(delete);
+
+    /// <inheritdoc />
+    public Task<T> ChangingSpansByConnectorAsync<T>(Func<Task<T>> change) => SendingWrittenByConnectorAsync(change);
+
+    private async Task<T> SendingWrittenByConnectorAsync<T>(Func<Task<T>> write)
     {
         BeginAnnouncedWrite();
         try
         {
-            return await delete();
+            return await write();
         }
         finally
         {
-            await SendDeletedByConnectorAsync(WrittenCopies()?.DeletedRows ?? []);
+            await SendWrittenByConnectorAsync(WrittenCopies());
         }
+    }
+
+    /// <summary>
+    /// Sends what <paramref name="written"/> deleted, then the spans it changed: up to 15.0.6 a span sent first could
+    /// take the document of a deleted one of the same time and event type.
+    /// </summary>
+    private async Task SendWrittenByConnectorAsync(LinkedCopies? written)
+    {
+        if (written is null)
+            return;
+
+        // A span moved to another category is named as deleted in its old one, and keeps its document.
+        var changed = written.ChangedSpans.Select(row => row.Id).ToHashSet();
+        await SendDeletedByConnectorAsync([.. written.DeletedRows.Where(row => !changed.Contains(row.Id))]);
+        if (_meals is not null && written.ChangedSpans.Count > 0 && !NightscoutPull.IsUnderWay)
+            await _meals.SendSpansChangedByConnectorAsync(written.ChangedSpans);
     }
 
     /// <inheritdoc />

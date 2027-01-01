@@ -94,6 +94,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
 
     /// <summary>
+    /// The state spans a backfill ended or released beside those it was given, as stored. They are in no list, since
+    /// clients are told nothing of a backfill, but Nightscout can hold a treatment of one.
+    /// </summary>
+    public IReadOnlyList<object> SettledUntold { get; init; } = [];
+
+    /// <summary>
     /// The stored records, of any type, the write moved to another correlation id, whether or not it changed anything else
     /// of them. They are in no list for that alone: a subscriber that keeps records served together looks here. What a meal
     /// was before depends on all of them and on <see cref="Vacated"/>, so one change of a write names them all.
