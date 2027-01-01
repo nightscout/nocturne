@@ -14,6 +14,7 @@ export interface GlucoseLineAppearance {
 /** A legend toggle, by the key `LegendState.toggle` takes. */
 export type LegendToggle =
   | "basal"
+  | "unsmoothed"
   | "iob"
   | "cob"
   | "bolus"

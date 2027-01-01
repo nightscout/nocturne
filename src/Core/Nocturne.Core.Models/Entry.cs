@@ -294,6 +294,15 @@ public class Entry : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OutsideSensorRange { get; set; }
 
+    /// <summary>
+    /// The <see cref="V4.SensorGlucose.UnsmoothedBehindMgdl"/> of a stored <c>sgv</c>, for the live event that the web app
+    /// draws from. It cannot be read from JSON, so no upload sets it.
+    /// </summary>
+    [JsonPropertyName("unsmoothedBehindMgdl")]
+    [NocturneOnly]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? UnsmoothedBehindMgdl { get; internal set; }
+
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
 

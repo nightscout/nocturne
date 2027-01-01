@@ -4,6 +4,7 @@
   import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
   import BasalGapSwatch from "./legend/BasalGapSwatch.svelte";
   import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
+  import UnsmoothedSwatch from "./legend/UnsmoothedSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
   import { glucoseEdges, glucoseText, type GlucoseUnits } from "./format.js";
@@ -67,6 +68,7 @@
     showOverrideSpans: boolean;
     showProfileSpans: boolean;
     showActivitySpans: boolean;
+    showUnsmoothed?: boolean;
 
     // Toggle callbacks
     onToggleBasal: () => void;
@@ -80,6 +82,7 @@
     onToggleOverrideSpans: () => void;
     onToggleProfileSpans: () => void;
     onToggleActivitySpans: () => void;
+    onToggleUnsmoothed?: () => void;
 
     // Data for conditional rendering
     deviceEventMarkers: DeviceEventMarker[];
@@ -98,6 +101,8 @@
 
     // Marks keyed only on paper, where there is no tooltip to name them
     hasBgChecks?: boolean;
+    /** A reading in view has an unsmoothed value behind the one shown. */
+    hasUnsmoothed?: boolean;
     /** A reading in view was marked invalid by the sensor, so the glucose track outlines it. */
     hasInvalidReadings?: boolean;
     /** A period in view is left out of statistics, so the glucose lane shades it. */
@@ -128,6 +133,7 @@
     showOverrideSpans,
     showProfileSpans,
     showActivitySpans,
+    showUnsmoothed = false,
     onToggleBasal,
     onToggleIob,
     onToggleCob,
@@ -139,6 +145,7 @@
     onToggleOverrideSpans,
     onToggleProfileSpans,
     onToggleActivitySpans,
+    onToggleUnsmoothed,
     deviceEventMarkers,
     systemEvents,
     pumpModeSpans,
@@ -149,6 +156,7 @@
     expandedPumpModes,
     onToggleExpandedPumpModes,
     hasBgChecks = false,
+    hasUnsmoothed = false,
     hasInvalidReadings = false,
     hasExcludedTime = false,
     hasUnreportedBasal = false,
@@ -254,6 +262,7 @@
 {/snippet}
 {#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
 {#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
+{#snippet unsmoothedSwatch()}<UnsmoothedSwatch />{/snippet}
 {#snippet excludedTimeSwatch()}
   <div class="h-3 w-3 rounded-sm bg-muted-foreground/15 color-key"></div>
 {/snippet}
@@ -332,6 +341,9 @@
   {/if}
 
   <!-- Data toggles -->
+  {#if hasUnsmoothed && onToggleUnsmoothed && !omitted.includes("unsmoothed")}
+    {@render legendToggle(showUnsmoothed, onToggleUnsmoothed, labels.unsmoothed, unsmoothedSwatch)}
+  {/if}
   {#if !omitted.includes("basal")}
     {@render legendToggle(showBasal, onToggleBasal, labels.basal, basalIcon)}
   {/if}

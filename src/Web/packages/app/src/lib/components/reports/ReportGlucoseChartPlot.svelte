@@ -15,12 +15,15 @@
     IobCobTrack,
     SensorErrorSwatch,
     ThresholdRules,
+    UnsmoothedSwatch,
+    createLegendState,
     type LegendState,
   } from "@nocturne/charts";
   import {
     basalMayBeHidden,
     glucoseChartLabels,
   } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import { chartShowUnsmoothed } from "#lib/stores/appearance-store.svelte.js";
   import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
@@ -61,8 +64,9 @@
     key,
   }: Props = $props();
 
-  // The tracks and the tooltip read their visibility from the legend; with none they show
-  // everything. This chart has no legend to toggle, so glucose-only is a fixed one.
+  // The tracks and the tooltip read their visibility from the legend. This chart has none to toggle,
+  // so both are fixed but for the unsmoothed values, which follow the viewer's setting.
+  const EVERYTHING = createLegendState(chartShowUnsmoothed);
   const GLUCOSE_ONLY: LegendState = {
     iob: false,
     cob: false,
@@ -78,6 +82,9 @@
     activitySpans: false,
     pumpModes: false,
     expandedPumpModes: false,
+    get unsmoothed() {
+      return chartShowUnsmoothed.current;
+    },
     toggle: () => {},
   };
 
@@ -87,6 +94,10 @@
     enablePredictions: false,
     onSettled,
   });
+
+  const hasUnsmoothed = $derived(
+    chartShowUnsmoothed.current && engine.glucoseData.some((p) => p.unsmoothed !== undefined)
+  );
 </script>
 
 <div class={cn("h-64 w-full", className)}>
@@ -94,7 +105,7 @@
     {engine}
     heightClass="h-64"
     basalHidden={basalMayBeHidden(page.data)}
-    legend={insulin ? undefined : GLUCOSE_ONLY}
+    legend={insulin ? EVERYTHING : GLUCOSE_ONLY}
     {selectionDomain}
     {onSelectionChange}
   >
@@ -116,11 +127,16 @@
 {#if insulin}
   <ChartAccessNote view={engine} />
 {/if}
-{#if engine.invalidGlucoseData.length > 0 || key}
+{#if engine.invalidGlucoseData.length > 0 || hasUnsmoothed || key}
   <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
     {#if engine.invalidGlucoseData.length > 0}
       <span class="flex items-center gap-1">
         <SensorErrorSwatch />{glucoseChartLabels().sensorError}
+      </span>
+    {/if}
+    {#if hasUnsmoothed}
+      <span class="flex items-center gap-1">
+        <UnsmoothedSwatch />{glucoseChartLabels().unsmoothed}
       </span>
     {/if}
     {@render key?.()}

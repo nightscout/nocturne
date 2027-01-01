@@ -34,6 +34,7 @@ const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): 
     pointColorMode: "continuous",
     pointColor: "#22c55e",
     showPoints: true,
+    showUnsmoothed: true,
     areaMode: "off",
     areaOpacity: 0.5,
     units: "mg/dl",
@@ -127,6 +128,26 @@ describe("PlotSnapshot", () => {
       circleXs(snapshot(props({ showPoints: false }, { chartData, lookbackHours })));
     expect(at(24)).toHaveLength(2);
     expect(at(6)).toHaveLength(0);
+  });
+
+  it("draws the unsmoothed values as the viewer's setting says", () => {
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: readings.map((r) => ({ ...r, unsmoothedBehindMgdl: r.sgv + 9 })),
+      thresholds,
+    });
+    const rings = (showUnsmoothed: boolean) =>
+      (
+        snapshot(props({ showUnsmoothed }, { chartData })).match(
+          /a[\d.]+,[\d.]+ 0 1,0 [\d.]+,0/g
+        ) ?? []
+      ).length;
+
+    expect(rings(true)).toBe(readings.length);
+    expect(rings(false)).toBe(0);
   });
 
   it("labels the glucose axis in the viewer's units", () => {

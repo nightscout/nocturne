@@ -95,6 +95,7 @@ export function glucoseChartLabels(basalHidden = false): ChartLabels {
     note: "Note",
     noteFrom: (author) => `Note from ${author}`,
     sensorError: "Sensor error",
+    unsmoothed: "Unsmoothed",
     // @wc-include
     belowSensorRange: "LOW",
     // @wc-include

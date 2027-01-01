@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Core.Models.Extensions;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -46,6 +48,22 @@ public class EntryProjectionTests
         entry.Quality.Should().BeNull();
         entry.SensorStatus.Should().BeNull();
         entry.AdditionalProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public void FromSensorGlucose_GivesTheLiveEventTheUnsmoothedValue_AndNoNightscoutResponse()
+    {
+        var sg = CreateSensorGlucose();
+        (sg.SmoothedMgdl, sg.UnsmoothedMgdl) = (sg.Mgdl, 987);
+
+        var entry = EntryProjection.FromSensorGlucose(sg);
+
+        entry.UnsmoothedBehindMgdl.Should().Be(987);
+        JsonSerializer.Serialize(entry).Should().Contain("\"unsmoothedBehindMgdl\":987");
+        JsonSerializer.Serialize(entry.ToV1Response()).Should().NotContain("987");
+        JsonSerializer.Serialize(entry.ToV3Response()).Should().NotContain("987");
+        sg.UnsmoothedMgdl = null;
+        JsonSerializer.Serialize(EntryProjection.FromSensorGlucose(sg)).Should().NotContain("unsmoothed");
     }
 
     [Fact]

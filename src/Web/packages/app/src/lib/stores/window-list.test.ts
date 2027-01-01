@@ -1100,6 +1100,7 @@ describe("GlucoseList", () => {
       ["value", { sgv: 60 }],
       ["time", { mills: NOW - 6 * MINUTE }],
       ["direction", { direction: "SingleDown" }],
+      ["unsmoothed value", { unsmoothedBehindMgdl: 131 }],
       ["side of the sensor's range", { outsideSensorRange: "Below" as const }],
     ])("for a change of its %s", async (_field, change) => {
       const { list, before } = await holding();

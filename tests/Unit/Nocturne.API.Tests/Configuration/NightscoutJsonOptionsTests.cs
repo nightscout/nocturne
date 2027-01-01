@@ -136,20 +136,24 @@ public class NightscoutJsonOptionsTests
     }
 
     [Fact]
-    public void An_entry_is_served_without_the_id_of_its_record()
+    public void An_entry_is_served_without_the_id_of_its_record_and_its_unsmoothed_value()
     {
         var entry = EntryProjection.FromSensorGlucose(new SensorGlucose
         {
             Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"),
             Timestamp = new DateTime(2026, 4, 24, 12, 0, 0, DateTimeKind.Utc),
             Mgdl = 120,
+            SmoothedMgdl = 120,
+            UnsmoothedMgdl = 131,
         });
 
         var served = JsonNode.Parse(JsonSerializer.Serialize(entry, NightscoutJsonOptions.Create()))!.AsObject();
 
         entry.RecordId.Should().NotBeNull();
+        entry.UnsmoothedBehindMgdl.Should().Be(131);
         served["sgv"]!.GetValue<double>().Should().Be(120);
         served.ContainsKey("recordId").Should().BeFalse();
+        served.ContainsKey("unsmoothedBehindMgdl").Should().BeFalse();
     }
 
     [Theory]
@@ -162,6 +166,17 @@ public class NightscoutJsonOptionsTests
 
         entry.Sgv.Should().Be(120);
         entry.RecordId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("131")]
+    [InlineData("\"not-a-number\"")]
+    public void An_uploaded_unsmoothed_value_behind_the_shown_one_is_ignored(string value)
+    {
+        var entry = JsonSerializer.Deserialize<Entry>($$"""{"type":"sgv","sgv":120,"unsmoothedBehindMgdl":{{value}}}""")!;
+
+        entry.Sgv.Should().Be(120);
+        entry.UnsmoothedBehindMgdl.Should().BeNull();
     }
 
     /// <summary>

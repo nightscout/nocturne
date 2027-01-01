@@ -11,7 +11,9 @@ import {
   invalidReadingTooltipRow,
   noteTooltipRows,
   readingValue,
+  unsmoothedTooltipRow,
 } from "./tooltip-rows.js";
+import { createLegendState } from "./legend-state.svelte.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
 import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
@@ -286,6 +288,18 @@ describe("glucoseTooltipRow", () => {
       value: "HIGH",
       color: reading.color,
     });
+  });
+
+  it("writes no number for the unsmoothed value of a reading past the sensor's range", () => {
+    const shown = chart();
+    const labels = { ...shown.labels, unsmoothed: "Unsmoothed", belowSensorRange: "LOW" };
+    const legend = { ...createLegendState(), unsmoothed: true };
+    const within = { ...shown.view.glucoseData[0], unsmoothed: 38 };
+    const value = (reading: typeof within) =>
+      unsmoothedTooltipRow({ ...shown, labels, legend }, reading)?.value;
+
+    expect(value(within)).toBe("38 mg/dL");
+    expect(value({ ...within, outsideSensorRange: "Below" })).toBe("LOW");
   });
 
   it("has no row for a marker, nor for a reading the sensor marked invalid", () => {

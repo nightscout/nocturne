@@ -32,6 +32,8 @@ export interface GlucosePoint {
   startsRun?: boolean;
   /** `Below` or `Above` when glucose was past what the sensor can measure, so `sgv` is a stand-in. */
   outsideSensorRange?: string;
+  /** What the sensor read, in mg/dL, when `sgv` is the smoothed value in its place. */
+  unsmoothed?: number;
   color: string;
 }
 
@@ -322,9 +324,10 @@ export interface ChartDataView {
   /**
    * The top of the glucose axis in mg/dL (`glucoseAxisMaxOrFloor`) for a chart whose time axis
    * spans `window`: over every value on the glucose scale inside it, which is the readings, the
-   * invalid ones, the finger sticks and the `forecast` lines the chart draws (`drawnForecast`), and
-   * over the height of each line where it crosses an edge of the window. A chart that leaves the
-   * finger sticks out is sized for them too, so one set of data has one axis wherever it is drawn.
+   * invalid ones, the unsmoothed ones, the finger sticks and the `forecast` lines the chart draws
+   * (`drawnForecast`), and over the height of each line where it crosses an edge of the window. A
+   * chart that leaves some of them out is sized for them too, so one set of data has one axis
+   * wherever it is drawn and whatever the legend hides.
    */
   readonly glucoseAxisMaxOver: (
     window: { from: Date; to: Date },
@@ -531,6 +534,7 @@ export function createChartDataView(
     return glucoseAxisMaxOrFloor(
       highestGlucose([
         ...[...lines.flat(), ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv),
+        ...glucoseData.filter(inWindow).flatMap((p) => p.unsmoothed ?? []),
         ...bgCheckMarkers.filter(inWindow).map((p) => p.glucose),
         ...lines.flatMap((line) => [lineHeightAt(line, from), lineHeightAt(line, to)]),
       ])

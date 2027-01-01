@@ -199,6 +199,7 @@ public class UserDisplayPreferences
             Chart.PointColorMode = chart.PointColorMode ?? Chart.PointColorMode;
             Chart.PointColor = chart.PointColor ?? Chart.PointColor;
             Chart.ShowPoints = chart.ShowPoints ?? Chart.ShowPoints;
+            Chart.ShowUnsmoothed = chart.ShowUnsmoothed ?? Chart.ShowUnsmoothed;
             Chart.AreaMode = chart.AreaMode ?? Chart.AreaMode;
             Chart.AreaOpacity = chart.AreaOpacity ?? Chart.AreaOpacity;
             Chart.AlwaysShowPatterns = chart.AlwaysShowPatterns ?? Chart.AlwaysShowPatterns;
@@ -390,6 +391,10 @@ public class ChartPreferences
     /// <summary>Whether individual glucose points are rendered.</summary>
     [JsonPropertyName("showPoints")]
     public bool? ShowPoints { get; set; }
+
+    /// <summary>Whether the unsmoothed value is drawn as a point behind the smoothed one, for a reading that has both.</summary>
+    [JsonPropertyName("showUnsmoothed")]
+    public bool? ShowUnsmoothed { get; set; }
 
     /// <summary>Area fill mode, one of <see cref="ChartAreaMode"/>.</summary>
     [JsonPropertyName("areaMode")]
