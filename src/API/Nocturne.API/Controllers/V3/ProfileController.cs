@@ -237,7 +237,7 @@ public class ProfileController : BaseV3Controller<Profile>
     {
         _logger.LogDebug(
             "V3 profile by ID endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -250,7 +250,7 @@ public class ProfileController : BaseV3Controller<Profile>
         var result = ApplyFieldSelection(new[] { ToV3Document(PushTargetReadGuard.Redact(profile, HttpContext!), profile.Id) }, parameters.Fields)
             .FirstOrDefault();
 
-        _logger.LogDebug("Successfully returned profile with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully returned profile with ID {Id}", id);
 
         // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(result!);
@@ -407,7 +407,7 @@ public class ProfileController : BaseV3Controller<Profile>
     {
         _logger.LogDebug(
             "V3 profile update endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -448,7 +448,7 @@ public class ProfileController : BaseV3Controller<Profile>
         if (updatedProfile.NothingToWrite)
             return NothingToWrite();
 
-        _logger.LogDebug("Successfully updated profile with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return stored is null ? V3Created(nameof(GetProfileById), id) : V3Replaced();
     }

@@ -3,7 +3,6 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -83,7 +82,7 @@ public class PredictionController : ControllerBase
         }
 
         _logger.LogDebug("Getting glucose predictions (source: {Source}) for profile: {ProfileId}",
-            _source, LogText.Sanitize(profileId ?? "default"));
+            _source, profileId ?? "default");
 
         try
         {

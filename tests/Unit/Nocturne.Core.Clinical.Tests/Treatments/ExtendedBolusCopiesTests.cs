@@ -18,9 +18,6 @@ public class ExtendedBolusCopiesTests
     private static readonly DateTime Start = new(2026, 3, 10, 10, 0, 0, DateTimeKind.Utc);
     private static readonly long StartMills = new DateTimeOffset(Start).ToUnixTimeMilliseconds();
 
-    private static readonly ScheduledBasal Flat = new(
-        [new BasalSegment(StartMills - 86_400_000, StartMills + 86_400_000, Schedule, Schedule, "Default")], []);
-
     /// <summary>What AAPS stores: no source, no scheduled rate, and the bolus on top of the schedule.</summary>
     private static TempBasal Temp(double units, double minutes = 120, double startsAfterSeconds = 0, string? source = null) => new()
     {
@@ -55,7 +52,15 @@ public class ExtendedBolusCopiesTests
     };
 
     private static List<TempBasal> CountOnce(IReadOnlyList<TempBasal> temps, params Bolus[] boluses) =>
-        new ExtendedBolusCopies(temps, boluses, Flat).TempBasals;
+        CopiesOf(temps, boluses).TempBasals;
+
+    /// <summary>The copies of a read that gave each extended bolus the scheduled rate it lacks.</summary>
+    private static ExtendedBolusCopies CopiesOf(IReadOnlyList<TempBasal> temps, params Bolus[] boluses)
+    {
+        foreach (var temp in temps.Where(t => t is { Origin: TempBasalOrigin.ExtendedBolus, ScheduledRate: null }))
+            temp.MeasureAgainst(Schedule);
+        return new ExtendedBolusCopies(temps, boluses);
+    }
 
     private static bool IsCopy(TempBasal temp, params Bolus[] boluses) =>
         CountOnce([temp], boluses).Single().Origin == TempBasalOrigin.Scheduled;
@@ -137,7 +142,7 @@ public class ExtendedBolusCopiesTests
     {
         var bolus = Dual(5, atOnce: null);
         var other = Square(1, startsAfterSeconds: 86_400);
-        var copies = new ExtendedBolusCopies([Temp(3, minutes: 240)], [bolus], Flat);
+        var copies = CopiesOf([Temp(3, minutes: 240)], bolus);
 
         copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.Scheduled);
         var split = copies.Split([bolus, other]);
@@ -153,7 +158,7 @@ public class ExtendedBolusCopiesTests
     public void ADualBolusOfUnknownSplitIsNoCopyOfATempBasalThatGaveAllOfItOrMore(double units)
     {
         var bolus = Dual(5, atOnce: null);
-        var copies = new ExtendedBolusCopies([Temp(units)], [bolus], Flat);
+        var copies = CopiesOf([Temp(units)], bolus);
 
         copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.ExtendedBolus);
         copies.Split([bolus]).Single().Should().BeSameAs(bolus);
@@ -215,7 +220,7 @@ public class ExtendedBolusCopiesTests
     {
         var temp = Temp(3);
 
-        new ExtendedBolusCopies([temp], [Square(3)], new ScheduledBasal([], [])).TempBasals.Single().Should().BeSameAs(temp);
+        new ExtendedBolusCopies([temp], [Square(3)]).TempBasals.Single().Should().BeSameAs(temp);
     }
 
     [Fact]
@@ -235,7 +240,7 @@ public class ExtendedBolusCopiesTests
     public void ADualBolusThatMayLackItsExtendedPartTakesNothing(string source)
     {
         var bolus = Dual(6, atOnce: null, source);
-        var copies = new ExtendedBolusCopies([Temp(3)], [bolus], Flat);
+        var copies = CopiesOf([Temp(3)], bolus);
 
         copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.ExtendedBolus);
         copies.Split([bolus]).Single().Should().BeSameAs(bolus);
@@ -271,7 +276,7 @@ public class ExtendedBolusCopiesTests
         var next = Temp(0, minutes: 30, startsAfterSeconds: 3600);
         next.Origin = TempBasalOrigin.Algorithm;
 
-        var split = new ExtendedBolusCopies([Temp(6, minutes: 240), next], [bolus], Flat).Split([bolus]).Single();
+        var split = CopiesOf([Temp(6, minutes: 240), next], bolus).Split([bolus]).Single();
 
         split.ImmediateInsulin.Should().BeApproximately(3.5, 1e-9);
         split.Duration.Should().Be(60);
@@ -348,11 +353,19 @@ public class ExtendedBolusCopiesTests
     }
 
     private readonly Mock<IBolusRepository> _boluses = new();
-    private readonly Mock<IBasalSegmentService> _segments = MockBasalSegments.Flat(Schedule);
+    private readonly Mock<IExtendedBolusSchedule> _schedule = FlatSchedule();
+
+    private static Mock<IExtendedBolusSchedule> FlatSchedule()
+    {
+        var schedule = new Mock<IExtendedBolusSchedule>();
+        schedule.Setup(s => s.RatesAtAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<long> starts, CancellationToken _) => starts.Distinct().ToDictionary(at => at, _ => Schedule));
+        return schedule;
+    }
 
     private async Task<List<TempBasal>> ReadAsync(TempBasal temp, IReadOnlyCollection<string>? sources = null, DateTime? until = null) =>
         (await ExtendedBolusCopies.ReadAsync(
-            [temp], _boluses.Object, _segments.Object, MockStateSpans.Empty().Object, sources, until ?? Start.AddDays(1), CancellationToken.None)).TempBasals;
+            [temp], _boluses.Object, _schedule.Object, sources, until ?? Start.AddDays(1), CancellationToken.None)).TempBasals;
 
     private void Store(params Bolus[] boluses) =>
         _boluses.Setup(r => r.GetExtendedStartedWithinAsync(Start.AddMinutes(-10), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -396,17 +409,34 @@ public class ExtendedBolusCopiesTests
         (await ReadAsync(temp)).Single().Should().BeSameAs(temp);
 
         _boluses.VerifyNoOtherCalls();
-        _segments.VerifyNoOtherCalls();
+        _schedule.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null, Schedule, 1)]
+    [InlineData(0.5, 0.5, 0)]
+    public async Task AReadGivesAnExtendedBolusTheScheduledRateItLacks(double? own, double measured, int reads)
+    {
+        Store();
+        var temp = Temp(3);
+        temp.ScheduledRate = own;
+
+        var read = await ExtendedBolusCopies.ReadAsync(
+            [temp], _boluses.Object, _schedule.Object, null, Start.AddDays(1), CancellationToken.None);
+
+        read.TempBasals.Single().ScheduledRate.Should().Be(measured);
+        read.ScheduleRead.Should().Be(reads > 0);
+        _schedule.Verify(s => s.RatesAtAsync(new[] { StartMills }, It.IsAny<CancellationToken>()), Times.Exactly(reads));
     }
 
     [Fact]
-    public async Task AReadWithNoBolusNearReadsNoTherapySettings()
+    public async Task AScheduleThatCannotBeReadFailsTheRead()
     {
         Store();
+        _schedule.Setup(s => s.RatesAtAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
 
-        await ReadAsync(Temp(3));
-
-        _segments.VerifyNoOtherCalls();
+        await FluentActions.Awaiting(() => ReadAsync(Temp(3))).Should().ThrowAsync<TimeoutException>();
     }
 
     /// <summary>1.5 U/h given beside the basal for two hours, as AAPS sends an extended bolus.</summary>
@@ -435,7 +465,7 @@ public class ExtendedBolusCopiesTests
 
     [Fact]
     public void ABolusGivenBesideTheBasal_CountsOnce_WithNoScheduleInForce() =>
-        UnitsOf(new ExtendedBolusCopies([Beside(scheduled: null)], [Square(3)], new ScheduledBasal([], [])).TempBasals).Should().Be(0);
+        UnitsOf(new ExtendedBolusCopies([Beside(scheduled: null)], [Square(3)]).TempBasals).Should().Be(0);
 
     /// <summary>One bolus as the temp basal that delivered it, as the bolus beside the basal, and as the bolus of another source.</summary>
     [Fact]

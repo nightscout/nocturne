@@ -133,7 +133,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Entry spec endpoint requested with spec: {Spec} from {RemoteIpAddress}",
-            LogText.Sanitize(spec),
+            spec,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -155,11 +155,11 @@ public class EntriesController : ControllerBase
 
             if (entry is null)
             {
-                _logger.LogDebug("Entry with ID {Id} not found", LogText.Sanitize(spec));
+                _logger.LogDebug("Entry with ID {Id} not found", spec);
                 return EntriesResult([]);
             }
 
-            _logger.LogDebug("Found entry with ID: {Id}", LogText.Sanitize(spec));
+            _logger.LogDebug("Found entry with ID: {Id}", spec);
             return EntriesResult(found);
         }
 
@@ -185,7 +185,7 @@ public class EntriesController : ControllerBase
         _logger.LogDebug(
             "Found {Count} entries of type: {Type}",
             entriesArray.Length,
-            LogText.Sanitize(spec)
+            spec
         );
         return EntriesResult(entriesArray);
     }
@@ -228,9 +228,9 @@ public class EntriesController : ControllerBase
         _logger.LogInformation(
             "Entries endpoint requested with count: {Count}, type: {Type}, dateString: {DateString}, format: {Format} from {RemoteIpAddress}",
             count,
-            LogText.Sanitize(type),
-            LogText.Sanitize(dateString),
-            LogText.Sanitize(format),
+            type,
+            dateString,
+            format,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -480,7 +480,7 @@ public class EntriesController : ControllerBase
                 + "timestamp or non-sgv type; they are echoed but not stored. Client {UserAgent}",
             refused,
             submitted,
-            LogText.Sanitize(Request?.Headers.UserAgent.ToString())
+            Request?.Headers.UserAgent.ToString()
         );
     }
 
@@ -623,7 +623,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Update entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -659,7 +659,7 @@ public class EntriesController : ControllerBase
 
         if (updatedEntry == null)
         {
-            _logger.LogDebug("Entry with ID {Id} not found for update", LogText.Sanitize(id));
+            _logger.LogDebug("Entry with ID {Id} not found for update", id);
             return NotFound(
                 new
                 {
@@ -670,7 +670,7 @@ public class EntriesController : ControllerBase
             );
         }
 
-        _logger.LogDebug("Successfully updated entry with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully updated entry with ID: {Id}", id);
         return Ok(updatedEntry.ToV1Response());
     }
 
@@ -703,7 +703,7 @@ public class EntriesController : ControllerBase
     {
         _logger.LogDebug(
             "Delete entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -738,7 +738,7 @@ public class EntriesController : ControllerBase
 
         var deleted = await _entryService.DeleteEntryAsync(id, cancellationToken);
 
-        _logger.LogDebug("Deleted entry with ID {Id}: {Deleted}", LogText.Sanitize(id), deleted);
+        _logger.LogDebug("Deleted entry with ID {Id}: {Deleted}", id, deleted);
         return Ok(LegacyDeleteStatus.For(deleted ? 1 : 0));
     }
 

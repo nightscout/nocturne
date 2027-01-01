@@ -152,6 +152,6 @@ public class DeviceEventWithdrawTests
         var times = await repo.GetAttributedReadingTimesAsync(device.Id, T0.AddMinutes(-1), T0.AddMinutes(1), CancellationToken.None);
 
         times.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { Timestamp = T0.AddSeconds(10), UtcOffset = (int?)600, DataSource = DataSources.DexcomConnector });
+            new { Timestamp = T0.AddSeconds(10), UtcOffset = (int?)600, DataSource = DataSources.DexcomConnector, Mgdl = 120d });
     }
 }

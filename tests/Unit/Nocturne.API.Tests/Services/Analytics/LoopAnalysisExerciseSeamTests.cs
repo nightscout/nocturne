@@ -170,6 +170,7 @@ public class LoopAnalysisExerciseSeamTests
             activeProfileResolver: null!,
             basalSeriesBuilder: null!,
             basalSegmentService: null!,
+            extendedBolusSchedule: ExtendedBolusSchedules.None(),
             iobCalculator: null!,
             cobCalculator: null!,
             therapySettingsRepository: null!,

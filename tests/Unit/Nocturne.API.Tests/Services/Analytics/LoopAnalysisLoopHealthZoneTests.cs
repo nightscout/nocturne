@@ -115,6 +115,7 @@ public class LoopAnalysisLoopHealthZoneTests
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: series.Object,
             basalSegmentService: MockBasalSegments.None().Object,
+            extendedBolusSchedule: ExtendedBolusSchedules.None(),
             iobCalculator: Mock.Of<IIobCalculator>(),
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),

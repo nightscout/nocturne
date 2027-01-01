@@ -276,6 +276,32 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         chart.Basal.Should().Contain(b => b.Rate == 1.2 && b.Kind == BasalKind.Temporary);
         chart.Changes.Should().ContainSingle().Which.Label.Should().Be("Sensor");
         chart.Iob.Should().Contain(v => v.Value == 0, "nothing was given in the first hours");
+        glucose.Forecast.Should().BeNull("no algorithm sent one");
+        await HasForecastAsync(owner, client);
+    }
+
+    private static async Task HasForecastAsync(HttpClient owner, SiteClient client)
+    {
+        var at = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var suggested = new
+        {
+            bg = 121, eventualBG = 140, IOB = 1.0, COB = 10, timestamp = at.UtcDateTime.ToString("o"), deliverAt = at.UtcDateTime.ToString("o"),
+            predBGs = new { IOB = new[] { 121, 118, 115 }, COB = new[] { 121, 130, 145 } },
+        };
+        (await owner.PostAsJsonAsync("/api/v1/devicestatus", new[]
+        {
+            new { device = "openaps://test", created_at = at.UtcDateTime.ToString("o"), openaps = new { suggested, enacted = suggested, iob = new { iob = 1.0 } } },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var forecast = (await client.GlucoseAsync(true, CancellationToken.None))!.Forecast!;
+
+        forecast.Cone[0].At.Should().BeCloseTo(at, TimeSpan.FromMinutes(3));
+        (forecast.Cone[2].Lowest, forecast.Cone[2].Highest).Should().Be((115, 145));
+        (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { prediction = new { minutes = 60, displayMode = "iob" } } }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var chosen = (await client.GlucoseAsync(true, CancellationToken.None))!.Forecast!;
+        chosen.Ahead.Should().Be(TimeSpan.FromHours(1));
+        chosen.Lines.Should().ContainSingle().Which.Points.Select(p => p.Mgdl).Should().Equal(121, 118, 115);
     }
 
     private async Task SetUnitsOfSiteAsync(string? units)

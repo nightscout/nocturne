@@ -1448,7 +1448,7 @@ internal class TreatmentService : ITreatmentService
         {
             if (served is null)
             {
-                _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", LogText.Sanitize(id));
+                _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
                 served = existing;
             }
 

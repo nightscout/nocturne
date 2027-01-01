@@ -93,7 +93,7 @@
 
     return cn(
       base,
-      isTodayCell ? "bg-primary/5 border-primary" : "border-border/50 bg-background/50"
+      isTodayCell ? "bg-primary/5 border-primary today-mark" : "border-border/50 bg-background/50"
     );
   }
 

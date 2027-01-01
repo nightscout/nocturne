@@ -10,14 +10,12 @@ vi.mock("$app/state", () => ({
   page: { data: { effectivePermissions: ["glucose.read", "reports.read"], user: { id: "owner" } } },
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getReadingCount: vi.fn(),
   getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  useResourceContext: () => {},
   contextResource: () =>
     contextQuery(() => resource.current, {
       date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14) },
@@ -41,7 +39,6 @@ function respond(
   targetTIR: number | null = 70
 ) {
   resource.current = {
-    readingCount: 0,
     analysis: {
       reliability: {
         meetsReliabilityCriteria: false,

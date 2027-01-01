@@ -49,7 +49,7 @@
   );
 
   const href = "alerts/dnd";
-  let isActive = $derived(page.url.pathname.startsWith(href));
+  let isActive = $derived(page.url.pathname.startsWith(`/${href}`));
 
   let reads = 0;
 
@@ -105,7 +105,7 @@
 {#if canSetDnd}
   <div
     class="text-sidebar-foreground flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 group-data-[collapsible=icon]:hidden {isActive
-      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+      ? 'bg-sidebar-accent text-sidebar-accent-foreground system-mark'
       : ''}"
     data-slot="sidebar-menu-sub-button"
   >

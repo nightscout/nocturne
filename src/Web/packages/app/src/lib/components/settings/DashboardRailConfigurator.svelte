@@ -118,7 +118,9 @@
         {@const shown = !hidden.includes(id)}
         <div
           class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border p-3 transition-all
-          {drag.dragOverIndex === index ? 'border-primary bg-accent' : 'border-border bg-card'}
+          {drag.dragOverIndex === index
+            ? 'border-primary bg-accent drop-mark'
+            : 'border-border bg-card'}
           {drag.draggedIndex === index ? 'opacity-50' : ''}"
           draggable="true"
           ondragstart={(e) => drag.start(e, index)}

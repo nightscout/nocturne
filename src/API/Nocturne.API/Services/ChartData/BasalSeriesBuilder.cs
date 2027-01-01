@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
@@ -89,6 +90,17 @@ internal sealed class BasalSeriesBuilder(
         if (currentTime < endTime)
             FillFromSchedule(series, segments, ref cursor, readableFrom, currentTime, endTime);
 
+        return series;
+    }
+
+    /// <summary>
+    /// <paramref name="series"/> as <paramref name="reader"/> is served it. A share is served no scheduled rate, though the
+    /// record of a temp basal can hold one and the schedule divides an extended bolus (<see cref="IExtendedBolusSchedule"/>).
+    /// </summary>
+    internal static List<BasalPoint> ServedTo(ICategoryReadContext reader, List<BasalPoint> series)
+    {
+        if (reader.IsShare)
+            series.ForEach(point => point.ScheduledRate = null);
         return series;
     }
 

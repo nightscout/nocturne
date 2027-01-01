@@ -25,7 +25,10 @@ public readonly record struct ChartText(string Text, double X, double Y, TextSid
 }
 
 /// <summary>A picture, and the texts to write over it.</summary>
-public sealed record ChartDrawing(Picture Picture, IReadOnlyList<ChartText> Texts);
+/// <param name="Picture">The picture.</param>
+/// <param name="Texts">The texts.</param>
+/// <param name="Newest">Where the newest glucose is in the picture, or null when it is not shown.</param>
+public sealed record ChartDrawing(Picture Picture, IReadOnlyList<ChartText> Texts, Place? Newest);
 
 /// <summary>
 /// Draws the full chart of the web app: from the top the basal, a lane for each kind of time that is shown, the
@@ -36,7 +39,7 @@ public static class ChartPictures
     /// <param name="panel">The glucose, which has a history.</param>
     /// <param name="chart">What shows besides it.</param>
     /// <param name="shown">The parts to draw.</param>
-    /// <param name="now">The right side of the chart.</param>
+    /// <param name="now">The right side of the chart, or where its forecast begins.</param>
     /// <param name="width">How wide the picture is.</param>
     /// <param name="height">How high it is.</param>
     /// <param name="plot">Where the chart is in it.</param>
@@ -47,10 +50,14 @@ public static class ChartPictures
         GlucosePanel panel, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, int width, int height,
         Plot plot, FieldSide side, double scale, Theme theme)
     {
-        var drawer = new Drawer(new Picture(width, height, theme.Page.Rgb), chart, shown, now, plot, side, scale, theme);
+        var drawer = new Drawer(new Picture(width, height, theme.Page.Rgb), chart, shown, now, ForecastOf(panel, shown), plot, side, scale, theme);
         drawer.Draw(panel);
-        return new ChartDrawing(drawer.Picture, drawer.Texts);
+        return new ChartDrawing(drawer.Picture, drawer.Texts, drawer.Newest);
     }
+
+    /// <summary>The forecast that is drawn, or null when there is none or it is hidden.</summary>
+    public static GlucoseForecast? ForecastOf(GlucosePanel panel, IReadOnlyCollection<ChartPart> shown) =>
+        shown.Contains(ChartPart.Forecast) ? panel.Forecast : null;
 
     /// <summary>What a part looks like, for the legend.</summary>
     /// <param name="part">The part.</param>
@@ -93,6 +100,10 @@ public static class ChartPictures
             case ChartPart.Carbs:
                 AddTriangle(picture, new Place(width / 2.0, middle + 5), 11, down: false, colors.Carbs);
                 break;
+            case ChartPart.Forecast:
+                picture.Box(2, 5, width - 2, height - 5, colors.Forecast.Main with { Opacity = ConeOpacity });
+                picture.Dashes([new Place(2, middle), new Place(width - 2, middle)], 7, 4, 3, colors.Forecast.Main);
+                break;
             case ChartPart.PumpModes:
                 Area(2, width - 2, 6, colors.Modes.Automatic, colors.Modes.Automatic);
                 break;
@@ -117,6 +128,8 @@ public static class ChartPictures
         return picture;
     }
 
+    private const double ConeOpacity = 0.2;
+
     private static Ink CarbsOnBoard(Theme theme) => theme.Chart.Carbs with { Opacity = 0.4 };
 
     private static void AddTriangle(Picture picture, Place place, double size, bool down, Ink ink, double edge = 0)
@@ -135,7 +148,7 @@ public static class ChartPictures
 
     /// <summary>One chart as it is drawn.</summary>
     private sealed class Drawer(
-        Picture picture, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, Plot plot,
+        Picture picture, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, GlucoseForecast? forecast, Plot plot,
         FieldSide side, double scale, Theme theme)
     {
         private const int LaneHeight = 36;
@@ -154,8 +167,12 @@ public static class ChartPictures
         private readonly DateTimeOffset _start = now.AddHours(-GlucoseGraph.Hours);
         private readonly List<ChartText> _texts = [];
 
+        /// <summary>The texts at the top of the glucose.</summary>
+        private readonly Row _overGlucose = new();
+
         public Picture Picture => picture;
         public IReadOnlyList<ChartText> Texts => _texts;
+        public Place? Newest { get; private set; }
 
         public void Draw(GlucosePanel panel)
         {
@@ -200,11 +217,11 @@ public static class ChartPictures
         private void AddUnknown(double top, double bottom)
         {
             if (_known < now)
-                picture.Hatch(X(_known), top, plot.Right, bottom, 8 * scale, scale, theme.Chart.UnknownBasal with { Opacity = 0.6 }, falling: true);
+                picture.Hatch(X(_known), top, X(now), bottom, 8 * scale, scale, theme.Chart.UnknownBasal with { Opacity = 0.6 }, falling: true);
         }
 
         private double X(DateTimeOffset at) =>
-            plot.Across(Math.Max(0, Math.Min(1, (at - _start).TotalHours / GlucoseGraph.Hours)));
+            plot.Across(Math.Max(0, Math.Min(1, (at - _start).TotalHours / GlucoseGraph.HoursWith(forecast))));
 
         private void Write(string text, double x, double y, TextSide side, Oklch color, int pixels = Small) =>
             _texts.Add(new ChartText(text, x, y, side, pixels, color.Rgb));
@@ -214,7 +231,7 @@ public static class ChartPictures
 
         private void AddGlucose(GlucosePanel panel, Plot track)
         {
-            var graph = GlucoseGraph.Of(panel.History!, now, theme);
+            var graph = GlucoseGraph.Of(panel.History!, now, theme, forecast);
             if (Shows(ChartPart.Overrides))
             {
                 foreach (var target in chart.Targets.Where(t => EndOf(t.To) > t.From))
@@ -225,6 +242,8 @@ public static class ChartPictures
                 }
             }
 
+            if (forecast is not null)
+                AddForecast(forecast, graph, track);
             if (Shows(ChartPart.Changes))
                 AddChanges(track);
             if (Shows(ChartPart.Alarms))
@@ -234,7 +253,8 @@ public static class ChartPictures
 
             foreach (var limit in new[] { graph.Low, graph.High }.OfType<GraphLine>())
                 Write(limit.Label, plot.Left - 20, track.Down(limit.Y), TextSide.End, theme.Muted, 28);
-            GlucosePictures.Add(picture, graph, panel.Field, track, side, scale, theme);
+            GlucosePictures.Add(picture, graph, panel.Field, track, side, scale, theme, forecast is not null);
+            Newest = GlucosePictures.Newest(graph, track);
             foreach (var stick in chart.FingerSticks.Where(s => IsInside(s.At)))
             {
                 var place = new Place(X(stick.At), track.Down(graph.Top(stick.Mgdl)));
@@ -243,18 +263,51 @@ public static class ChartPictures
             }
         }
 
+        /// <summary>The forecast, as the web app draws it.</summary>
+        private void AddForecast(GlucoseForecast shown, GlucoseGraph graph, Plot track)
+        {
+            var (end, colors) = (now + shown.Ahead, theme.Chart.Forecast);
+            if (shown.IsEstimate)
+            {
+                // A glucose that is too high to measure is at the top itself. Further down there is room then, above the alarms.
+                var isHigh = GlucosePictures.Newest(graph, track)?.Y < (track.Top + track.Bottom) / 2;
+                var label = new ChartText(
+                    "Forecast (estimate)", plot.Right, isHigh ? track.Down(0.75) : track.Top + 14, TextSide.End, Small, theme.Muted.Rgb);
+                if (!isHigh)
+                    _overGlucose.Take(label);
+                _texts.Add(label);
+            }
+
+            Place At(DateTimeOffset at, double mgdl) => new(X(at), track.Down(graph.Top(mgdl)));
+            var cone = shown.Cone.Where(c => c.At <= end).ToList();
+            if (cone.Count > 1)
+            {
+                picture.Fill(
+                    [.. cone.Select(c => At(c.At, c.Highest)), .. cone.Select(c => At(c.At, c.Lowest)).Reverse()], _ => colors.Main.Color, ConeOpacity);
+                picture.Dashes([.. cone.Select(c => At(c.At, (c.Lowest + c.Highest) / 2))], 4 * scale, 2 * scale, scale, colors.Main);
+            }
+
+            foreach (var line in shown.Lines)
+            {
+                Place[] places = [.. line.Points.Where(p => p.At <= end).Select(p => At(p.At, p.Mgdl))];
+                if (line.Strong)
+                    picture.Dashes(places, 6 * scale, 3 * scale, 2 * scale, colors.Of(line.Curve));
+                else
+                    picture.Dashes(places, 4 * scale, 2 * scale, scale, colors.Of(line.Curve) with { Opacity = 0.8 });
+            }
+        }
+
         private void AddChanges(Plot track)
         {
-            var free = new Row();
             foreach (var change in chart.Changes.Where(c => IsInside(c.At)))
             {
                 var x = X(change.At);
                 picture.Dashes(new Place(x, track.Top), new Place(x, track.Bottom), 4 * scale, 3 * scale, scale, theme.Muted);
                 // Beside the line, on the side with room.
                 var label = new ChartText(change.Label, x + 10, track.Top + 14, TextSide.Start, Small, theme.Text.Rgb);
-                if (x + 10 + label.Width > plot.Right)
+                if (x + 10 + label.Width > X(now))
                     label = label with { X = x - 10, Side = TextSide.End };
-                if (free.Take(label))
+                if (_overGlucose.Take(label))
                     _texts.Add(label);
             }
         }
@@ -267,7 +320,7 @@ public static class ChartPictures
                 var (x, y) = (X(alarm.At), track.Bottom - (5 * scale));
                 picture.Disc(new Place(x, y), 5 * scale, ColorOf(alarm.Color).Color);
                 var label = new ChartText(alarm.Label, x + (7 * scale), y, TextSide.Start, Small, theme.Text.Rgb);
-                if (x + (7 * scale) + label.Width > plot.Right)
+                if (x + (7 * scale) + label.Width > X(now))
                     label = label with { X = x - (7 * scale), Side = TextSide.End };
                 if (free.Take(label))
                     _texts.Add(label);
@@ -284,7 +337,7 @@ public static class ChartPictures
             double Y(double rate) => top + (rate / most * (bottom - top));
             Name("Basal", top, bottom);
             if (highest > 0)
-                Write($"{TreatmentChart.Number(highest, 2)} U/h", plot.Right + 8, Y(highest), TextSide.Start, theme.Muted, 24);
+                Write($"{TreatmentChart.Number(highest, 2)} U/h", X(now) + 8, Y(highest), TextSide.Start, theme.Muted, 24);
 
             for (var i = 0; i < chart.Basal.Count; i++)
             {
@@ -313,7 +366,7 @@ public static class ChartPictures
             AddUnknown(top, bottom);
             if (chart.PumpSyncedAt is { } synced && now - synced > SyncedWithin)
             {
-                picture.Hatch(X(synced), top, plot.Right, bottom, 8 * scale, scale / 2, new Ink(theme.Muted.Rgb, 0.4));
+                picture.Hatch(X(synced), top, X(now), bottom, 8 * scale, scale / 2, new Ink(theme.Muted.Rgb, 0.4));
                 if (!IsInside(synced))
                 {
                     _texts.Add(new ChartText("No pump sync", plot.Left + 10, bottom - 14, TextSide.Start, Small, theme.Text.Rgb));
@@ -322,7 +375,7 @@ public static class ChartPictures
 
                 picture.Dashes(new Place(X(synced), top), new Place(X(synced), bottom), 4 * scale, 3 * scale, scale, theme.Muted);
                 var label = new ChartText("Last pump sync", X(synced) + 10, bottom - 14, TextSide.Start, Small, theme.Text.Rgb);
-                _texts.Add(label.X + label.Width > plot.Right ? label with { X = X(synced) - 10, Side = TextSide.End } : label);
+                _texts.Add(label.X + label.Width > X(now) ? label with { X = X(synced) - 10, Side = TextSide.End } : label);
             }
         }
 
@@ -352,7 +405,7 @@ public static class ChartPictures
         private void AddLane(string name, IReadOnlyList<ChartSpan> spans, double opacity, int top)
         {
             Name(name, top, top + LaneHeight);
-            picture.Box(plot.Left, top, plot.Right, top + LaneHeight, new Ink(theme.Row.Rgb, 0.5));
+            picture.Box(plot.Left, top, X(now), top + LaneHeight, new Ink(theme.Row.Rgb, 0.5));
             var inside = spans.Where(s => EndOf(s.To) > _start && s.From < _known).OrderBy(s => s.From).ToList();
             for (var i = 0; i < inside.Count; i++)
             {
@@ -410,7 +463,7 @@ public static class ChartPictures
                     AddArea(chart.Iob, Y, Y(0), theme.Chart.Iob with { Opacity = theme.Chart.Iob.Opacity * 0.6 }, theme.Chart.Bolus);
                     var highest = chart.Iob.Where(v => IsInside(v.At)).Select(v => v.Value ?? 0).DefaultIfEmpty().Max();
                     if (highest > 0)
-                        Write($"{TreatmentChart.Number(highest, 1)} U", plot.Right + 8, Y(highest), TextSide.Start, theme.Muted, 24);
+                        Write($"{TreatmentChart.Number(highest, 1)} U", X(now) + 8, Y(highest), TextSide.Start, theme.Muted, 24);
                 }
 
                 Name(Shows(ChartPart.Iob) ? Shows(ChartPart.Cob) ? "IOB/COB" : "IOB" : "COB", top, bottom);

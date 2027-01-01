@@ -370,11 +370,11 @@ public partial class StatisticsControllerTests
         analysis.HourlyPercentiles.Single(h => h.Hour == 8).Median.Should().Be(0.5);
     }
 
-    /// <summary>No schedule is shared, so a share link divides only the extended boluses that report the rate they ran over.</summary>
+    /// <summary>A share link reads no schedule, but for the rate that divides an extended bolus that reports none.</summary>
     [Theory]
-    [InlineData(null, 6, 0)]
+    [InlineData(null, 2, 4)]
     [InlineData(1.0, 3, 3)]
-    public async Task AShareLink_DividesAnExtendedBolusByItsOwnRateOnly(double? scheduledRate, double basal, double bolus)
+    public async Task AShareLink_DividesAnExtendedBolusAsItsOwnerDoes(double? scheduledRate, double basal, double bolus)
     {
         var context = new CategoryReadContext();
         context.MarkShare();
@@ -388,7 +388,7 @@ public partial class StatisticsControllerTests
 
         (delivery.TotalBasal, delivery.TotalBolus).Should().Be((basal, bolus));
         (ratios.Basal, ratios.Bolus).Should().Be((basal, bolus));
-        analysis.Stats.TotalDelivered.Should().Be(6);
+        analysis.Stats.TotalDelivered.Should().Be(basal);
     }
 
     private void SetupPerson(LocalDay day, TempBasal[]? temps = null, StateSpan[]? spans = null, BasalInjection[]? doses = null)
