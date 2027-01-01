@@ -19,15 +19,9 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
     ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
-    : WriteBackNightscoutTestBase<TNightscout>(fixture, nightscout, output)
+    : WriteBackTreatmentsTestBase<TNightscout>(fixture, nightscout, output)
     where TNightscout : WriteBackFingerprintNightscout
 {
-    private async Task<T> PublishingAsync<T>(Func<IConnectorPublisher, Task<T>> publish)
-    {
-        await using var scope = OpenScope();
-        return await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>());
-    }
-
     /// <summary>A span as another Nocturne serves one it stored from a treatment.</summary>
     private StateSpan Span(StateSpanCategory category, int start, int? end, string id = "reported") => new()
     {

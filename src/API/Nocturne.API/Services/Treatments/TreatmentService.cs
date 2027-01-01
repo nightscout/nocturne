@@ -595,9 +595,7 @@ internal class TreatmentService : ITreatmentService
         if (written is null)
             return;
 
-        // A span moved to another category is named as deleted in its old one, and keeps its document.
-        var changed = written.ChangedSpans.Select(row => row.Id).ToHashSet();
-        await SendDeletedByConnectorAsync([.. written.DeletedRows.Where(row => !changed.Contains(row.Id))]);
+        await SendDeletedByConnectorAsync(written.DeletedRows);
         if (_meals is not null && written.ChangedSpans.Count > 0 && !NightscoutPull.IsUnderWay)
             await _meals.SendSpansChangedByConnectorAsync(written.ChangedSpans);
     }

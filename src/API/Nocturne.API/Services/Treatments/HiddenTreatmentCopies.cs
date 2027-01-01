@@ -31,7 +31,7 @@ internal sealed record LinkedCopies(
 
     /// <summary>
     /// The state spans it left changed that v1 and v3 serve as treatments, those another span ended or released
-    /// included, each once, as it left them.
+    /// included, each once.
     /// </summary>
     public IReadOnlyList<V4TreatmentChanges.Row> ChangedSpans { get; init; } = [];
 
@@ -161,7 +161,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         Outranked = Ids(Drain(_outranked)),
         Dosed = Ids(Drain(_dosed)),
         DeletedRows = Drain(_deletedRows),
-        ChangedSpans = [.. Enumerable.Reverse(Drain(_changedSpans)).DistinctBy(row => row.Id)],
+        ChangedSpans = [.. Drain(_changedSpans).DistinctBy(row => row.Id)],
         Regrouped = DrainRegrouped(),
     };
 
