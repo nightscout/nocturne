@@ -196,7 +196,7 @@
         {min}
         value={value ?? ""}
         aria-label={label}
-        class="w-24 text-right"
+        class="w-20 text-right sm:w-24"
         onchange={(e: Event & { currentTarget: HTMLInputElement }) => set(inputNumber(e))}
       />
       <span class="text-xs text-muted-foreground" data-testid="field-unit">{unit}</span>

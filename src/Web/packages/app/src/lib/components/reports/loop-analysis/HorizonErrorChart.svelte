@@ -114,7 +114,7 @@
   {/if}
 
   <div
-    class="relative h-52 w-full touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    class="relative h-52 w-full touch-pan-y rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     role="slider"
     tabindex="0"
     aria-label={title}

@@ -34,9 +34,18 @@ public partial class CiRunnerTests
 
         var match = MatrixRunners().Match(workflow);
 
-        match.Success.Should().BeTrue("the integration-api job lists its runners as `runner: [1, 2, 3]`");
+        match.Success.Should().BeTrue("the integration-api job lists its runners as `runner: [1, 2, 3, 4]`");
         match.Groups["runners"].Value.Split(',').Select(runner => int.Parse(runner.Trim()))
             .Should().BeEquivalentTo(CiRunners.All, "a runner the matrix leaves out never runs its tests");
+    }
+
+    [Fact]
+    public void TheCoverageJobExpectsTheReportOfEveryRunner()
+    {
+        var workflow = File.ReadAllText(Path.Join(RepoTree.Root, ".github", "workflows", "tests.yml"));
+
+        ExpectedReports().Matches(workflow).Select(match => int.Parse(match.Groups["runner"].Value))
+            .Should().BeEquivalentTo(CiRunners.All, "a report the list leaves out can go missing without a warning");
     }
 
     [Fact]
@@ -62,4 +71,7 @@ public partial class CiRunnerTests
 
     [GeneratedRegex(@"^  integration-api:\s*$.*?^\s+runner: \[(?<runners>[\d, ]+)\]", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex MatrixRunners();
+
+    [GeneratedRegex(@"(?<= )integration-api-(?<runner>\d+)(?=[ ;])")]
+    private static partial Regex ExpectedReports();
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import EventCohortBuilder from "#lib/components/reports/loop-analysis/EventCohortBuilder.svelte";
   import { loopAnalysisPath } from "#lib/components/reports/loop-analysis/loop-analysis-pages.svelte.js";
   import {
@@ -19,7 +19,7 @@
   import EventResponseBody from "#lib/components/reports/loop-analysis/EventResponseBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const events = $derived(readEventResponse(page.url.searchParams));
+  const events = $derived(readEventResponse(shownAddress().searchParams));
   const read = analysis.sent.over("getEventResponse", getEventResponse);
   const resource = contextResource(() => read(eventResponseQuery(analysis.query, events)), {
     errorTitle: "Cannot load the meals and events",
@@ -35,11 +35,14 @@
   const foods = $derived(canFilterByFood ? getFoods({}) : null);
 
   const navigate = (next: EventResponseState) =>
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- loopAnalysisPath resolves the path
-    goto(loopAnalysisPath("meals-and-events", writeEventResponse(next, page.url.searchParams)), {
-      replace: true,
-      reset: false,
-    });
+    goto(
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- loopAnalysisPath resolves the path
+      loopAnalysisPath("meals-and-events", writeEventResponse(next, shownAddress().searchParams)),
+      {
+        replace: true,
+        reset: false,
+      }
+    );
 
   const setEvents = (next: EventResponseState) => {
     cleanedFilters = [];

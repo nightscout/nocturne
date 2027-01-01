@@ -9,6 +9,7 @@
 -->
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { page } from "$app/state";
   import type { ExerciseAdjustmentList, ExerciseAdjustmentRow } from "#lib/api/index.js";
   import {
@@ -73,7 +74,7 @@
         .map((row) => row.identity!);
       await saveExerciseAdjustments({ marked, notExercise });
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- reloads the current page's URL, already resolved
-      await goto(page.url.toString(), { refreshAll: true, reset: false });
+      await goto(shownAddress().href, { refreshAll: true, reset: false });
       onsaved();
     } catch (err) {
       saveError = remoteErrorMessage(err, "The change is not saved. Try again.");

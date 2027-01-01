@@ -67,4 +67,20 @@ internal static class V4RecordHeaderMapper
             ? JsonSerializer.Serialize(model.AdditionalProperties)
             : null;
     }
+
+    /// <summary>
+    /// <see cref="UpdateHeader"/>, and keeps a person's answer to the stored values (<see cref="CheckedTherapyValues"/>)
+    /// while they stay the same, since an app sends its settings again without it.
+    /// </summary>
+    public static void UpdateHeaderKeepingAnswer(V4TimeSeriesEntityBase entity, V4RecordBase model, bool sameValues)
+    {
+        var answered = sameValues && ReadAdditionalProperties(entity.AdditionalPropertiesJson)?.ContainsKey(CheckedTherapyValues.Key) == true;
+        UpdateHeader(entity, model);
+        if (!answered)
+            return;
+
+        var properties = ReadAdditionalProperties(entity.AdditionalPropertiesJson) ?? [];
+        properties[CheckedTherapyValues.Key] = true;
+        entity.AdditionalPropertiesJson = JsonSerializer.Serialize(properties);
+    }
 }

@@ -4,7 +4,7 @@
 |---|---|---|---|
 | .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, three runners (`Nocturne.API.Tests` on two by its `CiRunner` trait, the rest) |
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db`, two runners (the integration projects, the unit projects) |
-| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, three runners (`CiRunner` trait) |
+| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, four runners (`CiRunner` trait) |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
 | Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
 | Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
@@ -218,19 +218,18 @@ shard's results by start time and charge each class from the previous class's la
 own last test end. That charge includes the cleanup before each test and the class's own fixtures,
 such as the MongoDB container of the migration classes. Total the classes of each shard.
 
-**CI runners.** CI runs the suite on three runners, the `integration-api` matrix. Every test carries a
-`CiRunner` trait that `CiRunnerTestFramework` (`tests/Shared`) reads off its collection, and each runner runs
-`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places each
-shard on a runner; a class in no shard runs on runner 1.
-`CiRunnerTests` holds that every shard has a runner and that the matrix lists every runner. A runner
-pays the containers, the template migration and the hosts once, so balance the runners' totals as
-well as the shards; a runner's job time is the measure, as a runner of many collections slows more
-than its shards' totals say. A runner also takes at least as long as its longest class, which no
-placement shortens, so split a class by subject before it sets the time of its runner: the write-back
-tests against a real Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run
-against two releases. With up to six shards on four cores, `xunit.runner.json` allows six
-threads, so no shard waits for another to end before it starts. To run one runner's share locally,
-use the same filter:
+**CI runners.** CI runs the suite on four runners, the `integration-api` matrix. Every test carries
+a `CiRunner` trait that `CiRunnerTestFramework` (`tests/Shared`) reads off its collection, and each
+runner runs `--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places each
+shard on a runner; a class in no shard runs on runner 1. `CiRunnerTests` holds that every shard has
+a runner and that the matrix and the coverage job list every runner. A runner pays the containers,
+the template migration and the hosts once, so balance the runners' totals as well as the shards; a
+runner's job time is the measure, as a runner of many collections slows more than its shards' totals
+say. A runner also takes at least as long as its longest class, which no placement shortens, so
+split a class by subject before it sets the time of its runner: the write-back tests against a real
+Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run against two
+releases. With up to four shards on four cores, `xunit.runner.json` allows six threads, so no shard
+waits for another to end before it starts. To run one runner's share locally, use the same filter:
 
 ```bash
 dotnet test tests/Integration/Nocturne.API.Tests --filter "CiRunner=2"

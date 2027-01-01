@@ -163,7 +163,7 @@
           type="button"
           aria-pressed={on}
           data-testid="sharing-audience-{audience.id}"
-          class="relative flex items-start gap-3 rounded-lg border-2 p-4 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring {on
+          class="relative flex items-start gap-3 rounded-lg border-2 p-4 text-left focus-visible:outline-hidden transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring {on
             ? 'border-primary bg-accent/30'
             : 'border-border'}"
           onclick={() => toggle(audience)}

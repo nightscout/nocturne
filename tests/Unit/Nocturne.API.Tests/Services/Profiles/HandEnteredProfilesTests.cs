@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Constants;
@@ -488,8 +489,7 @@ public class HandEnteredProfilesTests : IDisposable
     {
         await StoreAsync();
         await StoreAsync("Loop", dataSource: null);
-        _rawMmol.Setup(d => d.DetectAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new RawMmolSchedule { ProfileName = "Loop" }]);
+        _rawMmol.Setup(d => d.IsInDoubtAsync("Loop", It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         await Service().Awaiting(s => s.CopyAsync("Default", "Mine", makeDefault: false, default))
             .Should().ThrowAsync<ConflictRefusedException>();
@@ -530,7 +530,7 @@ public class HandEnteredProfilesTests : IDisposable
         await StoreAsync(dataSource: dataSource, daysOld: 90);
         await _db.SensitivitySchedules.ExecuteUpdateAsync(u => u
             .SetProperty(t => t.SysUpdatedAt, DaysAgo(1))
-            .SetProperty(t => t.AdditionalPropertiesJson, $$"""{"{{ProfileOrigins.CorrectedHereKey}}":true}"""));
+            .SetProperty(t => t.AdditionalPropertiesJson, $$"""{"{{CheckedTherapyValues.Key}}":true}"""));
 
         (await Origins().OfAsync("Default", default)).UpdatedRecently.Should().BeFalse();
     }

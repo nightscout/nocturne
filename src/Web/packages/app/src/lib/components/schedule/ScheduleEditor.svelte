@@ -31,12 +31,12 @@
     step: number;
     /** Whether a value may be zero, as a basal rate can */
     allowZero?: boolean;
-    /** Whether the schedule must start at midnight; not asked of one that is only corrected in place */
-    fromMidnight?: boolean;
     /** A note under a value that looks wrong */
     warning?: (value: number) => string | undefined;
     /** Shown above the buttons */
     note?: Snippet;
+    /** In a dialog, which is a frame of its own and narrow on a phone, no card is drawn */
+    inDialog?: boolean;
     /** Called with the entries as typed: in display units when `glucose` is set */
     save: (entries: Entry[]) => Promise<void>;
     cancel: () => void;
@@ -54,9 +54,9 @@
     glucose = false,
     step,
     allowZero = false,
-    fromMidnight = true,
     warning,
     note,
+    inDialog = false,
     save,
     cancel,
     saveErrorMessage,
@@ -83,7 +83,7 @@
 
   const validationError = $derived.by(() => {
     if (draft.some((e) => !e.time)) return "Every time block needs a start time.";
-    if (fromMidnight && !draft.some((e) => timeStringToSeconds(e.time) === 0))
+    if (!draft.some((e) => timeStringToSeconds(e.time) === 0))
       return "One time block must start at 00:00.";
     if (range) {
       if (draft.some((e) => !((e.low ?? 0) > 0 && (e.high ?? 0) > 0)))
@@ -114,33 +114,39 @@
   }
 </script>
 
-<Card>
-  <CardContent class="space-y-4 pt-6">
-    <ScheduleView
-      {title}
-      {description}
-      {unit}
-      {icon}
-      {iconClass}
-      entries={draft}
-      onchange={(next) => (draft = next)}
-      {range}
-      {step}
-      min={allowZero ? 0 : step}
-      {warning}
-    />
-    {#if validationError}
-      <p class="text-sm text-destructive">{validationError}</p>
-    {/if}
-    {@render note?.()}
-    {#if saveError}
-      <p class="text-sm text-destructive">{saveError}</p>
-    {/if}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" disabled={saving} onclick={cancel}>Cancel</Button>
-      <Button disabled={saving || !!validationError} onclick={submit}>
-        {saving ? "Saving..." : "Save"}
-      </Button>
-    </div>
-  </CardContent>
-</Card>
+{#snippet editor()}
+  <ScheduleView
+    {title}
+    {description}
+    {unit}
+    {icon}
+    {iconClass}
+    entries={draft}
+    onchange={(next) => (draft = next)}
+    {range}
+    {step}
+    min={allowZero ? 0 : step}
+    {warning}
+  />
+  {#if validationError}
+    <p class="text-sm text-destructive">{validationError}</p>
+  {/if}
+  {@render note?.()}
+  {#if saveError}
+    <p class="text-sm text-destructive">{saveError}</p>
+  {/if}
+  <div class="flex justify-end gap-2">
+    <Button variant="outline" disabled={saving} onclick={cancel}>Cancel</Button>
+    <Button disabled={saving || !!validationError} onclick={submit}>
+      {saving ? "Saving..." : "Save"}
+    </Button>
+  </div>
+{/snippet}
+
+{#if inDialog}
+  <div class="space-y-4">{@render editor()}</div>
+{:else}
+  <Card>
+    <CardContent class="space-y-4 pt-6">{@render editor()}</CardContent>
+  </Card>
+{/if}

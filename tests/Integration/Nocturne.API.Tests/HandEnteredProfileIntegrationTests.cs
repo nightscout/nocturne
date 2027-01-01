@@ -218,9 +218,13 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
                     $"UPDATE {table} SET sys_created_at = now() - interval '60 days', sys_updated_at = now() - interval '60 days'");
         }
 
-        var row = NewestOf(await SummaryAsync(_person), "targetRangeSchedules", "Loop").DeepClone();
-        row["entries"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["low"] = 90, ["high"] = 108 });
-        (await _person.PutAsJsonAsync($"/api/v4/profile/target-range/{row["id"]}", row)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var listed = (await _person.GetFromJsonAsync<JsonArray>("/api/v4/profile/raw-mmol"))!.Single()!;
+        (await _person.PostAsJsonAsync($"/api/v4/profile/raw-mmol/{listed["id"]}/correct", new
+        {
+            revision = (string)listed["revision"]!,
+            glucoseUnits = "mg/dl",
+            targetRange = new[] { new { time = "00:00", low = 90, high = 108 } },
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await SummaryAsync(_person))["origins"]![0]!["updatedRecently"]!.GetValue<bool>()
             .Should().BeFalse("the person changed the schedule, not the app");

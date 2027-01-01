@@ -9,11 +9,6 @@ internal sealed class AlertRuleEntityConfiguration : IEntityTypeConfiguration<Al
     public void Configure(EntityTypeBuilder<AlertRuleEntity> entity)
     {
         entity
-            .HasIndex(r => r.ManagedBy)
-            .HasDatabaseName("ix_alert_rules_managed_by")
-            .HasFilter("managed_by IS NOT NULL");
-
-        entity
             .Property(r => r.StarterKind)
             .HasConversion<string>();
 
@@ -252,15 +247,10 @@ internal sealed class AlertDeliveryEntityConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<AlertDeliveryEntity> entity)
     {
-        // Pending delivery sweep
+        // Each alert sweep asks for the pending deliveries and for the recent failed ones.
         entity
-            .HasIndex(e => new { e.Status, e.CreatedAt })
-            .HasDatabaseName("ix_alert_deliveries_status_created_at");
-
-        // Named, since the partial index below also starts with the tenant and would replace it by convention
-        entity
-            .HasIndex(e => e.TenantId)
-            .HasDatabaseName("IX_alert_deliveries_tenant_id");
+            .HasIndex(e => new { e.TenantId, e.Status, e.CreatedAt })
+            .HasDatabaseName("ix_alert_deliveries_tenant_status_created_at");
 
         // Due retries, which every sweep of a tenant asks for
         entity

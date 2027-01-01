@@ -5,6 +5,7 @@ import { error } from "@sveltejs/kit";
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/handoff"),
+  shallow: null as { url: URL } | null,
   exchange: vi.fn(),
   replaceState: vi.fn(),
 }));
@@ -13,6 +14,9 @@ vi.mock("$app/state", () => ({
   page: {
     get url() {
       return state.url;
+    },
+    get shallow() {
+      return state.shallow;
     },
     state: {},
   },
@@ -33,6 +37,7 @@ const signInNormally = () => page.getByRole("link", { name: "Sign in normally" }
 describe("login handoff page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.shallow = null;
     state.url = new URL("https://acme.nocturne.example/auth/handoff?code=abc&returnUrl=/reports");
   });
 
@@ -89,6 +94,14 @@ describe("login handoff page", () => {
       [{ code: "abc", returnUrl: "/reports" }],
       [{ code: "abc", returnUrl: "/reports" }],
     ]);
+  });
+
+  it("does not send the code again on Back, when the address no longer shows it", async () => {
+    state.shallow = { url: new URL("https://acme.nocturne.example/auth/handoff") };
+    await render(HandoffPage);
+
+    await expect.element(page.getByText("This page has no sign-in code")).toBeVisible();
+    expect(state.exchange).not.toHaveBeenCalled();
   });
 
   it("goes where the API says when a second try succeeds", async () => {
