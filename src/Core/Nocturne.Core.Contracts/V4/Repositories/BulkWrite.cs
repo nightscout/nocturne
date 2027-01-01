@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Runtime.CompilerServices;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
 
@@ -38,9 +39,10 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
     {
         get
         {
-            if (Updated.Count == 0 && Unchanged.Count == 0)
+            if (Updated.Count == 0 && Unchanged.Count == 0 && SpansKept.Count == 0)
                 return written;
-            var stored = new HashSet<object?>(Updated.Concat(Unchanged).Cast<object?>(), ReferenceEqualityComparer.Instance);
+            var stored = new HashSet<object?>(
+                Updated.Concat(Unchanged).Concat(SpansKept.Select(kept => kept.Record)).Cast<object?>(), ReferenceEqualityComparer.Instance);
             return written.Where(r => !stored.Contains(r)).ToList();
         }
     }
@@ -56,6 +58,13 @@ public sealed class BulkWrite<TRecord>(IReadOnlyList<TRecord> written, int skipp
     /// submission order. The rest of the batch was still written.
     /// </summary>
     public IReadOnlyList<BulkWriteRejection<TRecord>> Rejected { get; init; } = [];
+
+    /// <summary>
+    /// Submitted records not written because their id names a stored span an upload does not change
+    /// (<see cref="Contracts.Repositories.StateSpanUpsert.Kept"/>). Unlike one of <see cref="Rejected"/>, such a record is answered
+    /// to its uploader as if it was stored. A repository leaves it out of the collection, and a service puts it back.
+    /// </summary>
+    public IReadOnlyList<KeptSpan<TRecord>> SpansKept { get; init; } = [];
 
     /// <summary>
     /// Submitted records stored without a value that cannot be read, in submission order, each with what was left out.
@@ -90,6 +99,12 @@ public sealed record BulkWriteRejection<TRecord>(int Index, TRecord Record, stri
     /// </summary>
     public string? Change { get; init; }
 }
+
+/// <summary>A submitted record left out of a bulk write because of the span stored under its id.</summary>
+/// <param name="Position">Where the answer holds it: its zero-based position among the written records and those kept.</param>
+/// <param name="Record">The record as submitted.</param>
+/// <param name="Stored">The category of the stored span.</param>
+public sealed record KeptSpan<TRecord>(int Position, TRecord Record, StateSpanCategory Stored);
 
 /// <summary>Builds a <see cref="BulkWrite{TRecord}"/> from a collection expression.</summary>
 public static class BulkWrite

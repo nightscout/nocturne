@@ -67,6 +67,7 @@ public class StateSpansControllerDataExclusionEndTests
         _service.Setup(s => s.UpdateStateSpanAsync(
                 "s1",
                 It.Is<StateSpan>(span => span.Category == StateSpanCategory.DataExclusion && span.EndTimestamp == null),
+                It.IsAny<IReadOnlySet<StateSpanCategory>>(),
                 WriteOrigin.Live,
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DataExclusionWithoutEndException());
