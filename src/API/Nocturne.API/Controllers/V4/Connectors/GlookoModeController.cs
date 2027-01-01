@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors.Glooko;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -27,26 +28,35 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
 {
     /// <summary>
-    /// Get the mode in use and what a change to the mode of the settings does. Give the two settings to describe a change
-    /// before they are saved.
+    /// Get the mode in use and what a change to the mode of the saved settings does.
     /// </summary>
-    /// <param name="useV3Api">The setting "use V3 API" to describe, or none for the stored one.</param>
-    /// <param name="useSsv2Sync">The setting "use granular sync" to describe, or none for the stored one.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet]
     [RemoteQuery]
     [RequireScope(Scope.ConnectorsRead)]
     [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
-    public async Task<ActionResult<GlookoModeStatus>> GetGlookoMode(
-        [FromQuery] bool? useV3Api = null, [FromQuery] bool? useSsv2Sync = null, CancellationToken cancellationToken = default) =>
-        Ok(await mode.DescribeAsync(useV3Api, useSsv2Sync, cancellationToken));
+    public async Task<ActionResult<GlookoModeStatus>> GetGlookoMode(CancellationToken cancellationToken = default) =>
+        Ok(await mode.DescribeAsync(unsaved: null, cancellationToken));
+
+    /// <summary>
+    /// Get what a change does before the settings are saved. A read: a POST only so the switches travel in the body.
+    /// </summary>
+    /// <param name="switches">The settings that are on or off, by name. One that is left out is as it is saved.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    [HttpPost("describe")]
+    [RemoteQuery]
+    [RequireScope(Scope.TenantSettings)]
+    [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
+    public async Task<ActionResult<GlookoModeStatus>> DescribeGlookoMode(
+        [FromBody] Dictionary<string, bool> switches, CancellationToken cancellationToken = default) =>
+        Ok(await mode.DescribeAsync(switches, cancellationToken));
 
     /// <summary>
     /// Confirm the mode of the saved settings: delete the records it reads again, so that the next sync reads them in it.
-    /// Nothing is deleted when Glooko refuses the sign-in, the connector is off or the settings ask for another mode than
-    /// the request.
+    /// Nothing is deleted when Glooko refuses the sign-in, the connector is off or the settings ask for another mode or
+    /// other types than the request.
     /// </summary>
-    /// <param name="request">The mode the person was asked about.</param>
+    /// <param name="request">The mode and the types the person was asked about.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpPost("confirm")]
     [RemoteCommand(Invalidates = ["GetGlookoMode", "Services_GetServicesOverview", "Services_GetConnectorDataSummary"])]
@@ -55,12 +65,14 @@ public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
     [ProducesResponseType(typeof(GlookoModeConfirmation), StatusCodes.Status200OK)]
     public async Task<ActionResult<GlookoModeConfirmation>> ConfirmGlookoMode(
         [FromBody] ConfirmGlookoModeRequest request, CancellationToken cancellationToken = default) =>
-        Ok(new GlookoModeConfirmation(await mode.ConfirmAsync(request.Mode, cancellationToken)));
+        Ok(new GlookoModeConfirmation(await mode.ConfirmAsync(request.Mode, request.Types, cancellationToken)));
 }
 
 /// <param name="Mode">The mode the person was asked about, <see cref="GlookoModeStatus.Asked"/>.</param>
+/// <param name="Types">The types the person was asked about, <see cref="GlookoModeStatus.DeletesTypes"/>.</param>
 public sealed record ConfirmGlookoModeRequest(
-    [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>)), JsonRequired] GlookoReadMode Mode);
+    [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>)), JsonRequired] GlookoReadMode Mode,
+    [property: JsonRequired] IReadOnlyList<SyncDataType> Types);
 
 /// <param name="Outcome">What became of the change.</param>
 public sealed record GlookoModeConfirmation(GlookoModeChangeOutcome Outcome);
