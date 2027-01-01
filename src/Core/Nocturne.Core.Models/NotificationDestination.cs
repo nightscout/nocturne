@@ -80,7 +80,7 @@ public static class NotificationDestinations
             (InAppNotificationType.ProfileRawMmolValues, NotificationActionId.Review) => NotificationDestination.TherapyProfile,
             (InAppNotificationType.ConnectorSourceEnding or InAppNotificationType.ConnectorFingerSticksOnly, NotificationActionId.OpenConnectors)
                 => NotificationDestination.Connector,
-            (InAppNotificationType.ApiKeyRotation, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
+            (InAppNotificationType.ApiKeyRotation or InAppNotificationType.ApiKeyRefused, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
             (InAppNotificationType.AlertChannelNotSending, NotificationActionId.OpenRule) => NotificationDestination.AlertRule,
             (InAppNotificationType.TeamStaffWaiting or InAppNotificationType.TeamStaffJoined, NotificationActionId.OpenTeam)
                 => NotificationDestination.Team,

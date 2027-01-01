@@ -28,7 +28,6 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { EditorActionBar } from "#lib/components/layout/index.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { refreshOnReturn } from "#lib/utils/refresh-on-return.svelte.js";
   import { isDndScheduleActiveNow, isDndScheduleConfigured } from "#lib/components/alerts/dnd.js";
 
@@ -40,7 +39,6 @@
   );
 
   const dndQuery = $derived(canSetDnd ? getDnd() : undefined);
-  retainQuery(() => dndQuery);
   refreshOnReturn(() => void dndQuery?.refresh());
 
   let latest = $state<TenantAlertSettingsResponse | null>(null);

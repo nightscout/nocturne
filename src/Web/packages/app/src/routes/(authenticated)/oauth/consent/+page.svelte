@@ -18,7 +18,6 @@
   import { consentForm, getClientInfo } from "../oauth.remote";
   import { FormError, useSubmission } from "#lib/forms/index.js";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import DeletionDisclosure from "#lib/components/auth/DeletionDisclosure.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
@@ -33,7 +32,6 @@
 
   // Fetch client info via remote function
   const clientInfoQuery = $derived(clientId ? getClientInfo({ clientId, scope }) : null);
-  retainQuery(() => clientInfoQuery);
   const clientInfo = $derived(
     clientInfoQuery?.current ?? {
       clientId,

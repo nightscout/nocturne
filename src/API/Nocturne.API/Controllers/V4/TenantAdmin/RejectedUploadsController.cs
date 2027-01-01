@@ -11,7 +11,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
 
 /// <summary>
-/// Records that uploaders sent, which Nocturne accepted but could not store. List these records, and clear them.
+/// Records that uploaders sent, which Nocturne accepted but did not store. List these records, and clear them.
 /// </summary>
 /// <remarks>
 /// Owner or <see cref="Scope.TenantSettings"/> only, and never a history-clamped caller: a rejected

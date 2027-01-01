@@ -184,8 +184,7 @@
     figures.push({
       label: "Nights tracked",
       value: `${s?.nightCount ?? 0} of ${s?.daysInRange ?? 0}`,
-      // @wc-include
-      unit: "nights",
+      unit: plural(s?.daysInRange ?? 0, ["night", "nights"]),
       note: nightsTrackedCaption,
     });
     if (s?.meanScore != null) {
@@ -231,8 +230,7 @@
       figures.push({
         label: "Overnight lows",
         value: (s.totalHypoCount ?? 0).toString(),
-        // @wc-include
-        unit: "lows",
+        unit: plural(s.totalHypoCount ?? 0, ["low", "lows"]),
         note: lowsCaption,
       });
     }

@@ -22,6 +22,7 @@ using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using SkiaSharp;
@@ -269,6 +270,27 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         await using var check = _db.CreateContext();
         (await check.WrappedLinkImages.CountAsync()).Should().Be(2);
         (await check.WrappedLinkRoutes.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ARouteEvictedWhileItIsReadIsNotKept()
+    {
+        var link = (await CreateStoryAsync()).Link!;
+        var platform = _db.CreateContext(Guid.Empty).AsFactory();
+        var contexts = new Mock<INocturneDbContextFactory>();
+        contexts.Setup(c => c.CreatePlatformAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) =>
+        {
+            WrappedPublicReader.Evict(_cache, CredentialHash.ShareToken(TokenOf(link)));
+            return platform.CreatePlatformAsync(ct);
+        });
+        contexts.Setup(c => c.CreateSystemPinnedAsync(Tenant, It.IsAny<CancellationToken>()))
+            .Returns((Guid tenant, CancellationToken ct) => platform.CreateSystemPinnedAsync(tenant, ct));
+        var reader = new WrappedPublicReader(contexts.Object, new TenantRepository(platform), _cache, _time);
+
+        (await reader.ReadAsync(TokenOf(link), CancellationToken.None)).Should().NotBeNull();
+        await reader.ReadAsync(TokenOf(link), CancellationToken.None);
+
+        contexts.Verify(c => c.CreatePlatformAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]

@@ -922,6 +922,43 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, HadDocument = false }] : new[] { left });
     }
 
+    /// <summary>A pump's row was never sent, a carried one went in the document of another, and a deleted one has none to write.</summary>
+    [Fact]
+    public async Task Only_a_live_row_whose_own_document_upstream_accepted_has_one()
+    {
+        var own = BolusFrom("app", "app-1");
+        var carried = BolusFrom("loop", "loop-1", kept: WriteBackFingerprint.OnlyCarried + Sent);
+        var unsent = BolusFrom("pump", "pump-1", kept: null);
+        var deleted = BolusFrom("app", "app-2");
+        await StoreAsync(own, carried, unsent, deleted);
+        await DeleteAsync(deleted, byPerson: false);
+        await LinkAsync("bolus", own, carried);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([own.Id, carried.Id, unsent.Id, deleted.Id]))
+            .Should().Equal(own.Id);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Sent, true)]
+    [InlineData(Sent + " " + WriteBackFingerprint.UnsentHalf, false)]
+    public async Task A_dose_is_not_in_its_document_once_the_other_half_went_alone(string? ofCarbs, bool isIn)
+    {
+        var bolus = BolusFrom("app", "app-1");
+        var carbs = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Now.UtcDateTime,
+            Carbs = 30,
+            LegacyId = "app-1",
+            DataSource = "app",
+            WriteBackSentFingerprint = ofCarbs,
+        };
+        await StoreAsync(bolus, carbs);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([bolus.Id])).Contains(bolus.Id).Should().Be(isIn);
+    }
+
     [Fact]
     public async Task A_deleted_row_that_was_only_carried_was_sent_and_had_no_document()
     {

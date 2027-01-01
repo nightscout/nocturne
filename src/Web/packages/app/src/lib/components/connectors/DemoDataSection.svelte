@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -11,6 +10,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { page } from "$app/state";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     open: boolean;
@@ -84,7 +84,7 @@
               <span class="font-medium">Demo data deleted</span>
             </div>
             <p class="text-sm text-success mt-1">
-              Deleted {formatNumber(demoDeleteResult.totalDeleted)} records
+              Deleted {plural(demoDeleteResult.totalDeleted ?? 0, ["# record", "# records"])}
             </p>
           </div>
         {:else}

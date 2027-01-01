@@ -18,6 +18,17 @@ describe("DemoDataSection", () => {
 
   const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Delete demo data" });
 
+  it.each([
+    [1, "Deleted 1 record"],
+    [5, "Deleted 5 records"],
+  ])("says that it deleted %i", async (totalDeleted, text) => {
+    deleteDemoData.mockResolvedValue({ success: true, totalDeleted });
+    await page.getByRole("textbox").fill("DELETE");
+    await confirm.click();
+
+    await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+  });
+
   it("deletes only after the word is typed", async () => {
     await expect.element(confirm).toBeDisabled();
     await page.getByRole("textbox").fill("DELETE");

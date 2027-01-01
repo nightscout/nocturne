@@ -1,8 +1,9 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import {
+  AlertRuleSeverity,
   GlucoseStatus,
   WidgetId,
   WidgetPlacement,
@@ -15,6 +16,8 @@ const mocked = vi.hoisted(() => ({
   summary: undefined as unknown,
   settings: undefined as unknown,
   alerts: undefined as unknown,
+  acknowledged: [] as unknown[],
+  hub: undefined as unknown,
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", async () => {
@@ -41,14 +44,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getMultiPeriodStatistics: () => pendingQuery(),
 }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
-  getSetupHub: () =>
-    remoteQuery(() => ({
-      showStrip: true,
-      revision: "r1",
-      resolvedCount: 3,
-      totalCount: 5,
-      items: [],
-    })),
+  getSetupHub: () => remoteQuery(() => mocked.hub),
   dismissSetupStrip: vi.fn(),
 }));
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
@@ -60,6 +56,10 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({
 vi.mock("#lib/api/generated/alerts.generated.remote.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getActiveAlerts: () => remoteQuery(() => (mocked.alerts as { active: unknown }).active),
+  acknowledgeExcursion: (request: unknown) => {
+    mocked.acknowledged.push(request);
+    return { updates: () => Promise.resolve() };
+  },
 }));
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
   getSessionInfo: () => remoteQuery(() => ({ isAuthenticated: true, subjectId: "subject-1" })),
@@ -104,6 +104,14 @@ const settings = $state({
 mocked.settings = settings;
 const alerts = $state<{ active: ActiveExcursionResponse[] }>({ active: [] });
 mocked.alerts = alerts;
+const hub = $state({
+  showStrip: true,
+  revision: "r1",
+  resolvedCount: 3,
+  totalCount: 5,
+  items: [] as object[],
+});
+mocked.hub = hub;
 
 /** The route of the page, which the layout follows on a navigation. */
 const route = $state({ id: "" });
@@ -217,6 +225,8 @@ beforeEach(async () => {
   vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue(undefined);
   predictionMinutes.current = 30;
   alerts.active = [];
+  mocked.acknowledged = [];
+  hub.items = [];
   window.scrollTo(0, 0);
 });
 afterEach(async () => {
@@ -357,27 +367,6 @@ describe("the field at the top of a phone", () => {
     await dashboard();
     store.connectionUnavailable = true;
     await expect.element(page.getByTestId("field-connection")).toHaveTextContent("No connection");
-    await opensMenu();
-  });
-
-  it("is below the alarm bar, which scrolls away", async () => {
-    alerts.active = [
-      {
-        id: "e",
-        ruleName: "Low",
-        startedAt: new Date().toISOString(),
-        acknowledgesForEveryone: true,
-      },
-    ];
-    await dashboard();
-    const acknowledge = page.getByRole("button", { name: "Acknowledge" });
-    await expect.element(acknowledge).toBeVisible();
-    expect(bar().getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      acknowledge.element().getBoundingClientRect().bottom
-    );
-    await scrollPageTo(700);
-    expect(acknowledge.element().getBoundingClientRect().bottom).toBeLessThan(0);
-    expect(bar().getBoundingClientRect().bottom).toBeCloseTo(56, 0);
     await opensMenu();
   });
 
@@ -545,5 +534,201 @@ describe("the header of a phone", () => {
   it("takes no room above the dashboard", async () => {
     await dashboard();
     expect(root.style.getPropertyValue("--mobile-header-offset")).toBe("");
+  });
+});
+
+describe("an alarm on the dashboard", () => {
+  const alarm = (id = "e"): ActiveExcursionResponse => ({
+    id,
+    ruleName: "Very low glucose",
+    severity: AlertRuleSeverity.Warning,
+    startedAt: new Date().toISOString(),
+    acknowledgesForEveryone: true,
+    activeInstances: [{ id: "i" }],
+  });
+  const alertBar = () => only('[data-slot="alert-bar"]');
+  const answers = () => all("[data-answer] button").filter((it) => it.offsetHeight > 0);
+  const seenAt = (element: Element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + height / 2);
+  };
+
+  const cases = (
+    [
+      [390, 844],
+      [667, 375],
+      [1440, 900],
+      [844, 390],
+    ] as const
+  ).flatMap(([width, height]) =>
+    (["no-preference", "reduce"] as const).flatMap((move) =>
+      ([100, 200] as const).map((size) => ({ width, height, move, size }))
+    )
+  );
+
+  it.each(cases)(
+    "is above the glucose at each step of a scroll, $width x $height px, motion $move, text $size %",
+    { timeout: 60_000 },
+    async ({ width, height, move, size }) => {
+      await page.viewport(width, height);
+      await motion(move);
+      root.style.fontSize = `${size}%`;
+      alerts.active = [alarm()];
+      await dashboard();
+      await expect.element(page.getByText("Very low glucose").first()).toBeVisible();
+      await vi.waitFor(() => expect(line()?.dataset.shows).toBe("true"));
+      await vi.waitFor(() => expect(answers()[0]!.ariaDisabled).not.toBe("true"));
+      const seam = top(plot());
+      const end = top(bar()) + bar().offsetHeight + 160;
+      const stops = downAndUp(end).filter((_, i) => i % 2 === 0);
+      for (const y of stops) {
+        await stepTo(y);
+        await painted();
+        const alarmBox = alertBar().getBoundingClientRect();
+        try {
+          expect(answers()).toHaveLength(1);
+          expect(answers()[0]!.contains(seenAt(answers()[0]!))).toBe(true);
+          expect(bar().getBoundingClientRect().bottom).toBeGreaterThan(alarmBox.bottom + 40);
+          const value = only("[data-testid=field-value]").getBoundingClientRect();
+          expect(value.top).toBeGreaterThanOrEqual(alarmBox.bottom - 0.5);
+          expect(top(plot())).toBeCloseTo(seam, 0);
+        } catch (error) {
+          (error as Error).message = `at ${y}: ${(error as Error).message}`;
+          throw error;
+        }
+      }
+      await stepTo(end);
+      answers()[0]!.click();
+      await vi.waitFor(() =>
+        expect(mocked.acknowledged).toEqual([{ excursionId: "e", request: {} }])
+      );
+    }
+  );
+
+  it("has the menu button, and a line that starts at the glucose bar", async () => {
+    await page.viewport(390, 844);
+    alerts.active = [alarm()];
+    await dashboard();
+    await scrollPageTo(300);
+    await painted();
+    expect(bar().getBoundingClientRect().bottom).toBeCloseTo(49 + 56, 0);
+    const layer = line()!.querySelector<SVGGElement>("g")!.getBoundingClientRect();
+    expect(layer.top).toBeGreaterThanOrEqual(49 + 56 - 2);
+    menuButtons()[0]!.click();
+    await expect.element(sidebar()).toBeVisible();
+  });
+
+  it("moves the glucose bar when it comes and when it ends, with no scroll", async () => {
+    await page.viewport(390, 844);
+    await dashboard();
+    await scrollPageTo(700);
+    expect(bar().getBoundingClientRect().bottom).toBeCloseTo(56, 0);
+    alerts.active = [alarm()];
+    await vi.waitFor(() => expect(bar().getBoundingClientRect().bottom).toBeCloseTo(49 + 56, 0));
+    expectReadable(["leading", "value", "unit", "arrow", "word", "age"], 49);
+    alerts.active = [];
+    await vi.waitFor(() => expect(bar().getBoundingClientRect().bottom).toBeCloseTo(56, 0));
+  });
+
+  it("moves the glucose bar when the keyboard opens it, with no scroll", async () => {
+    await page.viewport(390, 844);
+    alerts.active = [alarm()];
+    await dashboard();
+    await scrollPageTo(700);
+    const closed = alertBar().getBoundingClientRect().bottom;
+    const answer = alertBar().querySelector<HTMLElement>("[data-answer] button")!;
+    await userEvent.keyboard("{Shift}");
+    answer.focus();
+    await vi.waitFor(() =>
+      expect(alertBar().getBoundingClientRect().bottom).toBeGreaterThan(closed + 20)
+    );
+    const { bottom } = alertBar().getBoundingClientRect();
+    await vi.waitFor(() =>
+      expect(bar().getBoundingClientRect().bottom).toBeCloseTo(bottom + 56, 0)
+    );
+    expectReadable(["leading", "value", "unit", "arrow", "word", "age"], bottom);
+  });
+
+  it.each([120, 200, 280])(
+    "gives the glucose field its form at once when the keyboard opens it at %i px",
+    async (y) => {
+      await page.viewport(390, 844);
+      alerts.active = [alarm()];
+      await dashboard();
+      await scrollPageTo(y);
+      await userEvent.keyboard("{Shift}");
+      alertBar().querySelector<HTMLElement>("[data-answer] button")!.focus();
+      await vi.waitFor(() => expect(alertBar().hasAttribute("data-held")).toBe(true));
+      await painted();
+      await painted();
+      const shape = () => [
+        root.style.scrollPaddingTop,
+        bar().hasAttribute("data-stuck"),
+        bar().querySelector("[data-part=value]")!.getBoundingClientRect().height,
+      ];
+      const before = shape();
+      window.dispatchEvent(new Event("scroll"));
+      await painted();
+      await painted();
+      expect(shape()).toEqual(before);
+    }
+  );
+
+  it("stays below the header of another page, and goes up with it", async () => {
+    await page.viewport(390, 844);
+    alerts.active = [alarm()];
+    const screen = await dashboard({ routeId: "/(authenticated)/calendar" });
+    await screen.rerender({ elsewhere: false });
+    await scrollPageTo(400);
+    await scrollPageTo(380);
+    await vi.waitFor(() => expect(alertBar().getBoundingClientRect().bottom).toBeCloseTo(105, 0));
+    await scrollPageTo(500);
+    await vi.waitFor(() => expect(alertBar().getBoundingClientRect().bottom).toBeCloseTo(49, 0));
+  });
+});
+
+describe("the notice that some alerts are not sent", () => {
+  const notSent = {
+    key: "Alerts",
+    state: "Open",
+    alertsProblem: { cause: "Stopped", notSent: true, ruleName: "Night low" },
+  };
+  const notices = () => page.getByText("Some alerts are not sent").elements();
+
+  it("is above the glucose of a phone, one time, and goes when it is no longer true", async () => {
+    await page.viewport(390, 844);
+    hub.items = [notSent];
+    alerts.active = [
+      {
+        id: "e",
+        ruleName: "Low",
+        startedAt: new Date().toISOString(),
+        acknowledgesForEveryone: true,
+      },
+    ];
+    await dashboard();
+    await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    const notice = page.getByTestId("setup-strip").element().getBoundingClientRect();
+    expect([notice.left, notice.width]).toEqual([0, 390]);
+    expect(notice.top).toBeCloseTo(
+      only('[data-slot="alert-bar"]').getBoundingClientRect().bottom,
+      0
+    );
+    expect(bar().getBoundingClientRect().top).toBeCloseTo(notice.bottom, 0);
+    expect(page.getByText("3 of 5 set up").elements()).toHaveLength(0);
+
+    hub.items = [];
+    await vi.waitFor(() => expect(notices()).toHaveLength(0));
+    const rest = page.getByText("3 of 5 set up").element();
+    expect(top(rest)).toBeGreaterThan(top(plot()));
+  });
+
+  it("is where it was on a wide window", async () => {
+    await page.viewport(1440, 900);
+    hub.items = [notSent];
+    await dashboard();
+    await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    expect(top(notices()[0]!)).toBeGreaterThan(top(pills()[0]!));
+    expect(top(notices()[0]!)).toBeLessThan(top(plot()));
   });
 });

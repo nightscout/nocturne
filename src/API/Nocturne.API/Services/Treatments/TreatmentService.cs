@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Uploads;
@@ -741,6 +742,7 @@ internal class TreatmentService : ITreatmentService
             Unchanged = written.Unchanged,
             HeldByAnother = written.HeldByAnother,
             Invalidated = written.Invalidated,
+            SpansKept = written.SpansKept,
             Rejected = refused.WithLater(written.Rejected),
             StoredInPart = [.. refused.WithLater(written.StoredInPart).Except(refused)],
         };
@@ -980,10 +982,12 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
-        .. (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id)
-            && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
-                || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
+        .. DeletedHalves(copies).Where(half => half.Key != (written.LegacyId ?? written.RecordId?.ToString())
+            || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource)),
     ];
+
+    private static IEnumerable<V4TreatmentChanges.Row> DeletedHalves(LinkedCopies? copies) =>
+        (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id));
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     /// <returns><see cref="OverlappingWrites.Begin"/>.</returns>
@@ -1161,8 +1165,35 @@ internal class TreatmentService : ITreatmentService
         }
     }
 
+    /// <summary>
+    /// What to show the owner of treatments stored <paramref name="inPart"/> and of those whose span was left out for the
+    /// one stored under their id, whose uploader is answered as if they were stored. The rejected uploads hold one reason
+    /// for an id, so a treatment that is both has them in one.
+    /// </summary>
+    private static IReadOnlyList<BulkWriteRejection<Treatment>> LeftOut(
+        IReadOnlyList<BulkWriteRejection<Treatment>> inPart, IReadOnlyList<KeptSpan<Treatment>> kept)
+    {
+        var both = inPart.Where(r => r.Change is null && r.Record.Id is { Length: > 0 }).ToLookup(r => r.Record.Id);
+        var joined = kept.Where(k => both.Contains(k.Record.Id)).Select(k => k.Record.Id).ToHashSet();
+        return
+        [
+            .. inPart.Where(r => r.Change is not null || !joined.Contains(r.Record.Id)),
+            .. kept.Select(k => new BulkWriteRejection<Treatment>(
+                k.Position, k.Record,
+                string.Join(" ", [StateSpanWriteScopeGuard.KeptReason(k.Stored), .. both[k.Record.Id].Select(r => r.Reason)]))),
+        ];
+    }
+
+    /// <summary>A copy of <paramref name="treatment"/> that a write over a stored one, which takes ids it holds, does not change.</summary>
+    private static Treatment AsSent(Treatment treatment)
+    {
+        var sent = treatment.ShallowCopy();
+        sent.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        return sent;
+    }
+
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
-        RecordRejectedAsync([.. written.Rejected, .. written.StoredInPart]);
+        RecordRejectedAsync([.. written.Rejected, .. LeftOut(written.StoredInPart, written.SpansKept)]);
 
     private Task RecordRejectedAsync(IReadOnlyList<BulkWriteRejection<Treatment>> refused) =>
         _rejected is not null && refused.Count > 0
@@ -1227,19 +1258,39 @@ internal class TreatmentService : ITreatmentService
 
         using var telling = _telling?.ByTheWriter();
         var began = BeginAnnouncedWrite();
-        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
-        if (updated is null) return null;
+        var sent = AsSent(treatment);
+        List<StateSpanCategory> kept = [];
+        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken, kept));
+        if (kept.Count > 0)
+        {
+            if (string.IsNullOrEmpty(sent.Id))
+                sent.Id = id;
+            if (updated is null)
+                await _told.TellWriteAsync(ToldChanges.None, [], WrittenCopies(), began);
+        }
+        else if (updated is null)
+        {
+            return null;
+        }
 
-        await AnnounceEditAsync(updated, treatment.Id, began);
+        if (updated is not null)
+            await AnnounceEditAsync(updated, treatment.Id, began);
 
+        var answer = kept.Count > 0 ? sent : updated!;
+
+        IReadOnlyList<KeptSpan<Treatment>> keptSpan = kept.Count > 0 ? [new(0, sent, kept[0])] : [];
         var lost = treatment.IsSentAsChange ? UnreadDoseFields.LostOfSent(treatment) : UnreadDoseFields.LeftOut(treatment);
         if (treatment.IsValid == false || lost.Count == 0)
-            return updated;
+        {
+            await RecordRejectedAsync(LeftOut([], keptSpan));
+            return answer;
+        }
+
         var inPart = treatment.IsSentAsChange
             ? TreatmentRefusal.ChangedInPart(_logger, treatment, lost)
-            : TreatmentRefusal.StoredInPart(_logger, 0, treatment);
-        await RecordRejectedAsync([inPart]);
-        return TreatmentEcho.StoredInPart(updated, inPart.Reason);
+            : TreatmentRefusal.StoredInPart(_logger, 0, kept.Count > 0 ? sent : treatment);
+        await RecordRejectedAsync(LeftOut([inPart], keptSpan));
+        return TreatmentEcho.StoredInPart(answer, inPart.Reason);
     }
 
     /// <inheritdoc />
@@ -1333,6 +1384,7 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> PatchAsync(string id, JsonElement patchData, CancellationToken cancellationToken)
     {
         Treatment? merged = null;
+        List<StateSpanCategory> kept = [];
         using var telling = _telling?.ByTheWriter();
         Treatment? held = null;
         var began = BeginAnnouncedWrite();
@@ -1348,6 +1400,7 @@ internal class TreatmentService : ITreatmentService
             merged = stored;
             var written = await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct);
             written.ThrowIfRejected(0);
+            kept.AddRange(written.SpansKept.Values);
             if (written.HeldFoodLogs.Count == 0)
                 return new TreatmentEdit(stored);
 
@@ -1364,13 +1417,24 @@ internal class TreatmentService : ITreatmentService
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
         // Uncancellable, since the edit has committed.
         var served = held ?? await _store.GetByIdAsync(existing.Id ?? id, CancellationToken.None);
-        if (served is null)
+        if (kept.Count > 0)
+            await RecordRejectedAsync(LeftOut([], [new KeptSpan<Treatment>(0, existing, kept[0])]));
+
+        if (served is null && kept.Count > 0)
         {
-            _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
+            await _told.TellWriteAsync(ToldChanges.None, [], WrittenCopies(), began);
             served = existing;
         }
+        else
+        {
+            if (served is null)
+            {
+                _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
+                served = existing;
+            }
 
-        await AnnounceEditAsync(served, existing.Id, began);
+            await AnnounceEditAsync(served, existing.Id, began);
+        }
 
         if (merged is not null && UnreadDoseFields.LostOfSent(merged) is { Count: > 0 } lost)
             await RecordRejectedAsync([TreatmentRefusal.ChangedInPart(_logger, merged, lost)]);
@@ -1885,7 +1949,8 @@ internal class TreatmentService : ITreatmentService
             && (deletion.LeftHidden
                 ?? await ReadingForUpstreamAsync(store => store.GetByIdAsync(leftId, CancellationToken.None))) is { } left)
             await SendUpdatedUpstreamAsync(
-                left, copies, TakenOutOf(left, copies), NoGroups, began, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
+                left, copies, deletion.LeftHidden is null ? TakenOutOf(left, copies) : [.. DeletedHalves(copies)], NoGroups, began,
+                byRow: deletion.LeftHidden is not null || V4TreatmentChanges.IsOfAConnector(left.DataSource));
 
         return true;
     }

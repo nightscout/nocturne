@@ -19,6 +19,7 @@
   import { untrack } from "svelte";
   import { fresh } from "#lib/api/fresh-query.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     open: boolean;
@@ -122,10 +123,16 @@
 
           if (!open || elapsed > twoMinutes) {
             if (status.state === DeduplicationJobState.Completed) {
-              const processed = formatNumber(status.result?.totalRecordsProcessed);
-              const groups = formatNumber(status.result?.duplicateGroupsFound);
+              const processed = plural(status.result?.totalRecordsProcessed ?? 0, [
+                "# record",
+                "# records",
+              ]);
+              const groups = plural(status.result?.duplicateGroupsFound ?? 0, [
+                "# duplicate group",
+                "# duplicate groups",
+              ]);
               toast.success("Deduplication complete", {
-                description: `Processed ${processed} records, found ${groups} duplicate groups`,
+                description: `Processed ${processed}, found ${groups}`,
               });
             } else if (status.state === DeduplicationJobState.Failed) {
               toast.error("Deduplication failed", {

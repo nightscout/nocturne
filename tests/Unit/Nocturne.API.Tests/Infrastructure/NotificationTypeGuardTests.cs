@@ -49,6 +49,7 @@ public class NotificationTypeGuardTests
         "alerts.channelNotSending",
         "alerts.deviceClockAhead",
         "api-key-rotation",
+        "api-key-refused",
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
         "connector.fingerSticksOnly",
@@ -370,7 +371,7 @@ public class NotificationTypeGuardTests
                 if (excluded.Contains(tree.FilePath))
                     continue;
                 var text = tree.GetText().ToString();
-                ReadProducers(tree, notices, memberNames.Any(name => text.Contains(name, StringComparison.Ordinal)) ? memberNames : []);
+                ReadProducers(tree, notices, SymbolMatching.MayName(text, memberNames) ? memberNames : []);
             }
         }
 

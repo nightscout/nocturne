@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import Footprints from "@lucide/svelte/icons/footprints";
@@ -64,8 +65,7 @@
       {
         label: "Total steps",
         value: stepSummary ? formatNumber(stepSummary.totalSteps ?? 0) : "--",
-        // @wc-include
-        unit: "steps",
+        unit: plural(stepSummary?.totalSteps ?? 0, ["step", "steps"]),
       },
       {
         label: "Daily average",
@@ -76,8 +76,7 @@
       {
         label: "Period",
         value: stepSummary ? String(stepSummary.dayCount ?? 0) : "--",
-        // @wc-include
-        unit: "days",
+        unit: plural(stepSummary?.dayCount ?? 0, ["day", "days"]),
       },
     ]}
   />
@@ -116,7 +115,9 @@
               {formatNumber(dayTotals[day.date])}{#if untimedDays.has(day.date)}
                 <span data-testid="untimed-mark" aria-hidden="true">*</span>
               {/if}
-              <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">steps</span>
+              <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">
+                {plural(dayTotals[day.date] ?? 0, ["step", "steps"])}
+              </span>
               {#if untimedDays.has(day.date)}
                 <span class="sr-only">Day total, no times sent</span>
               {/if}

@@ -39,10 +39,11 @@ const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
 function respond(
   timeZoneUnavailableReason?: TimeZoneUnavailableReason,
-  insulinDeliveryStats: InsulinDeliveryStatistics = {}
+  insulinDeliveryStats: InsulinDeliveryStatistics = {},
+  readingCount = 0
 ) {
   resource.current = {
-    readings: { data: [], pagination: { total: 0 } },
+    readings: { data: [], pagination: { total: readingCount } },
     hourlyDelivery: { hours: [], timeZoneUnavailableReason },
     insulinDeliveryStats,
     activeSchedules: [],
@@ -98,6 +99,13 @@ describe("insulin dosing profile report", () => {
     await expect.element(page.getByText("0 readings")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
     await expect.element(page.getByText(BOLUS_HOURS)).not.toBeInTheDocument();
+  });
+
+  it("counts a single reading in the singular", async () => {
+    respond(undefined, {}, 1);
+    await render(IdpPage);
+
+    await expect.element(page.getByText("1 reading", { exact: true })).toBeVisible();
   });
 
   it("says the hourly bolus chart cannot be drawn instead of drawing it empty", async () => {
