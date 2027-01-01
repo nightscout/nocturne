@@ -19,6 +19,7 @@
 <AvatarPrimitive.Fallback
   bind:ref
   data-slot="avatar-fallback"
+  data-variant={variant}
   class={cn(
     "bg-muted flex size-full items-center justify-center rounded-full",
     variant === "primary" && "bg-primary/10 text-primary",
