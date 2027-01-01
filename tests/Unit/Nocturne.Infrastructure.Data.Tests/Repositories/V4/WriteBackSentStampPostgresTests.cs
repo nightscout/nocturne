@@ -994,6 +994,48 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsOnlyTheirDocumentHoldsAsync([row.Id])).Contains(row.Id).Should().Be(alone);
     }
 
+    [Theory]
+    [InlineData("nothing", false)]
+    [InlineData("a pump's own dose", false)]
+    [InlineData("the dose of an app that was sent", true)]
+    public async Task A_row_has_a_sent_copy(string beside, bool sent)
+    {
+        var row = BolusFrom("app", "app-1", kept: null);
+        var other = BolusFrom("other", "other-1", kept: beside == "the dose of an app that was sent" ? Sent : null);
+        await StoreAsync(row, other);
+        if (beside != "nothing")
+            await LinkAsync("bolus", row, other);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithASentCopyAsync([row.Id])).Contains(row.Id).Should().Be(sent);
+    }
+
+    [Fact]
+    public async Task The_live_carbs_of_a_meal_are_those_of_its_group()
+    {
+        var (meal, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var bolus = new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Insulin = 2, CorrelationId = meal };
+        CarbIntakeEntity Carbs(Guid? group) => new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
+        var (own, gone) = (Carbs(meal), Carbs(meal));
+        gone.DeletedAt = Now.UtcDateTime;
+        await StoreAsync(bolus, own, gone, Carbs(other), Carbs(null));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCarbsOfMealAsync(bolus.Id)).Should().Equal(own.Id);
+    }
+
+    [Fact]
+    public async Task The_live_rows_under_a_key_come_with_their_kind()
+    {
+        var (live, gone, elsewhere) = (BolusFrom("app", "app-1"), BolusFrom("app", "app-2"), BolusFrom("other", "app-3"));
+        await StoreAsync(live, gone, elsewhere);
+        await DeleteAsync(gone, byPerson: true);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetLiveRowsUnderAsync("app-1")).Should().Equal(new Dictionary<Guid, Type> { [live.Id] = typeof(Core.Models.V4.Bolus) });
+        (await keys.GetLiveRowsUnderAsync("app-2")).Should().BeEmpty();
+        (await keys.GetLegacyIdAsync(live.Id)).Should().Be("app-1");
+        (await keys.GetLegacyIdAsync(gone.Id)).Should().BeNull();
+    }
+
     [Fact]
     public async Task What_was_taken_back_unsent_had_no_document()
     {

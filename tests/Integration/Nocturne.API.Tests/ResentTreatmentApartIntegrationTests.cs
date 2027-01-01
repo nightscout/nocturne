@@ -429,6 +429,67 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         (await StoredAsync()).Should().BeEquivalentTo(before);
     }
 
+    /// <summary>
+    /// A client read the larger dose before it shared a group with the meal whose carbs it is served with now, and sends
+    /// that copy again. The carbs were sent with the other dose.
+    /// </summary>
+    [Theory]
+    [InlineData("v1 post", false)]
+    [InlineData("v1 put", false)]
+    [InlineData("v3 post", false)]
+    [InlineData("v3 bulk", false)]
+    [InlineData("v1 post", true)]
+    [InlineData("v1 put", true)]
+    public async Task A_dose_sent_again_as_it_was_read_leaves_the_carbs_of_the_dose_it_was_grouped_with(string way, bool editedToo)
+    {
+        var (meal, dose) = await GroupMealWithLargerDoseAsync();
+        var before = await StoredAsync();
+        if (editedToo)
+            dose["insulin"] = 3;
+
+        await SendAsync(way, dose);
+
+        var after = await StoredAsync();
+        after.Carbs.Should().Equal(before.Carbs);
+        after.Boluses.Select(b => b.Amount).Should().BeEquivalentTo([1, editedToo ? 3.0 : 2.0]);
+        (await ServedAsync()).Sum(t => AmountOf(t["carbs"]) ?? 0).Should().Be(10);
+
+        meal.Remove("carbs");
+        await SendAsync(way, meal);
+        (await StoredAsync()).Carbs.Should().BeEmpty("the dose they were sent with is sent without them");
+    }
+
+    /// <summary>Once the dose the carbs were sent with is gone, they are the carbs of the one they are served with.</summary>
+    [Fact]
+    public async Task A_dose_sent_again_takes_out_the_carbs_of_a_deleted_dose_it_is_served_with()
+    {
+        var (meal, dose) = await GroupMealWithLargerDoseAsync();
+        var of = (await V4Async("insulin/boluses")).Single(b => AmountOf(b!["insulin"]) == 1)!["id"];
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/insulin/boluses/{of}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await SendAsync("v1 put", dose);
+
+        (await StoredAsync()).Carbs.Should().BeEmpty();
+    }
+
+    /// <summary>Uploads 1 U with 10 g and then 2 U, and gives the 2 U the group of the first.</summary>
+    /// <returns>Both as they were served before that.</returns>
+    private async Task<(JsonObject Meal, JsonObject Dose)> GroupMealWithLargerDoseAsync()
+    {
+        await SendAsync("v1 post", Dose(1, 10));
+        await SendAsync("v1 post", Dose(2, null));
+        var served = await ServedAsync();
+        var boluses = await V4Async("insulin/boluses");
+        var larger = boluses.Single(b => AmountOf(b!["insulin"]) == 2)!.DeepClone().AsObject();
+        larger["timestamp"] = _at;
+        larger["correlationId"] = boluses.Single(b => AmountOf(b!["insulin"]) == 1)!["correlationId"]!.DeepClone();
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/insulin/boluses/{larger["id"]}", larger)).IsSuccessStatusCode.Should().BeTrue();
+        AmountOf((await ServedAsync()).Single(t => AmountOf(t["insulin"]) == 2)["carbs"]).Should().Be(10, "the carbs are served with the larger dose");
+        return (Of(1), Of(2));
+
+        JsonObject Of(double insulin) => served.Single(t => AmountOf(t["insulin"]) == insulin).DeepClone().AsObject();
+    }
+
     private JsonObject Dose(double insulin, double? carbs)
     {
         var dose = new JsonObject { ["eventType"] = "Meal Bolus", ["insulin"] = insulin, ["created_at"] = _at };
