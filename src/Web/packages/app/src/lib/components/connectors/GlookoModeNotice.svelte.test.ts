@@ -140,11 +140,24 @@ describe("the sync mode of Glooko", () => {
       .toMatchTextContent(/insulin on board and carbs on board are too low/);
     await expect.element(question).toMatchTextContent(/At least 1 changed record\b/);
     await expect.element(question).toMatchTextContent(/At least 2 deleted records/);
+    await expect.element(page.getByTestId("glooko-mode-food")).not.toBeInTheDocument();
     expect(server.log).toEqual([]);
 
     await agree();
 
     await expect.poll(() => server.log).toEqual(["save", "confirm ssv2", "sync"]);
+  });
+
+  it("says which food is lost before the person agrees", async () => {
+    server.wanted = { ...toGranular, mealsWithFood: 3 };
+    await saveGranular();
+
+    await expect
+      .element(page.getByTestId("glooko-mode-food"))
+      .toMatchTextContent(
+        /3 meals .* have food .* same time and the same carbs\. If not, the meal loses its food\./
+      );
+    expect(server.log).toEqual([]);
   });
 
   it("saves nothing when the person cancels", async () => {
@@ -282,6 +295,15 @@ describe("the sync mode of Glooko", () => {
     await page.getByTestId("glooko-mode-review").click();
     await agree();
     await expect.poll(() => server.log).toEqual(["confirm v3", "sync"]);
+  });
+
+  it("warns about a delete that stopped also while its types are off", async () => {
+    server.stored = { ...inV3, deleteStopped: true };
+    await open();
+
+    const notice = page.getByTestId("glooko-mode-stopped");
+    await expect.element(notice).toMatchTextContent(/WARNING: .* turn them on again/);
+    await expect.element(page.getByTestId("glooko-mode-review")).not.toBeInTheDocument();
   });
 
   it("keeps the setup open when the change was not made", async () => {
