@@ -317,7 +317,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         ("/api/v3/devicestatus?limit=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90", "\"carbsReq\":313"]),
         ("/api/v2/ddata", ["TempBasalAbsoluteRate", "0.8597", "4.44"]),
         ("/api/v4/device-status/pump?limit=100", ["TempBasalAbsoluteRate", "\"Closed Loop\""]),
-        ("/api/v4/device-status/aps?limit=100", ["0.8597", "\"currentBg\":140", "\"carbsReq\":313"]),
+        ("/api/v4/device-status/aps?limit=100", ["0.8597", "\"currentBg\":140", """carbsReq\":313"""]),
         ("/api/v4/observations/device-events?limit=100", ["\"ProfileSwitch\"", "\"Cannula\""]),
         ("/api/v4/insulin/temp-basals?limit=100", ["0.8597"]),
         ("/api/v1/treatments.json?count=100", ["0.8597", "4.44"]),
