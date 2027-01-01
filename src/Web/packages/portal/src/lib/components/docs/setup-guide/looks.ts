@@ -4,6 +4,7 @@ import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
 import RadioReceiver from "@lucide/svelte/icons/radio-receiver";
 import Smartphone from "@lucide/svelte/icons/smartphone";
 import TabletSmartphone from "@lucide/svelte/icons/tablet-smartphone";
+import Tv from "@lucide/svelte/icons/tv";
 import Users from "@lucide/svelte/icons/users";
 import type { PumpId, SensorId } from "./matrix.js";
 import type { ProductId, Role } from "./products.js";
@@ -69,6 +70,7 @@ const VIEW_ICONS: Partial<Record<ProductId, Look["icon"]>> = {
   "browser-extension": Laptop,
   "windows-widget": Laptop,
   "windows-tray": Laptop,
+  "samsung-tv": Tv,
   sugarpixel: RadioReceiver,
 };
 
