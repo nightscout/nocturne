@@ -21,6 +21,7 @@ internal static class ConnectorWrites
         service.Setup(s => s.WritingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> change) => change());
         service.Setup(s => s.WritingByConnectorAsync(It.IsAny<Func<Task<BulkWrite<DeviceStatus>>>>()))
             .Returns((Func<Task<BulkWrite<DeviceStatus>>> change) => change());
+        service.Setup(s => s.SendActivitiesDeletedByConnectorAsync(It.IsAny<IReadOnlyCollection<Guid>>())).Returns(Task.CompletedTask);
         Withdrawing<CarbIntake>();
         Withdrawing<Note>();
         Changing<Bolus>();

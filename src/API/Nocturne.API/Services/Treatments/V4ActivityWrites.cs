@@ -39,10 +39,12 @@ internal sealed class V4ActivityWrites(
 
         var held = await keys.GetHeldUpstreamAsync(
             [.. changes.Activities.Keys], changes.OnlySent ? null : DataSources.NightscoutConnector, CancellationToken.None);
-        foreach (var id in held)
+        foreach (var (id, kept) in held)
         {
-            // Records of two kinds can share the id, and which of them upstream holds is then not known.
-            if (await activities.GetStoredActivitiesAsync(id, CancellationToken.None) is [var activity])
+            // Records of two kinds can share the id, and which of them upstream holds is then not known. A connector writes
+            // a night again at each sync, changed or not.
+            if (await activities.GetStoredActivitiesAsync(id, CancellationToken.None) is [var activity]
+                && !(changes.OnlySent && WriteBackFingerprint.IsLastSend(kept, WriteBackFingerprint.Of(activity))))
                 await sends.OnUpdatedAsync(activity, CancellationToken.None);
         }
     }

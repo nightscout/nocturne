@@ -26,7 +26,7 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
 
     /// <summary>
     /// Those of <paramref name="ids"/>, legacy ids or uuids of rows, whose live activity upstream holds, as it accepted a send
-    /// of it.
+    /// of it, each with what its row keeps of the sends (<see cref="WriteBackFingerprint.Stored"/>).
     /// </summary>
     /// <param name="ids">The ids asked for.</param>
     /// <param name="orPulledFrom">
@@ -34,7 +34,7 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     /// delete took the document away: a restored one goes there again.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
-    Task<IReadOnlySet<string>> GetHeldUpstreamAsync(
+    Task<IReadOnlyDictionary<string, string?>> GetHeldUpstreamAsync(
         IReadOnlyCollection<string> ids, string? orPulledFrom = null, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />

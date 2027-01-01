@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -217,7 +218,7 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
         (await OneStoredAsync(Kinds[kind])).Should().Be(after);
     }
 
-    /// <summary>A night, heart rate or step count copied from another Nocturne, which an app edited here.</summary>
+    /// <summary>A night, heart rate or step count copied from another Nocturne, to which an app gave another value.</summary>
     [Theory]
     [InlineData("sleep", 480, 420)]
     [InlineData("heart rate", 80, 95)]
@@ -228,12 +229,19 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
         await CopyAsync(before);
         (await UpstreamAsync(kind)).Should().BeEmpty("a connector's own record is not sent");
         var served = (await StoredAsync(kind)).Should().ContainSingle().Subject;
-        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/activity", served);
-        (await OneUpstreamAsync(kind)).Should().Be(before);
+        served[kind.Value[0]] = before + 1;
+        if (name == "sleep")
+            await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/activity", served);
+        else
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/activity", new JsonArray(served.DeepClone()));
+        (await OneUpstreamAsync(kind)).Should().Be(before + 1);
 
         await CopyAsync(after);
         (await OneStoredAsync(kind)).Should().Be(after);
         (await OneUpstreamAsync(kind)).Should().Be(after);
+        var writes = _upstream.Writes.Count;
+        await CopyAsync(after);
+        _upstream.Writes.Should().HaveCount(writes, "it is the same again");
 
         var (rowKind, key) = await CopiedAsync();
         (await PublishingAsync(p => p.Copied.DeleteRowsAsync(rowKind, Pump, [key]))).Should().Be(1);

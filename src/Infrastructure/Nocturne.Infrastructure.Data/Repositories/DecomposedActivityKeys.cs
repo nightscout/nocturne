@@ -185,22 +185,21 @@ public sealed class DecomposedActivityKeys(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlySet<string>> GetHeldUpstreamAsync(
+    public async Task<IReadOnlyDictionary<string, string?>> GetHeldUpstreamAsync(
         IReadOnlyCollection<string> ids, string? orPulledFrom = null, CancellationToken ct = default)
     {
         if (ids.Count == 0)
-            return new HashSet<string>();
+            return new Dictionary<string, string?>();
 
         var forms = LegacyIdCase.LookupForms(ids);
         var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
         await using var db = await contexts.CreateAsync(ct);
         var rows = await db.ReadPlannedForAsync(ids.Count, async token =>
         {
-            List<RowOfDelete> held =
+            List<HeldRow> held =
             [
-                .. await Held(Spans(db), s => s.Source == orPulledFrom)
-                    .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id))
-                    .Select(s => new RowOfDelete(s.Id, s.LegacyId ?? "")).ToListAsync(token),
+                .. await Held(Spans(db).Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)), s => s.Source == orPulledFrom)
+                    .Select(s => new HeldRow(s.Id, s.LegacyId, s.WriteBackSentFingerprint)).ToListAsync(token),
                 .. await FromAsync(db.HeartRates, h => h.DataSource == orPulledFrom, token),
                 .. await FromAsync(db.StepCounts, s => s.DataSource == orPulledFrom, token),
                 .. await FromAsync(Sessions(db), s => s.DataSource == orPulledFrom, token),
@@ -208,22 +207,32 @@ public sealed class DecomposedActivityKeys(
             return held;
         }, ct);
 
-        var keys = rows.Select(row => LegacyIdCase.Stored(row.Key)).ToHashSet(StringComparer.Ordinal);
-        var uuids = rows.Select(row => row.Id).ToHashSet();
-        return ids.Where(id => keys.Contains(LegacyIdCase.Stored(id)) || (Guid.TryParse(id, out var uuid) && uuids.Contains(uuid)))
-            .ToHashSet(StringComparer.Ordinal);
+        var byName = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            byName.TryAdd(row.Id.ToString(), row.Kept);
+            if (LegacyIdCase.Stored(row.Key) is { } key)
+                byName.TryAdd(key, row.Kept);
+        }
 
-        Task<List<RowOfDelete>> FromAsync<T>(IQueryable<T> live, Expression<Func<T, bool>> pulled, CancellationToken token)
+        return ids.Distinct(StringComparer.Ordinal).Where(id => byName.ContainsKey(LegacyIdCase.Stored(id)!))
+            .ToDictionary(id => id, id => byName[LegacyIdCase.Stored(id)!], StringComparer.Ordinal);
+
+        Task<List<HeldRow>> FromAsync<T>(IQueryable<T> live, Expression<Func<T, bool>> pulled, CancellationToken token)
             where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
-            Held(live, pulled)
-                .Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id))
-                .Select(r => new RowOfDelete(r.Id, r.OriginalId ?? "")).ToListAsync(token);
+            Held(live.Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id)), pulled)
+                .Select(r => new HeldRow(r.Id, r.OriginalId, r.WriteBackSentFingerprint)).ToListAsync(token);
 
-        IQueryable<T> Held<T>(IQueryable<T> live, Expression<Func<T, bool>> pulled) where T : class, IWriteBackFingerprinted =>
+        IQueryable<T> Held<T>(IQueryable<T> named, Expression<Func<T, bool>> pulled) where T : class, IWriteBackFingerprinted =>
             orPulledFrom is null
-                ? live.AsNoTracking().WhereSendAccepted()
-                : live.AsNoTracking().Where(pulled).Concat(live.AsNoTracking().Where(e => e.WriteBackSentFingerprint != null));
+                ? named.AsNoTracking().WhereSendAccepted()
+                : named.AsNoTracking().Where(pulled).Concat(named.AsNoTracking().Where(e => e.WriteBackSentFingerprint != null));
     }
+
+    /// <param name="Id">The row's uuid.</param>
+    /// <param name="Key">Its legacy id.</param>
+    /// <param name="Kept">What it keeps of its sends (<see cref="WriteBackFingerprint.Stored"/>).</param>
+    private sealed record HeldRow(Guid Id, string? Key, string? Kept);
 
     /// <inheritdoc />
     public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(

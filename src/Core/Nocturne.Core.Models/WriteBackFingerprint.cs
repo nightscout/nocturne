@@ -348,6 +348,10 @@ public static class WriteBackFingerprint
         SendHistory.Parse(stored, now: null).Current
             .Select(send => send.Split(DocumentSeparator, StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>Whether <paramref name="fingerprint"/> is the document upstream accepted last, and no send was begun after it.</summary>
+    public static bool IsLastSend(string? stored, string fingerprint) =>
+        SendAccepted(stored) && Sends(stored!).ToList() is [[var only]] && only == fingerprint;
+
     /// <param name="Current">The confirmed send, then those begun after it.</param>
     /// <param name="Earlier">Sends another took the place of, newest first, with the Unix second it did.</param>
     /// <param name="LostUntil">The Unix second until which an earlier send let go could still come back.</param>
