@@ -56,10 +56,7 @@
 
   const canLoadSummary = $derived(satisfiesAllScopes(grantedScopes, reportsOverviewScopes));
 
-  /**
-   * Read in place of the analytics for a viewer whose scopes do not allow them: the 403 would
-   * replace the page.
-   */
+  /** Read in place of the analytics for a viewer whose scopes do not allow them. */
   const withheld = { loading: false, error: null, current: undefined, refresh: () => {} };
 
   const sent = documentAnswers();
