@@ -22,8 +22,10 @@ public sealed record SetupRow(string Label, string? Value = null);
 /// </param>
 /// <param name="Rows">What the remote can select.</param>
 /// <param name="Selected">The row it is on, or <see cref="SetupScreen.OnField"/>.</param>
+/// <param name="Panels">The glucose of each person to show beside the rows.</param>
 public sealed record SetupPage(
-    string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected);
+    string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected,
+    IReadOnlyList<GlucosePanel> Panels);
 
 /// <summary>The ways to approve this TV.</summary>
 /// <param name="Scan">What a phone opens when it scans the page, or null when that does not fit in a QR code.</param>
@@ -95,7 +97,7 @@ public sealed class SetupScreen
             _selected = Math.Max(page.First, Math.Min(_selected, page.Rows.Length - 1));
             return new SetupPage(
                 page.Title, page.Text, page.LogIn, page.Field is null ? null : _typed ?? page.Field, page.Field is not null && _typing,
-                [.. page.Rows.Select(r => r.Row)], _selected);
+                [.. page.Rows.Select(r => r.Row)], _selected, page.Panels);
         }
     }
 
@@ -154,7 +156,7 @@ public sealed class SetupScreen
         var settings = _actions.Settings;
         List<(SetupRow, Action)> rows =
         [
-            .. people.Select(p => (new SetupRow(p.Name, p.InContact ? p.Glucose ?? "Connected" : "No contact"), (Action)(() => Go(() => PersonPage(p.Person))))),
+            .. people.Select(p => (new SetupRow(p.Name, p.InContact ? "Connected" : "No connection"), (Action)(() => Go(() => PersonPage(p.Person))))),
         ];
         if (people.Count < MostPeople)
             rows.Add((new SetupRow(people.Count == 0 ? "Connect to Nocturne" : "Add a person"), () => Go(() => AddressPage(null, ""))));
@@ -173,22 +175,21 @@ public sealed class SetupScreen
                 : people.Count == 0
                 ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
                 : "Alerts show over what is playing. Press Back to return to it.",
-            [.. rows]);
+            [.. rows])
+        { Panels = [.. people.Select(p => p.Panel)] };
     }
 
     private Page PersonPage(Guid person)
     {
         if (_actions.People.FirstOrDefault(p => p.Person == person) is not { } followed)
             return Message("Disconnected", "The TV no longer shows alerts for this person.");
-        return new Page(followed.Name, 
-            !followed.InContact ? "No contact with Nocturne. The TV keeps trying."
-                : followed.Glucose is { } glucose ? $"Connected. Glucose: {glucose}."
-                : "Connected. There is no recent glucose to show.",
+        return new Page(followed.Name,
+            followed.InContact ? "Connected." : "No connection to Nocturne. The TV keeps trying.",
         [
             (new SetupRow("Change name"), () => Go(() => NamePage(followed))),
             (new SetupRow("Disconnect"), () => Go(() => DisconnectPage(followed))),
         ])
-        { Back = GoHome };
+        { Back = GoHome, Panels = [followed.Panel] };
     }
 
     private Page NamePage(FollowedPerson person) =>
@@ -327,5 +328,6 @@ public sealed class SetupScreen
         public string? Field { get; init; }
         public int First => Field is null ? 0 : OnField;
         public Action? Back { get; init; }
+        public IReadOnlyList<GlucosePanel> Panels { get; init; } = [];
     }
 }

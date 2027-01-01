@@ -146,10 +146,10 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         return [.. intents.Select(ToAlert)];
     }
 
-    /// <summary>The glucose now, in the unit that the person who approved this TV reads, or null when there is none.</summary>
+    /// <summary>The glucose now and in the hours before, in the unit that the person who approved this TV reads, or null when there is none.</summary>
     public async Task<Glucose?> GlucoseAsync(CancellationToken ct)
     {
-        using var answer = await SendAsync(HttpMethod.Get, "/api/v4/summary", null, ct).ConfigureAwait(false);
+        using var answer = await SendAsync(HttpMethod.Get, $"/api/v4/summary?hours={GlucoseGraph.Hours}", null, ct).ConfigureAwait(false);
         answer.EnsureSuccessStatusCode();
         var summary = await SiteJson.ReadAsync<SummaryAnswer>(answer).ConfigureAwait(false);
         var readAt = clock();
@@ -164,16 +164,33 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             throw new HttpRequestException("The site did not say which unit to use.");
         // As the site shows it to them: the unit they chose, else the one of the site, else mg/dL.
         var mmol = (session.Preferences?.GlucoseUnits ?? session.DefaultGlucoseUnits) == "mmol";
-        var value = current.OutsideSensorRange switch
+        var (value, outside) = current.OutsideSensorRange switch
         {
-            "Below" => "LOW",
-            "Above" => "HIGH",
-            _ => Glucose.Format(current.Sgv, mmol, current.Direction),
+            "Below" => ("LOW", "Below the sensor range"),
+            "Above" => ("HIGH", "Above the sensor range"),
+            _ => (Glucose.Number(current.Sgv, mmol), null),
         };
         // Its age is told by the clock of the site alone: the one of a TV can be wrong.
+        DateTimeOffset At(GlucoseNow reading) => readAt - TimeSpan.FromMilliseconds(summary.ServerMills - reading.Mills);
         return new Glucose(
-            value, readAt - TimeSpan.FromMilliseconds(summary.ServerMills - current.Mills),
-            TimeSpan.FromMilliseconds(summary.StaleAfterMills));
+            value, outside is not null ? null : mmol ? "mmol/L" : "mg/dL", At(current), TimeSpan.FromMilliseconds(summary.StaleAfterMills),
+            new GlucoseHistory(
+                [.. (summary.History ?? []).Append(current).Select(r => new GlucosePoint(At(r), r.Sgv))],
+                summary.Thresholds?.Low, summary.Thresholds?.High, mmol))
+        {
+            Range = current.Status switch
+            {
+                "UrgentLow" => GlucoseField.VeryLow,
+                "Low" => GlucoseField.Low,
+                "InRange" => GlucoseField.InRange,
+                "High" => GlucoseField.High,
+                "UrgentHigh" => GlucoseField.VeryHigh,
+                _ => GlucoseField.RangeNotKnown,
+            },
+            // Past what the sensor can measure, the number stands still whatever the glucose does.
+            Trend = outside is not null && current.Direction == "Flat" ? null : TrendArrow.Of(current.Direction),
+            Detail = outside ?? Glucose.DetailOf(current.Direction, current.Delta, mmol),
+        };
     }
 
     public Task ReportShownAsync(Guid alert, bool soundPlayed, CancellationToken ct) =>

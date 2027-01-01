@@ -23,8 +23,8 @@ public enum RemoteKey
 /// <param name="Person">What the TV knows them by.</param>
 /// <param name="Name">The name it shows.</param>
 /// <param name="InContact">Whether their site answered recently.</param>
-/// <param name="Glucose">Their glucose and its age, or null when there is none that is recent.</param>
-public sealed record FollowedPerson(Guid Person, string Name, bool InContact, string? Glucose = null);
+/// <param name="Panel">Their glucose.</param>
+public sealed record FollowedPerson(Guid Person, string Name, bool InContact, GlucosePanel Panel);
 
 /// <summary>A card over what is playing.</summary>
 /// <param name="Alert">The alert it shows.</param>

@@ -3,43 +3,142 @@ using Nocturne.Core.Constants;
 
 namespace Nocturne.Tv.Core.Alerts;
 
+/// <summary>What the field behind a glucose stands for. Its color says it, and a word on it says it too.</summary>
+public enum GlucoseField
+{
+    /// <summary>There is no glucose, or no contact with the site.</summary>
+    None,
+
+    /// <summary>The last glucose is too old to go by.</summary>
+    Old,
+
+    /// <summary>The site did not say which range it is in.</summary>
+    RangeNotKnown,
+    VeryLow,
+    Low,
+    InRange,
+    High,
+    VeryHigh,
+}
+
+/// <summary>The arrow of a trend.</summary>
+/// <param name="Degrees">How far it is turned clockwise from straight up.</param>
+/// <param name="Count">How many arrows there are: two or three for a fast trend.</param>
+public readonly record struct TrendArrow(int Degrees, int Count)
+{
+    /// <summary>The arrow for a trend as the site names it, or null when it has none.</summary>
+    public static TrendArrow? Of(string? direction) => direction switch
+    {
+        "TripleUp" => new(0, 3),
+        "DoubleUp" => new(0, 2),
+        "SingleUp" => new(0, 1),
+        "FortyFiveUp" => new(45, 1),
+        "Flat" => new(90, 1),
+        "FortyFiveDown" => new(135, 1),
+        "SingleDown" => new(180, 1),
+        "DoubleDown" => new(180, 2),
+        "TripleDown" => new(180, 3),
+        _ => null,
+    };
+}
+
 /// <summary>The last glucose of someone, for the app's own screen.</summary>
-/// <param name="Value">What it was, with its unit. LOW or HIGH when the sensor could not measure it.</param>
+/// <param name="Value">What it was. LOW or HIGH when the sensor could not measure it.</param>
+/// <param name="Unit">Its unit, or null when it is not a number.</param>
 /// <param name="At">When it was measured, by the clock of the TV.</param>
 /// <param name="StaleAfter">How old it may be and still be shown as current.</param>
-public sealed record Glucose(string Value, DateTimeOffset At, TimeSpan StaleAfter)
+/// <param name="History">It, and the hours before it.</param>
+public sealed record Glucose(string Value, string? Unit, DateTimeOffset At, TimeSpan StaleAfter, GlucoseHistory History)
 {
-    /// <summary>The value and its age, or null when it is too old to show.</summary>
-    public string? Text(DateTimeOffset now)
+    /// <summary>The range that the site says it is in.</summary>
+    public GlucoseField Range { get; init; } = GlucoseField.RangeNotKnown;
+
+    public TrendArrow? Trend { get; init; }
+
+    /// <summary>The trend and the change in words, or null when there is nothing to say.</summary>
+    public string? Detail { get; init; }
+
+    /// <summary>A glucose without its unit, as the site rounds it.</summary>
+    internal static string Number(double mgdl, bool mmol) => Rounded(mgdl, mmol).ToString(mmol ? "F1" : "F0", CultureInfo.InvariantCulture);
+
+    /// <summary>The trend and the change as the web app says them.</summary>
+    internal static string? DetailOf(string? direction, double? delta, bool mmol)
     {
-        var age = now - At;
-        if (age > StaleAfter)
-            return null;
-        return age < TimeSpan.FromMinutes(1)
-            ? $"{Value}, just now"
-            : $"{Value}, {((int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)} min ago";
+        var trend = direction switch
+        {
+            "TripleUp" => "Rising extremely fast",
+            "DoubleUp" => "Rising very fast",
+            "SingleUp" => "Rising",
+            "FortyFiveUp" => "Rising slowly",
+            "Flat" => "Stable",
+            "FortyFiveDown" => "Falling slowly",
+            "SingleDown" => "Falling",
+            "DoubleDown" => "Falling very fast",
+            "TripleDown" => "Falling extremely fast",
+            "RateOutOfRange" => "Changing too fast to measure",
+            "CgmError" => "Sensor error",
+            _ => null,
+        };
+        if (delta is not { } by)
+            return trend;
+        var rounded = Rounded(by, mmol);
+        var change = rounded == 0 ? Number(0, mmol) : (rounded > 0 ? "+" : "") + Number(by, mmol);
+        return trend is null ? change : $"{trend}, {change}";
     }
 
-    /// <summary>A number with its unit and an arrow for its trend, when there is one.</summary>
-    /// <param name="mgdl">The glucose in mg/dL.</param>
-    /// <param name="mmol">Whether to show it in mmol/L.</param>
-    /// <param name="direction">The trend as the site names it.</param>
-    public static string Format(double mgdl, bool mmol, string? direction)
+    private static double Rounded(double mgdl, bool mmol)
     {
-        var number = mmol
-            ? (Math.Floor(mgdl / GlucoseConstants.MgdlPerMmol * 10 + 0.5) / 10).ToString("F1", CultureInfo.InvariantCulture) + " mmol/L"
-            : Math.Floor(mgdl + 0.5).ToString("F0", CultureInfo.InvariantCulture) + " mg/dL";
-        // The usual diagonal arrows are pictures in the font of the TV.
-        return direction switch
+        // Half goes away from zero, as in the web app.
+        var (size, steps) = mmol ? (Math.Abs(mgdl) / GlucoseConstants.MgdlPerMmol, 10) : (Math.Abs(mgdl), 1);
+        return Math.Sign(mgdl) * Math.Floor((size * steps) + 0.5) / steps;
+    }
+}
+
+/// <summary>What the field of someone shows, above the graph of the last hours.</summary>
+/// <param name="Name">Whose it is, or null when the TV follows nobody else.</param>
+/// <param name="Field">What the field stands for.</param>
+/// <param name="Value">The glucose, or a dash when there is none.</param>
+/// <param name="Unit">Its unit, or null when it is not a number.</param>
+/// <param name="Trend">Its arrow, or null when it has none or is not current.</param>
+/// <param name="State">The range in words, or why there is none.</param>
+/// <param name="Detail">The trend and the change in words, or null when there is nothing to say.</param>
+/// <param name="Age">How old the glucose is, or null when there is none.</param>
+/// <param name="History">What the graph shows, or null when there is nothing to draw.</param>
+public sealed record GlucosePanel(
+    string? Name, GlucoseField Field, string Value, string? Unit, TrendArrow? Trend, string State, string? Detail, string? Age,
+    GlucoseHistory? History)
+{
+    public static GlucosePanel Of(string? name, Glucose? glucose, bool inContact, DateTimeOffset now)
+    {
+        if (glucose is null)
+            return new GlucosePanel(name, GlucoseField.None, "\u2013", null, null, inContact ? "No reading" : "No connection", null, null, null);
+        var age = now - glucose.At;
+        // Without contact nobody knows whether it is still so, however new it is.
+        if (!inContact || age > glucose.StaleAfter)
         {
-            "TripleUp" or "DoubleUp" => number + " \u2191\u2191",
-            "SingleUp" => number + " \u2191",
-            "FortyFiveUp" => number + " \u279A",
-            "Flat" => number + " \u2192",
-            "FortyFiveDown" => number + " \u2798",
-            "SingleDown" => number + " \u2193",
-            "TripleDown" or "DoubleDown" => number + " \u2193\u2193",
-            _ => number,
-        };
+            return new GlucosePanel(
+                name, GlucoseField.Old, glucose.Value, glucose.Unit, null, inContact ? "Old reading" : "No connection", null, Ago(age), glucose.History);
+        }
+
+        return new GlucosePanel(
+            name, glucose.Range, glucose.Value, glucose.Unit, glucose.Trend,
+            glucose.Range switch
+            {
+                GlucoseField.VeryLow => "Very low",
+                GlucoseField.Low => "Low",
+                GlucoseField.InRange => "In range",
+                GlucoseField.High => "High",
+                GlucoseField.VeryHigh => "Very high",
+                _ => "Range not known",
+            },
+            glucose.Detail, Ago(age), glucose.History);
+    }
+
+    private static string Ago(TimeSpan age)
+    {
+        string Number(double value) => ((int)value).ToString(CultureInfo.InvariantCulture);
+        return age < TimeSpan.FromMinutes(1) ? "just now"
+            : age < TimeSpan.FromHours(1) ? $"{Number(age.TotalMinutes)} min ago"
+            : $"{Number(age.TotalHours)} h ago";
     }
 }

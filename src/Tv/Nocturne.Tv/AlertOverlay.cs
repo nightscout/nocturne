@@ -173,11 +173,11 @@ internal sealed class AlertOverlay
         view.Add(Look.Box(0, 24, 10, view.Size2D.Height - 48, ColorOf(card.Alert)));
         if (card.PersonName is { } name)
         {
-            view.Add(Look.Line(name, 44, y, Width - 80, 72, 60, Look.Text, bold: true));
+            view.Add(Look.Line(name, 44, y, Width - 80, 72, 60, Look.Text, Weight.Bold));
             y += 76;
         }
 
-        view.Add(Look.Line(card.Alert.RuleName, 44, y, Width - 80, 64, card.PersonName is null ? 52 : 42, Look.Text, bold: card.PersonName is null));
+        view.Add(Look.Line(card.Alert.RuleName, 44, y, Width - 80, 64, card.PersonName is null ? 52 : 42, Look.Text, card.PersonName is null ? Weight.Bold : Weight.Regular));
         y += 68;
         view.Add(Look.Line(Detail(card), 44, y, Width - 80, 44, 30, card.AcknowledgeFailed || card.Stale ? Look.Warning : Look.Muted));
 
@@ -199,7 +199,7 @@ internal sealed class AlertOverlay
     {
         var view = Look.Box(0, 0, SmallCardWidth, SmallCardHeight, Look.Card, 20);
         view.Add(Look.Box(0, 20, 8, 92, color));
-        view.Add(Look.Line(heading, 36, 16, SmallCardWidth - 60, 56, 40, Look.Text, bold: true));
+        view.Add(Look.Line(heading, 36, 16, SmallCardWidth - 60, 56, 40, Look.Text, Weight.Bold));
         view.Add(Look.Line(detail, 36, 72, SmallCardWidth - 60, 40, 28, detailColor));
         return view;
     }
@@ -208,14 +208,14 @@ internal sealed class AlertOverlay
     {
         var view = Look.Box(0, 0, 460, PillHeight, Look.Card, 36);
         view.Add(Look.Box(28, 26, 20, 20, pill.Stale ? Look.Muted : ColorOf(pill.Alert), 10));
-        view.Add(Look.Line(Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, bold: true));
+        view.Add(Look.Line(Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, Weight.Bold));
         return view;
     }
 
     private static View Button(string text, int x, int y, int width, bool selected)
     {
         var button = Look.Box(x, y, width, 68, selected ? Look.Selected : Look.Row, 34);
-        button.Add(Look.Line(text, 0, 0, width, 68, 32, selected ? Look.OnSelected : Look.Text, selected, centered: true));
+        button.Add(Look.Line(text, 0, 0, width, 68, 32, selected ? Look.OnSelected : Look.Text, selected ? Weight.Bold : Weight.Regular, centered: true));
         return button;
     }
 

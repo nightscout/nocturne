@@ -7,6 +7,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
+using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Sites;
 using Npgsql;
 using Xunit;
@@ -219,17 +220,27 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         (await client.GlucoseAsync(CancellationToken.None)).Should().BeNull();
         using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
         var at = DateTimeOffset.UtcNow.AddMinutes(-3);
+        var before = at.AddHours(-5);
         (await owner.PostAsJsonAsync("/api/v1/entries", new[]
         {
+            new { type = "sgv", sgv = 65, direction = "Flat", date = before.ToUnixTimeMilliseconds(), dateString = before.UtcDateTime.ToString("o") },
             new { type = "sgv", sgv = 121, direction = "FortyFiveUp", date = at.ToUnixTimeMilliseconds(), dateString = at.UtcDateTime.ToString("o") },
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        async Task<string?> Shown() => (await client.GlucoseAsync(CancellationToken.None))?.Text(DateTimeOffset.UtcNow);
-        (await Shown()).Should().Be("121 mg/dL \u279A, 3 min ago");
+        async Task<GlucosePanel> Shown() =>
+            GlucosePanel.Of(null, await client.GlucoseAsync(CancellationToken.None), inContact: true, DateTimeOffset.UtcNow);
+        var shown = await Shown();
+        (shown.Value, shown.Unit, shown.Trend, shown.State, shown.Age)
+            .Should().Be(("121", "mg/dL", new TrendArrow(45, 1), "In range", "3 min ago"));
+        shown.Detail.Should().StartWith("Rising slowly");
+        var history = shown.History!;
+        history.Points.Select(p => p.Mgdl).Should().Equal(65, 121);
+        history.Low.Should().BePositive();
+        history.High.Should().BeGreaterThan(history.Low!.Value);
         await SetUnitsOfSiteAsync("mmol");
         try
         {
-            (await Shown()).Should().StartWith("6.7 mmol/L", "the owner has not chosen a unit");
+            (await Shown()).Value.Should().Be("6.7", "the owner has not chosen a unit");
         }
         finally
         {
@@ -238,7 +249,7 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol" } }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Shown()).Should().Be("6.7 mmol/L \u279A, 3 min ago");
+        (await Shown()).Unit.Should().Be("mmol/L");
     }
 
     private async Task SetUnitsOfSiteAsync(string? units)

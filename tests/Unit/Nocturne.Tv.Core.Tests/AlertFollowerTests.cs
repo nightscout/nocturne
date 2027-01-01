@@ -127,16 +127,16 @@ public class AlertFollowerTests : IAsyncLifetime
     [Fact]
     public async Task A_glucose_that_cannot_be_read_leaves_the_last_one()
     {
-        string? Shown() => _screen.People(_now).Single().Glucose;
+        string Shown() => _screen.People(_now).Single().Panel.Value;
         await _follower.ReadGlucoseAsync();
-        RunUntil(() => Shown() is not null);
+        RunUntil(() => Shown() == "6.7");
 
         _site.Down = true;
         await _follower.ReadGlucoseAsync();
         while (_posted.TryTake(out var action))
             action();
 
-        Shown().Should().Be("6.7 mmol/L \u2192, just now");
+        Shown().Should().Be("6.7");
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class AlertFollowerTests : IAsyncLifetime
         while (_posted.TryTake(out var action))
             action();
 
-        _screen.People(_now).Single().Glucose.Should().BeNull();
+        _screen.People(_now).Single().Panel.History.Should().BeNull();
     }
 
     [Fact]

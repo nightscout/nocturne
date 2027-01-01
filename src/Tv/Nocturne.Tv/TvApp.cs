@@ -55,6 +55,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         base.OnCreate();
         TizenLog($"Started on .NET {Environment.Version}");
+        FontClient.Instance.AddCustomFontDirectory(Tizen.Applications.Application.Current.DirectoryInfo.Resource + "fonts");
         _storage = new TvStorage(Tizen.Applications.Application.Current.DirectoryInfo.Data);
         _alerts = new AlertScreen(_storage.Settings);
         _follower = new AlertFollower(_alerts, _storage, () => Now, _posted.Enqueue);
@@ -103,7 +104,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         foreach (var request in _alerts.TakeRequests())
             Guard("Request", () => Do(request));
         Guard("Keyboard", _setup.WatchKeyboard);
-        Guard("Setup", _setup.Draw);
+        Guard("Setup", () => _setup.Draw(Now));
         if (Now >= _saveAgainAt)
         {
             _saveAgainAt = Now + SaveAgainEvery;

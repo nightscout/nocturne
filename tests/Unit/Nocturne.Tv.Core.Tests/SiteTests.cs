@@ -408,17 +408,40 @@ public class SiteTests
     }
 
     [Theory]
-    [InlineData("mmol", "FortyFiveUp", null, "6.7 mmol/L \u279A")]
-    [InlineData("mg/dl", "DoubleDown", null, "121 mg/dL \u2193\u2193")]
-    [InlineData(null, "NotComputable", null, "121 mg/dL")]
-    [InlineData("mmol", "Flat", "Below", "LOW")]
-    [InlineData("mg/dl", "Flat", "Above", "HIGH")]
-    public async Task The_glucose_is_in_the_unit_of_the_person_who_approved_the_TV(string? units, string direction, string? outside, string shown)
+    [InlineData("mmol", "FortyFiveUp", 7.0, null, "6.7", "mmol/L", 45, 1, "Rising slowly, +0.4")]
+    [InlineData("mg/dl", "DoubleDown", -16.4, null, "121", "mg/dL", 180, 2, "Falling very fast, -16")]
+    [InlineData("mmol", "Flat", -0.5, null, "6.7", "mmol/L", 90, 1, "Stable, 0.0")]
+    [InlineData(null, "NotComputable", null, null, "121", "mg/dL", null, null, null)]
+    [InlineData(null, "TripleUp", null, null, "121", "mg/dL", 0, 3, "Rising extremely fast")]
+    [InlineData(null, null, 3.0, null, "121", "mg/dL", null, null, "+3")]
+    [InlineData("mmol", "Flat", null, "Below", "LOW", null, null, null, "Below the sensor range")]
+    [InlineData("mg/dl", "SingleUp", null, "Above", "HIGH", null, 0, 1, "Above the sensor range")]
+    public async Task The_glucose_and_its_trend_read_as_on_the_site_of_the_person_who_approved_the_TV(
+        string? units, string? direction, double? delta, string? outside, string value, string? unit, int? degrees, int? count, string? detail)
     {
-        Site_glucose(new { sgv = 121.0, direction, mills = 9_820_000, outsideSensorRange = outside }, units);
+        Site_glucose(new { sgv = 121.0, direction, delta, status = "InRange", mills = 9_820_000, outsideSensorRange = outside }, units);
 
+        var glucose = (await Client().GlucoseAsync(default))!;
+
+        (glucose.Value, glucose.Unit, glucose.Detail).Should().Be((value, unit, detail));
+        glucose.Trend.Should().Be(degrees is null ? null : new TrendArrow(degrees.Value, count!.Value));
         // The clock of this TV is years from the one of the site.
-        (await Client().GlucoseAsync(default))!.Text(_now).Should().Be($"{shown}, 3 min ago");
+        glucose.At.Should().Be(_now.AddMinutes(-3));
+    }
+
+    [Theory]
+    [InlineData("UrgentLow", GlucoseField.VeryLow)]
+    [InlineData("Low", GlucoseField.Low)]
+    [InlineData("InRange", GlucoseField.InRange)]
+    [InlineData("High", GlucoseField.High)]
+    [InlineData("UrgentHigh", GlucoseField.VeryHigh)]
+    [InlineData("Unknown", GlucoseField.RangeNotKnown)]
+    [InlineData(null, GlucoseField.RangeNotKnown)]
+    public async Task The_range_is_the_one_the_site_says(string? status, GlucoseField range)
+    {
+        Site_glucose(new { sgv = 121.0, status, mills = 9_820_000 });
+
+        (await Client().GlucoseAsync(default))!.Range.Should().Be(range);
     }
 
     [Fact]
@@ -436,6 +459,23 @@ public class SiteTests
     }
 
     [Fact]
+    public async Task The_glucose_of_the_hours_before_comes_with_the_limits_of_the_site()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 }, "mmol");
+        var current = new { sgv = 121.0, direction = "Flat", mills = 9_820_000 };
+        _site.Answers["/api/v4/summary"] = _ => (HttpStatusCode.OK, new
+        {
+            current, history = new[] { new { sgv = 65.0, mills = 9_520_000 } }, thresholds = new { low = 70.0, high = 180.0 },
+            staleAfterMills = 720_000, serverMills = 10_000_000,
+        });
+
+        var history = (await Client().GlucoseAsync(default))!.History;
+
+        history.Points.Should().Equal(new GlucosePoint(_now.AddMinutes(-8), 65), new GlucosePoint(_now.AddMinutes(-3), 121));
+        (history.Low, history.High, history.Mmol).Should().Be((70, 180, true));
+    }
+
+    [Fact]
     public async Task A_site_without_a_reading_has_no_glucose()
     {
         Site_glucose(current: null);
@@ -444,14 +484,14 @@ public class SiteTests
     }
 
     [Theory]
-    [InlineData(null, "mmol", "6.7 mmol/L")]
-    [InlineData("mg/dl", "mmol", "121 mg/dL")]
-    [InlineData("mmol", "mg/dl", "6.7 mmol/L")]
+    [InlineData(null, "mmol", "mmol/L")]
+    [InlineData("mg/dl", "mmol", "mg/dL")]
+    [InlineData("mmol", "mg/dl", "mmol/L")]
     public async Task Someone_who_chose_no_unit_has_the_one_of_the_site(string? units, string ofSite, string shown)
     {
         Site_glucose(new { sgv = 121.0, direction = "NONE", mills = 9_820_000 }, units, ofSite);
 
-        (await Client().GlucoseAsync(default))!.Value.Should().Be(shown);
+        (await Client().GlucoseAsync(default))!.Unit.Should().Be(shown);
     }
 
     [Theory]

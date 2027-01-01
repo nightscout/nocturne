@@ -39,7 +39,14 @@ public class AlertScreenTests
 
     private static IEnumerable<AlertKey> CardsOf(ScreenView view) => view.Cards.Select(c => c.Alert.Key);
 
-    private static Glucose Reading(string value) => new(value, Start, TimeSpan.FromMinutes(12));
+    private static readonly GlucoseHistory History = new([new GlucosePoint(Start, 121)], 70, 180, Mmol: true);
+
+    private static Glucose Reading(string value) => new(value, "mmol/L", Start, TimeSpan.FromMinutes(12), History)
+    {
+        Range = GlucoseField.InRange, Trend = new TrendArrow(45, 1), Detail = "Rising slowly, +0.4",
+    };
+
+    private static GlucosePanel Without(string state) => new(null, GlucoseField.None, "\u2013", null, null, state, null, null, null);
 
     [Fact]
     public void After_a_pause_a_person_has_neither_contact_nor_glucose_until_the_site_says_them_again()
@@ -47,45 +54,62 @@ public class AlertScreenTests
         FollowedPerson Shown() => _screen.People(_now).Single();
         _screen.Watch(displayOn: true, _now, _now);
         _screen.Update(Alex, [], _now);
-        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), _now);
-        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: true, "6.7 mmol/L, just now"));
+        _screen.UpdateGlucose(Alex, Reading("6.7"), _now);
+        (Shown().InContact, Shown().Panel.Value).Should().Be((true, "6.7"));
         var askedBefore = _now;
 
         // The TV slept for eight hours, for which its other clock stood still.
         After(1);
         _screen.Watch(displayOn: true, _now.AddHours(8), _now).Should().BeTrue();
-        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: false, null));
-        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), askedBefore);
-        Shown().Glucose.Should().BeNull("that answer can be from before");
+        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: false, Without("No connection")));
+        _screen.UpdateGlucose(Alex, Reading("6.7"), askedBefore);
+        Shown().Panel.Should().Be(Without("No connection"), "that answer can be from before");
 
         _screen.Update(Alex, [], _now);
-        _screen.UpdateGlucose(Alex, Reading("3.4 mmol/L"), _now);
-        Shown().Should().Be(new FollowedPerson(Alex, "Alex", InContact: true, "3.4 mmol/L, just now"));
+        _screen.UpdateGlucose(Alex, Reading("3.4"), _now);
+        (Shown().InContact, Shown().Panel.Value).Should().Be((true, "3.4"));
+    }
+
+    [Fact]
+    public void The_field_says_the_range_while_the_glucose_is_current_and_that_it_is_old_after()
+    {
+        GlucosePanel Panel() => _screen.People(_now).Single().Panel;
+        _screen.Update(Alex, [], _now);
+        Panel().Should().Be(Without("No reading"));
+
+        _screen.UpdateGlucose(Alex, Reading("6.7"), _now);
+        Panel().Should().Be(new GlucosePanel(
+            null, GlucoseField.InRange, "6.7", "mmol/L", new TrendArrow(45, 1), "In range", "Rising slowly, +0.4", "just now", History));
+
+        var old = new GlucosePanel(null, GlucoseField.Old, "6.7", "mmol/L", null, "Old reading", null, "12 min ago", History);
+        After(12 * 60);
+        _screen.Update(Alex, [], _now);
+        Panel().Should().Be(Panel() with { Field = GlucoseField.InRange, Age = "12 min ago" });
+        After(1);
+        Panel().Should().Be(old);
+
+        After(128 * 60);
+        Panel().Should().Be(old with { State = "No connection", Age = "2 h ago" });
+    }
+
+    [Theory]
+    [InlineData(GlucoseField.VeryLow, "Very low")]
+    [InlineData(GlucoseField.Low, "Low")]
+    [InlineData(GlucoseField.High, "High")]
+    [InlineData(GlucoseField.VeryHigh, "Very high")]
+    [InlineData(GlucoseField.RangeNotKnown, "Range not known")]
+    public void Each_range_is_named(GlucoseField range, string name)
+    {
+        GlucosePanel.Of(null, Reading("6.7") with { Range = range }, inContact: true, Start).State.Should().Be(name);
     }
 
     [Fact]
     public void An_earlier_glucose_that_arrives_late_does_not_replace_a_newer_one()
     {
-        _screen.UpdateGlucose(Alex, Reading("3.4 mmol/L"), Start.AddSeconds(5));
-        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), Start);
+        _screen.UpdateGlucose(Alex, Reading("3.4"), Start.AddSeconds(5));
+        _screen.UpdateGlucose(Alex, Reading("6.7"), Start);
 
-        _screen.People(_now).Single().Glucose.Should().StartWith("3.4");
-    }
-
-    [Fact]
-    public void A_glucose_shows_its_age_and_goes_when_it_is_too_old_to_be_current()
-    {
-        string? Shown() => _screen.People(_now).Single().Glucose;
-        Shown().Should().BeNull();
-
-        _screen.UpdateGlucose(Alex, Reading("6.7 mmol/L"), Start);
-        _screen.UpdateGlucose(Sam, Reading("5.0 mmol/L"), Start);
-
-        Shown().Should().Be("6.7 mmol/L, just now");
-        _now = Start.AddMinutes(12);
-        Shown().Should().Be("6.7 mmol/L, 12 min ago");
-        _now = _now.AddSeconds(1);
-        Shown().Should().BeNull();
+        _screen.People(_now).Single().Panel.Value.Should().Be("3.4");
     }
 
     [Fact]

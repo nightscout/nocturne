@@ -95,11 +95,14 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// before looks minutes old when it is from last night.
     /// </summary>
     public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
-        [.. _people.Select(p => new FollowedPerson(
-            p.Key,
-            p.Value.Name,
-            p.Value.Heard && p.Value.AskedAt >= _awakeSince && !IsStale(p.Value, now),
-            p.Value.GlucoseAskedAt >= _awakeSince ? p.Value.Glucose?.Text(now) : null))];
+        [.. _people.Select(p => Follow(p.Key, p.Value, now))];
+
+    private FollowedPerson Follow(Guid key, Person person, DateTimeOffset now)
+    {
+        var inContact = person.Heard && person.AskedAt >= _awakeSince && !IsStale(person, now);
+        var glucose = person.GlucoseAskedAt >= _awakeSince ? person.Glucose : null;
+        return new FollowedPerson(key, person.Name, inContact, GlucosePanel.Of(NameOf(person), glucose, inContact, now));
+    }
 
     /// <summary>Takes over the glucose of a person.</summary>
     /// <param name="person">Whose it is.</param>

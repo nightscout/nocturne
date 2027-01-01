@@ -137,14 +137,24 @@ internal sealed record DisplayPreferences : IReadFromJson
 internal sealed record SummaryAnswer : IReadFromJson
 {
     public GlucoseNow? Current { get; init; }
+    public GlucoseNow[]? History { get; init; }
+    public GlucoseLimits? Thresholds { get; init; }
     public long StaleAfterMills { get; init; }
     public long ServerMills { get; init; }
+}
+
+internal sealed record GlucoseLimits : IReadFromJson
+{
+    public double Low { get; init; }
+    public double High { get; init; }
 }
 
 internal sealed record GlucoseNow : IReadFromJson
 {
     public double Sgv { get; init; }
     public string? Direction { get; init; }
+    public double? Delta { get; init; }
+    public string? Status { get; init; }
     public long Mills { get; init; }
     public string? OutsideSensorRange { get; init; }
 }

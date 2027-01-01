@@ -1,0 +1,125 @@
+namespace Nocturne.Tv.Core.Drawing;
+
+/// <summary>A color without transparency.</summary>
+public readonly record struct Rgb(byte R, byte G, byte B)
+{
+    public static Rgb Of(int hex) => new((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
+
+    /// <summary>The color that is <paramref name="part"/> of the way to <paramref name="other"/>.</summary>
+    public Rgb Towards(Rgb other, double part)
+    {
+        byte Mix(byte from, byte to) => (byte)(from + ((to - from) * Math.Max(0, Math.Min(1, part))) + 0.5);
+        return new Rgb(Mix(R, other.R), Mix(G, other.G), Mix(B, other.B));
+    }
+}
+
+/// <summary>A place in a picture, in pixels from its left and its top.</summary>
+public readonly record struct Place(double X, double Y);
+
+/// <summary>A picture drawn from shapes with smooth edges, which the views of the TV cannot do themselves.</summary>
+public sealed class Picture
+{
+    /// <summary>How many lines are measured in each row of pixels.</summary>
+    private const int Samples = 4;
+
+    private static readonly Place[] Round =
+        [.. Enumerable.Range(0, 32).Select(i => new Place(Math.Cos(i * Math.PI / 16), Math.Sin(i * Math.PI / 16)))];
+
+    private readonly double[] _covered;
+
+    public Picture(int width, int height, Rgb background)
+    {
+        (Width, Height, _covered) = (width, height, new double[width]);
+        Pixels = new byte[width * height * 4];
+        for (var i = 0; i < Pixels.Length; i += 4)
+            (Pixels[i], Pixels[i + 1], Pixels[i + 2], Pixels[i + 3]) = (background.R, background.G, background.B, 255);
+    }
+
+    public int Width { get; }
+    public int Height { get; }
+
+    /// <summary>Red, green, blue and opacity of each pixel, row by row.</summary>
+    public byte[] Pixels { get; }
+
+    public Rgb At(int x, int y)
+    {
+        var i = ((y * Width) + x) * 4;
+        return new Rgb(Pixels[i], Pixels[i + 1], Pixels[i + 2]);
+    }
+
+    public void Disc(Place center, double radius, Rgb color, double opacity = 1) =>
+        Fill([.. Round.Select(r => new Place(center.X + (r.X * radius), center.Y + (r.Y * radius)))], _ => color, opacity);
+
+    public void Line(Place from, Place to, double width, Rgb color, double opacity = 1)
+    {
+        var (x, y) = (to.X - from.X, to.Y - from.Y);
+        var length = Math.Sqrt((x * x) + (y * y));
+        if (length == 0)
+            return;
+        var (sideX, sideY) = (-y / length * width / 2, x / length * width / 2);
+        Fill(
+        [
+            new Place(from.X + sideX, from.Y + sideY), new Place(to.X + sideX, to.Y + sideY),
+            new Place(to.X - sideX, to.Y - sideY), new Place(from.X - sideX, from.Y - sideY),
+        ], _ => color, opacity);
+    }
+
+    /// <summary>Fills a shape. What is outside the picture is left out.</summary>
+    /// <param name="corners">The corners of the shape, in order.</param>
+    /// <param name="colorOf">The color of each row of pixels.</param>
+    /// <param name="opacity">From 0 to 1.</param>
+    public void Fill(IReadOnlyList<Place> corners, Func<int, Rgb> colorOf, double opacity = 1)
+    {
+        var first = Math.Max(0, (int)Math.Floor(corners.Min(c => c.Y)));
+        var last = Math.Min(Height - 1, (int)Math.Ceiling(corners.Max(c => c.Y)));
+        var left = Math.Max(0, (int)Math.Floor(corners.Min(c => c.X)));
+        var right = Math.Min(Width - 1, (int)Math.Ceiling(corners.Max(c => c.X)));
+        if (left > right)
+            return;
+
+        var crossings = new List<double>();
+        for (var row = first; row <= last; row++)
+        {
+            Array.Clear(_covered, left, right - left + 1);
+            for (var sample = 0; sample < Samples; sample++)
+            {
+                Cross(corners, row + ((sample + 0.5) / Samples), crossings);
+                for (var i = 0; i + 1 < crossings.Count; i += 2)
+                    Cover(Math.Max(left, crossings[i]), Math.Min(right + 1, crossings[i + 1]));
+            }
+
+            var color = colorOf(row);
+            for (var x = left; x <= right; x++)
+            {
+                if (_covered[x] > 0)
+                    Blend(x, row, color, Math.Min(1, _covered[x] / Samples) * opacity);
+            }
+        }
+    }
+
+    private static void Cross(IReadOnlyList<Place> corners, double y, List<double> crossings)
+    {
+        crossings.Clear();
+        for (var i = 0; i < corners.Count; i++)
+        {
+            var (a, b) = (corners[i], corners[(i + 1) % corners.Count]);
+            if (a.Y <= y != b.Y <= y)
+                crossings.Add(a.X + ((y - a.Y) / (b.Y - a.Y) * (b.X - a.X)));
+        }
+
+        crossings.Sort();
+    }
+
+    private void Cover(double from, double to)
+    {
+        for (var x = (int)from; x < to; x++)
+            _covered[x] += Math.Min(x + 1, to) - Math.Max(x, from);
+    }
+
+    private void Blend(int x, int y, Rgb color, double opacity)
+    {
+        var mixed = At(x, y).Towards(color, opacity);
+        var i = ((y * Width) + x) * 4;
+        (Pixels[i], Pixels[i + 1], Pixels[i + 2]) = (mixed.R, mixed.G, mixed.B);
+    }
+}

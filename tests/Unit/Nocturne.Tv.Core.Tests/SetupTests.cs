@@ -52,15 +52,33 @@ public class SetupTests : IDisposable
         }
     }
 
+    private static FollowedPerson Followed(Guid person, string name, bool inContact = true) =>
+        new(person, name, inContact, GlucosePanel.Of(name, null, inContact, DateTimeOffset.UtcNow));
+
     [Theory]
-    [InlineData(true, "6.7 mmol/L, just now", "6.7 mmol/L, just now")]
-    [InlineData(true, null, "Connected")]
-    [InlineData(false, "6.7 mmol/L, just now", "No contact")]
-    public void A_person_shows_their_glucose_only_while_their_site_answers(bool inContact, string? glucose, string shown)
+    [InlineData(true, "Connected")]
+    [InlineData(false, "No connection")]
+    public void A_person_is_listed_with_whether_their_site_answers(bool inContact, string shown)
     {
-        _actions.Followed.Add(new FollowedPerson(Guid.NewGuid(), "Alex", inContact, glucose));
+        _actions.Followed.Add(Followed(Guid.NewGuid(), "Alex", inContact));
 
         _setup.View.Rows.Should().Contain(r => r.Label == "Alex" && r.Value == shown);
+    }
+
+    [Fact]
+    public void Everyone_has_their_glucose_beside_the_rows_and_the_page_of_a_person_only_theirs()
+    {
+        IEnumerable<string?> Shown() => _setup.View.Panels.Select(p => p.Name);
+        Shown().Should().BeEmpty();
+        _actions.Followed.Add(Followed(Guid.NewGuid(), "Alex"));
+        _actions.Followed.Add(Followed(Guid.NewGuid(), "Sam"));
+
+        Shown().Should().Equal("Alex", "Sam");
+
+        Choose("Sam");
+        Shown().Should().Equal("Sam");
+        Choose("Change name");
+        Shown().Should().BeEmpty("the keyboard needs the room");
     }
 
     private sealed class Actions : ISetupActions
@@ -96,11 +114,11 @@ public class SetupTests : IDisposable
         public void Follow(SiteLink link)
         {
             Linked.Add(link);
-            Followed.Add(new FollowedPerson(link.Person, link.Name, true));
+            Followed.Add(SetupTests.Followed(link.Person, link.Name));
         }
 
         public void Rename(Guid person, string name) =>
-            Followed[Followed.FindIndex(p => p.Person == person)] = new FollowedPerson(person, name, true);
+            Followed[Followed.FindIndex(p => p.Person == person)] = SetupTests.Followed(person, name);
 
         public void Abandon(SiteLink link) => Abandoned.Add(link);
 
