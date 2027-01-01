@@ -375,6 +375,27 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    [Fact]
+    public async Task Documents_of_two_sources_both_stay_and_keep_their_ids()
+    {
+        var tenant = await TenantAsync();
+        var uuid = Uuid();
+        foreach (var table in ProfileTables)
+        {
+            await InsertProfileRowAsync(tenant, table, uuid + ":Default", deleted: false, writtenHoursAgo: 5);
+            var other = await InsertProfileRowAsync(tenant, table, uuid.ToUpperInvariant() + ":Default", deleted: false, writtenHoursAgo: 1);
+            await ExecuteAsync($"UPDATE {table} SET data_source = 'another' WHERE id = @id", ("id", other));
+        }
+
+        await WalkAsync(tenant, rowsPerStep: 1, profile: true);
+
+        foreach (var table in ProfileTables)
+        {
+            (await ProfileRowStatesAsync(tenant, table)).Where(r => r.Live).Select(r => r.LegacyId).Should().BeEquivalentTo(
+                [uuid + ":Default", uuid.ToUpperInvariant() + ":Default"]);
+        }
+    }
+
     private static JobCursor CursorAt(int table) =>
         new(At: new DateTimeOffset(TableWalkPosition.Start.At, TimeSpan.Zero), Id: TableWalkPosition.Start.After, Page: table);
 
