@@ -147,13 +147,13 @@ public class TreatmentsController : ControllerBase
     {
         _logger.LogDebug(
             "Treatment by ID endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            _logger.LogWarning("Invalid treatment ID: {Id}", id);
+            _logger.LogWarning("Invalid treatment ID: {Id}", LogText.Sanitize(id));
             return BadRequest("Treatment ID cannot be null or empty");
         }
 
@@ -161,11 +161,11 @@ public class TreatmentsController : ControllerBase
 
         if (treatment == null)
         {
-            _logger.LogDebug("Treatment not found with ID: {Id}", id);
+            _logger.LogDebug("Treatment not found with ID: {Id}", LogText.Sanitize(id));
             return NotFound($"Treatment with ID '{id}' not found");
         }
 
-        _logger.LogDebug("Successfully retrieved treatment with ID: {Id}", id);
+        _logger.LogDebug("Successfully retrieved treatment with ID: {Id}", LogText.Sanitize(id));
 
         // Set response headers for caching
         Response.Headers["Cache-Control"] = "no-cache";
@@ -306,13 +306,13 @@ public class TreatmentsController : ControllerBase
     {
         _logger.LogDebug(
             "Update treatment endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            _logger.LogWarning("Invalid treatment ID: {Id}", id);
+            _logger.LogWarning("Invalid treatment ID: {Id}", LogText.Sanitize(id));
             return BadRequest("Treatment ID cannot be null or empty");
         }
 
@@ -350,13 +350,13 @@ public class TreatmentsController : ControllerBase
     {
         _logger.LogDebug(
             "Delete treatment endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            _logger.LogWarning("Invalid treatment ID: {Id}", id);
+            _logger.LogWarning("Invalid treatment ID: {Id}", LogText.Sanitize(id));
             return BadRequest("Treatment ID cannot be null or empty");
         }
 
@@ -373,7 +373,7 @@ public class TreatmentsController : ControllerBase
 
         var deleted = await _treatmentService.DeleteTreatmentAsync(id, cancellationToken);
 
-        _logger.LogDebug("Deleted treatment with ID {Id}: {Deleted}", id, deleted);
+        _logger.LogDebug("Deleted treatment with ID {Id}: {Deleted}", LogText.Sanitize(id), deleted);
 
         return Ok(LegacyDeleteStatus.For(deleted ? 1 : 0));
     }

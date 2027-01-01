@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -91,7 +92,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
                 _logger.LogError(
                     "Failed to generate a unique user code after {MaxRetries} attempts for client {ClientId}",
                     MaxUserCodeRetries,
-                    clientId
+                    LogText.Sanitize(clientId)
                 );
                 throw new InvalidOperationException(
                     $"Failed to generate a unique user code after {MaxUserCodeRetries} attempts"
@@ -101,7 +102,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
             _logger.LogWarning(
                 "User code collision on attempt {Attempt} for client {ClientId}, retrying",
                 attempt + 1,
-                clientId
+                LogText.Sanitize(clientId)
             );
         }
 
@@ -121,7 +122,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         _logger.LogInformation(
             "Created device code {DeviceCodeId} for client {ClientId}",
             id,
-            clientId
+            LogText.Sanitize(clientId)
         );
 
         return new DeviceCodeResult
