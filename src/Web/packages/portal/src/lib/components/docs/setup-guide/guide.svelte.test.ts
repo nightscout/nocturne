@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { SetupGuide } from "./guide.svelte.js";
+import { rowsOf } from "./picture.svelte.js";
 import { copyFragment, readCopy } from "./plan-copy.js";
 import type { QuestionId } from "./types.js";
 
@@ -271,8 +272,8 @@ describe("a person without a phone", () => {
     guide.answer("runner", ["Control-IQ"]);
     expect(chapter(guide, "glucose").waitsFor).toEqual(["new-owner"]);
     expect(guide.unreadable).toBeUndefined();
-    const { through, sends } = guide.picture;
-    expect([...through, ...sends].filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
+    const nodes = rowsOf(guide.picture.sends).map(({ node }) => node);
+    expect(nodes.filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
   });
 
   it("is not asked about the app when each answer gives the same plan", () => {
@@ -349,8 +350,9 @@ describe("a new place in a finished plan", () => {
 
 describe("the picture of the setup", () => {
   const titles = (guide: SetupGuide) => {
-    const { through, sends, shows } = guide.picture;
-    return [through, sends, shows].map((nodes) => nodes.map(({ id }) => id));
+    const { sends, shows } = guide.picture;
+    const behind = sends.flatMap((node) => node.behind ?? []);
+    return [behind, sends, shows].map((nodes) => nodes.map(({ id }) => id));
   };
 
   it("starts with an empty place on each side, and grows with each answer", () => {
@@ -374,9 +376,9 @@ describe("the picture of the setup", () => {
 
   it.each(["loop", "rockit"])("puts the devices behind the app that runs the pump: %s", (app) => {
     const guide = answered();
-    expect(titles(guide).slice(0, 2)).toEqual([[], ["sensor", "pump"]]);
+    expect(titles(guide).slice(0, 2)).toEqual([["sensor"], ["reader", "pump"]]);
     guide.answer("runner", [app]);
-    expect(titles(guide).slice(0, 2)).toEqual([["sensor", "pump"], ["app"]]);
+    expect(titles(guide).slice(0, 2)).toEqual([["reader", "pump"], ["app"]]);
   });
 
   it("says what a person enters", () => {

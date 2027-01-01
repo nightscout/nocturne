@@ -137,6 +137,8 @@ export interface Plan {
     readonly what: ProductId | "sensor" | "pump";
     readonly by: ProductId;
   }[];
+  /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
+  readonly sources: { readonly glucose?: ProductId; readonly insulin?: ProductId };
   /** Shown with every plan, whatever the answers are. */
   readonly reminders: readonly ["keep-device-alarms"];
 }
@@ -192,7 +194,7 @@ export function systemOptions(
   ];
 }
 
-function isOpenSource(system: SystemId): system is AlgorithmId {
+export function isOpenSource(system: SystemId): system is AlgorithmId {
   return system in SYSTEM_PRODUCTS;
 }
 
@@ -676,6 +678,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     })),
     safeToStopAfter,
     covered,
+    sources: {
+      glucose: glucoseBy ?? undefined,
+      insulin: insulinDraft?.coveredBy ?? insulinDraft?.steps?.find((s) => s.product)?.product,
+    },
     reminders: ["keep-device-alarms"],
   };
 }

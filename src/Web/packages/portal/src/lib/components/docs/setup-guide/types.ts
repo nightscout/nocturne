@@ -79,13 +79,15 @@ export interface PictureNode extends Look {
   readonly detail?: string;
   /** A place that a later question fills. */
   readonly empty?: boolean;
+  /** A person enters its values, or nothing gets them, so it sends no data. */
+  readonly silent?: boolean;
+  /** The parts whose data gets to Nocturne through this one. Only the first of a row has some. */
+  readonly behind?: readonly PictureNode[];
   /** Its line is solid when each of these is connected. */
   readonly needs?: readonly Connection[];
 }
 
 export interface SetupPictureModel {
-  /** Reach Nocturne through the first node of `sends`. */
-  readonly through: readonly PictureNode[];
   readonly sends: readonly PictureNode[];
   readonly shows: readonly PictureNode[];
 }

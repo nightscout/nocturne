@@ -768,6 +768,16 @@ export const SYSTEM_PRODUCTS = {
   aaps: "aaps",
 } as const satisfies Record<AlgorithmId, UploaderId>;
 
+/**
+ * The sensors that a system reads itself, without the app of the maker or another app, from the
+ * notes of the matrix.
+ */
+export const READS_SENSOR: Readonly<Record<AlgorithmId, readonly SensorId[]>> = {
+  loop: ["dexcom-g6", "libre2", "libre2-plus", "eversense-e3", "eversense-365"],
+  trio: ["dexcom-g6", "libre2", "libre2-plus"],
+  aaps: [],
+};
+
 /** The AID apps that Nocturne takes uploads from and the matrix does not list. */
 export type UnlistedSystem = "iaps" | "rockit";
 

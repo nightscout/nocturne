@@ -36,6 +36,7 @@
   import {
     chapterTitle,
     coveredText,
+    legendText,
     misfitTitle,
     phoneText,
     selectOther,
@@ -195,8 +196,7 @@
 
 {#snippet legend()}
   <p class="mt-6 text-xs text-muted-foreground">
-    A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived
-    yet.
+    {legendText()}
   </p>
 {/snippet}
 
