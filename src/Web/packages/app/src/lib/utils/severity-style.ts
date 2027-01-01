@@ -21,7 +21,7 @@ export interface SeverityStyle {
 export const SEVERITY_STYLES: Record<AlertLevel, SeverityStyle> = {
   none: {
     text: "",
-    fill: "bg-muted-foreground/40",
+    fill: "bg-muted-foreground/40 forced-colors:bg-system-text",
     tint: "text-muted-foreground bg-muted/50 border-border",
     card: "border-border",
     solid: "bg-muted text-muted-foreground",

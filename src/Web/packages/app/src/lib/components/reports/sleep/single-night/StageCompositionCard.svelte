@@ -112,7 +112,7 @@
               )}%"
             ></div>
             <div
-              class="absolute top-1/2 left-(--pct-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane color-key"
+              class="absolute top-1/2 left-(--pct-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane forced-colors:bg-system-text"
               data-lane={row.lane}
               style:--pct-left="{Math.min(Math.max(row.pct, 0), 100)}%"
             ></div>

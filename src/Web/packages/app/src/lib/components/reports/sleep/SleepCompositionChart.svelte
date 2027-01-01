@@ -314,7 +314,7 @@
             ></div>
             {#if row.meanPct != null}
               <div
-                class="absolute top-1/2 left-(--mean-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane color-key"
+                class="absolute top-1/2 left-(--mean-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane forced-colors:bg-system-text"
                 data-lane={row.lane}
                 style:--mean-left="{Math.min(Math.max(row.meanPct, 0), 100)}%"
               ></div>

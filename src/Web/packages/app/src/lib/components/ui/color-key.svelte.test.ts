@@ -4,6 +4,10 @@ import { userEvent } from "vitest/browser";
 import type { Component } from "svelte";
 import { GoalOutcome } from "@nocturne/api-client";
 import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
+import { ComparisonRow } from "@nocturne/charts";
+import GoalPin from "#lib/components/goals/GoalPin.svelte";
+import HourBandStrip from "#lib/components/reports/hourly-patterns/HourBandStrip.svelte";
+import SpanLane from "#lib/components/therapy-timeline/SpanLane.svelte";
 import GoalSummary from "#lib/components/goals/GoalSummary.svelte";
 import Swatch from "#lib/components/reports/custom/workspace/Swatch.svelte";
 import TooltipHarness from "./tooltip-background/TooltipHarness.test.svelte";
@@ -46,6 +50,26 @@ describe("a color key with forced colors", () => {
     ["hatched", Swatch, { swatch: { ...solid, texture: "insulin-temp-basal" } }, "span", 1],
     ["a color to choose", ColorSwatchInput, { color: solid.color, label: "" }, "span", 1],
     ["the scale", ColorFocusRange, {}, "[data-testid=color-focus-track]", 1],
+    ["an hour in range", HourBandStrip, { bands: { aboveTightTarget: 100 } }, "span[style]", 1],
+    ["the bar of a goal", GoalPin, { goal: makeGoal() }, "[data-testid=goal-pin-fill]", 1],
+    [
+      "a change between two periods",
+      ComparisonRow,
+      { label: "", aText: "", bText: "", deltaText: "", bar: "up", barWidth: 40, verdict: "worse" },
+      "[data-testid=comparison-bar]",
+      1,
+    ],
+    [
+      "a stretch of time",
+      SpanLane,
+      {
+        label: "",
+        xDomain: [0, 100],
+        spans: [{ id: "a", label: "", startMills: 10, endMills: 60, color: solid.color }],
+      },
+      "[title]",
+      1,
+    ],
     ["the ends of the scale", ColorFocusRange, {}, "[data-testid^=color-range-]", 2],
   ])("keeps its color: %s", async (_, component, props, selector, count) => {
     const keys = await shown(component, props, selector);

@@ -83,7 +83,7 @@
           <CircleDashed class="size-full stroke-3" />
         </span>
       {/if}
-      <span class="w-0.5 flex-1 bg-foreground"></span>
+      <span class="w-0.5 flex-1 bg-foreground forced-colors:bg-system-text"></span>
     </span>
   {/if}
 </span>
