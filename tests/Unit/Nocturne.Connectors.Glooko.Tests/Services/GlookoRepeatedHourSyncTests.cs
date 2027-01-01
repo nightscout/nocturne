@@ -116,7 +116,11 @@ public class GlookoRepeatedHourSyncTests
             modes.Add($"glooko_v2_suspend_{raw.Ticks}_again");
 
         if (removes)
+        {
             account.Removed.Should().BeEquivalentTo([basal, .. modes]);
+            account.RemovedSpans.Should().BeEquivalentTo(modes.Select(id =>
+                (id.Contains("pumpconn") ? StateSpanCategory.PumpConnectivity : StateSpanCategory.PumpMode, id)));
+        }
         else
             account.Removed.Should().NotContain(basal);
     }
