@@ -211,6 +211,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
     [InlineData("published")]
     [InlineData("backfilled")]
     [InlineData("published as recent")]
+    [InlineData("rewritten")]
     public async Task AnOverrideThatADeviceStatusEnds_EndsInNightscout(string how)
     {
         await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.Override, 0, end: null));
@@ -227,7 +228,16 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
             Override = new OverrideStatus { Active = true, Name = "Running", Multiplier = 0.8, Timestamp = Iso(at) },
         };
 
-        await PublishingAsync<object?>(async p => how == "published as recent"
+        if (how == "rewritten")
+        {
+            var running = status.Override;
+            status.Override = null;
+            await PublishingAsync(p => p.Device.PublishRecentDeviceStatusAsync([status], Pump, WriteOrigin.Live));
+            await AssertNightscoutHoldsAsync(open);
+            status.Override = running;
+        }
+
+        await PublishingAsync<object?>(async p => how is "published as recent" or "rewritten"
             ? await p.Device.PublishRecentDeviceStatusAsync([status], Pump, WriteOrigin.Live)
             : await p.Device.PublishDeviceStatusAsync([status], Pump, how == "published" ? WriteOrigin.Live : WriteOrigin.Backfill));
 

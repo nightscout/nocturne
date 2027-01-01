@@ -75,7 +75,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
             if (change.RecordType == typeof(StateSpan))
             {
-                foreach (var row in change.Updated.Concat(change.SettledUntold).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                foreach (var row in change.Updated.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
                     _changedSpans.Enqueue(row);
             }
 

@@ -113,7 +113,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="neighbours">
     /// The other spans the write ended, released or sent again, as stored. Those not named above are announced as
-    /// updated for a live write, and apart (<see cref="RecordTypeChange.SettledUntold"/>) for a backfill.
+    /// updated, and as <see cref="RecordTypeChange.Settled"/>.
     /// </param>
     private static RecordsChanged ChangeOf(
         WriteOrigin origin,
@@ -128,20 +128,12 @@ public class StateSpanRepository : IStateSpanRepository
         updated ??= [];
         beside ??= [];
         IReadOnlyCollection<Guid> settled = [];
-        IReadOnlyList<StateSpan> settledUntold = [];
         if (neighbours is not null)
         {
             var named = created.Concat(updated).Select(written => written.Row).Concat(beside).Select(row => row.Id).ToHashSet();
             List<StateSpanEntity> unnamed = [.. neighbours.Where(row => !named.Contains(row.Id))];
-            if (origin == WriteOrigin.Live)
-            {
-                updated = [.. updated, .. AsStored(unnamed)];
-                settled = [.. unnamed.Select(row => row.Id)];
-            }
-            else
-            {
-                settledUntold = [.. unnamed.Select(StateSpanMapper.ToDomainModel)];
-            }
+            updated = [.. updated, .. AsStored(unnamed)];
+            settled = [.. unnamed.Select(row => row.Id)];
         }
 
         var copies = created.Concat(updated).Select(written => written.Row).Concat(beside)
@@ -164,7 +156,6 @@ public class StateSpanRepository : IStateSpanRepository
                 Outranked = (moves ?? CopyMoves.None).Hidden,
                 Joined = (moves ?? CopyMoves.None).Joined,
                 Settled = settled,
-                SettledUntold = settledUntold,
                 Replaced = [.. beside.Where(row => hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
             },
         ]);

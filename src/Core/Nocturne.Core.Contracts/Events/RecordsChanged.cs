@@ -88,16 +88,10 @@ public sealed record RecordTypeChange(
     public IReadOnlyList<object> Replaced { get; init; } = [];
 
     /// <summary>
-    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// The updated records a write changed without being given them: the state spans another one ended or
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
-
-    /// <summary>
-    /// The state spans a backfill ended or released beside those it was given, as stored: for a backfill they are not in
-    /// <see cref="Updated"/>, from which a sync tells clients of its recent records. Nightscout can hold a treatment of one.
-    /// </summary>
-    public IReadOnlyList<object> SettledUntold { get; init; } = [];
 
     /// <summary>
     /// The stored records, of any type, the write moved to another correlation id, whether or not it changed anything else
