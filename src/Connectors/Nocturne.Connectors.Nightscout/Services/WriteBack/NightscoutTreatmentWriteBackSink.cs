@@ -788,7 +788,7 @@ public class NightscoutTreatmentWriteBackSink(
                 await ReplacesAsync(edited, item, imported, ct);
                 // Up to 15.0.6 a POST by an app that gave the document this id stored it as a string.
                 if (MongoObjectId.IsObjectId(legacyId))
-                    return await RewriteAsync(config, item, imported, ct);
+                    return await RewriteAsync(config, item, imported, ct, isAnothers: true);
                 return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }
@@ -812,9 +812,11 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// Writes <paramref name="item"/> onto <paramref name="copy"/>, held under its identifier as a string <c>_id</c>.
-    /// If the POST that follows a removal then fails, the document is put back, if upstream takes it.
+    /// If the POST that follows a removal then fails, upstream lacks the treatment until its next edit. Another app's document
+    /// is put back, if upstream takes it; one of Nocturne's can hold what the edit takes out.
     /// </summary>
-    private async Task<bool> RewriteAsync(NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    private async Task<bool> RewriteAsync(
+        NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct, bool isAnothers = false)
     {
         var moved = Mills(copy.CreatedAt) != item.Mills || copy.Read<Treatment>().EventType != item.EventType;
         if (moved && !await RemoveAsync(config, copy.AsStringId(), ct))
@@ -822,7 +824,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (await PostAsync(config, item, copy, copy.Id, copy.Identifier ?? copy.Id, ct))
             return true;
 
-        if (moved && JsonObject.Create(copy.Json) is { } original)
+        if (moved && isAnothers && JsonObject.Create(copy.Json) is { } original)
         {
             // Nightscout would split it again, and write over the carbs of the first time.
             original.Remove("preBolus");
