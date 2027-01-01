@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
+import { readFileSync } from "node:fs";
+import { CONNECTOR_SOURCES } from "@nocturne/api-client/data-sources";
 import { goto } from "$app/navigation";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { close, control, opened, press, show, text, type } from "#lib/test-stubs/guide-screen.js";
@@ -10,6 +12,7 @@ import PlanMap from "./PlanMap.svelte";
 import { MORE_SOURCES, product, type ProductId } from "./products.js";
 import QuestionScreen from "./QuestionScreen.svelte";
 import StepScreen from "./StepScreen.svelte";
+import { syncSwitches } from "./steps.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 const ANSWERS: Answers = {
@@ -147,13 +150,34 @@ describe("the steps", () => {
     answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] });
     guide.answer("more", ["nocturneremote", "gluroo"]);
     showStep("gluroo/enter-account/glucose+insulin+carbs");
-    expect(body()).toContain("“Sync glucose”, “Sync boluses”, and “Sync carb intake”");
+    expect(body()).toContain("leave only “Sync manual BG” and “Sync notes” on. Turn off all the");
     expect(body()).toContain("Dexcom and Tandem Source");
+    expect(body()).toContain("so leave it off here.");
+    expect(body()).not.toContain("does not send therapy settings");
     showStep("nocturneremote/enter-account/glucose+insulin+carbs");
-    for (const name of ["“Sync temp basals”", "“Sync basal injections”"]) {
-      expect(body()).toContain(name);
-    }
+    expect(body()).toContain(
+      "leave only “Sync manual BG”, “Sync notes”, “Sync activity”, “Sync food”, “Sync heart rate”, and “Sync sleep” on."
+    );
     expect(body()).toContain("a dose or a meal can count two times");
+    expect(body()).toContain("“Sync device status” has the status of the pump.");
+    guide.answer("more", ["tidepool"]);
+    showStep("tidepool/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("leave only “Sync manual BG” on.");
+    expect(body()).not.toContain("therapy settings");
+  });
+
+  it("have the therapy settings of the account that brings the insulin", () => {
+    answer({ more: ["gluroo", "nocturneremote"] });
+    showStep("gluroo/enter-account/glucose");
+    expect(body()).toContain("all the other “Sync” switches are on");
+    expect(body()).toContain("Then turn “Sync profiles” off too.");
+    showStep("nocturneremote/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("must come from one place");
+    expect(body()).not.toContain("Then turn “Sync profiles” off too.");
+    // Tidepool has the doses, and no therapy settings.
+    guide.answer("more", ["tidepool", "gluroo"]);
+    showStep("gluroo/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("Tidepool does not send therapy settings, so enter them in Nocturne.");
   });
 
   it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
@@ -166,18 +190,65 @@ describe("the steps", () => {
     guide.answer("start", ["nightscout"]);
     showStep("gluroo/enter-account/glucose+insulin-nightscout+carbs-nightscout");
     expect(body()).toContain("what to turn on again");
+    expect(body()).toContain(
+      "is off already, turn off only “Sync glucose”, and leave all the others on."
+    );
     showStep("nightscout/turn-off-nightscout-connector");
     expect(body()).toContain(
-      "open Gluroo in Nocturne and turn on “Sync boluses” and “Sync carb intake”"
+      "open Gluroo in Nocturne. Turn on all the switches that start with “Sync”, but leave “Sync glucose” off."
     );
+    expect(body()).toContain("look at the therapy settings in Nocturne");
+    show(OnePage, {});
+    expect(text()).toContain("but leave “Sync glucose” off.");
+    expect(text()).toContain("look at the therapy settings in Nocturne");
+    // Nothing else has the glucose, and the second account leaves off what the first one has.
+    guide.answer("glucose", ["dexcom-one-plus"]);
+    guide.answer("more", ["gluroo", "nocturneremote"]);
+    showStep("gluroo/enter-account/glucose-nightscout+insulin-nightscout+carbs-nightscout");
+    expect(body()).toContain("is off already, leave all the switches that start with “Sync” on.");
+    showStep("nocturneremote/enter-account/glucose+insulin+carbs");
+    expect(body()).not.toContain("is off already");
+    guide.answer("glucose", ["dexcom-g7"]);
+    guide.answer("more", ["tidepool"]);
+    showStep("nightscout/turn-off-nightscout-connector");
+    expect(body()).toContain("Tidepool does not send therapy settings. When they change");
   });
 
   it("have the same warning on paper", () => {
     answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] });
     guide.answer("more", ["gluroo", "googlehealth"]);
     show(OnePage, {});
-    expect(text()).toContain("“Sync glucose”, “Sync boluses”, and “Sync carb intake”");
+    expect(text()).toContain("leave only “Sync manual BG” and “Sync notes” on.");
+    expect(text()).toContain("“Sync profiles” has the therapy settings.");
     expect(text()).toContain("leave “Count meals as carbs” off");
+  });
+
+  it("name on paper what waits for an answer, and the question", () => {
+    answer({ insulin: ["pump"], pump: [], more: ["gluroo", "tidepool", "oura"] });
+    const waits = () =>
+      [...document.querySelectorAll("[data-waits]")].map((line) =>
+        line.textContent!.replace(/\s+/g, " ").trim()
+      );
+    show(OnePage, {});
+    expect(waits()).toContainEqual(
+      expect.stringMatching(
+        /^Tidepool and Gluroo need an answer first\. Open the guide and answer: “/
+      )
+    );
+    expect(waits()).toContainEqual(expect.stringMatching(/^It needs an answer first\. .*pump/));
+    const parts = [...document.querySelectorAll("h2")].map((part) => part.textContent!.trim());
+    const at = (name: string) => parts.findIndex((part) => part.startsWith(name));
+    expect(at("Add the insulin")).toBe(at("Add more data") - 1);
+    expect(text()).toContain("Oura: Nocturne does not get new data");
+    guide.answer("more", ["gluroo"]);
+    guide.answer("pump", ["tslim-x2"]);
+    show(OnePage, {});
+    expect(waits()).toContainEqual(expect.stringMatching(/^Gluroo needs an answer first\./));
+    // The part of the pump has no steps yet.
+    expect(waits()).toContainEqual(expect.stringMatching(/^It needs an answer first\./));
+    guide.answer("runner", ["Control-IQ"]);
+    show(OnePage, {});
+    expect(waits()).toEqual([]);
   });
 
   it("are open again after each change of the switches", () => {
@@ -225,6 +296,42 @@ describe("the steps", () => {
     showStep("nocturneremote/create-read-token");
     expect(body()).toContain("All health data");
     expect(document.querySelector("a[href*='settings/connectors']")).toBeNull();
+  });
+});
+
+describe("the switches of an account", () => {
+  /** The labels of Nocturne, which are in a file that only the app can import. */
+  const labels = new Map(
+    [
+      ...readFileSync("../app/src/lib/config/connector-property-labels.svelte.ts", "utf8").matchAll(
+        /^ {4}Sync(\w+): \{\s+label: "([^"]+)"/gm
+      ),
+    ].map(([, type, label]) => [type, label])
+  );
+  const connectors = CONNECTOR_SOURCES.filter(({ id }) => MORE_SOURCES.some((more) => more === id));
+  const accounts = connectors.filter(({ id }) => product(id).role === "account");
+
+  /** No page has a switch for them. */
+  const NO_SWITCH = ["PatientInsulins", "PatientDevices"];
+
+  it("are all kept on or turned off on purpose", () => {
+    expect(accounts.length).toBeGreaterThan(2);
+    for (const { id, dataTypes } of accounts) {
+      for (const type of dataTypes.filter((each) => !NO_SWITCH.includes(each))) {
+        expect(labels.get(type), `${id} ${type}`).toBeDefined();
+        expect(syncSwitches()[type]?.label, `${id} ${type}`).toBe(labels.get(type));
+      }
+    }
+  });
+
+  it("are not in the guide for a service that brings no doses", () => {
+    const doses = Object.entries(syncSwitches()).filter(
+      ([, { goesWith }]) => goesWith !== "nothing"
+    );
+    for (const { id, dataTypes } of connectors.filter((each) => !accounts.includes(each))) {
+      const risky = doses.filter(([type]) => dataTypes.some((known) => known === type));
+      expect(risky, id).toEqual([]);
+    }
   });
 });
 

@@ -170,7 +170,7 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   mylife: {
-    searchTerms: ["mylife Cloud", "Ypsomed"],
+    searchTerms: ["MyLife Cloud", "Ypsomed"],
     steps: ["copy-mylife-history"],
     limits: ["service-ends"],
     links: [],
@@ -220,7 +220,7 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   googlehealth: {
-    searchTerms: ["steps", "heart rate", "weight", "sleep"],
+    searchTerms: ["Fitbit", "steps", "heart rate", "weight", "sleep"],
     needs: ["server-turned-on", "google-account"],
     steps: ["connect-google"],
     links: ["/docs/data-sources/google-health"],

@@ -9,6 +9,7 @@
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
+  import type { Question } from "./plan.js";
   import { isExtra } from "./progress.js";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -16,11 +17,13 @@
     chapterLimits,
     chapterReason,
     chapterResult,
+    chapterWait,
     placeText,
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
   import { misfitText } from "./phone-notes.js";
+  import { QUESTION_OF } from "./questions.svelte.js";
   import { chapterTitle, legendText, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
@@ -31,8 +34,37 @@
     asker: { self: asker.self, name: named ? asker.name : "" },
     site: sited ? guide.site : undefined,
   });
-  const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
+  const chapters = $derived(
+    guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
+  );
+  /** The plan has no part for the insulin of a pump without a name. */
+  const openPump = $derived.by(() => {
+    const { usesPump, pump } = guide.reading.selections;
+    return usesPump === true && !pump && !chapters.some(({ id }) => id === "insulin");
+  });
+  /** The part that the insulin has its place before. */
+  const pumpBefore = $derived(
+    chapters.find(({ id }) => id === "server" || id === "more-data" || id === "followers")
+  );
 </script>
+
+{#snippet pumpWaits()}
+  {#if openPump}
+    <li class="print:flow-root">
+      <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+        {chapterTitle("insulin", guide.moves)}
+      </h2>
+      <p class="mt-1 text-sm font-medium print:flow-root print:text-xs" data-waits>
+        It needs an answer first. {@render answerFirst(["pump"])}
+      </p>
+    </li>
+  {/if}
+{/snippet}
+
+{#snippet answerFirst(asks: readonly Question[])}
+  Open the guide and answer:
+  {formatList(asks.map((ask) => `“${guide.question(QUESTION_OF[ask]).title}”`))}
+{/snippet}
 
 <div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
   <div class="mb-8 flex flex-wrap items-center gap-x-6 gap-y-3 print:hidden">
@@ -105,6 +137,7 @@
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
       {#each chapters as chapter (chapter.id)}
+        {#if chapter === pumpBefore}{@render pumpWaits()}{/if}
         {@const reason = chapterReason(chapter, reader)}
         <!-- A part stays together beside the picture. -->
         <li class="print:flow-root">
@@ -117,6 +150,15 @@
           {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
             <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">
               You left this part for later.
+            </p>
+          {/if}
+          {#if chapter.asks.length > 0}
+            <p
+              class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
+              data-waits
+            >
+              {chapterWait(chapter)}
+              {@render answerFirst(chapter.asks)}
             </p>
           {/if}
           {#if reason}
@@ -183,6 +225,7 @@
           {/if}
         </li>
       {/each}
+      {#if pumpBefore === undefined}{@render pumpWaits()}{/if}
     </ol>
   </div>
 </div>

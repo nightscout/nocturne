@@ -158,7 +158,9 @@ describe("what else a person uses", () => {
       planned(answers)
         .chapters.flatMap(({ steps }) => steps)
         .find(({ kind }) => kind === "turn-off-nightscout-connector")!.turnsOn;
-    expect(turned(moving)).toEqual([{ product: "tidepool", kinds: ["insulin", "carbs"] }]);
+    expect(turned(moving)).toEqual([
+      { product: "tidepool", kinds: ["insulin", "carbs"], staysOff: ["glucose"] },
+    ]);
     expect(turned({ ...moving, ...pump("tslim-x2", "Control-IQ") })).toBeUndefined();
     expect(turned({ start: ["nightscout"] })).toBeUndefined();
   });
@@ -174,6 +176,8 @@ describe("what else a person uses", () => {
     // The last part turned these on again, so a pump that brings them later opens the step.
     const moving = { start: ["nightscout"], more: ["gluroo"] };
     expect(step({ ...moving, ...pump("tslim-x2", "Control-IQ") })).not.toBe(step(moving));
+    // The first account brings the doses after Nightscout, so another one must turn them off again.
+    expect(step({ ...moving, more: ["tidepool", "gluroo"] })).not.toBe(step(moving));
     // Who brings it changes nothing in Nocturne.
     expect(step({ glucose: ["libre3-plus"], more: ["gluroo"] })).toBe(alone);
   });

@@ -39,7 +39,7 @@ import {
   type StepKind,
 } from "./products.js";
 import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
-import { limitText, needText } from "./text.svelte.js";
+import { limitText, needText, waitText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
@@ -200,32 +200,127 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
   }
 }
 
+type LeavesOff = NonNullable<PlanStep["leavesOff"]>;
+
+interface SyncSwitch {
+  readonly label: string;
+  /** The data that it goes with. An account keeps one with "nothing" on, whatever the plan has. */
+  readonly goesWith: DataKind | "nothing";
+}
+
 /**
- * The switches of a connector for these kinds of data, by their labels in Nocturne. Insulin has one
- * for each way that a pump or a pen gives it, and not each connector has all of them.
+ * The switches of a connector, by the type of data, with their labels in Nocturne. More than the
+ * doses go with the insulin, because two copies of them are not safe:
+ *
+ * - Nocturne reads the newest profile and does not look at its source (`ProfileStoreTimeline`), and
+ *   the bolus wizard preview calculates from it. State spans have the profile switches.
+ * - It reads the insulin on board from the device statuses of all sources (`DeviceReadings`).
+ * - It can join two copies of a device event or of a bolus calculation (`DuplicateMatching`), and not
+ *   each pair: the names of a site change differ, and so do the times of a correction.
+ *
+ * The values of a meter and the rest are not added up, and no dose comes from them.
  */
-function switchesOf(product: ProductId | undefined, kinds: readonly DataKind[]): string {
-  const switches: Record<DataKind, string[]> = {
-    glucose: ["Sync glucose"],
-    insulin:
-      product === "nocturneremote"
-        ? ["Sync boluses", "Sync temp basals", "Sync basal injections"]
-        : ["Sync boluses"],
-    carbs: ["Sync carb intake"],
+export function syncSwitches(): Readonly<Record<string, SyncSwitch>> {
+  return {
+    Glucose: { label: "Sync glucose", goesWith: "glucose" },
+    Boluses: { label: "Sync boluses", goesWith: "insulin" },
+    TempBasals: { label: "Sync temp basals", goesWith: "insulin" },
+    BasalInjections: { label: "Sync basal injections", goesWith: "insulin" },
+    BolusCalculations: { label: "Sync bolus calculations", goesWith: "insulin" },
+    Profiles: { label: "Sync profiles", goesWith: "insulin" },
+    DeviceStatus: { label: "Sync device status", goesWith: "insulin" },
+    DeviceEvents: { label: "Sync device events", goesWith: "insulin" },
+    StateSpans: { label: "Sync state spans", goesWith: "insulin" },
+    CarbIntake: { label: "Sync carb intake", goesWith: "carbs" },
+    ManualBG: { label: "Sync manual BG", goesWith: "nothing" },
+    Notes: { label: "Sync notes", goesWith: "nothing" },
+    Activity: { label: "Sync activity", goesWith: "nothing" },
+    Food: { label: "Sync food", goesWith: "nothing" },
+    HeartRate: { label: "Sync heart rate", goesWith: "nothing" },
+    Sleep: { label: "Sync sleep", goesWith: "nothing" },
   };
-  return formatList(kinds.flatMap((kind) => switches[kind]).map((label) => `“${label}”`));
+}
+
+/** The switches that the page of this account has, in the order of the list above. */
+function switchesOf(
+  product: ProductId | undefined,
+  when: (goesWith: SyncSwitch["goesWith"]) => boolean
+): string {
+  const types: readonly string[] =
+    CONNECTOR_SOURCES.find(({ id }) => id === product)?.dataTypes ?? [];
+  return formatList(
+    Object.entries(syncSwitches())
+      .filter(([type, { goesWith }]) => types.includes(type) && when(goesWith))
+      .map(([, { label }]) => `“${label}”`)
+  );
+}
+
+function hasType(product: ProductId | undefined, type: string): boolean {
+  const types: readonly string[] =
+    CONNECTOR_SOURCES.find(({ id }) => id === product)?.dataTypes ?? [];
+  return types.includes(type);
+}
+
+const goesWithOne =
+  (kinds: readonly DataKind[]) =>
+  (goesWith: SyncSwitch["goesWith"]): boolean =>
+    kinds.some((kind) => kind === goesWith);
+
+/** Why an account leaves off its therapy settings, and where they come from then. */
+function therapyText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  const insulin = leavesOff.find(({ kind }) => kind === "insulin");
+  if (!hasType(product, "Profiles")) return [];
+  if (!insulin) {
+    return [
+      "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place.",
+    ];
+  }
+  const sends = !isConnector(insulin.by) || hasType(insulin.by, "Profiles");
+  return [
+    [
+      hasType(product, "DeviceStatus")
+        ? "“Sync profiles” has the therapy settings, and “Sync device status” has the status of the pump. Each must come from one place, so leave both off here."
+        : "“Sync profiles” has the therapy settings. They must come from one place, so leave it off here.",
+      ...(sends
+        ? []
+        : [
+            `${productOf(insulin.by).name} does not send therapy settings, so enter them in Nocturne.`,
+          ]),
+    ].join(" "),
+  ];
+}
+
+/** What an account does when Nightscout is off already, when it then brings more. */
+function withoutNightscoutText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  if (!leavesOff.some(({ untilNightscoutIsOff }) => untilNightscoutIsOff)) return [];
+  const stays = leavesOff.filter((each) => !each.untilNightscoutIsOff).map(({ kind }) => kind);
+  const then =
+    stays.length > 0
+      ? `turn off only ${switchesOf(product, goesWithOne(stays))}, and leave all the others on.`
+      : "leave all the switches that start with “Sync” on.";
+  return [
+    `Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, ${then}`,
+  ];
 }
 
 /** It says what each switch must be, because an earlier answer can have asked for something else. */
 function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
   if (leavesOff.length === 0) {
-    return isAccount ? ["Make sure that all the switches that start with “Sync” are on."] : [];
+    return isAccount
+      ? [
+          "Make sure that all the switches that start with “Sync” are on.",
+          ...therapyText(product, leavesOff),
+        ]
+      : [];
   }
   const kinds = leavesOff.map(({ kind }) => kind);
-  const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
+  const isOff = goesWithOne(kinds);
+  const from = formatList(
+    [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name)
+  );
   const [insulin, carbs] = [kinds.includes("insulin"), kinds.includes("carbs")];
-  const why =
+  const twice =
     insulin && carbs
       ? "If it also comes from here, a dose or a meal can count two times."
       : insulin
@@ -233,38 +328,39 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
         : carbs
           ? "If it also comes from here, a meal can count two times."
           : "You do not need the same readings from two places.";
-  const left = kinds.length === 3 && product ? leftText(product) : undefined;
   return [
-    `Before you save, turn off ${switchesOf(product, kinds)}. This data comes from ${formatList(from)}. ${why}`,
-    ["Make sure that all the other “Sync” switches are on.", ...(left ? [left] : [])].join(" "),
-    ...(leavesOff.some(({ by }) => by === "nightscout")
+    // With the insulin, more must be off than stays on, and a person must not miss one of them.
+    ...(insulin
       ? [
-          "Later, the step “Turn the Nightscout connection off” says what to turn on again. Is that connection off already? Then turn off only the data that another connection in Nocturne sends.",
+          `Before you save, leave only ${switchesOf(product, (goesWith) => !isOff(goesWith))} on. Turn off all the other switches that start with “Sync”.`,
+          `The other data comes from ${from}. ${twice}`,
         ]
-      : []),
+      : [
+          `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,
+          "Make sure that all the other “Sync” switches are on.",
+        ]),
+    ...therapyText(product, leavesOff),
+    ...withoutNightscoutText(product, leavesOff),
   ];
 }
 
 /** What an account brings from the day that Nightscout does not. */
 const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
-  turnsOn.map(
-    ({ product, kinds }) =>
-      `Then open ${productOf(product).name} in Nocturne and turn on ${switchesOf(product, kinds)}. Until now, this data came from Nightscout.`
-  );
-
-/** What an account still adds without its glucose, insulin and carbs. */
-function leftText(id: ProductId): string | undefined {
-  switch (id) {
-    case "tidepool":
-      return "Tidepool then adds the values of a meter.";
-    case "gluroo":
-      return "Gluroo then adds the values of a meter and the notes.";
-    case "nocturneremote":
-      return "The other site then adds the rest of its data, such as sleep and heart rate.";
-    default:
-      return undefined;
-  }
-}
+  turnsOn.flatMap(({ product, kinds, staysOff }) => {
+    const { name } = productOf(product);
+    const but =
+      staysOff.length > 0 ? `, but leave ${switchesOf(product, goesWithOne(staysOff))} off` : "";
+    return [
+      `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data came from Nightscout.`,
+      ...(kinds.includes("insulin")
+        ? [
+            hasType(product, "Profiles")
+              ? "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now."
+              : `${name} does not send therapy settings. When they change, enter them in Nocturne.`,
+          ]
+        : []),
+    ];
+  });
 
 const pages = (links: readonly string[]) =>
   links.filter((link): link is DocsPath => link.startsWith("/docs/"));
@@ -364,6 +460,7 @@ function otherSiteToken(): StepText {
   return {
     title: "Create a token on the other Nocturne site",
     body: [
+      "The other site must have the data of the same person as your site. Do not connect the site of a different person.",
       "A token is a password for one app. With it, your site can read the other site.",
       "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
       "Enter a label, such as the name of your site.",
@@ -394,6 +491,8 @@ function otherSiteToken(): StepText {
 /** What the page of a connector asks for. */
 function accountText({ id, name }: Pick<Product, "id" | "name">): {
   readonly title: string;
+  /** Where the other app shows what the page asks for. */
+  readonly where?: string;
   readonly body: string;
   readonly fix: string;
 } {
@@ -401,7 +500,9 @@ function accountText({ id, name }: Pick<Product, "id" | "name">): {
     case "gluroo":
       return {
         title: `Enter the address and the secret of ${name}`,
-        body: "In “URL”, enter the address of Gluroo Global Connect, and in “API secret” its secret. Enter them only in Nocturne, and not in this guide.",
+        where:
+          "In Gluroo, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”. The address and the secret are there. If you cannot find this page, open “Menu”, “Devices and Integrations”, and then “Other”.",
+        body: "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide.",
         fix: "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them.",
       };
     case "nocturneremote":
@@ -1166,6 +1267,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
           ]
         : [
+            ...(asks.where ? [asks.where] : []),
             asks.body,
             ...leaveOffText(step),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
@@ -1212,17 +1314,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [NO_CONNECTION()],
   }),
   "copy-mylife-history": () => ({
-    title: "Copy the history of mylife Cloud",
+    title: "Copy the history of MyLife Cloud",
     body: [
-      "mylife Cloud ends, and you cannot get its history after that.",
-      "Add the mylife connector, and use Fill in missing history.",
+      "MyLife Cloud ends, and you cannot get its history after that.",
+      "Add the MyLife connector, and use Fill in missing history.",
     ],
     device: "here",
-    action: { label: "Open mylife in Nocturne", path: "/settings/connectors/mylife" },
+    action: { label: "Open MyLife in Nocturne", path: "/settings/connectors/mylife" },
     sees: "The older records in Nocturne.",
     fixes: [
       {
-        problem: "mylife Cloud does not answer",
+        problem: "MyLife Cloud does not answer",
         fix: "Try again later. Do not wait too long, because the service ends.",
       },
     ],
@@ -2053,10 +2155,15 @@ const productsOf = (steps: readonly PlanStep[]) =>
     .map((id) => productOf(id));
 
 /** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
-export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
+export function chapterLimits({
+  limits,
+  steps,
+  waiting = [],
+}: Omit<Has, "needs"> & Partial<Pick<Chapter, "waiting">>): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
-  if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
+  const isOne = about.length > 0 && about.every((id) => id === about[0]);
+  if (isOne && waiting.length === 0) return limits.map(limitText);
   return limits.map((limit) => {
     const by = productsOf(steps).filter((known) => known.limits.includes(limit));
     const names = formatList(by.map(({ name }) => name));
@@ -2133,6 +2240,16 @@ export function chapterReason(
 /** The step that the reason is about. */
 export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
   steps.find((step) => startsProduct(step, steps));
+
+/** Why a chapter has nothing to do now, or not all of it. It names the accounts that wait. */
+export function chapterWait(chapter: Pick<Chapter, "status" | "waitsFor" | "waiting">): string {
+  const { waiting } = chapter;
+  if (waiting.length === 0) return waitText(chapter);
+  const names = formatList(waiting.map((id) => productOf(id).name));
+  return waiting.length === 1
+    ? `${names} needs an answer first.`
+    : `${names} need an answer first.`;
+}
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {

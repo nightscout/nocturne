@@ -103,11 +103,18 @@ export interface PlanStep {
    * What another source of the plan brings, so that this one must not: a dose that comes two ways
    * can count two times.
    */
-  readonly leavesOff?: readonly { readonly kind: DataKind; readonly by: ProductId }[];
+  readonly leavesOff?: readonly {
+    readonly kind: DataKind;
+    readonly by: ProductId;
+    /** The first account with it brings it after Nightscout. */
+    readonly untilNightscoutIsOff?: true;
+  }[];
   /** What the first account with it left off for Nightscout, and brings after it. */
   readonly turnsOn?: readonly {
     readonly product: ProductId;
     readonly kinds: readonly DataKind[];
+    /** What still comes from another source. */
+    readonly staysOff: readonly DataKind[];
   }[];
   /** The section of an installation guide that has the text of the step. */
   readonly install?: {
@@ -128,6 +135,8 @@ export interface Chapter {
   readonly notYet: readonly ProductId[];
   readonly coveredBy?: ProductId;
   readonly asks: readonly Question[];
+  /** Selected accounts that have no steps until `asks` has its answers. */
+  readonly waiting: readonly ProductId[];
   /** Other ways to the same data. Do not set up two. */
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
@@ -234,10 +243,10 @@ function step(
   rest: Omit<PlanStep, "id" | "kind"> = {}
 ): PlanStep {
   const owner = about.length > 0 ? unique(about).sort().join("+") : "nocturne";
-  // With something else to leave off, a finished step is open again. The last part turns on what
-  // Nightscout brought, so that is not the same as what another source brings.
+  // With something else to leave off, a finished step is open again. The last part turns on what the
+  // first account left off for Nightscout, so a source that brings it later opens the step too.
   const off = rest.leavesOff
-    ?.map(({ kind, by }) => (by === "nightscout" ? `${kind}-nightscout` : kind))
+    ?.map(({ kind, untilNightscoutIsOff }) => (untilNightscoutIsOff ? `${kind}-nightscout` : kind))
     .join("+");
   const more = [rest.need, off].filter(Boolean);
   return { ...rest, id: [owner, kind, ...more].join("/"), kind };
@@ -456,11 +465,16 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const [connectedApp] = glucoseFrom || openGlucose.length > 0 ? [] : moreApps;
   if (connectedApp) brings.set("glucose", connectedApp);
 
+  /** What an account takes over from Nightscout. */
+  const taken = new Set<DataKind>();
   function stepsOfAccount(id: ProductId): PlanStep[] {
     const { carries } = product(id);
     const leavesOff = carries.flatMap((kind) => {
       const by = brings.get(kind);
-      return by ? [{ kind, by }] : [];
+      if (!by) return [];
+      if (by !== "nightscout" || taken.has(kind)) return [{ kind, by }];
+      taken.add(kind);
+      return [{ kind, by, untilNightscoutIsOff: true as const }];
     });
     for (const kind of carries) if (!brings.has(kind)) brings.set(kind, id);
     return stepsOf(id).map((each) =>
@@ -477,18 +491,25 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return {
       ...chapterOf("more-data", connects),
       steps: connects.flatMap((id) => (accounts.includes(id) ? stepsOfAccount(id) : stepsOf(id))),
-      ...(moreAsks.length > 0 ? { status: "needs-answer", asks: moreAsks } : {}),
+      ...(moreAsks.length > 0
+        ? {
+            status: "needs-answer",
+            asks: moreAsks,
+            waiting: [
+              ...moreApps.filter((id) => id !== connectedApp && !glucoseFrom),
+              ...moreAccounts,
+            ],
+          }
+        : {}),
     };
   }
 
   const moreData = moreDataChapter();
-  const taken = new Set<DataKind>();
   const turnsOn = (moreData?.steps ?? []).flatMap(({ product: id, leavesOff = [] }) => {
-    const kinds = leavesOff
-      .filter(({ by, kind }) => by === "nightscout" && !taken.has(kind))
-      .map(({ kind }) => kind);
-    for (const kind of kinds) taken.add(kind);
-    return id && kinds.length > 0 ? [{ product: id, kinds }] : [];
+    const of = (later: boolean) =>
+      leavesOff.filter((each) => (each.untilNightscoutIsOff ?? false) === later).map((e) => e.kind);
+    const kinds = of(true);
+    return id && kinds.length > 0 ? [{ product: id, kinds, staysOff: of(false) }] : [];
   });
   // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
   // Nocturne cannot read.
@@ -761,6 +782,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       alternatives: [],
       pumpAccounts: [],
       asks: [],
+      waiting: [],
       waitsFor: [],
       ...draft,
       optional: stopIndex >= 0 && index > stopIndex,
