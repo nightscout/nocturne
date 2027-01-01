@@ -1024,7 +1024,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2, 3]
+        runner: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - name: Start the pull of the test images
@@ -1419,7 +1419,7 @@ jobs:
           if [ "$DOTNET_TESTED" = true ]; then
             for name in unit-api-1 unit-api-2 unit-others \
                         integration-integration-projects integration-unit-projects \
-                        integration-api-1 integration-api-2 integration-api-3; do
+                        integration-api-1 integration-api-2 integration-api-3 integration-api-4; do
               found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
               [ ${#found[@]} -gt 0 ] \
                 || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."
