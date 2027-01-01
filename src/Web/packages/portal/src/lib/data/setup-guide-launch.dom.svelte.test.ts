@@ -47,7 +47,7 @@ describe.each([false, true])("with the switch at %s", (listed) => {
     const { sitePage } = await import("#lib/seo/pages.js");
     const { sitemapXml } = await import("#lib/seo/sitemap.js");
     const { llmsTxt } = await import("#lib/llms.js");
-    expect(sitePage(PATH, [])?.kind).toBe(listed ? "page" : "unlisted");
+    expect(sitePage(PATH, [])?.kind).toBe(listed ? "docs" : "unlisted");
     expect(sitemapXml(SITE, []).includes(`<loc>${SITE}${PATH}</loc>`)).toBe(listed);
     expect(llmsTxt(SITE, []).includes(`(${SITE}${PATH})`)).toBe(listed);
   });
