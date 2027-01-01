@@ -57,6 +57,7 @@ export type LimitId =
   | "file-import"
   | "trio-old-records"
   | "store-listing-pending"
+  | "tv-store-pending"
   | "service-ends"
   | "no-glucose-alerts"
   | "message-window";
@@ -461,6 +462,17 @@ const VIEWS = [
     lastChecked: CHECKED,
   },
   {
+    id: "samsung-tv",
+    searchTerms: ["television", "Tizen", "smart TV"],
+    platforms: ["Samsung TV"],
+    role: "view",
+    steps: ["open-guide"],
+    limits: ["tv-store-pending"],
+    links: ["/docs/samsung-tv"],
+    support: "limited",
+    lastChecked: "2027-01-01",
+  },
+  {
     id: "alexa",
     name: "Alexa",
     searchTerms: ["Amazon", "Echo", "voice"],
@@ -753,6 +765,7 @@ export const CLIENT_PRODUCTS: Readonly<Record<string, ProductId>> = {
   "dev.nocturne.pebble": "pebble",
   "com.nocturne.widget.windows": "windows-widget",
   "com.nocturne.tray": "windows-tray",
+  "com.nocturne.tv": "samsung-tv",
   "com.nocturne.extension.chrome": "browser-extension",
   "com.nocturne.extension.firefox": "browser-extension",
   "io.home-assistant.nocturne": "homeassistant",

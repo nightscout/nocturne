@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
@@ -380,5 +381,21 @@ describe("CalendarDayCell report", () => {
 
       expect(page.getByText(/Select to view|Open the report/).elements()).toHaveLength(0);
     });
+  });
+
+  it("marks today, with forced colors", async () => {
+    vi.setSystemTime(new Date(2025, 5, 20, 12));
+    try {
+      const { container, rerender } = await renderCell(dayWithData(70), true);
+      const cell = () => container.querySelector(".min-h-20")!;
+      const marked = await markedBy(cell(), async () => {
+        vi.setSystemTime(new Date(2025, 5, 10, 12));
+        await rerender({ day: dayWithData(70) });
+      });
+
+      expect(marked).toBeGreaterThan(0.5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

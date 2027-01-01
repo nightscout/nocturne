@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import KeyRound from "@lucide/svelte/icons/key-round";
 import SecurityCredentialCard from "./SecurityCredentialCard.svelte";
 
@@ -30,6 +30,17 @@ describe("SecurityCredentialCard", () => {
     await render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
 
     await expect.element(page.getByText("Unnamed credential")).toBeVisible();
+  });
+
+  it("removes the credential that its button names", async () => {
+    const onRemove = vi.fn();
+    const credentials = [{ id: "a", label: "Phone" }, { id: "b" }];
+    await render(SecurityCredentialCard, { ...props, credentials, onRemove });
+
+    await page.getByRole("button", { name: "Remove unnamed credential" }).click();
+    await page.getByRole("button", { name: "Remove Phone" }).click();
+
+    expect(onRemove.mock.calls).toEqual([[credentials[1]], [credentials[0]]]);
   });
 
   it("states the maximum once it is reached", async () => {

@@ -23,7 +23,7 @@ public static class TempBasalOriginProvenance
 
     private static readonly string[] AidUploaders = ["Trio", "iAPS", "freeaps-x", "Rockit"];
 
-    private static readonly string[] AidUploaderSchemes = ["openaps://", "loop://"];
+    private static readonly string[] AidUploaderSchemes = ["openaps://", UploadedAppFields.LoopEnteredBy];
 
     public static bool IsAidUploader(string? enteredBy, string? app) =>
         string.Equals(app, "AAPS", StringComparison.OrdinalIgnoreCase)

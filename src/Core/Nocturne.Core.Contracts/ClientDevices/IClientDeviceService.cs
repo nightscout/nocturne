@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 
 namespace Nocturne.Core.Contracts.ClientDevices;
@@ -48,12 +49,20 @@ public interface IClientDeviceService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Revoke (delete) a device the caller owns. Returns false if it doesn't exist or isn't owned by
-    /// <paramref name="subjectId"/>.
+    /// Revoke (delete) a device the caller owns. An alert screen loses its access too: it would register again by
+    /// itself, and nobody who removes a TV expects it to go on showing alerts. Ending an access is the account
+    /// holder's decision, so another app's credential may not remove an alert screen.
     /// </summary>
-    Task<bool> DeleteAsync(
+    /// <param name="deviceId">The device to remove.</param>
+    /// <param name="subjectId">Who asks.</param>
+    /// <param name="callerGrantId">The grant of the credential that asks, which may end itself. Null for none.</param>
+    /// <param name="isAccountHolder">Whether the person asks with their own sign-in.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    Task<DeviceRemoval> DeleteAsync(
         Guid deviceId,
         Guid subjectId,
+        Guid? callerGrantId,
+        bool isAccountHolder,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -66,8 +75,30 @@ public interface IClientDeviceService
     /// local-engine device (which actuates from its own synced rules). This is the reconcile source of
     /// truth a device reads on (re)connect.
     /// </summary>
-    Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
+    /// <param name="deviceId">The device that asks.</param>
+    /// <param name="subjectId">Who asks.</param>
+    /// <param name="readsAlerts">
+    /// Whether the credential may read alerts (<see cref="Scope.AlertsRead"/>). An alert screen needs it, since it
+    /// also gets the alerts whose rule does not name it.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The intents, or null for an alert screen that may not read alerts.</returns>
+    Task<IReadOnlyList<DeviceActionIntent>?> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
+        bool readsAlerts = false,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>What came of <see cref="IClientDeviceService.DeleteAsync"/>.</summary>
+public enum DeviceRemoval
+{
+    /// <summary>The device is off the list.</summary>
+    Removed,
+
+    /// <summary>There is no such device, or it is another person's.</summary>
+    NotFound,
+
+    /// <summary>Removing it would end an access that only the account holder may end. It stays.</summary>
+    NeedsAccountHolder,
 }

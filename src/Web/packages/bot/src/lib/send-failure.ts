@@ -1,4 +1,5 @@
 import { ChatSendFailure } from "@nocturne/api-client";
+import { errorChain, field } from "./error-message.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
 
 /** Errors of a request that never reached the platform. */
@@ -44,9 +45,6 @@ const RELAY_UNKNOWN = new Set(["api_unreachable", "discord_unavailable", "timeou
 /** Meta's error codes for a message it did not deliver for a reason that can pass. */
 const META_TRANSIENT = new Set([1, 2, 4, 80007, 130429, 131000, 131016, 131048, 131056, 133004]);
 
-const field = (source: unknown, name: string): unknown =>
-  typeof source === "object" && source !== null ? Reflect.get(source, name) : undefined;
-
 function ofStatus(status: number): ChatSendFailure {
   if (status === 429) return ChatSendFailure.NotSent;
   return status >= 400 && status < 500 ? ChatSendFailure.Refused : ChatSendFailure.Unknown;
@@ -83,16 +81,6 @@ function ofOne(error: unknown): ChatSendFailure | null {
   if (typeof code !== "string") return null;
   if (NOT_CONNECTED.has(code)) return ChatSendFailure.NotSent;
   return ADAPTER_REFUSALS.has(code) ? ChatSendFailure.Refused : null;
-}
-
-/** An error and what it wraps, from the outside in. */
-export function errorChain(error: unknown): unknown[] {
-  const chain = new Set<unknown>();
-  for (let at = error; at !== undefined && at !== null && !chain.has(at);) {
-    chain.add(at);
-    at = field(at, "originalError") ?? field(at, "original") ?? field(at, "cause");
-  }
-  return [...chain];
 }
 
 /**

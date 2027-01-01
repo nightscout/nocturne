@@ -21,9 +21,9 @@ const store = $state({
     outsideSensorRange?: string;
   },
   direction: "Flat",
-  lastUpdated: now,
   now,
   connectionUnavailable: false,
+  currentReadingLoaded: true,
   glucoseFailed: false,
   glucoseRefused: false,
   readFailed(...lists: string[]) {
@@ -31,6 +31,9 @@ const store = $state({
   },
   readRefused(list: string) {
     return this.glucoseRefused && list === "glucose";
+  },
+  awaitsFirstRead() {
+    return !this.glucoseRefused && !this.currentReadingLoaded;
   },
 });
 mocked.store = store;
@@ -54,7 +57,6 @@ describe("MobileHeader", () => {
     store.currentBG = 123;
     store.currentEntry = { mills: store.now, sgv: 123 };
     store.direction = "Flat";
-    store.lastUpdated = store.now;
     summary.current = undefined;
   });
 
@@ -140,8 +142,8 @@ describe("MobileHeader", () => {
   });
 
   it("shows a stale reading with no range color, arrow or change, and does not speak it", async () => {
+    store.currentEntry.mills = store.now - 13 * 60_000;
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
-    store.lastUpdated = store.now - 13 * 60_000;
 
     await render(Harness);
 

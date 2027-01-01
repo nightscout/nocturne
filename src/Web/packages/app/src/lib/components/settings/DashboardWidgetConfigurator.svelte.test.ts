@@ -1,5 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { dragOver, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { WidgetId, WidgetPlacement } from "@nocturne/api-client";
 import type { TopWidgetId } from "#lib/components/dashboard/widget-registry.js";
@@ -112,6 +114,10 @@ describe("DashboardWidgetConfigurator", () => {
     await page.getByRole("button", { name: "Clock" }).click();
 
     expect(writes.at(-1)).toEqual([WidgetId.BgDelta, WidgetId.Tdd, WidgetId.Clock]);
+
+    await page.getByRole("button", { name: "Remove Total Daily Dose" }).click();
+
+    expect(writes.at(-1)).toEqual([WidgetId.BgDelta]);
   });
 
   it("labels an active widget the catalogue does not name with its id", async () => {
@@ -156,4 +162,15 @@ describe("DashboardWidgetConfigurator", () => {
       ).toHaveLength(says ? 1 : 0);
     }
   );
+
+  it("marks the widget a dragged one lands on, with forced colors", async () => {
+    await render(DashboardWidgetConfigurator, {
+      value: [WidgetId.BgDelta, WidgetId.Meals, WidgetId.Trackers],
+    });
+    await expect.element(page.getByRole("listitem").first()).toBeVisible();
+    const [first, , third] = page.getByRole("listitem").elements();
+
+    await startDrag(first);
+    expect(await markedBy(third, () => dragOver(third))).toBeGreaterThan(1);
+  });
 });

@@ -172,8 +172,9 @@ public class AlertExcursionEventLogTests
     [InlineData(false, null, "Registered", null, "Registered")]
     [InlineData(false, "Stale", "Registered", null, "Stale")]
     [InlineData(false, "Stale", "Registered", "Grant label", "Grant label")]
+    [InlineData(true, "Stale", null, "Grant label", "Living room", "Living room")]
     public async Task ReadAsync_names_an_app_by_its_grant_label_then_the_identity_a_reader_is_shown(
-        bool isKnown, string? displayName, string? clientName, string? label, string expected)
+        bool isKnown, string? displayName, string? clientName, string? label, string expected, string? screen = null)
     {
         var store = $"event_log_{Guid.NewGuid()}";
         var tenant = Guid.NewGuid();
@@ -203,7 +204,7 @@ public class AlertExcursionEventLogTests
                 GrantType = OAuthGrantTypes.App,
             });
             AlertExcursionEventLog.Add(seed, tenant, excursion, AlertExcursionEventKind.Acknowledged,
-                new AlertActor(AlertActorKind.App, Grant), at);
+                new AlertActor(AlertActorKind.App, Grant, screen), at);
             await seed.SaveChangesAsync();
         }
         await using var db = TestDbContextFactory.CreateInMemoryContext(store);

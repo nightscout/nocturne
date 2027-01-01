@@ -290,7 +290,7 @@
                   <Sidebar.MenuButton isActive={isActive(item)} onclick={() => toggleMenu(item.id)}>
                     {@render edge(showParentEdge(item))}
                     <item.icon class="h-4 w-4" />
-                    <span class="group-data-[collapsible=icon]:hidden">
+                    <span class="group-data-[collapsible=icon]:sr-only">
                       {item.title}
                     </span>
                     <ChevronDown
@@ -334,7 +334,7 @@
                     <a href={item.href} {...props}>
                       {@render edge(isActive(item))}
                       <item.icon class="h-4 w-4" />
-                      <span class="group-data-[collapsible=icon]:hidden">
+                      <span class="group-data-[collapsible=icon]:sr-only">
                         {item.title}
                       </span>
                       {#if item.badge === "new"}

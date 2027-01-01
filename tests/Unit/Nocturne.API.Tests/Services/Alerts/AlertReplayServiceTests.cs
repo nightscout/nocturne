@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data.Services;
 using System.Globalization;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -77,7 +79,7 @@ public class AlertReplayServiceTests
 
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, ExtendedBolusSchedules.Of(MockBasalSegments.None().Object), MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
@@ -1652,6 +1654,8 @@ public class AlertReplayServiceTests
     [InlineData(new[] { ChannelType.InApp }, new[] { 0 }, true)]
     [InlineData(new[] { ChannelType.InApp, ChannelType.TelegramDm }, new[] { 0, 2 }, true)]
     [InlineData(new ChannelType[0], new int[0], true)]
+    [InlineData(new[] { ChannelType.DeviceAction, ChannelType.TelegramDm }, new[] { 0, 1 }, false)]
+    [InlineData(new[] { ChannelType.DeviceAction }, new[] { 0 }, true)]
     public async Task A_replayed_alert_with_no_channel_outside_the_app_holds_back_no_rule_that_waits_for_its_delivery(
         ChannelType[] types, int[] levels, bool backupFires)
     {
@@ -1662,7 +1666,7 @@ public class AlertReplayServiceTests
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>
             {
                 [low.Id] = [.. types.Select((type, n) => new AlertRuleChannelSnapshot(
-                    Guid.NewGuid(), low.Id, type, "1", null, n, FromLevel: levels[n]))],
+                    Guid.NewGuid(), low.Id, type, type == ChannelType.DeviceAction ? DeviceKinds.Tv : "1", null, n, FromLevel: levels[n]))],
             });
         var at = SearchNow.AddHours(-2);
         SetupReadingsByWindow(Reading(at, 60), Reading(at.AddMinutes(30), 95));

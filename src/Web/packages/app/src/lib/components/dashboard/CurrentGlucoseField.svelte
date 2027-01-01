@@ -32,7 +32,7 @@
     glucoseFieldText({
       glucose,
       units,
-      loading: !realtimeStore.currentReadingLoaded && !glucose.readRefused,
+      loading: realtimeStore.awaitsFirstRead("glucose"),
       stale,
       disconnected,
       now: serverTime(realtimeStore.now),

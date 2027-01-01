@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFakePostgres, type FakePostgres } from "./fake-postgres.test-utils.js";
 import { UPKEEP_TIMEOUTS, withUpkeepConnection } from "./upkeep-connection.js";
 
-const logger = vi.hoisted(() => ({ warn: vi.fn() }));
+const logger = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn() }));
 vi.mock("./logger.js", () => ({ createLogger: () => logger }));
 
 // The app's BOT_STATE_SWEEP_INTERVAL_MS, which this package cannot import.

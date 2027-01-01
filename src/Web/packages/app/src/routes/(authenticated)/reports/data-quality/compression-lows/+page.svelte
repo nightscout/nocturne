@@ -338,7 +338,13 @@
   <div class="@container space-y-6">
     <div class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
       <div class="flex items-center gap-4">
-        <Button href="/reports/data-quality" variant="ghost" size="icon" class="print:hidden">
+        <Button
+          href="/reports/data-quality"
+          variant="ghost"
+          size="icon"
+          aria-label="Back to data quality"
+          class="print:hidden"
+        >
           <ArrowLeft class="h-4 w-4" />
         </Button>
         <div>
@@ -496,9 +502,9 @@
             >
               <div
                 class="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-muted/50 {isActive
-                  ? 'ring-2 ring-primary'
+                  ? 'ring-2 ring-primary system-mark'
                   : isSelected
-                    ? 'ring-2 ring-primary/50 bg-primary/5'
+                    ? 'ring-2 ring-primary/50 bg-primary/5 system-mark'
                     : ''}"
               >
                 <div class="flex items-center gap-3">

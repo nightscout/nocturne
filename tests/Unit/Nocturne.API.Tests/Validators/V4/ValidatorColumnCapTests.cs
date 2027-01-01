@@ -147,6 +147,8 @@ public class ValidatorColumnCapTests
         ["RelayDiscordController.AuthorizeRelayDiscord"] = NotStored,
         ["DemoAdminController.SeedExtras"] = NotStored,
         ["GlucoseProcessingSettingsController.SetPreference"] = NotStored,
+        ["ProfileController.ConfirmRawMmolSchedule"] = NotStored,
+        ["ProfileController.CorrectRawMmolSchedule"] = NotStored,
         ["ProfileController.EditProfile"] = NotStored,
         ["SetupTherapyController.EnterTherapySettings"] = NotStored,
         ["SystemController.Heartbeat"] = NotStored,

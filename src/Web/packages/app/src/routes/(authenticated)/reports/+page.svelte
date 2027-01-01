@@ -40,7 +40,10 @@
   } from "#lib/utils/formatting.js";
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
+  import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { plural } from "#lib/utils/plural.js";
 
   // Get shared date params from context (set by reports layout)
@@ -53,17 +56,22 @@
 
   const canLoadSummary = $derived(satisfiesAllScopes(grantedScopes, reportsOverviewScopes));
 
-  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(
-    reportsParams,
-    {
-      registration: "separate",
-      enabled: () => canLoadSummary,
-    }
+  /** Read in place of the analytics for a viewer whose scopes do not allow them. */
+  const withheld = { loading: false, error: null, current: undefined, refresh: () => {} };
+
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const analysisResource = contextResource(
+    () =>
+      canLoadSummary
+        ? readOverReportRange(reportsParams.dateRangeInput, readAnalytics, { sent })
+        : withheld,
+    { dateParams: reportsParams }
   );
 
-  const readingCount = $derived(countResource.current?.readingCount ?? 0);
   const analysisData = $derived(analysisResource.current);
   const analysis = $derived(analysisData?.analysis);
+  const readingCount = $derived(analysis?.basicStats?.count ?? 0);
   const averagedStats = $derived(analysisData?.averagedStats);
   const startDate = $derived(analysisResource.date.from);
   const endDate = $derived(analysisResource.date.to);
@@ -156,19 +164,9 @@
       <h1 class="text-3xl font-bold tracking-tight">Reports</h1>
       <div class="mt-1 text-muted-foreground tabular-nums">
         {formatShortDate(startDate)} – {formatShortDate(endDate, true)}
-        {#if canLoadSummary}
+        {#if canLoadSummary && !analysisResource.error}
           ·
-          {#if countResource.error}
-            <span class="text-destructive">Could not load the reading count.</span>
-            <Button
-              variant="link"
-              size="inline"
-              aria-label="Try again to load the reading count"
-              onclick={() => countResource.refresh()}
-            >
-              Try again
-            </Button>
-          {:else if countResource.current}
+          {#if analysisData}
             {plural(readingCount, ["# reading", "# readings"])}
           {:else}
             <Skeleton

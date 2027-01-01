@@ -1,5 +1,5 @@
-import { errorMessage } from "./error-message.js";
-import { errorChain } from "./send-failure.js";
+import { errorMessage, errorText } from "./error-message.js";
+import { withoutPlatformTokens } from "./platform-tokens.js";
 
 /** Where a message goes: the stored destination, the platform's thread, or both. */
 export interface Address {
@@ -8,19 +8,22 @@ export interface Address {
 }
 
 /** A shorter part of a thread id, such as Discord's `@me`, names nobody. */
-const SHORTEST_ID = 5;
+export const SHORTEST_ID = 5;
 
 const HIDDEN = "(destination)";
 
 /**
- * What is an address in any chat: an email address, a phone number or a chat id, and the id of a
- * WhatsApp message, which holds the phone number in base64. A platform can quote one that the bot
- * was not given, such as the new number of a WhatsApp user.
+ * What is an address in any chat: a thread id, an email address, a phone number or a chat id, and
+ * the id of a WhatsApp message, which holds the phone number in base64. A platform can quote one
+ * that the bot was not given, such as the new number of a WhatsApp user. An id of Nocturne's own
+ * can hold as many digits in a row, so it is matched too, and kept. What follows an `@` in the path
+ * of a package is its version.
  */
 const ADDRESS_SHAPES = [
-  /[^\s@/"'<>():,;]{1,64}@[^\s@/"'<>():,;]+/g,
+  /\b(?:discord|slack|telegram|whatsapp|resend):[^\s"',)]+/g,
+  /[^\s@/"'<>():,;]{1,64}@(?!\d+\.\d+\.\d+(?![\d.]))[^\s@/"'<>():,;]+/g,
   /wamid\.[^\s"',]+/g,
-  /\+?\d{9,}/g,
+  /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|\+?\d{9,}/gi,
 ];
 
 /**
@@ -38,7 +41,10 @@ function hide(text: string, part: string): string {
   return shown + text.slice(from);
 }
 
-/** `text` without the destination, the thread id and the ids in it, and any other address. */
+/**
+ * `text` without the destination, the thread id and the ids in it, any other address, and the token
+ * of a platform. The token goes first: the id before it is how it is known.
+ */
 export function unaddressed(text: string, { destination, threadId }: Address): string {
   // The first part of a thread id is the name of the platform.
   const ids = (threadId?.split(":").slice(1) ?? []).filter((id) => id.length >= SHORTEST_ID);
@@ -46,8 +52,9 @@ export function unaddressed(text: string, { destination, threadId }: Address): s
     .filter((part): part is string => !!part)
     .sort((a, b) => b.length - a.length);
   return ADDRESS_SHAPES.reduce(
-    (shown, shape) => shown.replace(shape, HIDDEN),
-    hidden.reduce(hide, text)
+    (shown, shape) =>
+      shown.replace(shape, (_, kept: unknown) => (typeof kept === "string" ? kept : HIDDEN)),
+    hidden.reduce(hide, withoutPlatformTokens(text))
   );
 }
 
@@ -57,9 +64,8 @@ export function unaddressed(text: string, { destination, threadId }: Address): s
  * it, so the error itself is not logged.
  */
 export function sendFailureText(error: unknown, address: Address): { log: string; reason: string } {
-  const chain = errorChain(error).map((e) => (e instanceof Error && e.stack) || errorMessage(e));
   return {
-    log: unaddressed(chain.join("\ncaused by "), address),
+    log: unaddressed(errorText(error), address),
     reason: unaddressed(errorMessage(error), address),
   };
 }

@@ -22,6 +22,7 @@ const store = reactiveFields({
   currentReservoir: null,
   readFailed: () => false,
   readRefused: () => false,
+  awaitsFirstRead: () => false,
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
@@ -41,8 +42,17 @@ vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
   getCurrentBatteryStatus: () => remoteQuery(() => null),
 }));
 
+vi.mock("#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js", () => ({
+  createChartDataEngine: () => ({}),
+}));
+vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", async () => ({
+  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+}));
+
 import ConnectionStatus from "#lib/components/ConnectionStatus.svelte";
+import CommandPaletteVitals from "#lib/components/command-palette/CommandPaletteVitals.svelte";
 import MobileHeader from "#lib/components/layout/MobileHeaderHarness.test.svelte";
+import SidebarGlucoseWidget from "#lib/components/layout/SidebarGlucoseWidget.svelte";
 import { dashboardTopWidgets } from "#lib/stores/appearance-store.svelte.js";
 import BGStatisticsCards from "./BGStatisticsCards.svelte";
 import CurrentBGDisplay from "./current-bg-display-test-wrapper.svelte";
@@ -60,6 +70,8 @@ const surfaces = {
   "the phone header": [400, () => render(MobileHeader)],
   "the dashboard tile": [1280, () => render(CurrentBGDisplay, { showPills: false })],
   "the glucose widget": [1280, () => render(CurrentGlucoseWidget)],
+  "the sidebar": [1280, () => render(SidebarGlucoseWidget)],
+  "the command palette": [1280, () => render(CommandPaletteVitals)],
   "the last update widget": [1280, () => render(LastUpdatedWidget)],
   "the statistics cards": [1280, () => render(BGStatisticsCards, { showWebSocketStatus: false })],
   "the connection status": [1280, () => render(ConnectionStatus)],

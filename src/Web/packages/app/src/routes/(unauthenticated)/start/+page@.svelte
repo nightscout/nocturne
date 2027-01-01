@@ -332,7 +332,7 @@
                   stepIndex
                     ? 'border-primary bg-primary text-primary-foreground'
                     : i === stepIndex
-                      ? 'border-primary ring-4 ring-primary/10'
+                      ? 'border-primary ring-4 ring-primary/10 system-mark'
                       : ''}"
                 >
                   {#if i < stepIndex}<Check class="h-3 w-3" />{:else}{i + 1}{/if}

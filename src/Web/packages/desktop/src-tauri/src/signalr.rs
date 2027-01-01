@@ -11,11 +11,12 @@
 //! completion (type 3), and close (type 7); other frame types are ignored.
 
 use futures_util::{SinkExt, StreamExt};
+use reqwest::{header, StatusCode};
 use serde::Deserialize;
 use std::collections::VecDeque;
-use tokio::net::TcpStream;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::tungstenite::handshake::{client::generate_key, derive_accept_key};
+use tokio_tungstenite::tungstenite::{protocol::Role, Message};
+use tokio_tungstenite::WebSocketStream;
 
 /// SignalR record separator (RS, 0x1e) that terminates every JSON message.
 const RECORD_SEPARATOR: u8 = 0x1e;
@@ -35,7 +36,9 @@ const COLLECTIONS: [&str; 6] = [
 /// re-fetch over HTTP rather than parsing payloads, so the event name is all a subscriber needs.
 pub static DATA_EVENTS: [&str; 5] = ["dataUpdate", "create", "update", "delete", "trackerUpdate"];
 
-type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+const NEGOTIATE: &str = "/hubs/data/negotiate?negotiateVersion=1";
+
+type WsStream = WebSocketStream<reqwest::Upgraded>;
 
 /// A connected, authorized DataHub stream that yields device and subscribed data events.
 pub struct HubConnection {
@@ -127,25 +130,22 @@ pub enum HubEvent {
 impl HubConnection {
     /// Negotiates, opens the WebSocket, performs the JSON handshake, and invokes `Authorize` (with
     /// `token`) and `Subscribe`. Returns a connection ready to `recv` device events plus any
-    /// invocation named in `subscribed`. `server` is the tenant base URL (https); the WS URL is
-    /// derived from it.
+    /// invocation named in `subscribed`. `server` is the tenant base URL.
     pub async fn connect(
         server: &str,
         token: &str,
         subscribed: &'static [&'static str],
     ) -> Result<Self, String> {
-        let server = server.trim_end_matches('/');
-        let connection_token = negotiate(server, token).await?;
+        let (server, connection_token) = negotiate(server.trim_end_matches('/'), token).await?;
 
-        let ws_base = to_ws_scheme(server)?;
         // The access token also gates the HTTP upgrade (tenant + auth come off the handshake).
         let url = format!(
-            "{ws_base}/hubs/data?id={}&access_token={}",
+            "{server}/hubs/data?id={}&access_token={}",
             urlencode(&connection_token),
             urlencode(token)
         );
 
-        let (mut ws, _resp) = tokio_tungstenite::connect_async(&url)
+        let mut ws = open_socket(&url)
             .await
             .map_err(|e| format!("WebSocket connect failed: {e}"))?;
 
@@ -320,17 +320,19 @@ fn parse_first_arg(value: &serde_json::Value) -> Option<DeviceNotificationMirror
     }
 }
 
-/// `POST {server}/hubs/data/negotiate?negotiateVersion=1` (bearer) → connection token. Honours a
-/// one-hop redirect (`url`/`accessToken`) if the server returns one, falling back to connectionId.
-async fn negotiate(server: &str, token: &str) -> Result<String, String> {
+/// `POST {server}/hubs/data/negotiate?negotiateVersion=1` (bearer) → the base URL that answered
+/// and the connection token, or the connectionId without one. That base URL is https for a server
+/// saved with http behind a proxy that redirects it, so that the socket's token is not sent over http.
+async fn negotiate(server: &str, token: &str) -> Result<(String, String), String> {
     let client = crate::http::client()?;
 
-    let resp = client
-        .post(format!("{server}/hubs/data/negotiate?negotiateVersion=1"))
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| format!("negotiate request failed: {e}"))?;
+    let resp = crate::http::send(
+        client
+            .post(format!("{server}{NEGOTIATE}"))
+            .bearer_auth(token),
+    )
+    .await
+    .map_err(|e| format!("negotiate request failed: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!(
@@ -338,6 +340,13 @@ async fn negotiate(server: &str, token: &str) -> Result<String, String> {
             resp.status().as_u16()
         ));
     }
+
+    let answered = resp
+        .url()
+        .as_str()
+        .strip_suffix(NEGOTIATE)
+        .ok_or("negotiate was redirected to another path")?
+        .to_string();
 
     let body: NegotiateResponse = resp
         .json()
@@ -350,9 +359,37 @@ async fn negotiate(server: &str, token: &str) -> Result<String, String> {
         return Err("negotiate returned a redirect URL, which is unsupported".to_string());
     }
 
-    body.connection_token
+    let connection_token = body
+        .connection_token
         .or(body.connection_id)
-        .ok_or_else(|| "negotiate response had no connection token".to_string())
+        .ok_or("negotiate response had no connection token")?;
+    Ok((answered, connection_token))
+}
+
+/// Opens a WebSocket at an http(s) `url` with the app's HTTP client, so that the socket trusts the
+/// certificates that the requests trust and no others. An error does not name the URL, since it
+/// holds the access token.
+async fn open_socket(url: &str) -> Result<WsStream, String> {
+    let key = generate_key();
+    let describe = |e: reqwest::Error| crate::error_chain(&e.without_url());
+    let request = crate::http::client()?
+        .get(url)
+        .header(header::CONNECTION, "Upgrade")
+        .header(header::UPGRADE, "websocket")
+        .header(header::SEC_WEBSOCKET_VERSION, "13")
+        .header(header::SEC_WEBSOCKET_KEY, &key);
+    let resp = crate::http::send(request).await.map_err(describe)?;
+
+    if resp.status() != StatusCode::SWITCHING_PROTOCOLS {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let accepted = resp.headers().get(header::SEC_WEBSOCKET_ACCEPT);
+    if accepted.is_none_or(|accept| accept != derive_accept_key(key.as_bytes()).as_str()) {
+        return Err("the server did not accept the WebSocket key".to_string());
+    }
+
+    let stream = resp.upgrade().await.map_err(describe)?;
+    Ok(WebSocketStream::from_raw_socket(stream, Role::Client, None).await)
 }
 
 /// Sends one JSON record, appending the 0x1e separator.
@@ -393,17 +430,6 @@ async fn read_handshake_ack(ws: &mut WsStream) -> Result<(), String> {
     Ok(())
 }
 
-/// Maps an http(s) base URL to its ws(s) equivalent.
-fn to_ws_scheme(server: &str) -> Result<String, String> {
-    if let Some(rest) = server.strip_prefix("https://") {
-        Ok(format!("wss://{rest}"))
-    } else if let Some(rest) = server.strip_prefix("http://") {
-        Ok(format!("ws://{rest}"))
-    } else {
-        Err(format!("server URL has no http(s) scheme: {server}"))
-    }
-}
-
 /// Minimal percent-encoding for query values (token, connection id). Encodes everything outside the
 /// unreserved set so base64url/JWT tokens and ids survive intact.
 fn urlencode(s: &str) -> String {
@@ -423,17 +449,124 @@ fn urlencode(s: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn ws_scheme_mapping() {
-        assert_eq!(
-            to_ws_scheme("https://t.nocturne.run").unwrap(),
-            "wss://t.nocturne.run"
-        );
-        assert_eq!(
-            to_ws_scheme("http://localhost:8080").unwrap(),
-            "ws://localhost:8080"
-        );
-        assert!(to_ws_scheme("t.nocturne.run").is_err());
+    #[tokio::test]
+    async fn the_socket_goes_where_the_negotiation_was_answered() {
+        use crate::http::tests::{ok, redirect, Server};
+
+        let secure = Server::https(ok(r#"{"connectionToken":"ct"}"#));
+        let plain = Server::http(redirect(308, &format!("{}{NEGOTIATE}", secure.url)));
+
+        let direct = negotiate(&secure.url, "at").await.unwrap();
+        let redirected = negotiate(&plain.url, "at").await.unwrap();
+
+        assert_eq!(direct, (secure.url.clone(), "ct".to_string()));
+        assert_eq!(redirected, direct);
+        let requests = secure.requests();
+        assert_eq!(requests.len(), 2);
+        for request in requests {
+            assert!(request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer at"));
+        }
+    }
+
+    /// A hub behind a certificate that `http::client()` accepts in a debug build only. Answers one
+    /// negotiation and one socket, sends a ping and a `device_action`, and returns what it was sent.
+    async fn serve_hub(listener: tokio::net::TcpListener) -> (String, Vec<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+
+        let tls = tokio_rustls::TlsAcceptor::from(crate::http::tests::self_signed());
+
+        let mut negotiation = tls
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(negotiation.read_u8().await.unwrap());
+        }
+        let answer = crate::http::tests::ok(r#"{"connectionToken":"c/t"}"#);
+        negotiation.write_all(answer.as_bytes()).await.unwrap();
+        negotiation.shutdown().await.unwrap();
+
+        let socket = tls
+            .accept(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let mut asked = String::new();
+        #[allow(clippy::result_large_err)]
+        let note_uri = |request: &Request, response: Response| {
+            asked = request.uri().to_string();
+            Ok(response)
+        };
+        let mut ws = tokio_tungstenite::accept_hdr_async(socket, note_uri)
+            .await
+            .unwrap();
+        let mut records = vec![next_record(&mut ws).await];
+        ws.send(Message::text(format!("{{}}{RS}"))).await.unwrap();
+        records.push(next_record(&mut ws).await);
+        records.push(next_record(&mut ws).await);
+        let events = format!(r#"{{"type":6}}{RS}{{"type":1,"target":"device_action"}}{RS}"#);
+        ws.send(Message::text(events)).await.unwrap();
+        records.push(next_record(&mut ws).await);
+        (asked, records)
+    }
+
+    async fn next_record<S>(ws: &mut WebSocketStream<S>) -> String
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let message = ws.next().await.unwrap().unwrap();
+        message
+            .into_text()
+            .unwrap()
+            .trim_end_matches(RS)
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn the_socket_connects_to_a_server_whose_certificate_the_http_client_accepts() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let hub = tokio::spawn(serve_hub(listener));
+
+        let mut connection = HubConnection::connect(&url, "a+t", NO_SUBS).await.unwrap();
+        let event = connection.recv().await.unwrap();
+
+        assert!(matches!(event, HubEvent::DeviceAction));
+        // A hub that still waits for a record then fails at once.
+        drop(connection);
+        let (asked, records) = hub.await.unwrap();
+        assert_eq!(asked, "/hubs/data?id=c%2Ft&access_token=a%2Bt");
+        assert_eq!(records[0], r#"{"protocol":"json","version":1}"#);
+        assert!(records[1].contains(r#""target":"Authorize""#));
+        assert!(records[2].contains(r#""target":"Subscribe""#));
+        assert_eq!(records[3], r#"{"type":6}"#);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_opens_no_socket_is_an_error_without_the_token() {
+        use crate::http::tests::{ok, Server};
+
+        let wrong_key = "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n\
+             upgrade: websocket\r\nsec-websocket-accept: wrong\r\n\r\n";
+        let plain = Server::http(ok("{}"));
+        let wrong_key = Server::http(wrong_key.to_string());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        for (server, expected) in [
+            (plain.url, "HTTP 200"),
+            (wrong_key.url, "key"),
+            (closed, "error sending request"),
+        ] {
+            let url = format!("{server}/hubs/data?access_token=secret");
+            let error = open_socket(&url).await.err().unwrap();
+
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("secret"), "{error}");
+        }
     }
 
     #[test]

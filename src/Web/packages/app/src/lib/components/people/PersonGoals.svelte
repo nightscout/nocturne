@@ -65,7 +65,7 @@
             <!-- eslint-disable svelte/no-navigation-without-resolve -- an absolute cross-subdomain URL, not an app route -->
             <a
               href={siteGoalHref(siteHref, goal.id)}
-              class="block rounded-md p-2 outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
+              class="block rounded-md p-2 focus-visible:outline-hidden hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
               data-testid="person-goal-link"
             >
               <GoalSummary {goal} size="sm" showStatus={!limited} />

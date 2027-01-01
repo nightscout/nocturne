@@ -53,6 +53,71 @@ internal static partial class ScheduleInput
             glucoseUnits);
     }
 
+    /// <summary>
+    /// The sensitivities typed in place of <paramref name="stored"/>, as <see cref="Sensitivity"/> reads them and
+    /// <see cref="KeepUnchanged(List{ScheduleEntry}, IReadOnlyList{TherapyEntryInput}, List{ScheduleEntry}, string)"/> keeps them.
+    /// </summary>
+    public static List<ScheduleEntry> CorrectedSensitivity(
+        IReadOnlyList<TherapyEntryInput>? typed, List<ScheduleEntry> stored, string glucoseUnits)
+    {
+        var entries = Sensitivity(typed ?? [], glucoseUnits) ?? throw Blank();
+        KeepUnchanged(entries, typed!, stored, glucoseUnits);
+        return entries;
+    }
+
+    /// <summary>As <see cref="CorrectedSensitivity"/>, for targets.</summary>
+    public static List<TargetRangeEntry> CorrectedTargets(
+        IReadOnlyList<TargetEntryInput>? typed, List<TargetRangeEntry> stored, string glucoseUnits)
+    {
+        var entries = Targets(typed ?? [], glucoseUnits) ?? throw Blank();
+        KeepUnchanged(entries, typed!, stored, glucoseUnits);
+        return entries;
+    }
+
+    public static InputRefusedException Blank() => new("Enter a value for each time block.");
+
+    /// <summary>
+    /// Gives a block whose value is the stored one as shown its stored value back: mmol/L is shown to one
+    /// decimal, so a block the person did not touch would otherwise move by up to 1 mg/dL with every save.
+    /// </summary>
+    private static double Kept(double entered, double typed, double? stored, string glucoseUnits) =>
+        stored is { } value && ProfileDecomposer.FromMgdl(value, glucoseUnits).Equals(typed) ? value : entered;
+
+    /// <inheritdoc cref="Kept"/>
+    public static void KeepUnchanged(
+        List<ScheduleEntry> entries, IReadOnlyList<TherapyEntryInput> typed, List<ScheduleEntry>? stored, string glucoseUnits)
+    {
+        foreach (var entry in entries)
+        {
+            entry.Value = Kept(
+                entry.Value, typed.First(e => e.Time == entry.Time).Value!.Value,
+                stored?.FirstOrDefault(e => e.Time == entry.Time)?.Value, glucoseUnits);
+        }
+    }
+
+    /// <summary>As the overload for one value, and keeps the outer bounds stored with the block in force then.</summary>
+    public static void KeepUnchanged(
+        List<TargetRangeEntry> entries, IReadOnlyList<TargetEntryInput> typed, List<TargetRangeEntry>? stored, string glucoseUnits)
+    {
+        if (stored is null)
+            return;
+        foreach (var entry in entries)
+        {
+            var sent = typed.First(e => e.Time == entry.Time);
+            var same = stored.FirstOrDefault(e => e.Time == entry.Time);
+            entry.Low = Kept(entry.Low, sent.Low!.Value, same?.Low, glucoseUnits);
+            entry.High = Kept(entry.High, sent.High!.Value, same?.High, glucoseUnits);
+            if (!ScheduleEntryTime.TryEntryAt(
+                    stored, ScheduleEntryTime.SecondsOf(entry.TimeAsSeconds, entry.Time),
+                    e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), out var inForce))
+                continue;
+            entry.VeryLow = inForce.VeryLow;
+            entry.TightLow = inForce.TightLow;
+            entry.TightHigh = inForce.TightHigh;
+            entry.VeryHigh = inForce.VeryHigh;
+        }
+    }
+
     private static List<TimeValue>? Values(IReadOnlyList<TherapyEntryInput> entries, string schedule, bool allowZero)
     {
         if (entries.All(e => e.Value is null))

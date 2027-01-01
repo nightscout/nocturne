@@ -8,7 +8,7 @@ import Group from "./item-group.svelte";
 import { type VariantProps, tv } from "tailwind-variants";
 
 export const itemVariants = tv({
-  base: "relative flex w-full items-center gap-3 rounded-lg text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring aria-busy:ring-2 aria-busy:ring-primary aria-[current=true]:border-primary aria-[current=true]:bg-primary/5",
+  base: "relative flex w-full items-center gap-3 rounded-lg text-left focus-visible:outline-hidden transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring aria-busy:ring-2 aria-busy:ring-primary aria-[current=true]:border-primary aria-[current=true]:bg-primary/5 aria-[current=true]:system-mark aria-pressed:system-mark",
   variants: {
     variant: {
       default: "bg-muted/40 border border-border/40",
@@ -24,7 +24,7 @@ export const itemVariants = tv({
       // An option that adds something, like the add-item placeholder at the end of a list.
       dashed: "border border-dashed",
       // A row in a ruled list (a bordered list divided by rules), which owns the corners.
-      row: "rounded-none focus-visible:ring-inset",
+      row: "rounded-none focus-visible:-outline-offset-2 focus-visible:ring-inset",
     },
     size: {
       default: "p-3",

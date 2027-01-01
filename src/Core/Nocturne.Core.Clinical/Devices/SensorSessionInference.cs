@@ -113,23 +113,41 @@ public static class SensorSessionInference
         => after - before <= warmup + WarmupTolerance
             || warmingUpReports.Any(r => r >= before && r <= after);
 
-    /// <param name="readings">Timestamps of one CGM's readings, in any order.</param>
+    /// <param name="readings">Timestamps of one CGM's readings with a value, in any order.</param>
     /// <param name="cgm">The CGM's catalog properties.</param>
     /// <param name="recordedSessionEvents">Timestamps of sensor starts and changes already recorded
     /// for the CGM by an uploader or the user. A gap one of these accounts for is not inferred.</param>
     /// <param name="warmingUpReports">Timestamps of the reports of this CGM warming up.</param>
     /// <param name="now">The current UTC time.</param>
+    /// <param name="valueless">Timestamps of the CGM's readings without a value. Some uploaders send them
+    /// while a sensor warms up, so a gap between the <paramref name="readings"/> counts as well as a
+    /// silence. A silence wins over the gap around it: a failing sensor can send them up to the change,
+    /// and the gap is then too long to match the warm-up.</param>
     public static IReadOnlyList<InferredSensorStart> Detect(
         IEnumerable<DateTime> readings,
         CgmProperties cgm,
         IEnumerable<DateTime> recordedSessionEvents,
         IEnumerable<DateTime> warmingUpReports,
-        DateTime now)
+        DateTime now,
+        IEnumerable<DateTime>? valueless = null)
+    {
+        var valued = readings.ToList();
+        var recorded = recordedSessionEvents.ToList();
+        var reports = warmingUpReports.ToList();
+
+        var silences = Gaps([.. valued, .. valueless ?? []], cgm, recorded, reports, now);
+        var gaps = Gaps(valued, cgm, recorded, reports, now)
+            .Where(g => !silences.Any(s => s.LastReadingBefore >= g.LastReadingBefore && s.FirstReadingAfter <= g.FirstReadingAfter));
+
+        return [.. silences.Concat(gaps).OrderBy(s => s.StartedAt)];
+    }
+
+    private static List<InferredSensorStart> Gaps(
+        IEnumerable<DateTime> readings, CgmProperties cgm, IReadOnlyList<DateTime> recorded,
+        IReadOnlyList<DateTime> reports, DateTime now)
     {
         var warmup = TimeSpan.FromMinutes(cgm.WarmupMinutes);
         var times = readings.Distinct().Order().ToList();
-        var recorded = recordedSessionEvents.ToList();
-        var reports = warmingUpReports.ToList();
         var starts = new List<InferredSensorStart>();
 
         for (var i = 1; i < times.Count; i++)

@@ -133,10 +133,12 @@
       {@const tailKey = `above:${node._uid ?? "root"}:end`}
       <div
         role="presentation"
-        class="h-3 -mt-0.5 rounded transition-colors"
-        class:bg-primary={drag.overKey === tailKey}
+        class="h-3 -mt-0.5 rounded transition-colors {drag.overKey === tailKey
+          ? 'bg-primary forced-colors:bg-system-text'
+          : ''}"
         ondragover={(e) => {
           e.preventDefault();
+          e.stopPropagation();
           if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
           drag.overKey = tailKey;
         }}

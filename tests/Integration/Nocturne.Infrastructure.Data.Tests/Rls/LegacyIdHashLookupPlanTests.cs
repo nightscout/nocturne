@@ -2,8 +2,10 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -62,7 +64,7 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
     [Theory]
     [InlineData(true, """{"page":-1}""", true)]
     [InlineData(false, """{"page":-1}""", true)]
-    [InlineData(true, null, false)]
+    [InlineData(true, """{"at":"2026-12-28T10:00:00+00:00","page":-1}""", true)]
     public async Task ATempBasalIsFoundOffTheIndexOfItsHash_OnceTheTenantIsHashed(bool columnAnalysed, string? cursor, bool due)
     {
         var tenant = await SeedTempBasalsAsync();
@@ -134,6 +136,28 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
         }
     }
 
+    /// <summary>The job reads what changed since its last run for as long as the server runs, so that must not read the rest of the table.</summary>
+    [Fact]
+    public async Task TheRowsChangedSinceATime_AreReadOffTheHistoryIndexAlone()
+    {
+        var values = TempBasalValues("NULL").Replace("now(), now()", "now(), now() - make_interval(hours => g)", StringComparison.Ordinal);
+        await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), "temp_basals", TempBasalColumns, values, Rows);
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(this, tenant, "temp_basals", TempBasalColumns, values, Rows);
+
+        await using var conn = await OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
+        var table = WireHashBackfill.Tables(ctx).FindIndex(t => t.Name == "temp_basals");
+        var step = await new WireHashBackfill(new TestNocturneDbContextFactory(ctx))
+            .RunAsync(new TableWalkPosition(table, DateTime.UtcNow.AddHours(-48), Guid.Empty));
+        step.Changed.Should().Be(47);
+
+        foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, capture.Command!), await QueryPlans.ExplainGenericAsync(conn, capture.Command!) })
+            plan.Descendants("Index Name").Distinct().Should().Equal(["ix_temp_basals_tenant_history"], plan.ToString());
+    }
+
     private const string HashIndex = "ix_temp_basals_tenant_legacy_id_hash";
 
     private const string TempBasalColumns =
@@ -173,7 +197,7 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts, cursor)
-            VALUES (gen_random_uuid(), 'wire-hash-backfill-v2', @tid, CASE WHEN @due THEN now() END, 0, @cursor::jsonb)
+            VALUES (gen_random_uuid(), 'wire-hash-backfill-v3', @tid, CASE WHEN @due THEN now() END, 0, @cursor::jsonb)
             """;
         cmd.Parameters.AddWithValue("tid", tenant);
         cmd.Parameters.AddWithValue("due", due);

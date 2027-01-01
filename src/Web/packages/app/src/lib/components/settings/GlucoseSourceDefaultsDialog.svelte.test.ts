@@ -1,5 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { dragOver, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import { describe, expect, it, vi } from "vitest";
 import { GlucoseProcessing, type GlucoseProcessingSourceDefault } from "#lib/api/index.js";
 import GlucoseSourceDefaultsDialog from "./GlucoseSourceDefaultsDialog.svelte";
@@ -47,5 +49,32 @@ describe("GlucoseSourceDefaultsDialog", () => {
       ...stored(),
       { match: "Loop", field: "device", processing: GlucoseProcessing.Smoothed },
     ]);
+  });
+
+  it("removes the rule that its button names", async () => {
+    await render(GlucoseSourceDefaultsDialog, {
+      open: true,
+      rules: [...stored(), { ...stored()[0], match: "Loop" }],
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    });
+
+    await page.getByRole("button", { name: "Remove rule 1" }).click();
+
+    await expect.element(page.getByPlaceholder("Prefix to match...")).toHaveValue("Loop");
+  });
+
+  it("marks the rule a dragged one lands on, with forced colors", async () => {
+    await render(GlucoseSourceDefaultsDialog, {
+      open: true,
+      rules: [...stored(), { ...stored()[0], match: "Loop" }],
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    await expect.element(page.getByRole("listitem").first()).toBeVisible();
+    const [first, second] = page.getByRole("listitem").elements();
+
+    await startDrag(first);
+    expect(await markedBy(second, () => dragOver(second))).toBeGreaterThan(1);
   });
 });

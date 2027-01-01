@@ -8,9 +8,7 @@ const store = vi.hoisted(() => ({
   currentBG: 0,
   currentEntry: null as { mills: number; sgv?: number; outsideSensorRange?: string } | null,
   direction: "",
-  lastUpdated: Date.now(),
   now: Date.now(),
-  timeSinceReading: "",
   connectionUnavailable: false,
   currentReadingLoaded: true,
   entries: [] as unknown[],
@@ -21,6 +19,9 @@ const store = vi.hoisted(() => ({
   },
   readRefused(list: string) {
     return this.glucoseRefused && list === "glucose";
+  },
+  awaitsFirstRead() {
+    return !this.glucoseRefused && !this.currentReadingLoaded;
   },
 }));
 
@@ -54,7 +55,6 @@ function reading(mgdl: number) {
   const mills = Date.now();
   store.currentEntry = { mills, sgv: mgdl };
   store.currentBG = mgdl;
-  store.lastUpdated = mills;
   store.now = mills;
   store.entries = [store.currentEntry];
 }
@@ -202,7 +202,7 @@ describe("SidebarGlucoseWidget", () => {
   ])("a reading %d ms old keeps its arrow: %s", async (age, kept) => {
     reading(141);
     store.direction = "Flat";
-    store.now = store.lastUpdated + age;
+    store.now = store.currentEntry!.mills + age;
 
     const { container } = await render(SidebarGlucoseWidget);
 
@@ -213,7 +213,7 @@ describe("SidebarGlucoseWidget", () => {
   it("gives a stale reading no range color, expanded and collapsed", async () => {
     reading(141);
     summary.current = { ...store.currentEntry!, status: GlucoseStatus.High };
-    store.now = store.lastUpdated + 13 * 60_000;
+    store.now = store.currentEntry!.mills + 13 * 60_000;
 
     await render(SidebarGlucoseWidget);
 

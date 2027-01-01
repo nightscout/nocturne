@@ -108,9 +108,12 @@
         <div class="space-y-2">
           {#each selectedWidgets as widgetId, index (widgetId)}
             {@const Icon = WIDGET_ICONS[widgetId]}
+            {@const name = widgetNames.get(widgetId) ?? widgetId}
             <div
               class="flex items-center gap-2 p-3 rounded-lg border bg-card transition-all
-              {drag.dragOverIndex === index ? 'border-primary bg-accent' : 'border-border'}
+              {drag.dragOverIndex === index
+                ? 'border-primary bg-accent drop-mark'
+                : 'border-border'}
               {drag.draggedIndex === index ? 'opacity-50' : ''}"
               draggable="true"
               ondragstart={(e) => drag.start(e, index)}
@@ -127,10 +130,15 @@
               <Icon class="h-4 w-4 text-muted-foreground" />
               <div class="flex-1 min-w-0">
                 <div class="font-medium text-sm">
-                  {widgetNames.get(widgetId) ?? widgetId}
+                  {name}
                 </div>
               </div>
-              <Button variant="ghost-muted" size="icon-sm" onclick={() => removeWidget(index)}>
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label="Remove {name}"
+                onclick={() => removeWidget(index)}
+              >
                 <X class="h-4 w-4" />
               </Button>
             </div>

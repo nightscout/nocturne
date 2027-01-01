@@ -40,6 +40,7 @@ export const DOCS_SECTION_IDS = [
   "windows-widget",
   "browser-extension",
   "pebble",
+  "samsung-tv",
   "connecting-apps",
   "sdks",
   "ai-skills",

@@ -103,7 +103,7 @@
             }}
             class="flex flex-wrap items-center gap-2 rounded-lg border p-2 transition-all @lg:flex-nowrap {dropIndex ===
             index
-              ? 'border-primary bg-accent'
+              ? 'border-primary bg-accent drop-mark'
               : 'border-border'} {dragIndex === index ? 'opacity-50' : ''}"
           >
             <GripVertical class="h-4 w-4 shrink-0 text-muted-foreground cursor-grab" />
@@ -159,6 +159,7 @@
               variant="ghost-destructive"
               size="icon-sm"
               class="shrink-0"
+              aria-label="Remove rule {index + 1}"
               onclick={() => removeRule(index)}
             >
               <Trash2 class="h-4 w-4" />

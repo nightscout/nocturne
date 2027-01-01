@@ -99,22 +99,22 @@
           <DropdownMenu.Separator />
         {/if}
 
-        {#if !tenantless}
-          <DropdownMenu.Group>
-            <DropdownMenu.Item onSelect={() => goto(resolve("settings/account"))}>
-              <User class="mr-2 h-4 w-4" /><span>Account</span>
-            </DropdownMenu.Item>
+        <DropdownMenu.Group>
+          <DropdownMenu.Item onSelect={() => goto(resolve("settings/account"))}>
+            <User class="mr-2 h-4 w-4" /><span>Account</span>
+          </DropdownMenu.Item>
 
-            <DropdownMenu.Item onSelect={() => goto(resolve("settings"))}>
-              <Settings class="mr-2 h-4 w-4" />
-              <span>Settings</span>
+          <DropdownMenu.Item onSelect={() => goto(resolve("settings"))}>
+            <Settings class="mr-2 h-4 w-4" />
+            <span>Settings</span>
+          </DropdownMenu.Item>
+          {#if isPlatformAdmin}
+            <DropdownMenu.Item onSelect={() => goto(resolve("settings/admin"))}>
+              <Shield class="mr-2 h-4 w-4" /><span>Admin</span>
             </DropdownMenu.Item>
-            {#if isPlatformAdmin}
-              <DropdownMenu.Item onSelect={() => goto(resolve("settings/admin"))}>
-                <Shield class="mr-2 h-4 w-4" /><span>Admin</span>
-              </DropdownMenu.Item>
-            {/if}
-          </DropdownMenu.Group>
+          {/if}
+        </DropdownMenu.Group>
+        {#if !tenantless}
           <DropdownMenu.Separator />
           <DropdownMenu.Group>
             {#each helpLinks() as link (link.href)}
@@ -164,9 +164,7 @@
         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
           <User class="h-4 w-4 text-muted-foreground" />
         </div>
-        {#if !collapsed}
-          <span>Sign in</span>
-        {/if}
+        <span class={{ "sr-only": collapsed }}>Sign in</span>
       </a>
     {/snippet}
   </Sidebar.MenuButton>

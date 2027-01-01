@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Clinical.Devices;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
@@ -377,7 +378,7 @@ public sealed class SensorSessionInferenceService(
         var to = starts.Max(e => e.Timestamp) + TimeSpan.FromMinutes(cgm.WarmupMinutes) + Reach;
         var readings = await sensorGlucose.GetAttributedReadingTimesAsync(device.Id, from, to, ct);
         var warmingUp = await sensorStates.GetWarmingUpReportsAsync(from, to, ct);
-        var detected = SensorSessionInference.Detect(readings.Select(r => r.Timestamp), cgm, [], ReportsOf(readings, warmingUp), now)
+        var detected = Detect(readings, cgm, [], warmingUp, now)
             .Select(s => SyncIdentifierFor(device.Id, s))
             .ToHashSet();
 
@@ -407,6 +408,14 @@ public sealed class SensorSessionInferenceService(
         => (await uiSettings.GetSectionAsync<DataQualitySettings>(UISettingsSections.DataQuality, ct)
                 ?? throw new InvalidOperationException("The settings service does not know the data quality section."))
             .SensorChangeDetection.Enabled;
+
+    private static IReadOnlyList<InferredSensorStart> Detect(
+        IReadOnlyList<SensorGlucose> readings, CgmProperties cgm, IEnumerable<DateTime> recorded,
+        IReadOnlyList<WarmingUpReport> warmingUp, DateTime now)
+    {
+        var byValue = readings.ToLookup(r => GlucoseStatistics.IsReading(r.Mgdl), r => r.Timestamp);
+        return SensorSessionInference.Detect(byValue[true], cgm, recorded, ReportsOf(readings, warmingUp), now, byValue[false]);
+    }
 
     /// <summary>
     /// The times of the <paramref name="reports"/> that could be of the sensor behind
@@ -486,8 +495,7 @@ public sealed class SensorSessionInferenceService(
             .Where(e => e.DataSource != DataSources.SensorSessionInference && CouldBeFor(device, e))
             .Select(e => e.Timestamp);
 
-        var detected = SensorSessionInference
-            .Detect(readings.Select(r => r.Timestamp), cgm, recorded, ReportsOf(readings, warmingUp), timeProvider.GetUtcNow().UtcDateTime)
+        var detected = Detect(readings, cgm, recorded, warmingUp, timeProvider.GetUtcNow().UtcDateTime)
             .Where(s => s.StartedAt >= from && s.StartedAt < to)
             .ToDictionary(s => SyncIdentifierFor(device.Id, s));
 

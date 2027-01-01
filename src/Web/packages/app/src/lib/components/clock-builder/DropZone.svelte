@@ -16,7 +16,7 @@
 
 <div
   class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/60 text-white/80 transition-colors {isActive
-    ? 'border-primary bg-primary/20'
+    ? 'border-primary bg-primary/20 drop-mark'
     : 'hover:border-white hover:text-white'}"
   ondragover={onDragOver}
   ondragleave={onDragLeave}

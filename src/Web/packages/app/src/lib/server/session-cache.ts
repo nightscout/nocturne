@@ -35,9 +35,8 @@ interface Entry {
 }
 
 const answers = new Map<string, Entry>();
+/** The lookup whose answer may be shared and kept, by its key; {@link forgetSession} takes it out. */
 const inflight = new Map<string, Promise<SessionLoad>>();
-/** Bumped by every {@link forgetSession}; an answer read under an older value is not kept. */
-let generation = 0;
 
 /** Hashes the credentials and request facts the API's session answer depends on. */
 export function sessionCacheKey(parts: (string | undefined | null)[]): string {
@@ -66,16 +65,15 @@ export async function getCachedSession(
     return (await load()).session;
   }
 
-  const startedAt = generation;
   const started = load();
   inflight.set(key, started);
   try {
     const result = await started;
-    if (result.cacheable && result.session.isAuthenticated && generation === startedAt)
+    if (result.cacheable && result.session.isAuthenticated && inflight.get(key) === started)
       remember(key, result.session, now());
     return result.session;
   } finally {
-    inflight.delete(key);
+    if (inflight.get(key) === started) inflight.delete(key);
   }
 }
 
@@ -98,12 +96,12 @@ function remember(key: string, session: SessionInfo, at: number) {
 }
 
 /**
- * Drops the answer for these credentials, and any lookup in flight, after a request that may have
- * changed it.
+ * Drops the answer for these credentials, and the lookup in flight for them, after a request that
+ * may have changed it.
  */
 export function forgetSession(key: string) {
   answers.delete(key);
-  generation++;
+  inflight.delete(key);
 }
 
 /** Test seam: forget every answer. */

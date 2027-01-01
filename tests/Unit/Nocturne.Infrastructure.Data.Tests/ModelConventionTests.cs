@@ -85,18 +85,37 @@ public class ModelConventionTests
 
     /// <summary>
     /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
-    /// to reach one tenant's. One that leads with another uuid is exempt: it is probed by a value that only one tenant's rows hold.
+    /// to reach one tenant's. A unique one is exempt, since it is probed by a value of one row, and so is one that leads
+    /// with another uuid: a record's id is in one tenant only, and a person's is in few.
     /// </summary>
     [Fact]
-    public void NoIndexOfARecordTable_LeavesOutTheTenant()
+    public void NoIndexOfATenantTable_LeadsWithAnotherValueThanTheTenant()
     {
-        var model = Model();
-        V4RecordTables.Attributed.Select(t => t.Entity)
-            .Concat([typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)])
-            .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
-                .Select(i => i.GetDatabaseName()))
-            .Should().BeEmpty();
+        // Read across tenants: three sweeps, and the holders of one account.
+        string[] acrossTenants =
+        [
+            "ix_job_ledger_due", "ix_tenant_members_next_reason_lapse_at", "ix_connector_reset_jobs_state",
+            "ix_google_health_grant_holders_account_key",
+        ];
+        // Every read names the sender and the tenant.
+        const string namesBoth = "ix_external_notifications_sender_tenant_created";
+        // The tables of sign-ins, grants, share links and the audit of them are not held to the rule yet.
+        string[] notHeldYet =
+        [
+            "ix_auth_audit_log_created_at", "ix_auth_audit_log_event_type", "ix_auth_audit_log_ip_address",
+            "ix_auth_audit_log_actor_credential_created", "IX_login_codes_expires_at",
+            "ix_oauth_authorization_codes_expires_at", "ix_oauth_device_codes_expires_at",
+            "ix_oauth_grants_legacy_token_digest", "ix_oauth_grants_revoked_at",
+            "ix_oauth_refresh_tokens_expires_at", "ix_oauth_refresh_tokens_revoked_at", "ix_wrapped_link_routes_expires_at",
+        ];
+
+        Model().GetEntityTypes()
+            .Where(e => e.FindProperty(nameof(ITenantScoped.TenantId)) is not null)
+            .SelectMany(e => e.GetIndexes())
+            .Where(i => !i.IsUnique && Columns(i).First() != nameof(ITenantScoped.TenantId)
+                && i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
+            .Select(i => i.GetDatabaseName())
+            .Should().BeEquivalentTo(acrossTenants.Concat(notHeldYet).Append(namesBoth));
     }
 
     /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>

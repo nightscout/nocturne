@@ -51,14 +51,19 @@ public static class LinkedRecordTypes
         NocturneDbContext db, Func<CancellationToken, Task<T>> work, CancellationToken ct) =>
         db.ExecuteInTransactionAsync(async token =>
         {
-            if (db.Database.IsNpgsql())
-            {
-                await db.Database.ExecuteSqlAsync(
-                    $"SELECT pg_advisory_xact_lock(hashtextextended({WriteLockKey(db.TenantId)}, 0))", token);
-            }
-
+            await LockWritesAsync(db, token);
             return await work(token);
         }, ct: ct);
+
+    /// <summary>Takes the lock of <see cref="UnderWriteLockAsync"/> in the transaction that is open.</summary>
+    internal static async Task LockWritesAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({WriteLockKey(db.TenantId)}, 0))", ct);
+        }
+    }
 
     /// <summary>The text the tenant's dedup write lock is hashed from.</summary>
     internal static string WriteLockKey(Guid tenantId) => $"dedup:{tenantId}";
@@ -181,11 +186,15 @@ public static class LinkedRecordTypes
         NocturneDbContext db, RecordType recordType, Dictionary<Guid, RecordInfo> info, CancellationToken ct)
     {
         var repeatable = info.Where(e => e.Value.Criteria.RepeatableAt is not null)
-            .Select(e => (Id: e.Key, At: e.Value.Criteria.RepeatableAt!.Value, e.Value.HeldByPerson))
-            .OrderBy(e => e.At)
+            .Select(e => (
+                Id: e.Key, At: e.Value.Criteria.RepeatableAt!.Value, e.Value.HeldByPerson,
+                Source: e.Value.Criteria.RepeatableIn?.ToLowerInvariant(), Reach: RepeatReachMillis(recordType, e.Value.Criteria)))
+            .OrderBy(e => e.Source, StringComparer.Ordinal).ThenBy(e => e.At)
             .ToList();
+        // The longer reach of the two, since another dose can lie between a dose and its copy.
         bool IsRepeated(int first) => first >= 0 && first + 1 < repeatable.Count
-            && repeatable[first + 1].At - repeatable[first].At <= RepeatReachMillis(recordType);
+            && repeatable[first].Source == repeatable[first + 1].Source
+            && repeatable[first + 1].At - repeatable[first].At <= Math.Max(repeatable[first].Reach, repeatable[first + 1].Reach);
         Guid[] asked = [.. repeatable.Where((e, i) => e.HeldByPerson || IsRepeated(i - 1) || IsRepeated(i)).Select(e => e.Id)];
         if (asked.Length == 0 || V4RecordTables.Of(recordType) is not { } table)
             return;

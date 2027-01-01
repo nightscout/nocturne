@@ -7,24 +7,10 @@ namespace Nocturne.Core.Contracts.V4;
 public interface IWireHashBackfill
 {
     /// <summary>
-    /// The <c>job_ledger</c> name of the per-tenant job that walks the tables twice. Its cursor's page is the table, and
-    /// in the second walk the complement of it, which is negative.
+    /// The <c>job_ledger</c> name of the per-tenant job, whose cursor's page is negative once the first walk is done.
     /// </summary>
-    const string JobName = "wire-hash-backfill-v2";
+    const string JobName = "wire-hash-backfill-v3";
 
     /// <summary>Hashes the legacy ids of the next window of rows from <paramref name="position"/>.</summary>
-    Task<WireHashBackfillStep> RunAsync(WireHashBackfillPosition position, CancellationToken ct = default);
+    Task<TableWalkStep> RunAsync(TableWalkPosition position, CancellationToken ct = default);
 }
-
-/// <param name="Table">The index of the table the window is in.</param>
-/// <param name="At">The <c>sys_updated_at</c> of the row the window starts after.</param>
-/// <param name="After">The id of the row the window starts after.</param>
-public sealed record WireHashBackfillPosition(int Table, DateTime At, Guid After)
-{
-    /// <summary>The start of the first table.</summary>
-    public static WireHashBackfillPosition Start { get; } = new(0, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), Guid.Empty);
-}
-
-/// <param name="Next">Where the next window starts, or null after the last table.</param>
-/// <param name="Hashed">The rows given a hash.</param>
-public sealed record WireHashBackfillStep(WireHashBackfillPosition? Next, int Hashed);

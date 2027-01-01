@@ -717,7 +717,7 @@ internal class ActivityService : IActivityService
             _logger.LogDebug(
                 "Counting activity records in {Categories} with find: {Find}",
                 string.Join(",", categories),
-                LogText.Sanitize(find));
+                find);
 
             var query = FindQuery.Parse(find);
             if (!TryWindow(query, ref from, ref to))

@@ -74,7 +74,7 @@
             <code class="bg-muted flex-1 rounded px-3 py-2 text-sm break-all">
               {instanceUrl}
             </code>
-            <Button variant="ghost" size="icon" onclick={copyUrl}>
+            <Button variant="ghost" size="icon" aria-label="Copy Nocturne URL" onclick={copyUrl}>
               {#if copy.isCopied()}
                 <Check class="h-4 w-4" />
               {:else}

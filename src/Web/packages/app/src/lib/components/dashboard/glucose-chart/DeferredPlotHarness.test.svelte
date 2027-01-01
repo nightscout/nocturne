@@ -65,6 +65,7 @@
     /** The readings the sensor marked invalid. */
     invalidGlucoseData?: { time: number; sgv: number }[];
     plotSnapshot?: string;
+    recordsPlotSize?: boolean;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
     onstore?: (store: RealtimeStore) => void;
@@ -94,6 +95,7 @@
     withheldCategories,
     invalidGlucoseData = [],
     plotSnapshot,
+    recordsPlotSize,
     onready,
     onstore,
   }: Props = $props();
@@ -144,6 +146,7 @@
     {glucoseUnits}
     {legend}
     {plotSnapshot}
+    {recordsPlotSize}
     deferDrawing={deferred}
   />
 </div>

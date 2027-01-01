@@ -41,6 +41,9 @@ const store = $state({
   readRefused() {
     return this.refused;
   },
+  awaitsFirstRead() {
+    return !this.refused && !this.currentReadingLoaded;
+  },
 });
 mocked.store = store;
 

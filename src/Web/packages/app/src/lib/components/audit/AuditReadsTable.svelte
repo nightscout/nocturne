@@ -486,7 +486,12 @@
               <Table.Cell colspan={columns.length} class="p-0">
                 <div class="flex items-center justify-between border-b px-4 py-1">
                   <span class="text-xs font-medium text-muted-foreground">Details</span>
-                  <Button variant="ghost" size="icon-xs" onclick={() => (expandedId = null)}>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Close details"
+                    onclick={() => (expandedId = null)}
+                  >
                     <ChevronUp class="h-3 w-3" />
                   </Button>
                 </div>

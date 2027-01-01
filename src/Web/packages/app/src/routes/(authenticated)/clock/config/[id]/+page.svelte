@@ -573,8 +573,8 @@
       class="relative cursor-grab rounded px-1 transition-all active:cursor-grabbing {selectedElementId ===
       element._id
         ? hiddenNow
-          ? 'border-2 border-dashed border-primary/60'
-          : 'ring-2 ring-primary ring-offset-2 ring-offset-black'
+          ? 'border-2 border-dashed border-primary/60 system-mark'
+          : 'ring-2 ring-primary ring-offset-2 ring-offset-black system-mark'
         : hiddenNow
           ? 'border border-dashed border-transparent hover:border-white/40'
           : 'hover:ring-1 hover:ring-white/30'}"
@@ -600,7 +600,7 @@
   <div
     class="group flex min-h-[40px] items-center gap-2 rounded-lg px-2 py-1 transition-colors {dragOverRowIndex ===
     rowIndex
-      ? 'bg-primary/20 ring-2 ring-primary'
+      ? 'bg-primary/20 ring-2 ring-primary drop-mark'
       : 'hover:bg-white/5'}"
     ondragover={(e) => handleDragOver(e, rowIndex)}
     ondragleave={handleDragLeave}
@@ -622,7 +622,7 @@
     type="button"
     class="rounded bg-black/50 px-2 py-1 text-xs text-white/70 transition-all hover:bg-black/70 hover:text-white {selectedElementId ===
     element._id
-      ? 'ring-2 ring-primary'
+      ? 'ring-2 ring-primary system-mark'
       : ''}"
     aria-pressed={selectedElementId === element._id}
     data-element-id={element._id}

@@ -103,8 +103,10 @@ internal static class PostgresRuntimeOptions
     /// Appends a server-side <c>idle_in_transaction_session_timeout</c> to the runtime pool's
     /// startup options, so a transaction left open by a fault is ended by PostgreSQL rather than
     /// holding its tenant's v3 history back (<see cref="HistoryHorizon"/>) and its locks for good.
-    /// No Nocturne transaction waits between statements anywhere near that long. A non-positive
-    /// value is a no-op.
+    /// The longest waits are those of the demo's clinic lock, whose transaction is idle while its holder works. A reset holds it longest:
+    /// the demo service gives the reset up after 8 minutes (<c>DemoApiClient.ResetTimeout</c>), which leaves the
+    /// default 600 s room for the provision that follows.
+    /// A non-positive value is a no-op.
     /// </summary>
     internal static void ApplyIdleInTransactionTimeout(
         NpgsqlConnectionStringBuilder builder,

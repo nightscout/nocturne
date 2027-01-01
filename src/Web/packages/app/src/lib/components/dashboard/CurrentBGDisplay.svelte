@@ -37,7 +37,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
@@ -85,7 +85,7 @@
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
   const rawBgDelta = $derived(glucose.bgDelta);
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
+  const shownAt = $derived(glucose.mills);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
 
   // Format values based on user's unit preference
@@ -99,12 +99,12 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const trend = $derived(shownTrend(glucose, isStale));
   const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
 
-  const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
+  const isLoading = $derived(value === null && realtimeStore.awaitsFirstRead("glucose"));
   // Below this width the field speaks the reading, or in the Nightscout theme the mobile header.
   const isMobile = new IsMobile();
   const readingText = $derived(
@@ -126,7 +126,7 @@
   }));
 
   function formatTimeSinceLastReading(): string {
-    return relativeAge(lastUpdated, {
+    return relativeAge(shownAt, {
       now: serverTime(realtimeStore.now),
       fallback: "Unknown",
     });
@@ -157,9 +157,7 @@
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated
-      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
-      : null
+    shownAt ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - shownAt) / 60000)) : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
@@ -202,10 +200,22 @@
   {/if}
 {/snippet}
 
+{#snippet withoutValue()}
+  {#if value === null && !isLoading}
+    <GlucoseUnavailable
+      class="sr-only"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No glucose reading"
+    />
+  {/if}
+{/snippet}
+
 {#if layout === "nightscout"}
   <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
+        {@render withoutValue()}
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
@@ -301,14 +311,7 @@
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget && !withoutReading}
         <div class="first-reading flex shrink-0 items-center gap-3">
-          {#if value === null && !isLoading}
-            <GlucoseUnavailable
-              class="sr-only"
-              refused={glucose.readRefused}
-              failed={glucose.readFailed}
-              empty="No glucose reading"
-            />
-          {/if}
+          {@render withoutValue()}
           <GlucoseValueIndicator
             displayValue={displayCurrentBG}
             variant={tileVariant}
