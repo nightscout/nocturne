@@ -87,6 +87,51 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(PagingJob.JobName, tenant)).NextDueAt.Should().BeNull();
     }
 
+    /// <summary>A waiting row of a job that asks for it comes due at each start. Any other row keeps its time.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_start_brings_the_waiting_rows_of_a_job_that_is_due_then_forward(bool atStart)
+    {
+        var tenant = await SeedTenantAsync();
+        var job = new WaitingJob { IsDueAtStart = atStart };
+        using (var first = Scheduler(job))
+        {
+            await first.EnrolAsync(default);
+            await RunDueAsync(first);
+        }
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        using var restarted = Scheduler(job);
+        await restarted.StartAsync(default);
+        for (var waits = 0; waits < (atStart ? 200 : 20) && job.Runs < 2; waits++)
+            await Task.Delay(50);
+        await restarted.StopAsync(default);
+
+        job.Runs.Should().Be(atStart ? 2 : 1);
+        (await RowAsync(WaitingJob.JobName, tenant)).NextDueAt.Should().Be(Start + WaitingJob.Wait + TimeSpan.FromHours(atStart ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task A_row_brought_forward_keeps_its_time_when_it_is_finished_or_leased()
+    {
+        var (finished, leased, waiting) = (await SeedTenantAsync(), await SeedTenantAsync(), await SeedTenantAsync());
+        var ledger = Ledger();
+        await ledger.EnrolPerTenantAsync("test-forward", Start, TimeSpan.Zero, default);
+        var leases = await ledger.ClaimDueAsync(
+            "holder", new Dictionary<string, int> { ["test-forward"] = 3 }, NoGroups, NoActiveOnly, 3, Start, Start + JobScheduler.LeaseLength, default);
+        foreach (var lease in leases.Where(l => l.Tenant!.TenantId != leased))
+            await ledger.CompleteAsync(lease, Start, null, lease.Tenant!.TenantId == finished ? null : Start.AddDays(1), default);
+        await ledger.RequestAsync("test-forward", leased, TimeSpan.FromDays(1), default);
+
+        await ledger.BringForwardAsync("test-forward", Start, default);
+        await ledger.BringForwardAsync("another-job", Start, default);
+
+        (await RowAsync("test-forward", finished)).NextDueAt.Should().BeNull();
+        (await RowAsync("test-forward", leased)).NextDueAt.Should().Be(Start.AddDays(1));
+        (await RowAsync("test-forward", waiting)).NextDueAt.Should().Be(Start);
+    }
+
     [Fact]
     public async Task The_address_backfill_enrols_a_tenant_whose_v1_job_already_finished()
     {
@@ -857,6 +902,29 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
             return Task.FromResult(page >= DoneAfter
                 ? JobOutcome.Done
                 : JobOutcome.Resume(new JobCursor(Page: page + 1), run.StartedAt));
+        }
+    }
+
+    private sealed class WaitingJob : IScheduledJob
+    {
+        public const string JobName = "test-waiting";
+
+        public static readonly TimeSpan Wait = TimeSpan.FromDays(1);
+
+        private int _runs;
+
+        public int Runs => Volatile.Read(ref _runs);
+
+        public string Name => JobName;
+
+        public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+        public bool IsDueAtStart { get; init; }
+
+        public Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _runs);
+            return Task.FromResult(JobOutcome.Resume(null, run.StartedAt + Wait));
         }
     }
 
