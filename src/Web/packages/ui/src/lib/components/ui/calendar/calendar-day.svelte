@@ -15,7 +15,7 @@
   class={cn(
     buttonVariants({ variant: "ghost", size: "icon-xs" }),
     "size-8 select-none p-0 font-normal data-selected:system-mark",
-    "[&[data-today]:not([data-selected])]:bg-accent [&[data-today]:not([data-selected])]:text-accent-foreground",
+    "[&[data-today]:not([data-selected])]:bg-accent [&[data-today]:not([data-selected])]:today-mark [&[data-today]:not([data-selected])]:text-accent-foreground",
     // Selected
     "data-selected:bg-primary data-selected:text-primary-foreground data-selected:hover:bg-primary data-selected:hover:text-primary-foreground data-selected:focus:bg-primary data-selected:focus:text-primary-foreground data-selected:opacity-100 dark:data-selected:hover:bg-primary dark:data-selected:focus:bg-primary",
     // Disabled

@@ -2,6 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { dragOver, sendDrag, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import RuleBuilder from "./RuleBuilder.svelte";
 import {
   defaultPayload,
@@ -284,20 +286,15 @@ describe("RuleBuilder wrapped conditions", () => {
     const group = page.getByTestId("alert-condition-group");
     const rows = page.getByTestId("alert-condition-row");
     await expect.poll(() => rows.elements().length).toBe(2);
-    const send = (target: Element, type: string) =>
-      target.dispatchEvent(
-        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })
-      );
-
-    send(group.element(), "dragstart");
+    sendDrag(group.element(), "dragstart");
     // Not cancelled: the browser refuses the drop.
-    expect(send(group.element(), "dragover")).toBe(true);
-    send(group.element(), "dragend");
+    expect(sendDrag(group.element(), "dragover")).toBe(true);
+    sendDrag(group.element(), "dragend");
 
-    send(rows.elements()[1], "dragstart");
-    expect(send(group.element(), "dragover")).toBe(false);
+    sendDrag(rows.elements()[1], "dragstart");
+    expect(sendDrag(group.element(), "dragover")).toBe(false);
     await expect.element(group).toHaveClass("ring-2");
-    send(group.element(), "drop");
+    sendDrag(group.element(), "drop");
 
     await expect.poll(() => node.composite?.conditions.length).toBe(1);
     const inside = () => node.composite?.conditions.at(-1)?.not?.child.composite?.conditions;
@@ -305,11 +302,37 @@ describe("RuleBuilder wrapped conditions", () => {
 
     // Out again: the row moves, not the group that it is in.
     await expect.poll(() => group.getByTestId("alert-condition-row").elements().length).toBe(2);
-    send(rows.elements()[1], "dragstart");
+    sendDrag(rows.elements()[1], "dragstart");
     const above = () => group.element().parentElement!.querySelector('[role="presentation"]')!;
-    send(above(), "drop");
+    sendDrag(above(), "drop");
     await expect.poll(() => node.composite?.conditions.map((c) => c.type)).toEqual(["iob", "not"]);
     expect(inside()).toMatchObject([{ type: "threshold" }]);
+  });
+
+  it("marks each place a dragged condition lands, with forced colors", async () => {
+    await build({
+      type: "composite",
+      composite: {
+        operator: "and",
+        conditions: [
+          defaultPayload("threshold"),
+          { type: "composite", composite: { operator: "or", conditions: [defaultPayload("iob")] } },
+          defaultPayload("cob"),
+        ],
+      },
+    });
+    const rows = page.getByTestId("alert-condition-row");
+    await expect.poll(() => rows.elements().length).toBe(3);
+    const source = rows.elements()[0];
+    await startDrag(source);
+    const group = page.getByTestId("alert-condition-group").element();
+    // Above the group, above the row in it, and at its end.
+    const [above, inside, end] = group.parentElement!.querySelectorAll('[role="presentation"]');
+
+    expect(await markedBy(group, () => dragOver(group))).toBeGreaterThan(1);
+    expect(await markedBy(above, () => dragOver(above))).toBeGreaterThan(0.5);
+    expect(await markedBy(inside, () => dragOver(inside))).toBeGreaterThan(0.5);
+    expect(await markedBy(end, () => dragOver(end))).toBeGreaterThan(1);
   });
 
   it("adds a condition to a group inside a NOT", async () => {

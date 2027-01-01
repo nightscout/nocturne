@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { forceColors, markAround, painted } from "#lib/test-utils/forced-colors.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forceColors, markAround, painted, still } from "#lib/test-utils/forced-colors.js";
 import FocusHarness from "./FocusHarness.test.svelte";
 import MenuHarness from "./MenuHarness.test.svelte";
 import SelectedHarness from "./SelectedHarness.test.svelte";
@@ -9,10 +9,8 @@ import SelectedHarness from "./SelectedHarness.test.svelte";
 /** Their mark is one pixel wide, or reaches around a part of them only. */
 const THIN = ["badge", "scroll-area", "resizable-handle", "input-otp"];
 
-const still = Object.assign(document.createElement("style"), {
-  textContent:
-    "*, ::before, ::after { transition: none !important; animation: none !important; caret-color: transparent !important }",
-});
+/** Makes the tenth of June 2020 today, or a day that no control asks about. */
+const setToday = (on: boolean) => vi.setSystemTime(new Date(2020, 5, on ? 10 : 20, 12));
 
 /** Each control of a harness by its name, with what shows its focus. */
 const controls = () =>
@@ -30,10 +28,11 @@ describe("with forced colors", () => {
 
   beforeEach(async () => {
     document.head.append(still);
-    await page.viewport(700, 1400);
+    await page.viewport(700, 1800);
   });
   afterEach(async () => {
     still.remove();
+    vi.useRealTimers();
     document.documentElement.classList.remove("dark");
     await forceColors(false);
     await page.viewport(...original);
@@ -113,10 +112,12 @@ describe("with forced colors", () => {
     async (palette, theme) => {
       document.documentElement.classList.toggle("dark", theme === "dark");
       await forceColors(palette);
+      setToday(false);
       const { rerender } = await render(SelectedHarness, { on: false });
       await expect.element(page.getByRole("checkbox")).toBeVisible();
       const off = await painted();
       const boxes = controls().map(([, control]) => control.getBoundingClientRect());
+      setToday(true);
       await rerender({ on: true });
       await expect.element(page.getByRole("checkbox")).toBeChecked();
       const on = await painted();
@@ -129,12 +130,40 @@ describe("with forced colors", () => {
     }
   );
 
+  it.each([
+    ["calendar-day today", "calendar-day"],
+    ["range-calendar-day today", "range-calendar-day 10"],
+    ["glucose-picker-cell today", "glucose-picker-cell selected"],
+  ])("%s is painted apart from the chosen %s", async (today, chosen) => {
+    await forceColors("light");
+    setToday(true);
+    await render(SelectedHarness, { on: true });
+    await expect.element(page.getByRole("checkbox")).toBeChecked();
+
+    const day = (name: string) => controls().find(([of]) => of === name)![1];
+    const image = await painted();
+    const was = day(chosen).getBoundingClientRect();
+    expect(markAround(day(today), image, image, { reach: 0, was })).toBeGreaterThan(0.5);
+  });
+
   it("the mark of a selected control is not there with other colors", async () => {
+    setToday(true);
     await render(SelectedHarness, { on: true });
     await expect.element(page.getByRole("checkbox")).toBeChecked();
 
     const marked = controls()
-      .filter(([, control]) => getComputedStyle(control).borderBottomWidth === "3px")
+      .filter(([, control]) => {
+        const {
+          borderBottomWidth: width,
+          borderBottomStyle,
+          outlineStyle,
+        } = getComputedStyle(control);
+        return (
+          width === "3px" ||
+          (width === "2px" && borderBottomStyle === "dashed") ||
+          outlineStyle !== "none"
+        );
+      })
       .map(([name]) => name);
     expect(marked).toEqual([]);
   });

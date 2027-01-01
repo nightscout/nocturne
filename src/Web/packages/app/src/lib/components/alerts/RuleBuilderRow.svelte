@@ -209,6 +209,8 @@
   function onDragOverAbove(e: DragEvent): void {
     if (!drag.source) return;
     e.preventDefault();
+    // The group around it would mark itself instead.
+    e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     drag.overKey = `above:${rowKey}`;
   }
@@ -314,7 +316,7 @@
   ></div>
   {#if isOverAbove}
     <div
-      class="absolute -top-px left-0 right-0 h-0.5 bg-primary rounded-full pointer-events-none z-10"
+      class="absolute -top-px left-0 right-0 h-0.5 bg-primary forced-colors:bg-system-text rounded-full pointer-events-none z-10"
       aria-hidden="true"
     ></div>
   {/if}
@@ -323,10 +325,10 @@
     <div
       role="group"
       data-testid="alert-condition-group"
-      class="rounded-md border bg-background p-2 space-y-2 transition-colors"
+      class="rounded-md border bg-background p-2 space-y-2 transition-colors {isOverGroup
+        ? 'ring-2 ring-primary drop-mark'
+        : ''}"
       class:opacity-50={isDragSource}
-      class:ring-2={isOverGroup}
-      class:ring-primary={isOverGroup}
       draggable="true"
       ondragstart={startDrag}
       ondragend={() => drag.end()}
