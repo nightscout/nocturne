@@ -1,6 +1,7 @@
 import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
+import { formatList } from "@nocturne/app/utils/formatting";
 import type { Chapter, ChapterId } from "./plan.js";
-import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
+import type { LimitId, NeedId, OwnProductId, Phone, Support } from "./products.js";
 
 /*
  * The labels of the plan. What a step says is in steps.svelte.ts. No test depends on the wording.
@@ -136,6 +137,40 @@ export function noAppText(
     ...(hasSite ? [] : ["You can set up a site now."]),
     "Do not expect glucose from this sensor. You can enter single values by hand in the Treatment log, as a BG check.",
   ].join(" ");
+}
+
+/** `about` is the question that has the phone, and `phone` is its answer. */
+export interface PhoneReason {
+  readonly about: "phone" | "viewer";
+  readonly phone: Phone | "none";
+}
+
+/** Why an app does not fit, in the words of the answer about the phone. */
+export function phoneReason({ about, phone }: PhoneReason): string {
+  if (phone === "none") return "You said that no phone shows the readings.";
+  if (about === "viewer") {
+    return phone === "iphone"
+      ? "You said that you want to see the glucose on an iPhone."
+      : "You said that you want to see the glucose on an Android phone.";
+  }
+  return phone === "iphone"
+    ? "You said that an iPhone shows the readings."
+    : "You said that an Android phone shows the readings.";
+}
+
+/** The phone that these apps need, when it is not the one of the answer. */
+export function otherPhoneText(apps: readonly string[], { phone }: PhoneReason): string {
+  const names = formatList([...new Set(apps)]);
+  if (phone === "none") return `Needs a phone: ${names}.`;
+  return phone === "iphone" ? `Only for an Android phone: ${names}.` : `Only for an iPhone: ${names}.`;
+}
+
+/** Why a list does not have each app. */
+export function shortListText({ phone }: PhoneReason): string {
+  if (phone === "none") return "This list has no apps that need a phone.";
+  return phone === "iphone"
+    ? "This list has no apps that are only for an Android phone."
+    : "This list has no apps that are only for an iPhone.";
 }
 
 /** What to say about a plan that can need a phone, while the person has none. */

@@ -22,6 +22,7 @@ import {
   SYSTEM_PRODUCTS,
   UNLISTED_SYSTEMS,
   isOwnAutomation,
+  isUnlistedSystem,
   product,
   type LimitId,
   type NeedId,
@@ -143,10 +144,27 @@ export interface SystemOption {
   readonly status?: "yes" | "partial";
   readonly note?: string;
   readonly docs?: string;
+  /** The person selected it, and no source says that it runs this pump. */
+  readonly unchecked?: boolean;
 }
 
-/** The answers to "What runs your pump?", for the pump of the question before it. */
-export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): SystemOption[] {
+/**
+ * The answers to "What runs your pump?", for the pump of the question before it. An app that the
+ * person selected in an older guide stays without a source: a gap there is not a no.
+ */
+export function systemOptions(
+  pump: PumpId,
+  matrix: Matrix = pinnedMatrix,
+  selected: readonly string[] = []
+): SystemOption[] {
+  const open = matrix.systemsFor(pump);
+  const unlisted = Object.entries(UNLISTED_SYSTEMS).flatMap(([id, pumps]) => {
+    if (!isUnlistedSystem(id)) return [];
+    const runs = pumps.some((known) => known === pump);
+    // A pump that no open-source system runs was never offered with one.
+    if (!runs && !(open.length > 0 && selected.includes(id))) return [];
+    return [{ id, name: product(id).name, kind: "unlisted" as const, unchecked: !runs }];
+  });
   return [
     ...matrix
       .ownAutomationsOf(pump)
@@ -156,7 +174,7 @@ export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): Syst
         name,
         kind: "own-automation" as const,
       })),
-    ...matrix.systemsFor(pump).map(({ id, name, status, note, docs }) => ({
+    ...open.map(({ id, name, status, note, docs }) => ({
       id,
       name,
       kind: "open-source" as const,
@@ -164,12 +182,7 @@ export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): Syst
       note,
       docs,
     })),
-    // The matrix does not say which pumps these run. A pump that no open-source system runs is out.
-    ...(matrix.systemsFor(pump).length > 0 ? UNLISTED_SYSTEMS : []).map((id) => ({
-      id,
-      name: product(id).name,
-      kind: "unlisted" as const,
-    })),
+    ...unlisted,
     { id: "by-hand", kind: "by-hand" },
   ];
 }
@@ -178,15 +191,11 @@ function isOpenSource(system: SystemId): system is AlgorithmId {
   return system in SYSTEM_PRODUCTS;
 }
 
-function isUnlisted(system: SystemId): system is UnlistedSystem {
-  return UNLISTED_SYSTEMS.some((id) => id === system);
-}
-
 /** What brings the data of a pump to Nocturne. It follows from the system, and not from the pump. */
 export function productOfSystem(pump: PumpId, system: SystemId): ProductId | null {
   if (system === "by-hand") return PUMP_ACCOUNT[pump];
   if (isOpenSource(system)) return SYSTEM_PRODUCTS[system];
-  if (isUnlisted(system)) return system;
+  if (isUnlistedSystem(system)) return system;
   return AUTOMATION_ACCOUNT[system];
 }
 
@@ -256,9 +265,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const retired = selected.filter((id) => product(id).leadsTo !== undefined);
   const withRole = (...roles: string[]) => inUse.filter((id) => roles.includes(product(id).role));
 
+  const asked = selections.system;
   const system =
-    pump && systemOptions(pump, matrix).some((option) => option.id === selections.system)
-      ? selections.system
+    pump && asked && systemOptions(pump, matrix, [asked]).some(({ id }) => id === asked)
+      ? asked
       : undefined;
   const ofSystem = pump && system ? productOfSystem(pump, system) : null;
   const ofSensor = sensor ? SENSOR_ACCOUNT[sensor] : null;

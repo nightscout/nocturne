@@ -17,9 +17,22 @@
   import { endPart } from "./part-end.js";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
-  import { answerElsewhere, noAnswerText, searched } from "./questions.svelte.js";
+  import PhoneNote from "./PhoneNote.svelte";
+  import {
+    answerElsewhere,
+    noAnswerText,
+    phoneFor,
+    phoneQuestion,
+    searched,
+  } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterTitle } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    otherPhoneText,
+    phoneReason,
+    shortListText,
+    type PhoneReason,
+  } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
 
   interface Props {
@@ -52,6 +65,21 @@
       (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
       (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
   );
+  /** The phone of an earlier answer, for a question about apps. */
+  const reasonFor = (question: QuestionId): PhoneReason | undefined => {
+    const { asker } = guide.reading;
+    const phone = phoneFor(question, asker);
+    return phone && { about: phoneQuestion(question, asker), phone };
+  };
+  const reason = $derived(reasonFor(id));
+  const titles = (options: readonly { title: string }[]) => options.map(({ title }) => title);
+  const misfits = $derived(guide.misfitsOf(id));
+  /** What the answer about a phone does to the apps that the person selected before. */
+  const asksAgain = $derived(id === "phone" || id === "viewer" ? guide.misfitsWith(id, chosen) : []);
+  const chosenPhone = $derived.by((): PhoneReason | undefined => {
+    const phone = (["iphone", "android", "none"] as const).find((kind) => chosen.includes(kind));
+    return phone && { about: id === "viewer" ? "viewer" : "phone", phone };
+  });
   const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
   const forOther = $derived(
     editing
@@ -77,10 +105,13 @@
   const isLong = $derived(!inPart && current.options.length >= LONG);
   const showsSearch = $derived(searching || isLong);
   const shown = $derived(searched(current.options, query));
+  const isSearch = $derived(query.trim().length >= 2);
+  const otherPhone = $derived(current.otherPhone ?? []);
+  const foundOther = $derived(isSearch ? searched(otherPhone, query) : []);
   const groups = $derived([...new Set(shown.map((option) => option.group))]);
   // Someone who types "Loop" at the first question learns that it comes later.
   const elsewhere = $derived(
-    query.trim().length < 2 || shown.length > 0
+    !isSearch || shown.length > 0 || foundOther.length > 0
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
   );
@@ -135,6 +166,12 @@
     }
   }
 
+  /** The apps for another phone go out of the answer when the person goes on without them. */
+  function goOn() {
+    if (misfits.length > 0) guide.answer(id, chosen);
+    proceed();
+  }
+
   function save() {
     const before = guide.answers[id] ?? [];
     addsSteps = chosen.some((answer) => !before.includes(answer));
@@ -143,8 +180,11 @@
     proceed();
   }
 
+  /** To leave it open would select the app of the sensor, or drop the apps that do fit. */
+  const waitsLater = $derived(misfits.length > 0 && (id === "app" || answeredBefore));
+
   function keep() {
-    if (answeredBefore) open({ kind: "map" });
+    if (answeredBefore || waitsLater) open({ kind: "map" });
     else leaveOpen();
   }
 
@@ -298,6 +338,15 @@
       {/if}
     </div>
 
+    {#if reason && misfits.length > 0}
+      <div class="mt-6 max-w-prose rounded-lg border border-border bg-card p-4" data-misfit>
+        <p class="font-medium">Select again</p>
+        <div class="mt-1 text-sm">
+          <PhoneNote {reason} text={otherPhoneText(titles(misfits.map((m) => m.option)), reason)} />
+        </div>
+      </div>
+    {/if}
+
     {#if showsSearch}
       <InputGroup.Root class="mt-6 max-w-sm">
         <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
@@ -317,7 +366,14 @@
     <div class="mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <p class="max-w-prose text-muted-foreground" aria-live="polite" data-no-answer>
-        {#if elsewhere}
+        {#if foundOther.length > 0 && reason}
+          {otherPhoneText(titles(foundOther), reason)}
+          {phoneReason(reason)}
+        {:else if elsewhere?.otherPhone && reasonFor(elsewhere.id)}
+          {@const other = reasonFor(elsewhere.id)!}
+          {otherPhoneText([elsewhere.title], other)}
+          {phoneReason(other)}
+        {:else if elsewhere}
           {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
         {:else if shown.length === 0}
           {noAnswerText(id)}
@@ -380,6 +436,11 @@
           {/each}
         </RadioGroup>
       {/if}
+      {#if reason && otherPhone.length > 0 && misfits.length === 0}
+        <div class="mt-4 max-w-prose text-sm text-muted-foreground" data-short-list>
+          <PhoneNote {reason} text={shortListText(reason)} />
+        </div>
+      {/if}
     </div>
 
     {#if forOther}
@@ -415,6 +476,17 @@
     >
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite">
+        {#if asksAgain.length > 0 && chosenPhone}
+          <p class="mb-3 max-w-prose text-sm" data-asks-again>
+            {otherPhoneText(titles(asksAgain.map((m) => m.option)), chosenPhone)}
+            The guide asks you again:
+            {formatList(
+              [...new Set(asksAgain.map((m) => m.question))].map(
+                (question) => `“${guide.question(question).title}”`
+              )
+            )}
+          </p>
+        {/if}
         {#if undone.length > 0}
           <p class="mb-3 max-w-prose text-sm">
             This changes parts that you finished:
@@ -432,12 +504,12 @@
         <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>
           <Button size="lg" variant="ghost-muted" onclick={keep}>
-            {answeredBefore ? "Keep my old answer" : "Leave it open"}
+            {waitsLater ? "Decide later" : answeredBefore ? "Keep my old answer" : "Leave it open"}
           </Button>
         </div>
       {:else}
         <div class="flex flex-wrap items-center gap-2">
-          <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
+          <Button size="lg" disabled={chosen.length === 0} onclick={goOn}>Continue</Button>
           <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
           {@render backButton()}
         </div>

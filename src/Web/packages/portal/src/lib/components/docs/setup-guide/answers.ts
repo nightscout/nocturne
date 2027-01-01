@@ -1,11 +1,11 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
-import { matrix as pinnedMatrix, type Matrix, type SensorApp } from "./matrix.js";
-import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
+import { matrix as pinnedMatrix, type Matrix, type PumpId, type SensorApp } from "./matrix.js";
+import { planFor, systemOptions, type Plan, type Selections, type SystemId } from "./plan.js";
 import {
   CHAT_APPS,
   PRODUCTS,
   SENSOR_APPS,
-  onlyPhone,
+  isUnlistedSystem,
   type ProductId,
   type StepKind,
 } from "./products.js";
@@ -17,10 +17,14 @@ import {
   NO_PHONE,
   PEOPLE,
   PLACE_IDS,
+  fitsPhone,
+  phoneQuestion,
   question,
   type AppChoice,
   type Asker,
+  type PhoneAnswer,
   type PlaceId,
+  systemApp,
 } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type Option, type QuestionId } from "./types.js";
 
@@ -45,13 +49,12 @@ const chatsOf = ({ chat = [] }: Answers) =>
   [...new Set(chat)].flatMap((id) => CHAT_APPS.find((app) => app === id) ?? []);
 
 /**
- * The apps that can read the sensor on the phone and send to Nocturne. When the matrix has no apps
+ * The apps that can read the sensor and send to Nocturne, for each phone. When the matrix has no apps
  * for the sensor, nobody knows which of them can, so the person sees each one. An app that the
  * person selected stays when a newer matrix does not list it: a gap there is not a no.
  */
 function appsFor(
   known: readonly SensorApp[],
-  phone: string | undefined,
   selected: readonly string[] = []
 ): AppChoice[] {
   const listed = known.flatMap(({ id, ...facts }) => {
@@ -59,16 +62,14 @@ function appsFor(
     return app ? [{ id: app, ...facts }] : [];
   });
   const others = SENSOR_APPS.filter((id) => !listed.some((app) => app.id === id));
-  const apps =
-    known.length > 0
-      ? [...listed, ...offered(others, selected).map((id) => ({ id, unlisted: true }))]
-      : SENSOR_APPS.map((id) => ({ id }));
-  return apps.filter(({ id }) => !phone || [undefined, phone].includes(onlyPhone(id)));
+  return known.length > 0
+    ? [...listed, ...offered(others, selected).map((id) => ({ id, unlisted: true }))]
+    : SENSOR_APPS.map((id) => ({ id }));
 }
 
 /**
  * The answers after one of them changes. Another sensor asks again which app reads it, unless the
- * answer fits both sensors. An empty answer is a question that waits, and a missing one is from a
+ * answer fits both sensors. An app for another phone stays as it is: see `misfits`. An empty answer is a question that waits, and a missing one is from a
  * guide that did not ask.
  */
 export function withAnswer(
@@ -79,9 +80,18 @@ export function withAnswer(
 ): Answers {
   const next = { ...answers, [id]: options };
   const [before, after] = [answers[id]?.[0], options[0]];
-  if (!answers.app || before === after) return next;
+  if (before === after) return next;
+  const [runner] = answers.runner ?? [];
+  if (id === "pump" && runner && isUnlistedSystem(runner)) {
+    const pump = matrix.pumps.find((known) => known.id === after);
+    const runs = pump && systemOptions(pump.id, matrix).some((option) => option.id === runner);
+    return runs ? next : { ...next, runner: [] };
+  }
+  if (!answers.app) return next;
   // With a phone and without one, other answers fit.
-  if (id === "phone" && [before, after].includes(NO_PHONE)) return { ...next, app: [] };
+  if (id === "phone" && [before, after].includes(NO_PHONE)) {
+    return SENSOR_APPS.some((app) => chose(answers, "app", app)) ? next : { ...next, app: [] };
+  }
   if (id !== "glucose") return next;
   const [app] = answers.app;
   const listed = matrix.sensors
@@ -91,6 +101,20 @@ export function withAnswer(
     ? matrix.sensors.some((sensor) => sensor.id === before)
     : listed.some((other) => other.id === app);
   return fits ? next : { ...next, app: [] };
+}
+
+/** What runs the pump, unless it is an app for another phone. */
+function runnerOf(
+  answers: Answers,
+  pump: PumpId,
+  phone: PhoneAnswer | undefined,
+  matrix: Matrix
+): SystemId | undefined {
+  const option = systemOptions(pump, matrix, answers.runner).find(({ id }) =>
+    chose(answers, "runner", id)
+  );
+  const app = option && systemApp(pump, option);
+  return !app || fitsPhone(app, phone) ? option?.id : undefined;
 }
 
 export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {
@@ -103,11 +127,23 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const pumpIds = matrix.pumps.map(({ id }) => id);
   const pump = usesPump ? offered(pumpIds, answers.pump)[0] : undefined;
   const places: PlaceId[] = offered(PLACE_IDS, answers.places);
+  const hasPhone = onlyMeter || !chose(answers, "phone", NO_PHONE);
+  const [phone] = onlyMeter ? [] : offered(["iphone", "android"], answers.phone);
+  const phoneAnswer = hasPhone ? phone : NO_PHONE;
+  const asksViewer = !self && places.includes("phone");
+  // A person without a phone for the readings can still have one to look at them.
+  const viewerPhone = self
+    ? phone
+    : asksViewer
+      ? offered(["iphone", "android"], answers.viewer)[0]
+      : undefined;
   const [answeredHosting] = offered(["hosted", "self-hosted"], answers.hosting);
   const hosting = hasSite ? undefined : answeredHosting;
 
   const followers: ProductId[] = [
-    ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)),
+    ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)).filter((id) =>
+      fitsPhone(id, viewerPhone)
+    ),
     ...offered(["family", "school", "clinic"], answers.people).map((id) => PEOPLE[id]),
   ];
   const sensor = onlyMeter
@@ -116,17 +152,12 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
         matrix.sensors.map(({ id }) => id),
         answers.glucose
       )[0];
-  const [phone] = offered(["iphone", "android"], answers.phone);
   const known = sensor ? matrix.sensorApps(sensor) : [];
-  const hasPhone = !chose(answers, "phone", NO_PHONE);
-  // Without a phone, only an app that the person selected before stays.
-  const sensorApps = appsFor(known, phone, answers.app).filter(
-    ({ id }) => hasPhone || chose(answers, "app", id)
-  );
+  const sensorApps = appsFor(known, answers.app);
   const readers = onlyMeter
     ? []
     : offered(
-        sensorApps.map(({ id }) => id),
+        sensorApps.map(({ id }) => id).filter((id) => fitsPhone(id, phoneAnswer)),
         answers.app
       );
   const withoutChat = {
@@ -142,7 +173,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
-    system: pump && systemOptions(pump, matrix).find(({ id }) => chose(answers, "runner", id))?.id,
+    system: pump && runnerOf(answers, pump, phoneAnswer, matrix),
     products: [...new Set([...followers, ...readers])],
   } satisfies Selections;
   // A place for alerts is of no use without a rule.
@@ -156,6 +187,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     app: !onlyMeter,
     pump: usesPump,
     runner: pump !== undefined,
+    viewer: asksViewer,
     displays: places.length > 0,
     chat: makesRules,
     hosting: !hasSite || chats.length > 0,
@@ -171,7 +203,9 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       pump,
       places,
       sensorApps,
-      phone: hasPhone ? phone : NO_PHONE,
+      phone: phoneAnswer,
+      viewerPhone,
+      runner: answers.runner,
       knowsApps: known.length > 0,
       chats,
       hasSite,
@@ -196,6 +230,25 @@ export function selectedOptions(
   if (!questions.includes(id)) return [];
   return question(id, asker).options.filter((option) => chose(answers, id, option.id));
 }
+
+/** A selected app that is for another phone than the one of a later answer. */
+export interface Misfit {
+  readonly question: QuestionId;
+  readonly option: Option;
+  /** The question about the phone. */
+  readonly about: "phone" | "viewer";
+}
+
+/**
+ * The selected apps that do not fit the phone. The answer stays and is not used: the plan does not
+ * take another app in its place, and the answer counts again when the phone changes back.
+ */
+export const misfits = ({ questions, asker }: Reading, answers: Answers): Misfit[] =>
+  questions.flatMap((id) =>
+    (question(id, asker).otherPhone ?? [])
+      .filter((option) => chose(answers, id, option.id))
+      .map((option) => ({ question: id, option, about: phoneQuestion(id, asker) }))
+  );
 
 /** The last steps of the first-run setup of a site. */
 const SETUP_ENDS: readonly StepKind[] = [

@@ -509,7 +509,7 @@ const VIEWS = [
     id: "loopfollow",
     name: "LoopFollow",
     searchTerms: ["Loop Follow"],
-    platforms: [],
+    platforms: ["iOS", "macOS"],
     role: "view",
     steps: READ,
     links: [KEYS],
@@ -729,12 +729,14 @@ export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
   ({ category }) => category === "Cgm"
 ).map(({ id }) => id);
 
+export type Phone = "iphone" | "android";
+
 /** The phone that an app is for, when it is for one kind only. */
-export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
+export function onlyPhone(id: ProductId): Phone | undefined {
   const { platforms } = product(id);
-  if (platforms.length !== 1) return undefined;
-  if (platforms[0] === "iOS") return "iphone";
-  return platforms[0] === "Android" ? "android" : undefined;
+  const [iphone, android] = [platforms.includes("iOS"), platforms.includes("Android")];
+  if (iphone === android) return undefined;
+  return iphone ? "iphone" : "android";
 }
 
 /** The product of each known OAuth client of Nocturne, by software id. */
@@ -767,7 +769,27 @@ export const SYSTEM_PRODUCTS = {
 
 /** The AID apps that Nocturne takes uploads from and the matrix does not list. */
 export type UnlistedSystem = "iaps" | "rockit";
-export const UNLISTED_SYSTEMS: readonly UnlistedSystem[] = ["iaps", "rockit"];
+
+/**
+ * The pumps that each of them runs, from its own documentation. The matrix takes the place of an
+ * entry when it lists the app.
+ */
+export const UNLISTED_SYSTEMS = {
+  // https://github.com/Artificial-Pancreas/iAPS/blob/main/README.md#insulin-pumps
+  iaps: [
+    "omnipod-eros",
+    "omnipod-dash",
+    "omnipod-5",
+    "medtrum-nano",
+    "dana-i",
+    "dana-rs",
+    "medtronic-paradigm",
+  ],
+  // It has no public documentation.
+  rockit: [],
+} as const satisfies Record<UnlistedSystem, readonly PumpId[]>;
+
+export const isUnlistedSystem = (id: string): id is UnlistedSystem => id in UNLISTED_SYSTEMS;
 
 /*
  * Which connector reads what a device or its automation reports. Null is "not yet": Nocturne has no

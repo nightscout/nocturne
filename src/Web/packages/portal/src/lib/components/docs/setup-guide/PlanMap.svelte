@@ -20,7 +20,8 @@
   import PartNeeds from "./PartNeeds.svelte";
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
-  import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
+  import PhoneNote from "./PhoneNote.svelte";
+  import { NO_PHONE, QUESTION_OF, phoneFor, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -31,7 +32,7 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, phoneText, waitText } from "./text.svelte.js";
+  import { chapterTitle, coveredText, otherPhoneText, phoneText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -64,7 +65,18 @@
   /** The parts before the first glucose. All the others can wait. */
   const needed = $derived(waiting.filter((chapter) => !chapter.optional));
   const rest = $derived(waiting.filter((chapter) => chapter.optional));
-  const openQuestions = $derived(guide.questions.filter((id) => !guide.answered(id)));
+  const openQuestions = $derived(
+    guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
+  );
+  /** The selected apps that do not fit, for each answer about a phone. */
+  const misfits = $derived(
+    (["phone", "viewer"] as const).flatMap((about) => {
+      const apps = guide.misfits.filter((misfit) => misfit.about === about);
+      const phone = apps[0] && phoneFor(apps[0].question, asker);
+      return phone ? [{ reason: { about, phone }, names: apps.map((m) => m.option.title) }] : [];
+    })
+  );
+  const askAgain = $derived([...new Set(guide.misfits.map((misfit) => misfit.question))]);
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -213,7 +225,7 @@
         >
           Select a phone
         </Button>
-      {:else if asker.sensorApps.length > 0}
+      {:else if guide.question("app").options.length > 1}
         <Button
           variant="subtle"
           size="inline"
@@ -225,7 +237,29 @@
       {/if}
     {/if}
 
-    {#if next}
+    {#if askAgain.length > 0}
+      <section
+        class="mt-6 rounded-xl border border-border bg-card p-6"
+        aria-labelledby="map-misfit"
+        data-misfit
+      >
+        <p class="text-sm text-muted-foreground">First</p>
+        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
+          Some of your apps do not fit the phone
+        </h2>
+        {#each misfits as { reason, names } (reason.about)}
+          <div class="mt-2"><PhoneNote {reason} text={otherPhoneText(names, reason)} /></div>
+        {/each}
+        <p class="mt-2 text-muted-foreground">Your finished steps stay.</p>
+        <div class="mt-5 flex flex-wrap gap-2">
+          {#each askAgain as id (id)}
+            <Button size="cta" onclick={() => open({ kind: "question", id })}>
+              {guide.question(id).title}
+            </Button>
+          {/each}
+        </div>
+      </section>
+    {:else if next}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-next"
@@ -412,7 +446,8 @@
               <span class="min-w-0 flex-1">
                 <span class="block text-sm text-muted-foreground">{guide.question(id).title}</span>
                 <span class="block">
-                  {formatList(guide.selected(id).map((option) => option.title)) || "No answer"}
+                  {formatList(guide.selected(id).map((option) => option.title)) ||
+                    (guide.misfitsOf(id).length > 0 ? "Select again" : "No answer")}
                 </span>
               </span>
               <span class="text-sm underline underline-offset-4">Change</span>

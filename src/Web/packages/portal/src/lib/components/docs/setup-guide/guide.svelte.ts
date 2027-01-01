@@ -4,7 +4,15 @@ import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
-import { planOf, readAnswers, selectedOptions, withAnswer, type Reading } from "./answers.js";
+import {
+  misfits,
+  planOf,
+  readAnswers,
+  selectedOptions,
+  withAnswer,
+  type Misfit,
+  type Reading,
+} from "./answers.js";
 import { withEarlierSteps } from "./earlier-steps.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
@@ -112,6 +120,8 @@ export class SetupGuide {
   private hasNewPlace = false;
 
   readonly reading = $derived(this.read(this.answers));
+  /** The selected apps that are for another phone. The guide asks their questions again. */
+  readonly misfits = $derived(misfits(this.reading, this.answers));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
   /** The questions before the plan. */
@@ -158,7 +168,8 @@ export class SetupGuide {
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
-    this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+    this.misfits.length === 0 &&
+      this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
   readonly waiting = $derived(waiting(this.plan));
@@ -204,7 +215,7 @@ export class SetupGuide {
   readonly asksForApp = $derived.by(() => {
     const { asker, questions } = this.reading;
     if (!this.mapped || asker.phone !== NO_PHONE) return false;
-    if (!questions.includes("app") || this.answered("app")) return false;
+    if (!questions.includes("app") || this.answered("app") || this.misfitsOf("app").length > 0) return false;
     if (this.skippedApp && lacksGlucose(this.plan)) return true;
     const [withApp, without] = [MAKER_APP, NO_APP].map((app) =>
       planOf(this.read({ ...this.answers, app: [app] }), this.done)
@@ -264,11 +275,23 @@ export class SetupGuide {
     return this.selected(id).length > 0;
   }
 
+  /** The selected apps of this question that do not fit the phone. */
+  misfitsOf(id: QuestionId): Misfit[] {
+    return this.misfits.filter(({ question }) => question === id);
+  }
+
+  /** The selected apps that do not fit when the question about a phone gets this answer. */
+  misfitsWith(id: QuestionId, options: string[]): Misfit[] {
+    const answers = withAnswer(this.answers, id, options);
+    return misfits(this.read(answers), answers).filter(({ about }) => about === id);
+  }
+
   answer(id: QuestionId, options: string[]): void {
     if (id === "places") {
       const before = this.answers.places ?? [];
       this.hasNewPlace = options.some((place) => !before.includes(place));
     }
+    if (id === "displays") this.hasNewPlace = false;
     if (id === "chat" && options.some((app) => !this.answers.chat?.includes(app))) {
       this.aside = this.aside.filter((part) => !CHAT_PARTS.includes(part));
     }
@@ -289,6 +312,7 @@ export class SetupGuide {
       return;
     }
     delete this.answers[id];
+    if (id === "displays") this.hasNewPlace = false;
     if (!this.open.includes(id)) this.open.push(id);
     this.save();
   }
@@ -300,12 +324,15 @@ export class SetupGuide {
 
   /** Not answered, and not left open: the guide still has to ask it. */
   private waits(id: QuestionId): boolean {
-    return !this.answered(id) && !this.open.includes(id);
+    return this.misfitsOf(id).length > 0 || (!this.answered(id) && !this.open.includes(id));
   }
 
   /** The question after this one, or null for the plan. A person who changes one answer goes back. */
   after(id: QuestionId): QuestionId | null {
-    if (this.mapped && id === "places" && this.hasNewPlace) return "displays";
+    if (this.mapped && this.hasNewPlace && (id === "places" || id === "viewer")) {
+      const asksViewer = id === "places" && this.opening.includes("viewer") && this.waits("viewer");
+      return asksViewer ? "viewer" : "displays";
+    }
     const rest = this.opening.slice(this.opening.indexOf(id) + 1);
     return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
   }

@@ -34,6 +34,7 @@ import {
   product,
   type ProductId,
   onlyPhone,
+  type Phone,
 } from "./products.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
@@ -55,9 +56,14 @@ export interface Asker {
   /** The name of the app that the maker of the sensor has for it, when the matrix has it. */
   readonly makerApp: string | undefined;
   readonly pump: PumpId | undefined;
+  /** The answer about what runs the pump, as it is saved. */
+  readonly runner?: readonly string[];
   readonly places: readonly PlaceId[];
   /** Which phone shows the readings. Missing without an answer. */
-  readonly phone?: "iphone" | "android" | typeof NO_PHONE;
+  readonly phone?: PhoneAnswer;
+  /** The phone of the person who looks at the glucose. Missing when nobody knows it. */
+  readonly viewerPhone?: Phone;
+  /** For each phone. `question` takes out the ones that do not fit. */
   readonly sensorApps: readonly AppChoice[];
   /** The matrix says which apps read the sensor. Else the list has each app, whatever it reads. */
   readonly knowsApps: boolean;
@@ -167,10 +173,14 @@ function runner(pump: PumpId, option: SystemOption): Option {
       };
     default: {
       const app = productOfSystem(pump, option.id);
+      const facts = option.unchecked
+        ? ["Nobody checked yet that this app can run this pump."]
+        : undefined;
       return {
         id: option.id,
         title: option.name ?? option.id,
         description: app ? platformText(app) : undefined,
+        facts,
         search: words("diy open source", wordsOf(app)),
         ...(app ? lookOf(app, "app") : { icon: Smartphone }),
       };
@@ -189,6 +199,36 @@ export const NO_APP = "no-app";
 export const APP_NOT_SURE = "not-sure";
 /** The answer about the phone of a person who has none. */
 export const NO_PHONE = "none";
+export type PhoneAnswer = Phone | typeof NO_PHONE;
+
+/** An app for both kinds of phone fits each of them, and no app fits a person without a phone. */
+export const fitsPhone = (id: ProductId, phone: PhoneAnswer | undefined) =>
+  phone === undefined || (phone !== NO_PHONE && [undefined, phone].includes(onlyPhone(id)));
+
+/** The question whose answer decides which apps `id` has. */
+export const phoneQuestion = (id: QuestionId, { self }: Pick<Asker, "self">) =>
+  id === "displays" && !self ? "viewer" : "phone";
+
+/** The answer that decides which apps the question has. */
+export const phoneFor = (id: QuestionId, asker: Asker): PhoneAnswer | undefined =>
+  id === "displays" ? asker.viewerPhone : asker.phone;
+
+/** The options of a question about apps, and the ones for another phone. */
+function byPhone<T>(
+  items: readonly T[],
+  app: (item: T) => ProductId | null,
+  phone: PhoneAnswer | undefined,
+  option: (item: T) => Option
+): { options: Option[]; otherPhone: Option[] } {
+  const fits = (item: T) => {
+    const id = app(item);
+    return id === null || fitsPhone(id, phone);
+  };
+  return {
+    options: items.filter(fits).map(option),
+    otherPhone: items.filter((item) => !fits(item)).map(option),
+  };
+}
 
 const noApp = (): Option => ({
   id: NO_APP,
@@ -199,11 +239,16 @@ const noApp = (): Option => ({
 });
 
 /** Without a phone, "No app" is the usual answer. With one, the app on it shows the readings. */
-function sensorAppOptions(asker: Asker): Option[] {
-  const apps = [makerApp(asker), ...asker.sensorApps.map(sensorApp)];
-  if (asker.phone === NO_PHONE) return [noApp(), ...apps];
-  return asker.phone ? apps : [...apps, noApp()];
+function sensorAppOptions(asker: Asker): { options: Option[]; otherPhone: Option[] } {
+  const { options, otherPhone } = byPhone(asker.sensorApps, ({ id }) => id, asker.phone, sensorApp);
+  const apps = [makerApp(asker), ...options];
+  if (asker.phone === NO_PHONE) return { options: [noApp(), ...apps], otherPhone };
+  return { options: asker.phone ? apps : [...apps, noApp()], otherPhone };
 }
+
+/** The phone app that an answer is. Missing for the pump itself. */
+export const systemApp = (pump: PumpId, { kind, id }: SystemOption) =>
+  kind === "open-source" || kind === "unlisted" ? productOfSystem(pump, id) : null;
 
 const unchecked = () => "Nobody checked yet that Nocturne can read it directly.";
 
@@ -242,29 +287,33 @@ function displayText(id: ProductId): string | undefined {
       return "Nocturne on a spare phone or tablet";
     case "sugarpixel":
       return "A glucose display that you buy";
-    case "loopfollow":
-      return "An app for followers";
     default:
       return product(id).support === "not-yet" ? "Not yet in Nocturne" : platformText(id);
   }
 }
 
-function displays(places: readonly PlaceId[]): Option[] {
+function displays({ places, viewerPhone }: Asker) {
   const headings: Record<PlaceId, string> = {
     phone: "On a phone",
     bed: "Beside the bed",
     computer: "On a computer",
     home: "At home",
   };
-  return PLACE_IDS.filter((place) => places.includes(place)).flatMap((place) =>
-    DISPLAYS[place].map((id) => ({
+  const things = PLACE_IDS.filter((place) => places.includes(place)).flatMap((place) =>
+    DISPLAYS[place].map((id) => ({ id, place }))
+  );
+  return byPhone(
+    things,
+    ({ id }) => id,
+    viewerPhone,
+    ({ id, place }) => ({
       id,
       group: headings[place],
       title: product(id).name,
       description: displayText(id),
       search: wordsOf(id),
       ...lookOf(id, "view"),
-    }))
+    })
   );
 }
 
@@ -277,24 +326,35 @@ export function searched(options: readonly Option[], query: string): Option[] {
   return options.filter((option) => matches(option, term));
 }
 
-/** An answer of another question, also of one that is not asked before an earlier answer. */
+/**
+ * An answer of another question, also of one that is not asked before an earlier answer.
+ * `otherPhone` is for an app that this question does not have for the phone of the person.
+ */
 export function answerElsewhere(
   id: QuestionId,
   query: string,
   asker: Asker
-): { title: string; question: string } | undefined {
+): { title: string; id: QuestionId; question: string; otherPhone: boolean } | undefined {
   const sensorApps = SENSOR_APPS.map((app) => ({ id: app }));
-  const every = { ...asker, sensorApps, places: PLACE_IDS };
+  const every = { ...asker, sensorApps, places: PLACE_IDS, runner: [] };
   const askers = matrix.pumps.map((pump) => ({ ...every, pump: pump.id }));
-  const questions = QUESTION_IDS.filter((other) => other !== id).flatMap((other) =>
+  const others = QUESTION_IDS.filter(
+    (other) => other !== id && (other !== "viewer" || !asker.self)
+  );
+  const questions = others.flatMap((other) =>
     (other === "runner" ? askers : askers.slice(0, 1)).map((each) => question(other, each))
   );
   const term = query.trim().toLowerCase();
-  const all = questions.flatMap(({ title, options }) =>
-    searched(options, term).map((option) => ({ title: option.title, question: title }))
-  );
+  const all = questions.flatMap(({ id, title: question, options, otherPhone = [] }) => [
+    ...searched(options, term).map(({ title }) => ({ title, id, question, otherPhone: false })),
+    ...searched(otherPhone, term).map(({ title }) => ({ title, id, question, otherPhone: true })),
+  ]);
   // The words of an account also find the devices behind it, so a name that fits comes first.
-  return all.find(({ title }) => title.toLowerCase().includes(term)) ?? all[0];
+  return (
+    all.find(({ title }) => title.toLowerCase() === term) ??
+    all.find(({ title }) => title.toLowerCase().includes(term)) ??
+    all[0]
+  );
 }
 
 /** What a person can still do when a search finds no answer in any question. */
@@ -303,6 +363,14 @@ export function noAnswerText(id: QuestionId): string {
     ? "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
     : "There is no answer with that name. You can continue without it, and the rest of the guide works.";
 }
+
+const phones = (): Option[] => [
+  { id: "iphone", title: "An iPhone", icon: Smartphone, search: "apple ios" },
+  { id: "android", title: "An Android phone", icon: Smartphone, search: "samsung pixel google" },
+];
+
+const appleText = () =>
+  "If the back of the phone has an apple on it, it is an iPhone. Other phones are usually Android.";
 
 export function question(id: QuestionId, asker: Asker): Question {
   const { pump } = asker;
@@ -390,13 +458,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         topic: "glucose",
         title: "Which phone shows the readings?",
         options: [
-          { id: "iphone", title: "An iPhone", icon: Smartphone, search: "apple ios" },
-          {
-            id: "android",
-            title: "An Android phone",
-            icon: Smartphone,
-            search: "samsung pixel google",
-          },
+          ...phones(),
           {
             id: NO_PHONE,
             title: "No phone",
@@ -406,11 +468,12 @@ export function question(id: QuestionId, asker: Asker): Question {
         ],
         help: [
           "Nocturne gets the readings of most sensors from the app on a phone, and not from a receiver or a reader.",
-          "If the back of the phone has an apple on it, it is an iPhone. Other phones are usually Android.",
+          appleText(),
           "Without an answer, the steps say only “the phone”.",
         ],
       };
-    case "app":
+    case "app": {
+      const apps = sensorAppOptions(asker);
       return {
         id,
         topic: "glucose",
@@ -421,10 +484,10 @@ export function question(id: QuestionId, asker: Asker): Question {
           "Which app reads their sensor?"
         ),
         lead:
-          asker.knowsApps || asker.sensorApps.length === 0
+          asker.knowsApps || asker.phone === NO_PHONE || asker.sensorApps.length === 0
             ? undefined
             : "Not every app in this list can read every sensor. Select the one that shows the readings now.",
-        options: sensorAppOptions(asker),
+        ...apps,
         help: [
           ...(asker.phone === NO_PHONE
             ? [
@@ -439,6 +502,7 @@ export function question(id: QuestionId, asker: Asker): Question {
               ]),
         ],
       };
+    }
     case "insulin":
       return {
         id,
@@ -476,7 +540,14 @@ export function question(id: QuestionId, asker: Asker): Question {
         topic: "insulin",
         title: "What runs the pump?",
         lead: "This tells the guide which app or account has the data of the pump.",
-        options: pump ? systemOptions(pump).map((option) => runner(pump, option)) : [],
+        ...(pump
+          ? byPhone(
+              systemOptions(pump, matrix, asker.runner),
+              (option) => systemApp(pump, option),
+              asker.phone,
+              (option) => runner(pump, option)
+            )
+          : { options: [] }),
         help: [
           "If a person built a special app for the pump, select the name of that app.",
           "Without an answer, the plan sets up glucose only. You can answer later.",
@@ -506,6 +577,19 @@ export function question(id: QuestionId, asker: Asker): Question {
           "Without an answer, you see glucose on your Nocturne site. You can add places later.",
         ],
       };
+    case "viewer":
+      return {
+        id,
+        topic: "places",
+        title: "Which phone do you want to see the glucose on?",
+        lead: "This can be a different phone from the one that shows the readings now.",
+        options: phones(),
+        help: [
+          "The next question then has only the apps for that phone.",
+          appleText(),
+          "For both kinds of phone, continue without an answer. The guide then shows the apps for both.",
+        ],
+      };
     case "displays":
       return {
         id,
@@ -513,7 +597,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         title: "What do you want to use there?",
         lead: "Select the things that you have, or that you want to try.",
         several: true,
-        options: displays(asker.places),
+        ...displays(asker),
         help: [
           "You do not need to buy anything. A browser shows your Nocturne site on each device.",
           "Without an answer, you see glucose on your Nocturne site. You can add things later.",

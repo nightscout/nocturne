@@ -68,6 +68,13 @@
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
 
+  {#if guide.misfits.length > 0}
+    <p class="mt-4" data-misfit>
+      Some of your apps do not fit the phone: {formatList(
+        guide.misfits.map(({ option }) => option.title)
+      )}. Open the guide and select again.
+    </p>
+  {/if}
   {#if guide.unreadable || guide.asksForApp}
     <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
   {/if}
