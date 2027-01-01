@@ -314,6 +314,25 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 48);
     }
 
+    /// <summary>The edit would leave the carbs alone in the meal's own document, and Nightscout refuses it once.</summary>
+    [Fact]
+    public async Task ARefusedEditOfAMealWhoseBolusNightscoutHolds_LosesNoCarbs()
+    {
+        await SendHereAsync("v1 POST", 2, 24, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(2, null));
+        await SyncAsync();
+        var refused = false;
+        _upstream.Refuses = write => write.Method != "DELETE" && !refused && (refused = true);
+
+        await EditDoseAsync("carbs", 40);
+
+        refused.Should().BeTrue();
+        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(24);
+
+        await EditDoseAsync("carbs", 50);
+        await AssertTotalAsync(2, 50);
+    }
+
     /// <summary>The carbs were edited over v1 before they had a bolus, which gives them the id of their own document.</summary>
     [Fact]
     public async Task ABolusNightscoutHolds_AddedToCarbsOfThisSite_LeavesThemInTheirDocument()

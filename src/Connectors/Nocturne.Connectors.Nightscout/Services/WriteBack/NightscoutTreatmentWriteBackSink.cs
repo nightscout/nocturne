@@ -812,8 +812,8 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// Writes <paramref name="item"/> onto <paramref name="copy"/>, held under its identifier as a string <c>_id</c>.
-    /// If the POST that follows a removal then fails, upstream lacks the treatment until its next edit. Another app's document
-    /// is put back, if upstream takes it; one of Nocturne's can hold what the edit takes out.
+    /// If the POST that follows a removal then fails, the document is put back, if upstream takes it. One of Nocturne's is not
+    /// when the edit has no carbs: it can hold those that were taken out, and upstream lacks the treatment until its next edit.
     /// </summary>
     private async Task<bool> RewriteAsync(
         NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct, bool isAnothers = false)
@@ -824,7 +824,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (await PostAsync(config, item, copy, copy.Id, copy.Identifier ?? copy.Id, ct))
             return true;
 
-        if (moved && isAnothers && JsonObject.Create(copy.Json) is { } original)
+        if (moved && (isAnothers || item.Carbs is > 0) && JsonObject.Create(copy.Json) is { } original)
         {
             // Nightscout would split it again, and write over the carbs of the first time.
             original.Remove("preBolus");

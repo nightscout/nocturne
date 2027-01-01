@@ -326,8 +326,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     /// <summary>
-    /// Up to 15.0.6 a document whose event type changes is removed and written again, so the refusal leaves none, and the
-    /// next edit of the carbs sends them.
+    /// Up to 15.0.6 a document whose event type changes is removed and written again, and put back when that is refused.
     /// </summary>
     [Fact]
     public async Task CarbsThatStay_BesideAReportedBolusWhoseRewriteNightscoutRefused_StayInItsDocument()
@@ -341,7 +340,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await UploadAsync("v1 POST", Uploaded(2, isValid: false));
 
         refused.Should().BeTrue();
-        (await HeldAsync()).Should().Equal(IsOldest ? [] : new[] { (2d, 30d) });
+        (await HeldAsync()).Should().Equal((2, 30));
     }
 
     /// <summary>A Combo Bolus of 1.5 U over 90 minutes, with <paramref name="insulin"/> given at once.</summary>
