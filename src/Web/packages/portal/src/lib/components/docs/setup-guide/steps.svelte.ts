@@ -201,11 +201,10 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
 }
 
 /**
- * The switches of a connector for data that another source of the plan brings. Insulin has one for
- * each way that a pump or a pen gives it, and not each connector has all of them.
+ * The switches of a connector for these kinds of data, by their labels in Nocturne. Insulin has one
+ * for each way that a pump or a pen gives it, and not each connector has all of them.
  */
-function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
-  // The labels of the switches in Nocturne.
+function switchesOf(product: ProductId | undefined, kinds: readonly DataKind[]): string {
   const switches: Record<DataKind, string[]> = {
     glucose: ["Sync glucose"],
     insulin:
@@ -214,34 +213,41 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
         : ["Sync boluses"],
     carbs: ["Sync carb intake"],
   };
-  const quoted = (off: typeof leavesOff) =>
-    formatList(off.flatMap(({ kind }) => switches[kind]).map((label) => `“${label}”`));
+  return formatList(kinds.flatMap((kind) => switches[kind]).map((label) => `“${label}”`));
+}
+
+function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   if (leavesOff.length === 0) return [];
+  const kinds = leavesOff.map(({ kind }) => kind);
   const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
-  const has = (kind: DataKind) => leavesOff.some((each) => each.kind === kind);
+  const [insulin, carbs] = [kinds.includes("insulin"), kinds.includes("carbs")];
   const why =
-    has("insulin") && has("carbs")
+    insulin && carbs
       ? "If it also comes from here, a dose or a meal can count two times."
-      : has("insulin")
+      : insulin
         ? "If it also comes from here, a dose can count two times."
-        : has("carbs")
+        : carbs
           ? "If it also comes from here, a meal can count two times."
           : "You do not need the same readings from two places.";
-  const all = leavesOff.length === 3 && product ? leftText(product) : undefined;
-  const ofNightscout = leavesOff.filter(({ by }) => by === "nightscout");
+  const left = kinds.length === 3 && product ? leftText(product) : undefined;
   return [
     [
-      `Before you save, turn off ${quoted(leavesOff)}. This data comes from ${formatList(from)}.`,
+      `Before you save, turn off ${switchesOf(product, kinds)}. This data comes from ${formatList(from)}.`,
       why,
-      ...(all ? [all] : []),
+      ...(left ? [left] : []),
     ].join(" "),
-    ...(ofNightscout.length > 0
-      ? [
-          `When you turn Nightscout off on a later day, turn on ${quoted(ofNightscout)} here on that day.`,
-        ]
+    ...(leavesOff.some(({ by }) => by === "nightscout")
+      ? ["When you turn Nightscout off later, that step says what to turn on again."]
       : []),
   ];
 }
+
+/** What an account brings from the day that Nightscout does not. */
+const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
+  turnsOn.map(
+    ({ product, kinds }) =>
+      `Then open ${productOf(product).name} in Nocturne and turn on ${switchesOf(product, kinds)}. Until now, this data came from Nightscout.`
+  );
 
 /** What an account still adds without its glucose, insulin and carbs. */
 function leftText(id: ProductId): string | undefined {
@@ -1956,9 +1962,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "turn-off-nightscout-connector": () => ({
+  "turn-off-nightscout-connector": ({ step }) => ({
     title: "Turn the Nightscout connection off",
-    body: ["The switch is on the page of Nightscout in Nocturne."],
+    body: ["The switch is on the page of Nightscout in Nocturne.", ...turnOnText(step)],
+    onPaper: turnOnText(step),
     device: "here",
     action: { label: "Open Nightscout in Nocturne", path: "/settings/connectors/nightscout" },
     sees: "New readings in Nocturne, also after the connection is off.",

@@ -104,6 +104,11 @@ export interface PlanStep {
    * can count two times.
    */
   readonly leavesOff?: readonly { readonly kind: DataKind; readonly by: ProductId }[];
+  /** What the first account with it left off for Nightscout, and brings after it. */
+  readonly turnsOn?: readonly {
+    readonly product: ProductId;
+    readonly kinds: readonly DataKind[];
+  }[];
   /** The section of an installation guide that has the text of the step. */
   readonly install?: {
     readonly guide: SharedGuideId;
@@ -474,6 +479,14 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   }
 
   const moreData = moreDataChapter();
+  const taken = new Set<DataKind>();
+  const turnsOn = (moreData?.steps ?? []).flatMap(({ product: id, leavesOff = [] }) => {
+    const kinds = leavesOff
+      .filter(({ by, kind }) => by === "nightscout" && !taken.has(kind))
+      .map(({ kind }) => kind);
+    for (const kind of kinds) taken.add(kind);
+    return id && kinds.length > 0 ? [{ product: id, kinds }] : [];
+  });
   // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
   // Nocturne cannot read.
   const noGlucoseAlerts: LimitId[] =
@@ -693,7 +706,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
         ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts")]),
         nightscoutStep("compare-days"),
-        nightscoutStep("turn-off-nightscout-connector"),
+        {
+          ...nightscoutStep("turn-off-nightscout-connector"),
+          ...(turnsOn.length > 0 ? { turnsOn } : {}),
+        },
         nightscoutStep("export-nightscout"),
         nightscoutStep("stop-nightscout"),
       ],

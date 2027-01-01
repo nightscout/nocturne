@@ -162,7 +162,11 @@ describe("the steps", () => {
     expect(body()).not.toContain("turn on “");
     guide.answer("start", ["nightscout"]);
     showStep("gluroo/enter-account/glucose+insulin+carbs");
-    expect(body()).toContain("turn on “Sync boluses” and “Sync carb intake” here");
+    expect(body()).toContain("what to turn on again");
+    showStep("nightscout/turn-off-nightscout-connector");
+    expect(body()).toContain(
+      "open Gluroo in Nocturne and turn on “Sync boluses” and “Sync carb intake”"
+    );
   });
 
   it("have the same warning on paper", () => {

@@ -410,8 +410,7 @@
         <h2 id="map-left-out" class="text-lg font-semibold">Not in this plan</h2>
         {#each leftOut as { reason, text } (reason.about)}
           <div class="mt-3 max-w-prose text-sm text-muted-foreground">
-            <PhoneNote {reason} {text} />
-            <p class="mt-1">The plan is complete without it.</p>
+            <PhoneNote {reason} text="{text} The plan is complete without it." />
           </div>
         {/each}
         <Button

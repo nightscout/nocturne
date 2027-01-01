@@ -99,7 +99,13 @@ describe("what else a person uses", () => {
         const after = planned({ ...answers, more: [...MORE_SOURCES] });
         // Google Health also needs a server that has it turned on.
         const added = ["more-data", "server"];
-        expect(after.chapters.filter(({ id }) => !added.includes(id))).toEqual(before.chapters);
+        const rest = after.chapters
+          .filter(({ id }) => !added.includes(id))
+          .map((chapter) => ({
+            ...chapter,
+            steps: chapter.steps.map(({ turnsOn: _, ...step }) => step),
+          }));
+        expect(rest).toEqual(before.chapters);
         expect(after.sources).toEqual(before.sources);
         expect(after.safeToStopAfter).toBe(before.safeToStopAfter);
       }
@@ -144,6 +150,17 @@ describe("what else a person uses", () => {
       "insulin from tidepool",
       "carbs from tidepool",
     ]);
+  });
+
+  it("brings each kind from one account only after Nightscout is off", () => {
+    const moving = { start: ["nightscout"], more: ["gluroo", "tidepool"] };
+    const turned = (answers: Answers) =>
+      planned(answers)
+        .chapters.flatMap(({ steps }) => steps)
+        .find(({ kind }) => kind === "turn-off-nightscout-connector")!.turnsOn;
+    expect(turned(moving)).toEqual([{ product: "tidepool", kinds: ["insulin", "carbs"] }]);
+    expect(turned({ ...moving, ...pump("tslim-x2", "Control-IQ") })).toBeUndefined();
+    expect(turned({ start: ["nightscout"] })).toBeUndefined();
   });
 
   it("opens the finished step again when there is something else to leave off", () => {
