@@ -405,7 +405,8 @@
     <!-- Below a long list, nobody finds it. -->
     {#if isLong}{@render unsure()}{/if}
 
-    <div class="mt-6">
+    <!-- A container, so that the cards follow the room that they have, also beside the picture. -->
+    <div class="@container mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite" data-no-answer>
         {#if found}
@@ -438,7 +439,7 @@
               {#if group}
                 <h2 class="mb-2 text-sm font-medium text-muted-foreground">{group}</h2>
               {/if}
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="grid gap-3 @min-[36rem]:grid-cols-2">
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
@@ -480,7 +481,7 @@
           onkeydown={selectFocused}
           aria-labelledby="guide-heading"
           aria-describedby={describedBy}
-          class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
+          class={shown.length >= LONG ? "@min-[36rem]:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
             <ChoiceCard value={option.id} id="{uid}-card-{option.id}" stillWash>

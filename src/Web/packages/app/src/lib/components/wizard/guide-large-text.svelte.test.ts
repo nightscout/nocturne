@@ -26,7 +26,8 @@ function brokenWords(within: Element): string[] {
   const words: string[] = [];
   const texts = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
   for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-    if (node.parentElement!.closest(".sr-only, [aria-hidden=true]")) continue;
+    // What only a screen reader says is one pixel large.
+    if (node.parentElement!.getBoundingClientRect().width <= 1) continue;
     for (const { 0: word, index } of node.textContent!.matchAll(/[\p{L}\p{N}]+/gu)) {
       const range = document.createRange();
       range.setStart(node, index);
@@ -59,6 +60,7 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
       guide.answer("hosting", ["self-hosted"]);
       await render(QuestionScreen, { target, props: { id } });
       await expect.poll(() => target.querySelectorAll("[data-tile]").length).toBeGreaterThan(1);
+      await document.fonts.ready;
 
       expect(brokenWords(target)).toEqual([]);
       for (const control of target.querySelectorAll("[role=checkbox], [data-choice-dot]")) {
@@ -74,6 +76,7 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
     guide.answer("more", ["myfitnesspal"]);
     await render(SetupPicture, { target, props: {} });
     await expect.element(page.getByText("MyFitnessPal")).toBeVisible();
+    await document.fonts.ready;
     expect(brokenWords(target)).toEqual([]);
   });
 
@@ -81,7 +84,10 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
     "keeps the name of the site off the menu button at %i% text",
     async (size) => {
       root.style.fontSize = `${size}%`;
+      // The header has the whole width.
+      target.className = "";
       await render(SiteHeader, { target, props: {} });
+      await document.fonts.ready;
       const link = target.querySelector("a")!;
       const menu = page.getByRole("button", { name: "Toggle menu" }).element();
       const name = link.querySelector("span")!;
@@ -90,7 +96,9 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
       expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(width);
       // The logo says it too, so the link always has a name.
       expect(link.querySelector("img")!.alt).toBe("Nocturne");
-      if (size === 100) expect(name.getBoundingClientRect().width).toBeGreaterThan(0);
+      // It goes only when it has no room.
+      const shows = width === 390 ? 150 : 125;
+      if (size <= shows) expect(name.getBoundingClientRect().width).toBeGreaterThan(0);
     }
   );
 
@@ -102,3 +110,30 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
     expect(words.top).toBeLessThan(tile.bottom);
   });
 });
+
+it.each([700, 768, 1280])(
+  "breaks no word of the answers at 200%% text, %i pixels",
+  async (width) => {
+    await page.viewport(width, 800);
+    root.style.fontSize = "200%";
+    const target = guideRoot();
+    guide.clear();
+    try {
+      for (const id of ["glucose", "more"]) {
+        const screen = await render(QuestionScreen, { target, props: { id } });
+        await document.fonts.ready;
+        expect(brokenWords(target), id).toEqual([]);
+        await screen.unmount();
+      }
+      // At the normal size, there are two in a row.
+      root.style.fontSize = "";
+      await render(QuestionScreen, { target, props: { id: "more" } });
+      const [first, second] = target.querySelectorAll("label");
+      expect(second.getBoundingClientRect().top).toBe(first.getBoundingClientRect().top);
+    } finally {
+      root.style.fontSize = "";
+      target.remove();
+      guide.clear();
+    }
+  }
+);
