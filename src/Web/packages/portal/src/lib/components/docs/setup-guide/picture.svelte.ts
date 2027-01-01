@@ -115,9 +115,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       ]
     : [];
   const [runner] = selected("runner");
-  const added = plan.chapters
-    .filter(({ id }) => id === "more-data")
-    .flatMap(({ steps }) => steps.map((step) => step.product));
+  const added = plan.chapters.flatMap(({ steps }) => steps.map((step) => step.product));
 
   const sends: PictureNode[] = [
     ...(hub
@@ -140,7 +138,14 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     ...selected("more")
       .filter(({ id }) => added.some((known) => known === id))
       .map((option) =>
-        node(option.id, option, [MORE_SOURCES.find((known) => known === option.id)])
+        node(
+          option.id,
+          option,
+          [MORE_SOURCES.find((known) => known === option.id)],
+          plan.leftOut.some(({ what, later }) => later && what === option.id)
+            ? { detail: "After Nightscout is off" }
+            : {}
+        )
       ),
     ...(fromNightscout
       ? [

@@ -2,6 +2,11 @@
 import type { Component } from "svelte";
 
 export const QuestionScreen: Component<{ id: string }>;
+export const PlanMap: Component;
 export const SetupPicture: Component;
 export const SiteHeader: Component;
-export const guide: { clear(): void; answer(id: string, options: string[]): void };
+export const guide: {
+  done: string[];
+  clear(): void;
+  answer(id: string, options: string[]): void;
+};
