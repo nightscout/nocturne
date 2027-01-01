@@ -10,7 +10,7 @@
   import { misfitText } from "./phone-notes.js";
 
   const ending = $derived(endingOf(guide));
-  const misfit = $derived(guide.misfits[0]);
+  const misfit = $derived(guide.blockers[0]);
   const question = $derived(guide.mapped ? (misfit?.question ?? null) : guide.firstUnanswered());
   const next = $derived(guide.mapped && !misfit ? guide.next : undefined);
   // A part that asks something opens on the map, which has the question.
@@ -35,7 +35,7 @@
     <GuideHeading size="lead">Welcome back</GuideHeading>
     <p class="mt-4 max-w-prose text-lead text-muted-foreground">
       {#if misfit}
-        {misfitText(guide.misfits, guide.reading.asker.helps)} The guide asks you to select again.
+        {misfitText(guide.blockers, guide.reading.asker.helps)} The guide asks you to select again.
         {#if guide.done.length > 0}Your finished steps stay.{/if}
       {:else if question}
         Your answers are still here. You can continue with the next question.

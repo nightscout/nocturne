@@ -126,6 +126,8 @@ export class SetupGuide {
   readonly reading = $derived(this.read(this.answers));
   /** The selected apps that are for another phone. The guide asks their questions again. */
   readonly misfits = $derived(misfits(this.reading, this.answers));
+  /** The ones that a part of the plan needs. The plan is complete without what else a person uses. */
+  readonly blockers = $derived(this.misfits.filter(({ question }) => question !== "more"));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
   /** The questions before the plan. */
@@ -172,7 +174,7 @@ export class SetupGuide {
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
-    this.misfits.length === 0 &&
+    this.blockers.length === 0 &&
       this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
@@ -567,7 +569,8 @@ export class SetupGuide {
   private openNewQuestions(mapped: boolean): void {
     if (!mapped) return;
     for (const id of ["viewer", "more"] as const) {
-      if (this.reading.questions.includes(id) && this.waits(id)) this.open.push(id);
+      const isNew = !this.open.includes(id) && !(this.answers[id]?.length ?? 0);
+      if (isNew && this.reading.questions.includes(id)) this.open.push(id);
     }
   }
 

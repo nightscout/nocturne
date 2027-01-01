@@ -124,6 +124,18 @@ describe("what else a person uses", () => {
       expect(off({ more: [id] }, id)).toEqual(["glucose from dexcom"]);
       expect(off({ glucose: [], more: [id] }, id)).toBeUndefined();
     }
+    // What only Nightscout brings comes from there until it is off.
+    for (const start of ["nightscout", "both"]) {
+      for (const device of [{}, pump("equil", "by-hand"), { glucose: ["dexcom-one-plus"] }]) {
+        const from = "glucose" in device ? "nightscout" : "dexcom";
+        expect(off({ ...device, start: [start], more: ["gluroo"] }, "gluroo")).toEqual([
+          `glucose from ${from}`,
+          "insulin from nightscout",
+          "carbs from nightscout",
+        ]);
+      }
+      expect(off({ ...tandem, start: [start], more: ["gluroo"] }, "gluroo")).toEqual(all);
+    }
     // The first one that a person adds brings it, and the next one leaves it off.
     const two = { more: ["tidepool", "gluroo"] };
     expect(off(two, "tidepool")).toEqual(["glucose from dexcom"]);
@@ -132,6 +144,23 @@ describe("what else a person uses", () => {
       "insulin from tidepool",
       "carbs from tidepool",
     ]);
+  });
+
+  it("opens the finished step again when there is something else to leave off", () => {
+    const step = (answers: Answers) =>
+      part(answers)!.steps.find(
+        (each) => each.product === "gluroo" && each.kind === "enter-account"
+      )!.id;
+    const alone = step({ more: ["gluroo"] });
+    expect(step({ more: ["tidepool", "gluroo"] })).not.toBe(alone);
+    expect(step({ ...pump("tslim-x2", "Control-IQ"), more: ["gluroo"] })).not.toBe(alone);
+    // Who brings it changes nothing in Nocturne.
+    expect(step({ glucose: ["libre3-plus"], more: ["gluroo"] })).toBe(alone);
+  });
+
+  it("asks which pump it is before an account that can have the same doses", () => {
+    const waits = part({ insulin: ["pump"], more: ["gluroo"] })!;
+    expect([waits.status, waits.asks]).toEqual(["needs-answer", ["pump"]]);
   });
 
   it("asks what runs the pump before an account that can have the same doses", () => {
@@ -191,7 +220,7 @@ describe("what else a person uses", () => {
       expect(misfits(reading, answers).map(({ option }) => option.id)).toEqual([
         "nightscout-uploader",
       ]);
-      expect(part(answers)!.steps.map((step) => step.product)).toEqual(["oura"]);
+      expect(part(answers)!.steps.every((step) => step.product === "oura")).toBe(true);
     }
   });
 
@@ -214,7 +243,7 @@ describe("a search", () => {
   const asker = readAnswers(BASE).asker;
 
   it("finds mylife, which no question offers, and the service in its place", () => {
-    for (const query of ["mylife", "MyLife Cloud"]) {
+    for (const query of ["mylife", "MyLife Cloud", "mylife app"]) {
       expect(endingService(query)).toEqual({ name: "MyLife", instead: "Glooko" });
       for (const id of ["who", "glucose", "more"] satisfies QuestionId[]) {
         expect(answerElsewhere(id, query, asker)).toBeUndefined();

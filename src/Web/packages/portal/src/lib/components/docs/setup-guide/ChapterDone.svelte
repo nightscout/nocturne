@@ -54,7 +54,7 @@
         </p>
       {:else if next}
         <p>This part is done. To stop for now, close this page. This browser keeps your place.</p>
-      {:else if guide.complete || guide.misfits.length > 0}
+      {:else if guide.complete || guide.blockers.length > 0}
         <p>This part is done.</p>
       {:else}
         <p>This part is done. The parts that you left for later stay in your plan.</p>

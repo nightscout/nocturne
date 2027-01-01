@@ -45,7 +45,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     !hub && by !== null && sources.glucose === by && matrix.pumpReads(pump!, sensor!);
 
   function readerOf(): PictureNode | undefined {
-    if (!app || app.id === NO_APP || pumpReads) return undefined;
+    if (!app || app.id === NO_APP || pumpReads || glucoseWaits) return undefined;
     const route =
       hub && sensor && system && isOpenSource(system) ? SENSOR_ROUTE[system][sensor] : undefined;
     if (route === "itself") return undefined;
@@ -71,6 +71,12 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       : [];
   const hasNoSource = lacksGlucose(plan);
   const fromNightscout = reading.selections.start === "nightscout";
+  // The part that gets the glucose asks what runs the pump or what reads the sensor, so nobody
+  // selected a way yet.
+  const glucoseWaits = plan.chapters.some(
+    ({ id, status }) => (id === "glucose" || id === "first-reading") && status === "needs-answer"
+  );
+  const open = { detail: "Needs an answer first", silent: true, apart: true };
   const noWay = { detail: noWayDetail(fromNightscout), silent: true, apart: true };
   const sensors: PictureNode[] =
     measures && meter.length === 0
@@ -79,11 +85,13 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
             "sensor",
             measures,
             [sources.glucose],
-            !hasNoSource
-              ? {}
-              : app?.id === NO_APP
-                ? { detail: "Does not send to Nocturne", silent: true, apart: true }
-                : noWay
+            glucoseWaits
+              ? open
+              : !hasNoSource
+                ? {}
+                : app?.id === NO_APP
+                  ? { detail: "Does not send to Nocturne", silent: true, apart: true }
+                  : noWay
           ),
         ]
       : [];
@@ -102,11 +110,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
           pumpOption,
           [sources.insulin ?? (pumpReads ? sources.glucose : undefined)],
           // Nobody selected a way yet, also when the selected app is for another phone.
-          waitsForRunner
-            ? { detail: "Needs an answer first", silent: true, apart: true }
-            : pumpHasNoWay
-              ? noWay
-              : {}
+          waitsForRunner ? open : pumpHasNoWay ? noWay : {}
         ),
       ]
     : [];

@@ -177,6 +177,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       !phone &&
       (chose(answers, "app", NO_APP) || (!hasPhone && chose(answers, "app", APP_NOT_SURE))),
     pump: answeredInsulin && !usesPump ? "none" : pump,
+    usesPump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
     system: runner.system,

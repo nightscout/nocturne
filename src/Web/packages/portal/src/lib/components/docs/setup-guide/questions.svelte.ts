@@ -336,10 +336,10 @@ function displays({ places, viewerPhone }: Asker) {
 function addsText(id: (typeof MORE_SOURCES)[number]): string {
   const texts: Record<typeof id, string> = {
     "nightscout-uploader": "An Android app that sends the glucose of a sensor",
-    tidepool: "Glucose, finger sticks, bolus insulin and carbs. The data can be hours late.",
-    gluroo: "Glucose, finger sticks, bolus insulin, carbs and notes",
-    nocturneremote: "The data of another Nocturne site, such as sleep and heart rate",
-    myfitnesspal: "The food that you log, to add to meals with carbs",
+    tidepool: "Glucose, meter values, bolus insulin and carbs. The data can be hours late.",
+    gluroo: "Glucose, meter values, bolus insulin, carbs and notes",
+    nocturneremote: "A different Nocturne site, with its data, such as sleep and heart rate",
+    myfitnesspal: "The food that you log. You can add it to carbs that Nocturne has.",
     googlehealth: "Steps, heart rate, weight, sleep, meals and drinks",
     oura: "Sleep, heart rate and steps, from a file that you get from Oura",
   };
@@ -408,7 +408,9 @@ export function endingService(query: string): { name: string; instead: string } 
   const term = query.trim().toLowerCase();
   const found = PRODUCTS.find(
     ({ leadsTo, name, searchTerms }) =>
-      leadsTo && words(name, searchTerms).toLowerCase().includes(term)
+      leadsTo &&
+      // "mylife app" has the name in it.
+      (term.includes(name.toLowerCase()) || words(name, searchTerms).toLowerCase().includes(term))
   );
   return found?.leadsTo && { name: found.name, instead: product(found.leadsTo).name };
 }
@@ -703,7 +705,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         help: [
           "If you do not know these names, select “Nothing else”. The plan is complete without them.",
           "You can add one on any day after the setup.",
-          "Finger sticks are single values from a meter. Bolus insulin is a dose for a meal or a correction.",
+          "Bolus insulin is a dose for a meal or a correction.",
         ],
       };
     case "chat":
@@ -748,10 +750,16 @@ export function question(id: QuestionId, asker: Asker): Question {
           id,
           topic: "hosting",
           title: "Where does your Nocturne run?",
-          lead:
-            asker.chats.length > 0 || !asker.onServer
-              ? "The alerts in a chat app need a bot, and the answer says who sets it up."
-              : `The server must have ${product(asker.onServer).name} turned on, and the answer says who does that.`,
+          lead: [
+            ...(asker.chats.length > 0 || !asker.onServer
+              ? ["The alerts in a chat app need a bot, and the answer says who sets it up."]
+              : []),
+            ...(asker.onServer
+              ? [
+                  `${product(asker.onServer).name} works only if the server has it turned on. Your answer tells the guide who does that.`,
+                ]
+              : []),
+          ].join(" "),
           options: [
             { id: "hosted", title: "A provider runs it", icon: Cloud, search: "managed cloud" },
             {
@@ -763,9 +771,14 @@ export function question(id: QuestionId, asker: Asker): Question {
           ],
           help: [
             "If you signed up on a website and installed nothing, a provider runs it.",
-            asker.chats.length > 0 || !asker.onServer
-              ? "Without an answer, the plan cannot say how the bot gets on the server."
-              : `Without an answer, the plan cannot say who turns on ${product(asker.onServer).name}.`,
+            ...(asker.chats.length > 0 || !asker.onServer
+              ? ["Without an answer, the plan cannot say how the bot gets on the server."]
+              : []),
+            ...(asker.onServer
+              ? [
+                  `Without an answer, the plan cannot say who turns on ${product(asker.onServer).name}.`,
+                ]
+              : []),
           ],
         };
       }

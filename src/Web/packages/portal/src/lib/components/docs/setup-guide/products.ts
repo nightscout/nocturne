@@ -231,7 +231,7 @@ const CONNECTORS = {
   oura: {
     searchTerms: ["Oura Ring", "sleep", "steps", "heart rate"],
     needs: ["oura-export"],
-    steps: ["import-file"],
+    steps: ["request-export", "import-file"],
     limits: ["file-import"],
     links: ["/docs/data-sources/oura"],
     support: "limited",

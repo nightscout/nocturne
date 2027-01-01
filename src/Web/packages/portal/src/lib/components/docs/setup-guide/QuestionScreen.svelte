@@ -416,7 +416,9 @@
             {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
           </p>
         {:else if ending}
-          <p class="max-w-prose text-muted-foreground">{endingText(ending)}</p>
+          <div class="max-w-prose space-y-2 text-muted-foreground">
+            {#each endingText(ending) as line (line)}<p>{line}</p>{/each}
+          </div>
         {:else if shown.length === 0}
           <p class="max-w-prose text-muted-foreground">{noAnswerText(id)}</p>
         {/if}

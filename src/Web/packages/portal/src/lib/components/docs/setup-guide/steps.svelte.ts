@@ -34,6 +34,7 @@ import {
   product as productOf,
   type DataKind,
   type NeedId,
+  type ProductId,
   type Product,
   type StepKind,
 } from "./products.js";
@@ -204,19 +205,56 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
  * each way that a pump or a pen gives it, and not each connector has all of them.
  */
 function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
+  // The labels of the switches in Nocturne.
   const switches: Record<DataKind, string[]> = {
-    glucose: ["“Sync glucose”"],
+    glucose: ["Sync glucose"],
     insulin:
       product === "nocturneremote"
-        ? ["“Sync boluses”", "“Sync temp basals”", "“Sync basal injections”"]
-        : ["“Sync boluses”"],
-    carbs: ["“Sync carb intake”"],
+        ? ["Sync boluses", "Sync temp basals", "Sync basal injections"]
+        : ["Sync boluses"],
+    carbs: ["Sync carb intake"],
   };
+  const quoted = (off: typeof leavesOff) =>
+    formatList(off.flatMap(({ kind }) => switches[kind]).map((label) => `“${label}”`));
+  if (leavesOff.length === 0) return [];
   const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
-  if (from.length === 0) return [];
+  const has = (kind: DataKind) => leavesOff.some((each) => each.kind === kind);
+  const why =
+    has("insulin") && has("carbs")
+      ? "If it also comes from here, a dose or a meal can count two times."
+      : has("insulin")
+        ? "If it also comes from here, a dose can count two times."
+        : has("carbs")
+          ? "If it also comes from here, a meal can count two times."
+          : "You do not need the same readings from two places.";
+  const all = leavesOff.length === 3 && product ? leftText(product) : undefined;
+  const ofNightscout = leavesOff.filter(({ by }) => by === "nightscout");
   return [
-    `Turn these off before you save: ${formatList(leavesOff.flatMap(({ kind }) => switches[kind]))}. This data comes from ${formatList(from)}. If it also comes from here, a dose or a meal can count two times.`,
+    [
+      `Before you save, turn off ${quoted(leavesOff)}. This data comes from ${formatList(from)}.`,
+      why,
+      ...(all ? [all] : []),
+    ].join(" "),
+    ...(ofNightscout.length > 0
+      ? [
+          `When you turn Nightscout off on a later day, turn on ${quoted(ofNightscout)} here on that day.`,
+        ]
+      : []),
   ];
+}
+
+/** What an account still adds without its glucose, insulin and carbs. */
+function leftText(id: ProductId): string | undefined {
+  switch (id) {
+    case "tidepool":
+      return "Tidepool then adds the values of a meter.";
+    case "gluroo":
+      return "Gluroo then adds the values of a meter and the notes.";
+    case "nocturneremote":
+      return "The other site then adds the rest of its data, such as sleep and heart rate.";
+    default:
+      return undefined;
+  }
 }
 
 const pages = (links: readonly string[]) =>
@@ -348,22 +386,26 @@ function otherSiteToken(): StepText {
 function accountText({ id, name }: Pick<Product, "id" | "name">): {
   readonly title: string;
   readonly body: string;
+  readonly fix: string;
 } {
   switch (id) {
     case "gluroo":
       return {
         title: `Enter the address and the secret of ${name}`,
-        body: "“URL” is the address of Gluroo Global Connect, and “API secret” is its secret. Gluroo gives both. Enter them only in Nocturne, and not in this guide.",
+        body: "In “URL”, enter the address of Gluroo Global Connect, and in “API secret” its secret. Enter them only in Nocturne, and not in this guide.",
+        fix: "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them.",
       };
     case "nocturneremote":
       return {
         title: "Enter the address and the token of the other site",
-        body: "“URL” is the address of the other site, and “Access token” is the token that you made there. Enter them only in Nocturne, and not in this guide.",
+        body: "In “URL”, enter the address of the other site, and in “Access token” the token that you made there. Enter them only in Nocturne, and not in this guide.",
+        fix: "Open the other site in the browser and copy its address again. Then create a new token there, and enter it.",
       };
     default:
       return {
         title: `Enter the sign-in for ${name}`,
         body: "Enter it only in Nocturne, and not in this guide.",
+        fix: signInFix({ id, name }),
       };
   }
 }
@@ -711,6 +753,13 @@ const testFixes = (): Fix[] => [
   },
 ];
 
+/**
+ * Nightscout Uploader has one field for both. The example is for a site that the guide does not
+ * know.
+ */
+const uploaderAddress = (site: string) =>
+  `https://KEY@${site.startsWith("https://") ? site.slice("https://".length) : "home.example.com"}/api/v1`;
+
 /** Where an app has the address and the key of a site, in the words of the app. */
 function whereInApp(
   { id, name }: Pick<Product, "id" | "name">,
@@ -721,7 +770,8 @@ function whereInApp(
   switch (id) {
     case "nightscout-uploader":
       return [
-        `In the settings of ${name}, turn on “API Upload (REST)”. Its “Base URL” has the key and the address in one line. For the site home.example.com, it is https://KEY@home.example.com/api/v1, with ${key} in the place of KEY.`,
+        `In the settings of ${name}, open “API Upload (REST)” and turn on “Enabled”.`,
+        `Enter the key and the address as “Base URL”, in one line: ${uploaderAddress(site)}. Write ${key} in the place of KEY.`,
       ];
     case "aaps":
       return [
@@ -1118,8 +1168,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : `The data that you saved, on the page of ${name}.`,
       fixes: [
         {
-          problem: "The sign-in does not work",
-          fix: signInFix(product),
+          problem: "Nocturne does not accept it",
+          fix: asks.fix,
         },
       ],
     };
@@ -1135,7 +1185,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [
       {
         problem: "I cannot turn it on",
-        fix: "Go back one step, and save the sign-in again.",
+        fix: "Go back one step, and save the data of the account again.",
       },
     ],
   }),
@@ -1165,10 +1215,23 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
+  "request-export": ({ product: { name } }) => ({
+    title: `Ask ${name} for an export of the data`,
+    body: [
+      "An export is a file with all the data. Sign in on the page of Oura, and ask for a data export.",
+      "Oura can need some hours to make it. Until the file is ready, select “Leave this part for later”.",
+    ],
+    device: "here",
+    action: {
+      label: "Open the export page of Oura",
+      href: "https://membership.ouraring.com/data-export",
+    },
+    sees: "A file that you can download. Its name ends with .zip.",
+    fixes: [NO_CONNECTION()],
+  }),
   "import-file": ({ product }) => ({
     title: `Import the file from ${product.name}`,
     body: [
-      "Sign in at membership.ouraring.com/data-export and ask for a data export. Oura can need some hours to make it.",
       "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”.",
     ],
     device: "here",
@@ -1396,7 +1459,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...whereInApp({ id, name }, sends, siteWords(reader), key),
         ...(sends
           ? [
-              `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
+              id === "nightscout-uploader"
+                ? "Change only these settings. Do not change a therapy setting."
+                : `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
             ]
           : []),
         ...(untested
@@ -1410,7 +1475,18 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         id === "nightscout-uploader" ? whereInApp({ id, name }, sends, siteWords(reader), key) : [],
       device: sends ? "wearer" : "viewer",
       site: true,
-      sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
+      copies:
+        id === "nightscout-uploader"
+          ? {
+              label: "The Base URL, before you write the key",
+              text: uploaderAddress(siteWords(reader)),
+            }
+          : undefined,
+      sees: sends
+        ? id === "nightscout-uploader"
+          ? `${name} accepts the Base URL, and shows no error.`
+          : `${name} accepts both, and shows no error.`
+        : `A glucose number in ${name}.`,
       calm:
         sends && reader.moves
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."

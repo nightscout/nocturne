@@ -28,10 +28,13 @@
 <p {id}>{phoneReason(reason)} {text}</p>
 <Button variant="link-underlined" size="inline" class="min-h-11" onclick={change}>
   {#if !oneOfTwo}
-    Change this answer<span class="sr-only">
-      {reason.about === "phone"
-        ? ": which phone shows the readings"
-        : ": the phone to see the glucose"}
+    <span aria-hidden="true">Change this answer</span>
+    <span class="sr-only">
+      {#if reason.about === "phone"}
+        Change this answer: which phone shows the readings
+      {:else}
+        Change this answer: which phone shows the glucose to the person who looks
+      {/if}
     </span>
   {:else if reason.about === "phone"}
     Change the answer about the phone that shows the readings

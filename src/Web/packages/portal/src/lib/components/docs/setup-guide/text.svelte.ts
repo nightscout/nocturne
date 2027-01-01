@@ -30,7 +30,7 @@ export function needText(
       "The address of the other Nocturne site, and a person who can sign in there",
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
-    "oura-export": "A data export from Oura",
+    "oura-export": "The sign-in for the Oura account",
     "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later, an administrator account in it, and a GitHub account. Or an older version with HACS`,
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
@@ -60,7 +60,7 @@ export function limitText(limit: LimitId): string {
     "tv-store-pending":
       "Until the app is in Samsung's store, you must build it on a computer and install it from there. It needs a Samsung TV from 2022 or later.",
     "no-glucose-alerts":
-      "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
+      "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor.",
     "message-window":
       "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
@@ -105,11 +105,14 @@ export function coveredText(what: string, by: string): string {
 
 /** Under a sensor or a pump of the picture that no known way connects, in the words of the plan. */
 export const noWayDetail = (fromNightscout: boolean) =>
-  fromNightscout ? "Only through Nightscout" : "Nobody checked a way yet";
+  fromNightscout ? "Only through Nightscout" : "Nobody checked this yet";
 
 /** For a search for a service that no question offers, because it ends. */
-export const endingText = ({ name, instead }: { name: string; instead: string }) =>
-  `The service of ${name} ends, so the guide does not connect it. The date can be different in each country. ${instead} takes its place. If CamAPS FX runs the pump, select it in the question about the pump, and the plan connects ${instead}.`;
+export const endingText = ({ name, instead }: { name: string; instead: string }) => [
+  `The service of ${name} ends, so this guide does not connect it. The date can be different in each country. ${instead} takes its place.`,
+  `If CamAPS FX runs the pump now, select CamAPS FX at “What runs the pump?”. The plan then connects ${instead}.`,
+  `To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add ${name} and use “Fill in missing history”.`,
+];
 
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>

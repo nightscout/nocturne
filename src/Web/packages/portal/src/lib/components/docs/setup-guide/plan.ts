@@ -54,6 +54,8 @@ export interface Selections {
   noApp?: boolean;
   /** Missing means not answered, and "none" that there is no pump. */
   pump?: PumpId | "none";
+  /** The person has a pump, also before they say which one. */
+  usesPump?: boolean;
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
   system?: SystemId;
   /**
@@ -227,7 +229,10 @@ function step(
   rest: Omit<PlanStep, "id" | "kind"> = {}
 ): PlanStep {
   const owner = about.length > 0 ? unique(about).sort().join("+") : "nocturne";
-  return { ...rest, id: [owner, kind, ...(rest.need ? [rest.need] : [])].join("/"), kind };
+  // With something else to leave off, a finished step is open again.
+  const off = rest.leavesOff?.map((each) => each.kind).join("+");
+  const more = [rest.need, off].filter(Boolean);
+  return { ...rest, id: [owner, kind, ...more].join("/"), kind };
 }
 
 // A device and a follower app can have the id of a product.
@@ -424,7 +429,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     ["insulin", insulin.by],
     ["carbs", carbs.by],
   ] as const) {
-    if (by !== null) brings.set(kind, by);
+    // Nightscout has the data of each of them, and its connection stays on until the last part.
+    const from = by ?? (fromNightscout ? "nightscout" : null);
+    if (from !== null) brings.set(kind, from);
   }
   const moreApps = more.filter((id) => product(id).role === "app");
   const moreAccounts = more.filter((id) => product(id).role === "account");
@@ -433,6 +440,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const openGlucose = glucose.by !== null && glucoseBy === null ? (glucoseDraft?.asks ?? []) : [];
   const moreAsks = unique<Question>([
     ...(moreAccounts.length > 0 || (moreApps.length > 0 && !fromNightscout) ? openGlucose : []),
+    ...(moreAccounts.length > 0 && selections.usesPump && !pump ? (["pump"] as const) : []),
     ...(moreAccounts.length > 0 && pump && !system ? (["system"] as const) : []),
   ]);
   /** Who already has the glucose of an app. Nightscout has it until that app moves. */
@@ -448,7 +456,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     });
     for (const kind of carries) if (!brings.has(kind)) brings.set(kind, id);
     return stepsOf(id).map((each) =>
-      each.kind === "enter-account" && leavesOff.length > 0 ? { ...each, leavesOff } : each
+      each.kind === "enter-account" && leavesOff.length > 0
+        ? step(each.kind, [id], { product: id, leavesOff })
+        : each
     );
   }
 

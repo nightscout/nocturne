@@ -78,7 +78,8 @@
   const openQuestions = $derived(
     guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
   );
-  const misfits = $derived(misfitNotes(guide.misfits, asker.helps));
+  const misfits = $derived(misfitNotes(guide.blockers, asker.helps));
+  const leftOut = $derived(misfitNotes(guide.misfitsOf("more"), asker.helps));
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -248,19 +249,19 @@
       >
         <p class="text-sm text-muted-foreground">Next</p>
         <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
-          {misfitTitle(guide.misfits.length > 1)}
+          {misfitTitle(guide.blockers.length > 1)}
         </h2>
         {#each misfits as { reason, text } (reason.about)}
           <div class="mt-3"><PhoneNote {reason} {text} oneOfTwo={misfits.length > 1} /></div>
         {/each}
-        {#if runnerNote(guide.misfits)}<p class="mt-3">{runnerNote(guide.misfits)}</p>{/if}
+        {#if runnerNote(guide.blockers)}<p class="mt-3">{runnerNote(guide.blockers)}</p>{/if}
         {#if guide.done.length > 0}
           <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
         {/if}
         <Button
           size="cta"
           class="mt-5"
-          onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
+          onclick={() => open({ kind: "question", id: guide.blockers[0].question })}
         >
           Check your answers
         </Button>
@@ -401,6 +402,26 @@
             {/if}
           {/each}
         </dl>
+      </section>
+    {/if}
+
+    {#if leftOut.length > 0}
+      <section class="mt-10" aria-labelledby="map-left-out" data-left-out>
+        <h2 id="map-left-out" class="text-lg font-semibold">Not in this plan</h2>
+        {#each leftOut as { reason, text } (reason.about)}
+          <div class="mt-3 max-w-prose text-sm text-muted-foreground">
+            <PhoneNote {reason} {text} />
+            <p class="mt-1">The plan is complete without it.</p>
+          </div>
+        {/each}
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-2 min-h-11"
+          onclick={() => open({ kind: "question", id: "more" })}
+        >
+          Select other apps
+        </Button>
       </section>
     {/if}
 

@@ -98,7 +98,7 @@ describe("the question about what else a person uses", () => {
     guide.reachMap();
     guide.answer("hosting", []);
     show(QuestionScreen, { id: "hosting" as QuestionId });
-    expect(text()).toContain("Google Health turned on");
+    expect(text()).toContain("Google Health works only if");
     expect(text()).not.toContain("bot");
     expect(text()).not.toContain("Set up alerts");
     await press("It runs on my own server");
@@ -144,13 +144,25 @@ describe("the steps", () => {
   it("say what to turn off, and where that data comes from", () => {
     answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] });
     guide.answer("more", ["nocturneremote", "gluroo"]);
-    showStep("gluroo/enter-account");
+    showStep("gluroo/enter-account/glucose+insulin+carbs");
     expect(body()).toContain("“Sync glucose”, “Sync boluses”, and “Sync carb intake”");
     expect(body()).toContain("Dexcom and Tandem Source");
-    showStep("nocturneremote/enter-account");
+    showStep("nocturneremote/enter-account/glucose+insulin+carbs");
     for (const name of ["“Sync temp basals”", "“Sync basal injections”"]) {
       expect(body()).toContain(name);
     }
+    expect(body()).toContain("a dose or a meal can count two times");
+  });
+
+  it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
+    answer({ more: ["gluroo"] });
+    showStep("gluroo/enter-account/glucose");
+    expect(body()).toContain("turn off “Sync glucose”.");
+    expect(body()).not.toContain("count two times");
+    expect(body()).not.toContain("turn on “");
+    guide.answer("start", ["nightscout"]);
+    showStep("gluroo/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("turn on “Sync boluses” and “Sync carb intake” here");
   });
 
   it("have the same warning on paper", () => {
@@ -164,11 +176,11 @@ describe("the steps", () => {
   it("say nothing of the kind when nothing else brings the data", () => {
     answer({ glucose: [], more: ["gluroo"] });
     showStep("gluroo/enter-account");
-    expect(body()).not.toContain("Turn these off");
+    expect(body()).not.toContain("turn off");
   });
 
   it("say the name that Nocturne gives to the readings of Nightscout Uploader", () => {
-    answer({ phone: ["android"], glucose: [], more: ["nightscout-uploader"] });
+    answer({ phone: ["android"], glucose: ["meter"], app: [], more: ["nightscout-uploader"] });
     showStep("nightscout-uploader/enter-site-in-app");
     expect(body()).toContain("https://KEY@home.example.com/api/v1");
     showStep("nightscout-uploader/check-active");
@@ -192,17 +204,38 @@ describe("the small words", () => {
   it("name the phone for a screen reader when there is one note", () => {
     misfit();
     show(PlanMap, {});
-    expect(control("Change this answer")!.textContent!.replace(/\s+/g, " ").trim()).toBe(
+    const words = control("Change this answer")!;
+    expect(words.querySelector("[aria-hidden=true]")!.textContent).toBe("Change this answer");
+    expect(words.querySelector(".sr-only")!.textContent!.trim()).toBe(
       "Change this answer: which phone shows the readings"
     );
   });
 
-  it("say it for one app and them for two, and that the steps are all there", () => {
+  it("keep the plan going without an app that is only an extra", () => {
     misfit();
+    show(PlanMap, {});
+    expect(document.querySelector("[data-misfit]")).toBeNull();
+    expect(control("Start this part")).toBeDefined();
+    expect(document.querySelector("[data-left-out]")!.textContent).toContain("Nightscout Uploader");
+    finishAll();
+    expect(guide.complete).toBe(true);
+    show(OnePage, {});
+    expect(text()).toContain("do not use it, and they are complete without it.");
+    // Another app that does not fit is the next thing, without the extra one.
+    misfit({ places: ["phone"], displays: ["nightwatch"] });
+    show(PlanMap, {});
+    const card = document.querySelector("[data-misfit]")!.textContent!;
+    expect(card).toContain("Nightwatch");
+    expect(card).not.toContain("Uploader");
+    show(OnePage, {});
+    expect(text()).toContain("do not use them. Before");
+  });
+
+  it("say it for one app to look at the glucose, and them for two", () => {
+    answer({ more: ["nothing"], places: ["phone"], displays: ["nightwatch"] });
     show(OnePage, {});
     expect(text()).toContain("do not use it. Before");
-    expect(text()).not.toContain("does not have all the steps");
-    misfit({ places: ["phone"], displays: ["nightwatch"] });
+    guide.answer("displays", ["nightwatch", "prelude"]);
     show(OnePage, {});
     expect(text()).toContain("do not use them. Before");
   });
