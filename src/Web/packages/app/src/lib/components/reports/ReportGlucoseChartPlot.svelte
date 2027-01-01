@@ -88,16 +88,16 @@
     toggle: () => {},
   };
 
-  const hasUnsmoothed = $derived(
-    chartShowUnsmoothed.current && engine.glucoseData.some((p) => p.unsmoothed !== undefined)
-  );
-
   // svelte-ignore state_referenced_locally
   const engine = createChartDataEngine({
     dateRange: { from, to },
     enablePredictions: false,
     onSettled,
   });
+
+  const hasUnsmoothed = $derived(
+    chartShowUnsmoothed.current && engine.glucoseData.some((p) => p.unsmoothed !== undefined)
+  );
 </script>
 
 <div class={cn("h-64 w-full", className)}>
