@@ -133,8 +133,9 @@ The wscript runs `cargo build --release --target thumbv7m-none-eabi` once per pl
 ## Wire contract
 
 `src/pkjs/contract.json` defines the keys, the enums, the sizes of the texts and the times. PebbleKit
-JS reads it. The tests hold `package.json`, this table and the watch's Rust (`contract.rs`) to it, and
-Prelude tests its Kotlin against a copy. To change the message, change that file first.
+JS reads it. The tests hold `package.json`, the watch's Rust (`contract.rs`) and the keys and directions
+of this table to it, and Prelude tests its Kotlin against a copy. To change the message, change that
+file first. The numbers in the last column are for reading: the file is what counts.
 
 Every value is a uint unless shown otherwise.
 
