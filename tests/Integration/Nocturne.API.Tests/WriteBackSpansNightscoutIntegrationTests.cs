@@ -179,7 +179,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
             List<StateSpan> rows = [.. await spans.GetStateSpansKeyedAsync(["reported", "unedited"])];
             foreach (var row in rows)
                 (row.StartTimestamp, row.EndTimestamp) = (row.StartTimestamp.AddHours(-1), row.EndTimestamp?.AddHours(-1));
-            return await services.GetRequiredService<ITreatmentService>().ChangingSpansByConnectorAsync(
+            return await services.GetRequiredService<ITreatmentService>().WritingByConnectorAsync(
                 () => spans.UpdateStateSpansAsync(rows, WriteOrigin.Backfill));
         });
 
@@ -271,7 +271,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         var changed = Span(StateSpanCategory.Exercise, 0, 50);
         changed.Source = Pump;
 
-        var publish = () => WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().ChangingSpansByConnectorAsync<int>(async () =>
+        var publish = () => WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().WritingByConnectorAsync<int>(async () =>
         {
             await services.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(changed, WriteOrigin.Live);
             throw new OperationCanceledException();

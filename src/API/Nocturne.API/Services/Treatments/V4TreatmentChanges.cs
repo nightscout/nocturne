@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -15,6 +16,7 @@ namespace Nocturne.API.Services.Treatments;
 /// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
 /// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>), and the carbs whose food changed
 /// outside an action (<see cref="SendFoodsAsync"/>).
+/// The activities written go with them, for <see cref="V4ActivityWrites"/>.
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -101,17 +103,25 @@ internal sealed class V4TreatmentChanges(
     public static bool IsOfAConnector(string? dataSource) =>
         DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
 
+    /// <summary>The activities written, by the id each is served under (<see cref="ActivityKeyOf"/>).</summary>
+    public ConcurrentDictionary<string, byte> Activities { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The rows of the activities a connector deleted. A delete of a person goes upstream with the delete itself (<see cref="IUpstreamDeletion{T}"/>).</summary>
+    public IReadOnlyCollection<RowOfDelete> DeletedActivities { get; init; } = [];
+
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
     public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty && EventsWithSites.IsEmpty;
+
+    private bool HasActivities => !Activities.IsEmpty || DeletedActivities.Count > 0;
 
     public void Begin() => _collecting = true;
 
     public async Task EndAsync()
     {
         _collecting = false;
-        if (!IsEmpty)
+        if (!IsEmpty || HasActivities)
             await DetachedUpstreamSend.BeforeAnswerAsync(SendExpectedAsync());
 
         async Task SendExpectedAsync()
@@ -180,7 +190,7 @@ internal sealed class V4TreatmentChanges(
         IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed) =>
         SendChangedRowsAsync([.. changed.Select(RowOf).OfType<Row>()], stayed);
 
-    /// <summary>Sends the state spans among what a connector wrote (<see cref="ITreatmentService.ChangingSpansByConnectorAsync"/>).</summary>
+    /// <summary>Sends the state spans among what a connector wrote (<see cref="ITreatmentService.WritingByConnectorAsync"/>).</summary>
     public Task SendSpansChangedByConnectorAsync(IReadOnlyCollection<Row> changed) =>
         SendChangedRowsAsync(changed, new Dictionary<Guid, IReadOnlyList<SentDocument>>());
 
@@ -219,11 +229,36 @@ internal sealed class V4TreatmentChanges(
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
     }
 
+    /// <summary>
+    /// Sends the activities a connector wrote, by the ids they are served under, and takes those it deleted out of
+    /// upstream, by their rows. Only what upstream already accepted is sent or removed.
+    /// </summary>
+    public Task SendActivitiesByConnectorAsync(IReadOnlyCollection<string> written, IReadOnlyCollection<RowOfDelete> deleted)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, DeletedActivities = deleted };
+        foreach (var id in written)
+            changes.Activities[id] = 0;
+        return changes.HasActivities ? changes.SendApartAsync() : Task.CompletedTask;
+    }
+
     private Task SendApartAsync() => DetachedUpstreamSend.RunAsync(
         scopes, tenant.Context, AuditEndpoint,
-        services => services.GetRequiredService<V4TreatmentWrites>().SendAsync(this),
+        async services =>
+        {
+            try
+            {
+                if (!IsEmpty || SentAgain.Count > 0)
+                    await services.GetRequiredService<V4TreatmentWrites>().SendAsync(this);
+            }
+            finally
+            {
+                if (HasActivities)
+                    await services.GetRequiredService<V4ActivityWrites>().SendAsync(this);
+            }
+        },
         ex => logger.LogWarning(
-            ex, "{Written} written and {Deleted} deleted treatment records were not sent upstream", Written.Count, Deleted.Count));
+            ex, "{Written} written and {Deleted} deleted treatment records and {Activities} activities were not sent upstream",
+            Written.Count, Deleted.Count, Activities.Count + DeletedActivities.Count));
 
     public void Regrouped(IV4Record moved, Guid? left)
     {
@@ -267,6 +302,8 @@ internal sealed class V4TreatmentChanges(
                 Written[row.Id] = row;
             foreach (var row in change.Deleted.Select(DeletedRowOf).OfType<Row>())
                 Deleted[row.Id] = row;
+            foreach (var id in change.Created.Concat(change.Updated).Select(ActivityKeyOf).OfType<string>())
+                Activities[id] = 0;
         }
 
         if (!IsEmpty)
@@ -281,6 +318,21 @@ internal sealed class V4TreatmentChanges(
     public static Row? DeletedRowOf(object record) => record is ProfileActivation { LegacyId: { Length: > 0 } legacyId } activation
         ? new(typeof(ProfileActivation), activation.Id, activation.Mills, legacyId, legacyId, activation.CorrelationId, activation.DataSource, activation)
         : RowOf(record);
+
+    /// <summary>
+    /// The id v1 serves <paramref name="record"/> under as an activity, or null for one that it does not.
+    /// </summary>
+    public static string? ActivityKeyOf(object record) => record switch
+    {
+        StateSpan span when IsActivity(span) => span.OriginalId ?? span.RecordId?.ToString(),
+        SleepSession night => night.Id,
+        HeartRate heartRate => heartRate.Id,
+        StepCount steps => steps.Id,
+        _ => null,
+    };
+
+    public static bool IsActivity(StateSpan span) =>
+        ActivityStateSpanMapper.IsActivityStateSpan(span) && !span.Metadata.IsFromTreatment();
 
     public static Row? RowOf(object record) => record switch
     {
