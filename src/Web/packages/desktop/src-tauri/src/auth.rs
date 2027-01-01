@@ -382,9 +382,15 @@ impl EndedLink {
     /// access token already given works until it expires. A failure is only logged: the credential is
     /// gone from this computer either way, and nothing is left to try again with.
     pub async fn revoke(self, client: &reqwest::Client) {
+        if let Err(e) = self.request_revocation(client).await {
+            eprintln!("unlink: the server did not revoke the refresh token: {e}");
+        }
+    }
+
+    async fn request_revocation(self, client: &reqwest::Client) -> Result<(), String> {
         let Self(creds) = self;
         if creds.refresh_token.is_empty() {
-            return;
+            return Ok(());
         }
         let answer = crate::http::send(
             client
@@ -397,12 +403,11 @@ impl EndedLink {
                 ]),
         )
         .await
-        .and_then(reqwest::Response::error_for_status);
-        if let Err(e) = answer {
-            eprintln!(
-                "unlink: the server did not revoke the refresh token: {}",
-                crate::error_chain(&e)
-            );
+        .map_err(|e| crate::error_chain(&e))?;
+        if answer.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("HTTP {}", answer.status().as_u16()))
         }
     }
 
@@ -906,6 +911,24 @@ mod tests {
         let outcome = link.valid_token(&client()).await;
         server.next_request().await;
         (outcome, link.load(), server)
+    }
+
+    #[tokio::test]
+    async fn only_a_success_counts_as_a_revocation() {
+        for (status, revoked) in [
+            ("200 OK", true),
+            ("301 Moved Permanently", false),
+            ("400 Bad Request", false),
+        ] {
+            let server = Server::start(move |_| Some((status, "")));
+
+            let outcome = EndedLink(creds(&server.url, "old", 0))
+                .request_revocation(&client())
+                .await;
+
+            assert_eq!(outcome.is_ok(), revoked, "{status}");
+            server.expect_revocation_of("old").await;
+        }
     }
 
     #[tokio::test]

@@ -446,7 +446,9 @@ mod tests {
 
         assert_eq!(direct, (secure.url.clone(), "ct".to_string()));
         assert_eq!(redirected, direct);
-        for request in secure.requests() {
+        let requests = secure.requests();
+        assert_eq!(requests.len(), 2);
+        for request in requests {
             assert!(request
                 .to_ascii_lowercase()
                 .contains("authorization: bearer at"));
