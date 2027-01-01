@@ -122,6 +122,7 @@ public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
     [InlineData("?token=%20", null, null)]
     [InlineData("?secret=", null, null)]
     [InlineData("", "api-secret", "")]
+    [InlineData("", "api_secret", "")]
     [InlineData("", "Authorization", "Bearer ")]
     public async Task ARefusedOrEmptyCredential_Answers401(string query, string? header, string? value)
     {

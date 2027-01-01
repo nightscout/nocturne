@@ -150,7 +150,7 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(said(text)).toContain("as Site URL, and select Continue");
     expect(said(text)).toContain("Select “I have a token”, and enter the token");
     expect(text.sees).toBe("A glucose number in LoopFollow.");
-    const unasked = "LoopFollow does not ask for a token";
+    const unasked = "LoopFollow does not show “Add a token”";
     expect(text.fixes.map(({ problem }) => problem)).toContain(unasked);
     expect(enter("sugarmate").fixes.map(({ problem }) => problem)).not.toContain(unasked);
     expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me/);

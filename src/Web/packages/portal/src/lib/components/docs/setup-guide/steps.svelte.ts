@@ -1301,7 +1301,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(id === "loopfollow"
           ? [
               {
-                problem: "LoopFollow does not ask for a token",
+                problem: "LoopFollow does not show “Add a token”",
                 fix: "An older Nocturne accepts the address alone. Open Menu, then Settings, and select Nightscout. Enter the token as Access Token.",
               },
             ]
