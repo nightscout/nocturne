@@ -32,7 +32,14 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, otherPhoneText, phoneText, waitText } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    coveredText,
+    misfitTitle,
+    otherPhoneText,
+    phoneText,
+    waitText,
+  } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -68,17 +75,17 @@
   const openQuestions = $derived(
     guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
   );
-  /** The selected apps that do not fit, for each answer about a phone. */
+  /** Why the selected apps do not fit, for each answer about a phone. */
   const misfits = $derived(
     (["phone", "viewer"] as const).flatMap((about) => {
       const apps = guide.misfits.filter((misfit) => misfit.about === about);
       const phone = apps[0] && phoneFor(apps[0].question, asker);
-      return phone
-        ? [{ reason: { about, phone }, names: formatList(apps.map((m) => m.option.title)) }]
-        : [];
+      if (!phone) return [];
+      const reason = { about, phone };
+      const names = formatList(apps.map(({ option }) => option.title));
+      return [{ reason, text: otherPhoneText(names, apps.length > 1, reason) }];
     })
   );
-  const askAgain = $derived([...new Set(guide.misfits.map((misfit) => misfit.question))]);
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -239,27 +246,25 @@
       {/if}
     {/if}
 
-    {#if askAgain.length > 0}
+    {#if misfits.length > 0}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-misfit"
         data-misfit
       >
-        <p class="text-sm text-muted-foreground">First</p>
-        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
-          Some of your apps do not fit the phone
-        </h2>
-        {#each misfits as { reason, names } (reason.about)}
-          <div class="mt-2"><PhoneNote {reason} text={otherPhoneText(names, reason)} /></div>
+        <p class="text-sm text-muted-foreground">Next</p>
+        <h2 id="map-misfit" class="mt-1 text-xl font-semibold">{misfitTitle()}</h2>
+        {#each misfits as { reason, text } (reason.about)}
+          <div class="mt-3"><PhoneNote {reason} {text} /></div>
         {/each}
-        <p class="mt-2 text-muted-foreground">Your finished steps stay.</p>
-        <div class="mt-5 flex flex-wrap gap-2">
-          {#each askAgain as id (id)}
-            <Button size="cta" onclick={() => open({ kind: "question", id })}>
-              {guide.question(id).title}
-            </Button>
-          {/each}
-        </div>
+        <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
+        <Button
+          size="cta"
+          class="mt-5"
+          onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
+        >
+          Select again
+        </Button>
       </section>
     {:else if next}
       <section

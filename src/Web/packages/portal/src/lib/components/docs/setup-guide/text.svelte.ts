@@ -157,13 +157,19 @@ export function phoneReason({ about, phone }: PhoneReason): string {
     : "You said that an Android phone shows the readings.";
 }
 
-/** The phone that these apps need, when it is not the one of the answer. */
-export function otherPhoneText(names: string, { phone }: PhoneReason): string {
-  if (phone === "none") return `Needs a phone: ${names}.`;
-  return phone === "iphone"
-    ? `Only for an Android phone: ${names}.`
-    : `Only for an iPhone: ${names}.`;
+/** The phone that these apps need, when it is not the one of the answer. `many` is for two or more. */
+export function otherPhoneText(names: string, many: boolean, { phone }: PhoneReason): string {
+  if (phone === "none") return many ? `${names} need a phone.` : `${names} needs a phone.`;
+  if (phone === "iphone") {
+    return many
+      ? `${names} are only for an Android phone.`
+      : `${names} is only for an Android phone.`;
+  }
+  return many ? `${names} are only for an iPhone.` : `${names} is only for an iPhone.`;
 }
+
+/** For a plan with an app that is for another phone than the one that the person selected. */
+export const misfitTitle = () => "The apps and the phone do not match";
 
 /** Why a list does not have each app. */
 export function shortListText({ phone }: PhoneReason): string {

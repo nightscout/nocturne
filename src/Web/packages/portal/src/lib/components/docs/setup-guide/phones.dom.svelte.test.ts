@@ -57,7 +57,7 @@ describe("a list for one phone", () => {
     await type("input[type=search]", "loop");
     expect(control("Loop")).toBeUndefined();
     const said = shown("[data-no-answer]");
-    expect(said).toContain("Only for an iPhone: Loop.");
+    expect(said).toContain("Loop is only for an iPhone.");
     expect(said).toContain("an Android phone shows the readings");
   });
 
@@ -65,7 +65,7 @@ describe("a list for one phone", () => {
     answer({ phone: ["android"], runner: [] });
     ask("glucose");
     await type("input[type=search]", "trio");
-    expect(shown("[data-no-answer]")).toContain("Only for an iPhone: Trio.");
+    expect(shown("[data-no-answer]")).toContain("Trio is only for an iPhone.");
   });
 
   it("leads to the phone, which is the one of the person who looks for the last list", async () => {
@@ -87,10 +87,9 @@ describe("another phone", () => {
     expect(document.querySelector("[data-asks-again]")).toBeNull();
     await press("An Android phone");
     expect(shown("[data-asks-again]")).toContain("Loop and LoopFollow");
-    expect(shown("[data-asks-again]")).toContain("What runs the pump?");
 
     ask("runner");
-    expect(shown("[data-misfit]")).toContain("Only for an iPhone: Loop.");
+    expect(shown("[data-misfit]")).toContain("Loop is only for an iPhone.");
     expect(isOff("Continue")).toBe(true);
     await press("AndroidAPS");
     expect(document.querySelector("[data-misfit]")).toBeNull();
@@ -153,16 +152,16 @@ describe("a plan with an app for another phone", () => {
   it("asks first, in place of the next part", async () => {
     show(PlanMap, {});
     const said = shown("[data-misfit]");
-    expect(said).toContain("Only for an iPhone: Loop and LoopFollow.");
+    expect(said).toContain("Loop and LoopFollow are only for an iPhone.");
     expect(document.querySelector("#map-next")).toBeNull();
-    await press("What runs the pump?");
+    await press("Select again");
     await press("Change the phone");
     expect(opened()).toEqual(["runner", "phone"]);
   });
 
   it("says it on a new visit and on paper", async () => {
     show(WelcomeBack, {});
-    expect(text()).toContain("do not fit the phone");
+    expect(text()).toContain("do not match");
     await press("Continue");
     expect(opened()).toEqual(["runner"]);
     show(OnePage, {});

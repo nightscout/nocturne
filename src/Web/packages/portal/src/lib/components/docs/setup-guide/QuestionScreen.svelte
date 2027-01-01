@@ -72,8 +72,10 @@
     return phone && { about: phoneQuestion(question, asker), phone };
   };
   const reason = $derived(reasonFor(id));
-  const titles = (options: readonly { title: string }[]) =>
-    formatList([...new Set(options.map(({ title }) => title))]);
+  const otherPhoneOf = (options: readonly { title: string }[], why: PhoneReason) => {
+    const names = [...new Set(options.map(({ title }) => title))];
+    return otherPhoneText(formatList(names), names.length > 1, why);
+  };
   const misfits = $derived(guide.misfitsOf(id));
   /** What the answer about a phone does to the apps that the person selected before. */
   const asksAgain = $derived(
@@ -118,6 +120,13 @@
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
   );
+
+  /** What a search found for another phone, here or at another question. */
+  const found = $derived.by(() => {
+    if (reason && foundOther.length > 0) return { apps: foundOther, reason };
+    const why = elsewhere?.otherPhone ? reasonFor(elsewhere.id) : undefined;
+    return elsewhere && why && { apps: [elsewhere], reason: why };
+  });
 
   function choose(options: string[]) {
     if (editing) draft = options;
@@ -342,10 +351,19 @@
     </div>
 
     {#if reason && misfits.length > 0}
-      <div class="mt-6 max-w-prose rounded-lg border border-border bg-card p-4" data-misfit>
+      <div
+        class="mt-6 max-w-prose rounded-lg border border-border bg-card px-4 pt-4 pb-2"
+        data-misfit
+      >
         <p class="font-medium">Select again</p>
         <div class="mt-1 text-sm">
-          <PhoneNote {reason} text={otherPhoneText(titles(misfits.map((m) => m.option)), reason)} />
+          <PhoneNote
+            {reason}
+            text={otherPhoneOf(
+              misfits.map((m) => m.option),
+              reason
+            )}
+          />
         </div>
       </div>
     {/if}
@@ -369,19 +387,16 @@
     <div class="mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <p class="max-w-prose text-muted-foreground" aria-live="polite" data-no-answer>
-        {#if foundOther.length > 0 && reason}
-          {otherPhoneText(titles(foundOther), reason)}
-          {phoneReason(reason)}
-        {:else if elsewhere?.otherPhone && reasonFor(elsewhere.id)}
-          {@const other = reasonFor(elsewhere.id)!}
-          {otherPhoneText(elsewhere.title, other)}
-          {phoneReason(other)}
+        {#if found}
+          {otherPhoneOf(found.apps, found.reason)}
+          {phoneReason(found.reason)}
         {:else if elsewhere}
           {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
         {:else if shown.length === 0}
           {noAnswerText(id)}
         {/if}
       </p>
+      {#if found}<PhoneNote reason={found.reason} />{/if}
       {#if shown.length > 0 && current.several}
         <div role="group" aria-labelledby="guide-heading" class="space-y-6">
           {#each groups as group (group)}
@@ -439,7 +454,7 @@
           {/each}
         </RadioGroup>
       {/if}
-      {#if reason && otherPhone.length > 0 && misfits.length === 0}
+      {#if reason && otherPhone.length > 0 && misfits.length === 0 && foundOther.length === 0}
         <div class="mt-4 max-w-prose text-sm text-muted-foreground" data-short-list>
           <PhoneNote {reason} text={shortListText(reason)} />
         </div>
@@ -481,13 +496,11 @@
       <div aria-live="polite">
         {#if asksAgain.length > 0 && chosenPhone}
           <p class="mb-3 max-w-prose text-sm" data-asks-again>
-            {otherPhoneText(titles(asksAgain.map((m) => m.option)), chosenPhone)}
-            The guide asks you again:
-            {formatList(
-              [...new Set(asksAgain.map((m) => m.question))].map(
-                (question) => `“${guide.question(question).title}”`
-              )
+            {otherPhoneOf(
+              asksAgain.map((m) => m.option),
+              chosenPhone
             )}
+            The guide then asks you again what you use.
           </p>
         {/if}
         {#if undone.length > 0}

@@ -3,7 +3,7 @@ import { misfits, planOf, readAnswers, selectedOptions, withAnswer } from "./ans
 import { copyFragment, readCopy, type PlanCopy } from "./plan-copy.js";
 import { matrix } from "./matrix.js";
 import { onlyPhone, SENSOR_APPS, type ProductId } from "./products.js";
-import { answerElsewhere, MAKER_APP, NO_APP, PLACE_IDS, question } from "./questions.svelte.js";
+import { answerElsewhere, MAKER_APP, NO_APP, question } from "./questions.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 const DASH: Answers = {

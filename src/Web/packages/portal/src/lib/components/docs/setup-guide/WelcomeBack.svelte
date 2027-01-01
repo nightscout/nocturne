@@ -7,6 +7,7 @@
   import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import { open } from "./open.js";
+  import { misfitTitle } from "./text.svelte.js";
 
   const ending = $derived(endingOf(guide));
   const misfit = $derived(guide.misfits[0]);
@@ -34,8 +35,7 @@
     <GuideHeading size="lead">Welcome back</GuideHeading>
     <p class="mt-4 max-w-prose text-lead text-muted-foreground">
       {#if misfit}
-        Some of your apps do not fit the phone that you selected. The guide asks you again which
-        ones you use.
+        {misfitTitle()}. The guide asks you again what you use. Your finished steps stay.
       {:else if question}
         Your answers are still here. You can continue with the next question.
       {:else if !guide.mapped}

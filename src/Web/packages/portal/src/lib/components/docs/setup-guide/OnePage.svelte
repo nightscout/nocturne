@@ -19,7 +19,7 @@
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
-  import { chapterTitle, phoneText } from "./text.svelte.js";
+  import { chapterTitle, misfitTitle, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
   let sited = $state(false);
@@ -70,9 +70,8 @@
 
   {#if guide.misfits.length > 0}
     <p class="mt-4" data-misfit>
-      Some of your apps do not fit the phone:
-      {formatList(guide.misfits.map(({ option }) => option.title))}. Open the guide and select
-      again.
+      {misfitTitle()}: {formatList(guide.misfits.map(({ option }) => option.title))}. Open the guide
+      and select again.
     </p>
   {/if}
   {#if guide.unreadable || guide.asksForApp}
