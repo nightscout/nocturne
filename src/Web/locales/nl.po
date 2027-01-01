@@ -6635,6 +6635,7 @@ msgstr ""
 msgid "Prefix to match..."
 msgstr ""
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -79776,4 +79777,12 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "LoopFollow still says that the site needs a token"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Show unsmoothed points"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
 msgstr ""

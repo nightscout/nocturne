@@ -6635,6 +6635,7 @@ msgstr "Device"
 msgid "Prefix to match..."
 msgstr "Prefix to match..."
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -79777,3 +79778,11 @@ msgstr "With an older Nocturne, LoopFollow says “OK” or “Connected” also
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "LoopFollow still says that the site needs a token"
 msgstr "LoopFollow still says that the site needs a token"
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Show unsmoothed points"
+msgstr "Show unsmoothed points"
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
+msgstr "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
