@@ -191,7 +191,8 @@ public interface IConnectorFoodEntryRepository
     /// leaves a block that stops a resync re-creating it; without, the source's blocks are released too.
     /// </summary>
     /// <remarks>
-    /// The food line of a matched entry stays, since the person's meal has it. When the meal is still there, the entry
+    /// The food line of a matched entry stays, since the person's meal has it, but for a line on a deleted carb intake that
+    /// the source can store again: it brings the food with that. When the meal is still there, the entry
     /// leaves a withdrawn row with its ids, time and carbs, which names the carb intake. <see cref="UpsertAsync"/> matches
     /// the entry to it again when the source reports the entry as it was, so the person is not asked for it twice.
     /// </remarks>

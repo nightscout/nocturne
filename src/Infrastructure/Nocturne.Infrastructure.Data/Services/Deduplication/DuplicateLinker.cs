@@ -115,7 +115,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var joined = new List<Guid>();
         foreach (var chunk in TimeOrderedChunks(leaving, r => r.Mills))
         {
-            var linked = await LinkChunkAsync(db, recordType, chunk, started, ct);
+            var linked = await LinkChunkAsync(db, recordType, chunk, started, logger, ct);
             groupsCreated += linked.GroupsCreated;
             recordsLinked += linked.RecordsLinked;
             duplicateGroups += linked.DuplicateGroups;
@@ -305,7 +305,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 await GlucoseStreamFlags.LockAsync(db, token);
             // A copy per attempt: a retry judges again the groups an attempt that rolled back started.
             var attempt = new HashSet<Guid>(started);
-            return (await LinkChunkAsync(db, recordType, records, attempt, token), attempt);
+            return (await LinkChunkAsync(db, recordType, records, attempt, logger, token), attempt);
         }, ct);
         started.UnionWith(startedByNow);
         return result;
@@ -727,12 +727,25 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups);
     }
 
+    /// <summary>
+    /// <see cref="DeduplicateBatchAsync"/> in the transaction that is open on <paramref name="db"/>, which holds the dedup write
+    /// lock (<see cref="LinkedRecordTypes.LockWritesAsync"/>) and for glucose the stream lock.
+    /// </summary>
+    internal static async Task LinkInTransactionAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, ILogger logger, CancellationToken ct)
+    {
+        var started = new HashSet<Guid>();
+        foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
+            await LinkChunkAsync(db, recordType, chunk, started, logger, ct);
+    }
+
     /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
-    private async Task<DeduplicationBatchResult> LinkChunkAsync(
+    private static async Task<DeduplicationBatchResult> LinkChunkAsync(
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
         HashSet<Guid> started,
+        ILogger logger,
         CancellationToken ct)
     {
         var (newLinks, repickCanonicals, alreadyLinked, joined, untold, restoredLinks, groupsCreated, duplicateGroups) =

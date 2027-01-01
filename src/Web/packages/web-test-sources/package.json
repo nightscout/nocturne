@@ -7,6 +7,11 @@
   "exports": {
     "./remote-codegen-config": "./remote-codegen-config.ts",
     "./first-day-of-week": "./first-day-of-week.ts",
+    "./content-editor": {
+      "types": "./content-editor.d.ts",
+      "default": "./content-editor.js"
+    },
+    "./content-editor.css": "./content-editor.css",
     "./guide-question": {
       "types": "./guide-question.d.ts",
       "default": "./guide-question.js"

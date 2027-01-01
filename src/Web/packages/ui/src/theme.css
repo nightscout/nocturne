@@ -254,7 +254,8 @@
   }
 }
 
-/* Marks the place where a dragged item lands. An outline moves nothing while the pointer is there. */
+/* Marks the place where a dragged item lands, and what is chosen where the mark goes from one to the
+   next. An outline moves nothing. */
 @utility drop-mark {
   @media (forced-colors: active) {
     outline: 3px solid CanvasText;

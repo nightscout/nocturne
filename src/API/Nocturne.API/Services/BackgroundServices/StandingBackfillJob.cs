@@ -22,7 +22,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </remarks>
 /// <param name="stepsPerRun">The windows a run of the first walk takes.</param>
 /// <param name="pause">The pause after each window, in place of those of <see cref="TenantSweepPaging"/>.</param>
-internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = null) : IScheduledJob
+internal abstract class StandingBackfillJob<TStep>(int stepsPerRun, TimeSpan? pause = null) : IScheduledJob
+    where TStep : TableWalkStep
 {
     private const int FirstWalkDone = -1;
 
@@ -40,14 +41,14 @@ internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = n
     public bool IsDueAtStart => true;
 
     /// <summary>Repairs the next window of rows from <paramref name="position"/>.</summary>
-    protected abstract Task<TableWalkStep> StepAsync(JobRun run, TableWalkPosition position, CancellationToken ct);
+    protected abstract Task<TStep> StepAsync(JobRun run, TableWalkPosition position, CancellationToken ct);
 
     /// <summary>Logs what a run changed: <paramref name="steps"/> are those that changed something, at least one.</summary>
-    protected abstract void Report(JobRun run, IReadOnlyList<TableWalkStep> steps);
+    protected abstract void Report(JobRun run, IReadOnlyList<TStep> steps);
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var changed = new List<TableWalkStep>();
+        var changed = new List<TStep>();
         var outcome = run.Cursor is { Page: < 0 } whole
             ? await ReadSinceAsync(run, FromOf(whole), changed, ct)
             : await WalkAsync(run, changed, ct);
@@ -63,7 +64,7 @@ internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = n
     private static DateTime FromOf(JobCursor cursor) =>
         cursor is { Id: null, At: { } lastRun } ? (lastRun - Interval).UtcDateTime : TableWalkPosition.Start.At;
 
-    private async Task<JobOutcome> WalkAsync(JobRun run, List<TableWalkStep> changed, CancellationToken ct)
+    private async Task<JobOutcome> WalkAsync(JobRun run, List<TStep> changed, CancellationToken ct)
     {
         var start = TableWalkPosition.Start;
         var position = run.Cursor is { } cursor
@@ -83,7 +84,7 @@ internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = n
             new JobCursor(At: new DateTimeOffset(position.At, TimeSpan.Zero), Id: position.After, Page: position.Table), run.StartedAt);
     }
 
-    private async Task<JobOutcome> ReadSinceAsync(JobRun run, DateTime from, List<TableWalkStep> changed, CancellationToken ct)
+    private async Task<JobOutcome> ReadSinceAsync(JobRun run, DateTime from, List<TStep> changed, CancellationToken ct)
     {
         var position = TableWalkPosition.Start with { At = from };
         while (true)
@@ -100,7 +101,7 @@ internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = n
         }
     }
 
-    private async Task<TableWalkStep> StepAsync(JobRun run, TableWalkPosition position, List<TableWalkStep> changed, CancellationToken ct)
+    private async Task<TStep> StepAsync(JobRun run, TableWalkPosition position, List<TStep> changed, CancellationToken ct)
     {
         var step = await StepAsync(run, position, ct);
         if (step.Changed > 0)
@@ -108,6 +109,6 @@ internal abstract class StandingBackfillJob(int stepsPerRun, TimeSpan? pause = n
         return step;
     }
 
-    private Task PauseAsync(TableWalkStep step, CancellationToken ct) =>
+    private Task PauseAsync(TStep step, CancellationToken ct) =>
         Task.Delay(pause ?? (step.Changed > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead), ct);
 }
