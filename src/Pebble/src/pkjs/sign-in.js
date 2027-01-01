@@ -1,5 +1,6 @@
 // One device sign-in: asks the server for a code, shows it, and waits for the person's answer.
-// An expired code is replaced and a failed request is tried again, until `stop`.
+// An expired code is replaced and a failed request is tried again, until `stop`. With `once`, both end
+// it: the person is signed in already, and asks again on the settings page if they still want to.
 
 var nocturne = require('./nocturne');
 var timers = require('./timers');
@@ -28,12 +29,13 @@ function signInLink(grant) {
   return /^https?:\/\//i.test(url) ? pageSafe(url) : '';
 }
 
-// `deps`: { client, schedule, cancel, now } and what it reports: `onCode(code, address)` for the
+// `deps`: { client, schedule, cancel, now, once } and what it reports: `onCode(code, address)` for the
 // watch, `onFailure(error)`, `onDone()` and `onRefused()`.
 function SignIn(deps) {
   this._deps = deps;
   this._run = new timers.Run(deps);
   this._server = '';
+  this._features = [];
   // What waits for approval: { code, link, address, expiresAt }.
   this._waiting = null;
   // When the last request failed; null while one is under way.
@@ -42,15 +44,19 @@ function SignIn(deps) {
 
 SignIn.prototype.stop = function () {
   this._run.stop();
+  this._underWay = false;
   this._waiting = null;
   this._failedAt = null;
 };
 
-SignIn.prototype.start = function (server) {
+// Asks for the scopes of `features` (nocturne.js `Feature`) besides those of the face.
+SignIn.prototype.start = function (server, features) {
   var self = this;
   this.stop();
   this._server = server;
-  this._deps.client.beginSignIn(server).then(this._run.only(function (grant) {
+  this._features = features;
+  this._underWay = true;
+  this._deps.client.beginSignIn(server, features).then(this._run.only(function (grant) {
     var expiresAt = self._deps.now() + (grant.expiresIn || 0) * 1000;
     self._waiting = {
       code: pageSafe(grant.userCode),
@@ -63,8 +69,24 @@ SignIn.prototype.start = function (server) {
   }), this._run.only(function (error) {
     self._failedAt = self._deps.now();
     self._deps.onFailure(error);
-    self._run.later(RETRY_MS, function () { self.start(server); });
+    if (self._deps.once) {
+      self.stop();
+    } else {
+      self._run.later(RETRY_MS, function () { self._again(); });
+    }
   }));
+};
+
+SignIn.prototype._again = function () {
+  this.start(this._server, this._features);
+};
+
+SignIn.prototype._expired = function () {
+  if (this._deps.once) {
+    this.stop();
+  } else {
+    this._again();
+  }
 };
 
 SignIn.prototype._askLater = function (deviceCode, interval, expiresAt) {
@@ -77,7 +99,7 @@ SignIn.prototype._ask = function (deviceCode, interval, expiresAt) {
 
   function again(ms) {
     if (self._deps.now() >= expiresAt) {
-      self.start(self._server);
+      self._expired();
     } else {
       self._askLater(deviceCode, ms, expiresAt);
     }
@@ -96,7 +118,7 @@ SignIn.prototype._ask = function (deviceCode, interval, expiresAt) {
         again(interval + SLOW_DOWN_MS);
         break;
       case SignInResult.Expired:
-        self.start(self._server);
+        self._expired();
         break;
       case SignInResult.Denied:
         self.stop();
@@ -116,8 +138,12 @@ SignIn.prototype.awaitsApproval = function (server) {
 // just have allowed the connection.
 SignIn.prototype.hurry = function () {
   if (this._failedAt !== null && this._deps.now() - this._failedAt >= OPEN_PAGE_RETRY_MS) {
-    this.start(this._server);
+    this._again();
   }
+};
+
+SignIn.prototype.isUnderWay = function () {
+  return this._underWay;
 };
 
 // What the settings page shows: { code, link, address }. Never the device code.

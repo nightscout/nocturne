@@ -163,13 +163,21 @@ public static class KnownOAuthClients
         new()
         {
             // The Pebble watchface's phone-side PebbleKit JS (src/Pebble). It signs in with the
-            // device flow, so it has no redirect URI.
+            // device flow, so it has no redirect URI. It asks for the write scopes and the alerts only
+            // when the person turns those parts on.
             SoftwareId = "dev.nocturne.pebble",
             DisplayName = "Nocturne for Pebble",
             Homepage = "https://github.com/nightscout/nocturne",
             LogoUri = "/logos/nocturne.png",
             RedirectUris = [],
-            TypicalScopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.HeartRateReadWrite,
+                Scope.StepCountReadWrite,
+                Scope.AlertsRead,
+            ],
         },
         new()
         {

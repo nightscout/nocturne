@@ -7,8 +7,14 @@ var models = require('./models');
 // KnownOAuthClients.cs names this software id, so the consent page shows this app by name.
 var SOFTWARE_ID = 'dev.nocturne.pebble';
 var CLIENT_NAME = 'Nocturne for Pebble';
-// Scope.GlucoseRead and Scope.TreatmentsRead.
+// What the face needs: Scope.GlucoseRead and Scope.TreatmentsRead.
 var SCOPES = 'glucose.read treatments.read';
+// What a part that the person turns on needs besides, by the names of Scope.cs.
+var Feature = Object.freeze({ Health: 'Health', Alerts: 'Alerts' });
+var FEATURE_SCOPES = Object.freeze({
+  Health: ['stepcount.readwrite', 'heartrate.readwrite'],
+  Alerts: ['alerts.read']
+});
 var SESSION_KEY = 'nocturne.session';
 
 var GrantType = Object.freeze({
@@ -62,6 +68,12 @@ function normalizeServer(input) {
   return server.replace(/\/+$/, '');
 }
 
+function scopesFor(features) {
+  return features.reduce(function (scopes, feature) {
+    return scopes.concat(FEATURE_SCOPES[feature]);
+  }, [SCOPES]).join(' ');
+}
+
 // `request` is http.request; `store` holds JSON values ({ get, set, remove }).
 function NocturneClient(request, store, now) {
   this._request = request;
@@ -80,6 +92,13 @@ NocturneClient.prototype._save = function (session) {
 
 NocturneClient.prototype.isSignedIn = function (server) {
   return !!this._session(server).refreshToken || !!this._session(server).accessToken;
+};
+
+// Whether the person allowed what `feature` needs. A session from before the features has no scopes.
+NocturneClient.prototype.allows = function (server, feature) {
+  var session = this._session(server);
+  var granted = String((session.accessToken && session.scope) || '').split(' ');
+  return FEATURE_SCOPES[feature].every(function (scope) { return granted.indexOf(scope) >= 0; });
 };
 
 // Forgets the tokens and tells the server to revoke the grant. The client registration is kept.
@@ -105,7 +124,7 @@ NocturneClient.prototype._register = function (server) {
     json: {
       client_name: CLIENT_NAME,
       software_id: SOFTWARE_ID,
-      scope: SCOPES,
+      scope: scopesFor(Object.keys(Feature)),
       redirect_uris: []
     }
   }).then(function (response) {
@@ -124,22 +143,26 @@ NocturneClient.prototype._clientId = function (server) {
   return clientId ? Promise.resolve(clientId) : this._register(server);
 };
 
-// Starts a device sign-in: { deviceCode, userCode, verificationUri,
+// Starts a device sign-in that asks for `features` too. The tokens of a sign-in to this server stay
+// in use until the person approves: the server then adds the new scopes to the same grant.
+// Resolves with { deviceCode, userCode, verificationUri,
 // verificationUriComplete (optional), interval, expiresIn }.
-NocturneClient.prototype.beginSignIn = function (server, isRetry) {
+NocturneClient.prototype.beginSignIn = function (server, features, isRetry) {
   var self = this;
   return this._clientId(server).then(function (clientId) {
     return self._request({
       method: 'POST',
       url: server + '/api/oauth/device',
-      form: { client_id: clientId, scope: SCOPES }
+      form: { client_id: clientId, scope: scopesFor(features || []) }
     });
   }).then(function (response) {
     var body = response.json || {};
     if (response.status === 400 && body.error === OAuthError.InvalidClient && !isRetry) {
       // The server no longer knows this registration: register again.
-      self._save({ server: server });
-      return self.beginSignIn(server, true);
+      var session = self._session(server);
+      delete session.clientId;
+      self._save(session);
+      return self.beginSignIn(server, features, true);
     }
     if (response.status !== 200 || !body.device_code) {
       throw new HttpError(response.status, body);
@@ -184,6 +207,8 @@ NocturneClient.prototype._saveTokens = function (server, body) {
   session.accessToken = body.access_token;
   session.refreshToken = body.refresh_token || session.refreshToken;
   session.expiresAt = this._now() + (body.expires_in || 0) * 1000;
+  // RFC 6749: a server that leaves it out granted what was asked, or what the last token had.
+  session.scope = body.scope || session.scope;
   this._save(session);
 };
 
@@ -289,6 +314,7 @@ module.exports = {
   HttpError: HttpError,
   normalizeServer: normalizeServer,
   SignInResult: SignInResult,
+  Feature: Feature,
   OAuthError: OAuthError,
   SOFTWARE_ID: SOFTWARE_ID,
   SCOPES: SCOPES

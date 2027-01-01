@@ -6,7 +6,7 @@ var SettingKey = settings.SettingKey;
 var ItemId = settings.ItemId;
 var UnitsSetting = settings.UnitsSetting;
 
-module.exports = [
+var items = [
   {
     type: 'heading',
     defaultValue: 'Nocturne'
@@ -67,3 +67,9 @@ module.exports = [
     defaultValue: 'Save'
   }
 ];
+
+// The toggles that need scopes of their own: { key, feature, name }, `name` as the settings page
+// says it after "To".
+var features = [];
+
+module.exports = { items: items, features: features };

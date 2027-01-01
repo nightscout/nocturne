@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Feeder, Phase, Notice, displayUrl } = require('../src/pkjs/feeder');
-const { NocturneClient } = require('../src/pkjs/nocturne');
+const { NocturneClient, Feature, SCOPES } = require('../src/pkjs/nocturne');
 const { NetworkError } = require('../src/pkjs/http');
 const { SettingKey, UnitsSetting } = require('../src/pkjs/settings');
 const { GlucoseUnit } = require('../src/pkjs/models');
@@ -262,7 +262,10 @@ test('signing in from the settings page saves the server and gives the page a li
     link: `${SERVER}/oauth/device?user_code=ABCD-EFGH`,
     address: 'you.nocturne.run/oauth/device',
     problem: Notice.None,
-    mayNeedPermission: false
+    mayNeedPermission: false,
+    allowed: [],
+    allowing: false,
+    allowRefused: false
   });
 
   await timers.runAll(); // pending
@@ -362,4 +365,82 @@ test("a server's text cannot end the page's script or act as a replace pattern",
   await other.feeder.signIn('you.nocturne.run');
   await settle();
   assert.equal(other.feeder.signInStatus().link, '');
+});
+
+const approvedMore = (answers) => Object.assign({}, withLink, {
+  'POST /api/oauth/token': answers || [
+    { status: 400, json: { error: 'authorization_pending' } },
+    { status: 200, json: { access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600, scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` } }
+  ]
+});
+
+test('allowing more keeps the sign-in and the reading, and then uses the new token', async () => {
+  const { feeder, server, store, outbox, timers } = setup({ settings: configured, store: signedIn, routes: approvedMore() });
+  feeder.start();
+  await settle();
+  const shown = outbox.sent.length;
+  await feeder.signIn('you.nocturne.run', [Feature.Health]);
+  await settle();
+
+  assert.deepEqual(feeder.signInStatus().allowed, []);
+  assert.equal(feeder.signInStatus().phase, Phase.Reading);
+  assert.equal(feeder.signInStatus().allowing, true);
+  assert.equal(feeder.signInStatus().code, 'ABCD-EFGH');
+  assert.equal(server.requests.find((r) => r.route === 'POST /api/oauth/device').form.scope, `${SCOPES} stepcount.readwrite heartrate.readwrite`);
+  assert.equal(outbox.sent.length, shown, 'the watch keeps the glucose and gets no code');
+  assert.equal(store.get('nocturne.session').accessToken, 'at');
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.at(-1).headers.Authorization, 'Bearer at');
+
+  await timers.runAll(); // pending
+  await timers.runAll(); // approved
+  assert.deepEqual(feeder.signInStatus().allowed, [Feature.Health]);
+  assert.equal(feeder.signInStatus().allowing, false);
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.at(-1).headers.Authorization, 'Bearer at-2');
+  assert.equal(outbox.sent.filter((m) => m[Key.Forget]).length, 0);
+});
+
+test('a refusal to allow more, or an expired code, ends the question and keeps the sign-in', async () => {
+  for (const [error, refused] of [['access_denied', true], ['expired_token', false]]) {
+    const { feeder, server, timers, store } = setup({
+      settings: configured, store: signedIn, routes: approvedMore({ status: 400, json: { error } })
+    });
+    feeder.start();
+    await settle();
+    await feeder.signIn('you.nocturne.run', [Feature.Health]);
+    await settle();
+    await timers.runAll();
+    const status = feeder.signInStatus();
+    assert.deepEqual([status.phase, status.allowing, status.allowRefused], [Phase.Reading, false, refused]);
+    assert.equal(store.get('nocturne.session').accessToken, 'at');
+    await timers.runAll();
+    assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 1, 'it does not ask again by itself');
+  }
+});
+
+test('a request to allow more that fails is on the page, not on the watch', async () => {
+  const { feeder, outbox } = setup({
+    settings: configured, store: signedIn,
+    routes: Object.assign({}, withLink, { 'POST /api/oauth/device': new NetworkError('network') })
+  });
+  feeder.start();
+  await settle();
+  const shown = outbox.sent.length;
+  await feeder.signIn('you.nocturne.run', [Feature.Health]);
+  await settle();
+  assert.equal(feeder.signInStatus().problem, Notice.Unreachable);
+  assert.equal(outbox.sent.length, shown);
+});
+
+test('what is allowed already is not asked for again', async () => {
+  const scoped = { ...signedIn['nocturne.session'], scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` };
+  const { feeder, server } = setup({ settings: configured, store: { 'nocturne.session': scoped }, routes: withLink });
+  feeder.start();
+  await settle();
+  await feeder.signIn('you.nocturne.run', [Feature.Health]);
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 0);
 });

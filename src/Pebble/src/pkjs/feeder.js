@@ -49,7 +49,7 @@ function Feeder(deps) {
     reports.schedule = deps.schedule || timers.schedule;
     reports.cancel = deps.cancel || timers.cancel;
     reports.now = function () { return self._now(); };
-    reports.onFailure = function (error) { self._failed(error); };
+    reports.onFailure = reports.onFailure || function (error) { self._failed(error); };
     return reports;
   }
 
@@ -69,6 +69,18 @@ function Feeder(deps) {
       self._notice(Notice.SignInRefused);
     }
   }));
+
+  // The signed-in person turned on a feature that needs more scopes. The reading goes on meanwhile,
+  // and only the settings page shows the code.
+  this._allowing = new signIn.SignIn(shared({
+    once: true,
+    onCode: function () {},
+    onDone: function () { self._reading.now(); },
+    onRefused: function () { self._allowRefused = true; },
+    onFailure: function (error) { self._allowFailure = error; }
+  }));
+  this._allowRefused = false;
+  this._allowFailure = null;
 
   this._reading = new Reading(shared({
     onSummary: function (answer, unit) { self._showSummary(answer, unit); },
@@ -125,18 +137,26 @@ Feeder.prototype._read = function () {
   this._reading.start(this.server());
 };
 
-Feeder.prototype._beginSignIn = function () {
+Feeder.prototype._beginSignIn = function (features) {
   this._phase = Phase.SigningIn;
-  this._signIn.start(this.server());
+  this._stopAllowing();
+  this._signIn.start(this.server(), features || settings.features(this._store));
+};
+
+Feeder.prototype._stopAllowing = function () {
+  this._allowing.stop();
+  this._allowRefused = false;
+  this._allowFailure = null;
 };
 
 Feeder.prototype._stop = function () {
   this._signIn.stop();
+  this._stopAllowing();
   this._reading.stop();
 };
 
 // Starts over from the saved settings: on load, and after they change.
-Feeder.prototype.start = function () {
+Feeder.prototype.start = function (features) {
   this._stop();
   this._problem = Notice.None;
   var server = this.server();
@@ -147,7 +167,7 @@ Feeder.prototype.start = function () {
   } else if (this._client.isSignedIn(server)) {
     this._read();
   } else {
-    this._beginSignIn();
+    this._beginSignIn(features);
   }
 };
 
@@ -172,7 +192,7 @@ Feeder.prototype.refresh = function () {
 };
 
 // Saved settings: sign out if asked, or of a server no longer used, then start over.
-Feeder.prototype.settingsSaved = function (previousServer) {
+Feeder.prototype.settingsSaved = function (previousServer, features) {
   var self = this;
   var server = this.server();
   var signOut = settings.read(this._store).signOut;
@@ -201,23 +221,38 @@ Feeder.prototype.settingsSaved = function (previousServer) {
       signOuts.push(this._client.signOut(server));
     }
   }
-  return Promise.all(signOuts).then(function () { self.start(); });
+  return Promise.all(signOuts).then(function () { self.start(features); });
 };
 
 // Signs in to the address in the open settings page, and saves it. A sign-in to that server that
-// is done or waits for approval stays as it is.
-Feeder.prototype.signIn = function (serverUrl) {
+// waits for approval stays as it is, and so does one that is done, unless the person has still to
+// allow one of `features`, the ones turned on in the page.
+Feeder.prototype.signIn = function (serverUrl, features) {
   var previousServer = this.server();
   var server = nocturne.normalizeServer(serverUrl);
   settings.saveServerUrl(this._store, String(serverUrl || '').trim());
-  if (server && server === previousServer && (this._phase === Phase.Reading ||
-      (this._phase === Phase.SigningIn && this._signIn.awaitsApproval(server)))) {
-    return Promise.resolve();
+  if (server && server === previousServer) {
+    if (this._phase === Phase.Reading) {
+      this._allow(server, features || []);
+      return Promise.resolve();
+    }
+    if (this._phase === Phase.SigningIn && this._signIn.awaitsApproval(server)) {
+      return Promise.resolve();
+    }
   }
   this._signIn.stop();
   this._problem = Notice.None;
   this._clearAuth();
-  return this.settingsSaved(previousServer);
+  return this.settingsSaved(previousServer, features);
+};
+
+Feeder.prototype._allow = function (server, features) {
+  var self = this;
+  var missing = features.some(function (feature) { return !self._client.allows(server, feature); });
+  if (missing && !this._allowing.awaitsApproval(server)) {
+    this._stopAllowing();
+    this._allowing.start(server, features);
+  }
 };
 
 // The open settings page is waiting for a sign-in.
@@ -234,15 +269,27 @@ Feeder.prototype.signInStatus = function () {
     // The page asks again only while a sign-in is under way.
     phase = this.server() ? Phase.SigningIn : Phase.NoServer;
   }
-  var waiting = this._signIn.waiting();
+  var self = this;
+  var server = this.server();
+  var allowing = phase === Phase.Reading;
+  var waiting = (allowing ? this._allowing : this._signIn).waiting();
+  var failure = allowing && this._allowFailure;
+  var problem = failure ? notices.noticeFor(failure) : this._problem;
   return {
     phase: phase,
-    server: signIn.pageSafe(signIn.displayUrl(this.server())),
+    server: signIn.pageSafe(signIn.displayUrl(server)),
     code: waiting.code,
     link: waiting.link,
     address: waiting.address,
-    problem: this._problem,
-    mayNeedPermission: this._problem !== Notice.None && this._mayNeedPermission
+    problem: problem,
+    mayNeedPermission: problem !== Notice.None &&
+      (failure ? isRefusedByPhone(failure) : this._mayNeedPermission),
+    // The features the person has allowed, and how the request for more stands.
+    allowed: Object.keys(nocturne.Feature).filter(function (feature) {
+      return self._client.allows(server, feature);
+    }),
+    allowing: allowing && this._allowing.isUnderWay(),
+    allowRefused: allowing && this._allowRefused
   };
 };
 

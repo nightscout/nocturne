@@ -2,7 +2,7 @@
 
 var Clay = require('@rebble/clay');
 
-var clayConfig = require('./config');
+var config = require('./config');
 var configMessages = require('./config-messages');
 var configPage = require('./config-page');
 var feeding = require('./feeder');
@@ -16,7 +16,7 @@ var wire = require('./wire');
 var Key = wire.Key;
 
 // The settings are the phone's own: nothing on the watch reads them, so Clay sends none.
-var clay = new Clay(clayConfig, configPage, { autoHandleEvents: false });
+var clay = new Clay(config.items, configPage, { autoHandleEvents: false });
 
 var outbox = new Outbox(function (message, onSuccess, onFailure) {
   Pebble.sendAppMessage(message, onSuccess, onFailure);
@@ -56,6 +56,7 @@ Pebble.addEventListener('showConfiguration', function () {
     Phase: feeding.Phase,
     MessageType: configMessages.MessageType,
     serverKey: settings.SettingKey.ServerUrl,
+    features: config.features,
     buttonId: settings.ItemId.SignInButton,
     statusId: settings.ItemId.SignInStatus,
     status: feeder.signInStatus()
