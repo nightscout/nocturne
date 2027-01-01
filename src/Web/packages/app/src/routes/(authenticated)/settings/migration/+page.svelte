@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMediumDateTime, formatNumber, wholePercent } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, wholePercent } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -539,7 +539,7 @@
                   // Only a MongoDB test counts documents.
                   const counted =
                     result?.entryCount != null && result.treatmentCount != null
-                      ? `Connected. Found ${formatNumber(result.entryCount)} entries and ${formatNumber(result.treatmentCount)} treatments.`
+                      ? `Connected. Found ${plural(result.entryCount, ["# entry", "# entries"])} and ${plural(result.treatmentCount, ["# treatment", "# treatments"])}.`
                       : "Connected.";
                   connectionTestResult = {
                     success: result?.isSuccess || false,

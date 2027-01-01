@@ -9,7 +9,6 @@
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { getTeam } from "#lib/api/generated/teams.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import InviteDialog from "#lib/components/teams/InviteDialog.svelte";
   import TeamHeader from "#lib/components/teams/TeamHeader.svelte";
@@ -25,7 +24,6 @@
   const tenantless = $derived(!!page.data.tenantless);
   const teamId = $derived(page.params.teamId ?? "");
   const teamQuery = $derived(refused ? null : getTeam(teamId));
-  retainQuery(() => teamQuery);
   const team = $derived(teamQuery?.current);
   const isManager = $derived(team?.callerKind === MANAGER_KIND);
 

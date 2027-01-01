@@ -11,7 +11,6 @@
     getPendingRequests,
   } from "#lib/api/generated/membershipRequests.generated.remote.js";
   import { ReadFailed } from "#lib/components/shared/index.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   const canManage = $derived(
@@ -20,8 +19,6 @@
 
   const settingsQuery = $derived(canManage ? getMembershipRequestSettings() : null);
   const pendingQuery = $derived(canManage ? getPendingRequests() : null);
-  retainQuery(() => settingsQuery);
-  retainQuery(() => pendingQuery);
 
   let pendingAllow = $state<boolean | null>(null);
   const allow = $derived(pendingAllow ?? settingsQuery?.current?.allowRequests ?? false);

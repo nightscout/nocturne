@@ -162,7 +162,7 @@
         >
           {numberText(meals)}
         </span>
-        <span class="col-label">meals you counted</span>
+        <span class="col-label">{plural(meals, ["meal you counted", "meals you counted"])}</span>
       </div>
     </div>
     <p
@@ -188,7 +188,10 @@
       class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise loop-lead"
       style:--d="300ms"
     >
-      changes your loop made, so you did not have to.
+      {plural(changes, [
+        "change your loop made, so you did not have to.",
+        "changes your loop made, so you did not have to.",
+      ])}
     </p>
     <div
       class="plot loop"
@@ -203,8 +206,8 @@
         ? "Each dot is one change to your insulin."
         : `Each dot is ${numberText(per)} changes to your insulin.`}
       {#if unannounced > 0}
-        Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs
-        entered.
+        Your loop also took care of
+        <strong>{plural(unannounced, ["# rise", "# rises"])}</strong> with no carbs entered.
       {/if}
     </p>
   </SlideBody>

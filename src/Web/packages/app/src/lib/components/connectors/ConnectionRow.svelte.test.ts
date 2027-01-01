@@ -25,6 +25,19 @@ const connection: Connection = {
 };
 
 describe("ConnectionRow", () => {
+  it.each([
+    [1, "1 record in the last 30 days"],
+    [1200, "1,200 records in the last 30 days"],
+  ])("counts %i of its records", async (totalRecords, text) => {
+    await render(ConnectionRow, {
+      connection: { ...connection, totalRecords },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect.element(page.getByText(text)).toBeVisible();
+  });
+
   it("places the status beside the chevron, outside the text column", async () => {
     await render(ConnectionRow, { connection, windowDays: 30, onclick: () => {} });
 

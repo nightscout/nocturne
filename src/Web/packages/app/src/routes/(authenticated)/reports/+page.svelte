@@ -32,7 +32,6 @@
   import {
     formatGlucoseRange,
     formatLocale,
-    formatNumber,
     formatShortDate,
     getUnitLabel,
     typedPercent,
@@ -42,6 +41,7 @@
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 14 days is standard for reports overview
@@ -169,7 +169,7 @@
               Try again
             </Button>
           {:else if countResource.current}
-            {formatNumber(readingCount)} readings
+            {plural(readingCount, ["# reading", "# readings"])}
           {:else}
             <Skeleton
               class="inline-block h-4 w-20 align-middle"

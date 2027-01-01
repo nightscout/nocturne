@@ -188,6 +188,17 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<OAuthGrantRecord?> FindNewestDirectGrantAsync(DirectGrantLookup lookup, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return ToRecord(await Match(
+                GrantsWithClient(lease.Context).Where(g => g.GrantType == OAuthGrantTypes.Direct), lookup)
+            .OrderByDescending(g => g.CreatedAt)
+            .ThenByDescending(g => g.Id)
+            .FirstOrDefaultAsync(ct));
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<OAuthGrantRecord?> FindLiveLegacySecretAsync(
         string legacySecretHash, DateTime now, CancellationToken ct)
     {

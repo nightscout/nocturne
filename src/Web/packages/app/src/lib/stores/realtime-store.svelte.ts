@@ -95,6 +95,7 @@ import { toIsoString } from "#lib/utils/api-date.js";
 import { isRefusal } from "#lib/forms/submit-error.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
+import { plural } from "#lib/utils/plural.js";
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
@@ -1880,7 +1881,9 @@ export class RealtimeStore {
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
         if (!this.learnsByReading) {
-          toast.success(`Synced ${backfilledCount} missed data points`);
+          toast.success(
+            `Synced ${plural(backfilledCount, ["# missed data point", "# missed data points"])}`
+          );
         }
       } else {
         console.log("[RealtimeStore] Backfill complete, no new data");

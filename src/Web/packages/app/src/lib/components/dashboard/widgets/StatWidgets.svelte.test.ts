@@ -257,6 +257,16 @@ describe("stat widgets", () => {
     await expect.element(page.getByText("Above 26%", { exact: true })).toBeVisible();
   });
 
+  it("Time in range counts a single reading in the singular", async () => {
+    await render(TirChartWidget);
+    const single = structuredClone(stats);
+    single.lastDay.entryCount = 1;
+    single.lastDay.analytics.basicStats.count = 1;
+    statistics.resolve(single);
+
+    await expect.element(page.getByText("1 reading", { exact: true })).toBeVisible();
+  });
+
   it("Total Daily Dose says for how many hours its basal has no schedule", async () => {
     await page.viewport(1440, 900);
     const missing = structuredClone(stats);

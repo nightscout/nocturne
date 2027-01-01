@@ -157,10 +157,7 @@
   const uploaderSetupQuery = $derived(
     selectedUploader?.id ? getUploaderSetup(selectedUploader.id) : null
   );
-  retainQuery(() => servicesQuery);
-  retainQuery(() => dataSourcesQuery);
   retainQuery(() => uploaderSetupQuery);
-  retainQuery(() => relationshipQuery);
 
   const servicesData = $derived(servicesQuery?.current ?? null);
   const activeDataSources = $derived<DataSourceInfo[]>(dataSourcesQuery?.current ?? []);

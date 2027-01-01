@@ -10,7 +10,6 @@
     getMemberHistory,
     getMembers,
   } from "#lib/api/generated/memberInvites.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import MemberHistoryEntryRow from "#lib/components/members/MemberHistoryEntryRow.svelte";
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import CalendarX from "@lucide/svelte/icons/calendar-x";
@@ -38,9 +37,6 @@
   );
   const membersQuery = $derived(canView ? getMembers() : null);
   const rolesQuery = $derived(canView ? getRoles() : null);
-  retainQuery(() => historyQuery);
-  retainQuery(() => membersQuery);
-  retainQuery(() => rolesQuery);
 
   const entries = $derived(historyQuery?.current?.data ?? []);
   const total = $derived(historyQuery?.current?.pagination?.total ?? 0);
