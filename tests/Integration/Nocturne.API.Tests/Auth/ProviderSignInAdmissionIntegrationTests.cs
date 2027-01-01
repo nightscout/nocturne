@@ -34,7 +34,6 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
 {
     private readonly string _issuer = $"https://admission-{Guid.NewGuid():N}.example";
     private Guid _providerId;
-    private string _defaultRole = string.Empty;
 
     public ProviderSignInAdmissionIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
@@ -44,14 +43,14 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
         await base.InitializeAsync();
 
         await using var conn = await OpenPostgresAsync();
-        _defaultRole = await conn.ScalarAsync<string>("SELECT name FROM roles ORDER BY name LIMIT 1;");
+        var defaultRole = await conn.ScalarAsync<string>("SELECT name FROM roles ORDER BY name LIMIT 1;");
         _providerId = Guid.CreateVersion7();
         await conn.ExecuteAsync("""
             INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
             VALUES (@provider, 'Admission IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, @roles::jsonb, now(), now());
             """,
             ("provider", _providerId), ("issuer", _issuer), ("client", $"client-{_providerId:N}"),
-            ("roles", $"[\"{_defaultRole}\"]"));
+            ("roles", $"[\"{defaultRole}\"]"));
     }
 
     public override async Task DisposeAsync()
@@ -124,7 +123,7 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task A_first_time_identity_holding_a_valid_invite_gets_a_subject_with_the_providers_default_roles()
+    public async Task A_first_time_identity_holding_a_valid_invite_gets_a_subject_with_none_of_the_roles_an_older_version_stored_for_the_provider()
     {
         var token = await SeedInviteAsync();
 
@@ -133,7 +132,7 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
         result.Success.Should().BeTrue(result.ErrorDescription);
         var subjectId = result.SubjectId!.Value;
         (await LinkedSubjectAsync("invitee")).Should().Be(subjectId);
-        (await GlobalRolesAsync(subjectId)).Should().Contain(_defaultRole);
+        (await GlobalRolesAsync(subjectId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -210,7 +209,7 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
         result.Success.Should().BeTrue(result.ErrorDescription);
         result.Tokens.Should().NotBeNull();
         (await LinkedSubjectAsync("apex-founder")).Should().Be(result.SubjectId!.Value);
-        (await GlobalRolesAsync(result.SubjectId!.Value)).Should().Contain(_defaultRole);
+        (await GlobalRolesAsync(result.SubjectId!.Value)).Should().BeEmpty();
         (await RefreshTokenCountAsync(result.SubjectId!.Value)).Should().Be(1);
     }
 
@@ -242,7 +241,7 @@ public class ProviderSignInAdmissionIntegrationTests : ApiIntegrationTestBase
 
         result.Success.Should().BeTrue(result.ErrorDescription);
         (await LinkedSubjectAsync("sole-invitee")).Should().Be(result.SubjectId!.Value);
-        (await GlobalRolesAsync(result.SubjectId!.Value)).Should().Contain(_defaultRole);
+        (await GlobalRolesAsync(result.SubjectId!.Value)).Should().BeEmpty();
     }
 
     [Fact]

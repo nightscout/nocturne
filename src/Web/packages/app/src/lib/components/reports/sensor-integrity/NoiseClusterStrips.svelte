@@ -53,7 +53,7 @@
       onclick={() => onSelectDay?.(bucket)}
       class="flex w-full items-center gap-3 rounded-md px-2 py-1 text-left transition-colors hover:bg-muted/50 print:break-inside-avoid print:bg-transparent print:ring-0 {selectedDateMs ===
       bucket.dateMs
-        ? 'bg-muted ring-1 ring-border'
+        ? 'bg-muted ring-1 ring-border system-mark'
         : ''}"
     >
       <div class="w-20 shrink-0 text-xs text-muted-foreground">{bucket.label}</div>

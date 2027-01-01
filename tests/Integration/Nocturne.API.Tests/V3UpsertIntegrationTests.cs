@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A v3 POST replaces the document it is of, and a v3 PUT of a document that is not there stores it, as in Nightscout
 /// 15.0.9 (<c>lib/api3/generic/create/operation.js</c>, <c>lib/api3/generic/update/operation.js</c>).
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Ten)]
 [Trait("Category", "Integration")]
 public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

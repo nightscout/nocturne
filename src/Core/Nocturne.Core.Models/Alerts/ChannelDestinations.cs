@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Nocturne.Core.Models.ClientDevices;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -133,11 +134,16 @@ public static partial class ChannelDestinations
     /// <summary>
     /// Whether a delivery this channel type accepted counts as having reached somebody, for a rule that
     /// waits for another alert to be <c>delivered</c> (docs/alerts/engine-semantics.md §4). An
-    /// <c>in_app</c> notice waits for someone to open the app, and a <c>device_action</c> is recorded
-    /// delivered with no device connected.
+    /// <c>in_app</c> notice waits for someone to open the app, and a <c>device_action</c> can show on
+    /// a connected computer that nobody sits at, or be left to an app that alerts by itself and does not
+    /// report back.
     /// </summary>
     public static bool ReachesOutsideApp(ChannelType channelType) =>
         Platforms.ContainsKey(channelType) || channelType is ChannelType.Webhook or ChannelType.HomeAssistant;
+
+    /// <summary>Whether this channel goes to an alert screen (<see cref="DeviceKinds.IsAlertScreen"/>).</summary>
+    public static bool IsAlertScreen(ChannelType channelType, string destination) =>
+        channelType == ChannelType.DeviceAction && DeviceKinds.IsAlertScreen(destination);
 
     /// <summary>The channel types <see cref="ReachesOutsideApp"/> holds for.</summary>
     public static IReadOnlyList<ChannelType> OutsideApp { get; } = [.. Enum.GetValues<ChannelType>().Where(ReachesOutsideApp)];

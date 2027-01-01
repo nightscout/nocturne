@@ -401,7 +401,7 @@ public class HubCredentialKindTests
             .Returns(authorization);
 
         var groups = new Mock<IGroupManager>();
-        var hub = new DataHub(Mock.Of<ILogger<DataHub>>(), authorizer.Object)
+        var hub = new DataHub(Mock.Of<ILogger<DataHub>>(), authorizer.Object, new ClientDeviceConnections())
         {
             Context = callerContext.Object,
             Groups = groups.Object,

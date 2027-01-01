@@ -14,6 +14,9 @@ namespace Nocturne.Core.Contracts.Alerts;
 /// <param name="GrantedScopes">The credential's resolved, membership-intersected scopes.</param>
 public sealed record AlertAcknowledgementAuthority(Guid? SubjectId, IReadOnlySet<string> GrantedScopes)
 {
+    /// <summary>The app grant behind the credential; null for a session and any other credential.</summary>
+    public Guid? GrantId { get; init; }
+
     /// <summary>The alert engine itself, which acknowledges for everyone.</summary>
     public static AlertAcknowledgementAuthority System { get; } =
         new(null, new HashSet<string>(StringComparer.Ordinal) { Scope.FullAccess });

@@ -252,6 +252,7 @@
             <div class="flex flex-wrap items-center gap-1 shrink-0">
               <Button
                 variant={platformFilter === "all" ? "default" : "outline"}
+                aria-pressed={platformFilter === "all"}
                 size="sm"
                 onclick={() => (platformFilter = "all")}
               >
@@ -259,6 +260,7 @@
               </Button>
               <Button
                 variant={platformFilter === UploaderPlatform.IOS ? "default" : "outline"}
+                aria-pressed={platformFilter === UploaderPlatform.IOS}
                 size="sm"
                 onclick={() => (platformFilter = UploaderPlatform.IOS)}
               >
@@ -267,6 +269,7 @@
               </Button>
               <Button
                 variant={platformFilter === UploaderPlatform.Android ? "default" : "outline"}
+                aria-pressed={platformFilter === UploaderPlatform.Android}
                 size="sm"
                 onclick={() => (platformFilter = UploaderPlatform.Android)}
               >

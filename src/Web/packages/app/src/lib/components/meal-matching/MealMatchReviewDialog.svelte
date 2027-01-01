@@ -319,6 +319,7 @@
           <Button
             type="button"
             variant={isBolusTime ? "default" : "outline"}
+            aria-pressed={isBolusTime}
             size="sm"
             onclick={() => {
               selectedTime = bolusTimeInput;
@@ -331,6 +332,7 @@
             <Button
               type="button"
               variant={isLoggedTime ? "default" : "outline"}
+              aria-pressed={isLoggedTime}
               size="sm"
               onclick={() => {
                 selectedTime = loggedTimeInput;

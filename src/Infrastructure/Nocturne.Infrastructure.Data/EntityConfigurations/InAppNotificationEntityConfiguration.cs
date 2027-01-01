@@ -8,41 +8,14 @@ internal sealed class InAppNotificationEntityConfiguration : IEntityTypeConfigur
 {
     public void Configure(EntityTypeBuilder<InAppNotificationEntity> entity)
     {
+        // The bell, and the reads of everyone's active notifications and of the archived ones that age out.
         entity
-            .HasIndex(n => n.UserId)
-            .HasDatabaseName("ix_in_app_notifications_user_id");
+            .HasIndex(n => new { n.TenantId, n.IsArchived, n.UserId })
+            .HasDatabaseName("ix_in_app_notifications_tenant_archived_user");
 
         entity
-            .HasIndex(n => n.Type)
-            .HasDatabaseName("ix_in_app_notifications_type");
-
-        entity
-            .HasIndex(n => n.IsArchived)
-            .HasDatabaseName("ix_in_app_notifications_is_archived");
-
-        entity
-            .HasIndex(n => n.CreatedAt)
-            .HasDatabaseName("ix_in_app_notifications_created_at")
-            .IsDescending();
-
-        entity
-            .HasIndex(n => new { n.UserId, n.IsArchived })
-            .HasDatabaseName("ix_in_app_notifications_user_archived");
-
-        entity
-            .HasIndex(n => new
-            {
-                n.UserId,
-                n.Type,
-                n.SourceId,
-                n.IsArchived,
-            })
-            .HasDatabaseName("ix_in_app_notifications_user_type_source_archived");
-
-        entity
-            .HasIndex(n => n.SourceId)
-            .HasDatabaseName("ix_in_app_notifications_source_id")
-            .HasFilter("source_id IS NOT NULL");
+            .HasIndex(n => new { n.TenantId, n.UserId, n.Type, n.SourceId })
+            .HasDatabaseName("ix_in_app_notifications_tenant_user_type_source");
 
         entity.Property(e => e.IsArchived).HasDefaultValue(false);
 

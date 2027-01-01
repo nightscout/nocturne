@@ -72,7 +72,7 @@ public class OidcAuthServiceAppleTests
         _subjects
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
+                It.IsAny<bool>(), It.IsAny<string?>(),
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
         _subjects.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(Guid.CreateVersion7());
@@ -262,7 +262,7 @@ public class OidcAuthServiceAppleTests
 
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             ProviderId, "001234.apple-user", Issuer, "x7@privaterelay.appleid.com", true, "Ada Lovelace",
-            It.IsAny<IEnumerable<string>?>(),
+           
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()));
         _grants.Verify(g => g.KeepAsync(
             It.Is<OidcProvider>(p => p.Id == ProviderId), "001234.apple-user", "apple-refresh", It.IsAny<CancellationToken>()));
@@ -324,7 +324,7 @@ public class OidcAuthServiceAppleTests
         result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<bool>(), It.IsAny<string?>(),
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()), Times.Never);
     }
 
@@ -363,7 +363,7 @@ public class OidcAuthServiceAppleTests
 
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), null, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<bool>(), null,
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()));
     }
 

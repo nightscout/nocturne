@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
@@ -30,7 +31,8 @@ public interface IAlertSupersessionReader
 }
 
 /// <remarks>
-/// A rule reaches somebody while one of its own channels, at any level, carries its alert
+/// A rule reaches somebody while one of its own channels, at any level and no alert screen
+/// (<see cref="DeviceKinds.IsAlertScreen"/>), carries its alert
 /// (<see cref="AlertChannelVerdict.CarriesAlert"/>) and the bot is there to send it
 /// (<see cref="BotHealthService.CannotSend"/>), which a channel on Nocturne Relay does without, as its
 /// fallback takes over. Nothing is stored, so a channel that works again counts at the next read.
@@ -67,7 +69,8 @@ internal sealed class AlertSupersessionReader(
             : await AlertChannelStates.LoadOrUnreadAsync(all, tenantAccessor.TenantId, now, members, contexts, relay, logger, ct);
 
         bool Reaches(AlertRuleChannelSnapshot channel) =>
-            states.Of(channel) is { CarriesAlert: true } verdict
+            !channel.IsAlertScreen
+            && states.Of(channel) is { CarriesAlert: true } verdict
             && (verdict.Relayed || !botHealth.CannotSend(channel.ChannelType));
 
         return stored with

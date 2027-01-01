@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { resolve } from "$app/paths";
   import { getDailyProfile } from "#lib/api/generated/loopAnalysis.generated.remote.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
@@ -17,7 +17,7 @@
   const insulinDeliveryHref = $derived.by(() => {
     const range = new URLSearchParams(
       ["days", "from", "to", "isDefault"].flatMap((name) => {
-        const value = page.url.searchParams.get(name);
+        const value = shownAddress().searchParams.get(name);
         return value == null ? [] : [[name, value]];
       })
     );

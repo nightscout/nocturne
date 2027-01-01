@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <!-- The .NET of a Tizen 6.5 TV is .NET Core 3.1, so this is the newest target it can load. -->
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- The versions the server uses are too new for the TV, see the packages below. -->
+        <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- The TV loads the System.Text.Json of its own .NET Core 3.1 in place of any the app brings, and refuses
+             code that asks for a newer one. That one is 4.7.0, and SignalR asks for a newer one from 3.1.2 on. -->
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" VersionOverride="3.1.1" />
+        <PackageReference Include="System.Text.Json" VersionOverride="4.7.0" />
+        <!-- Security fix: pin System.Text.Json's System.Text.Encodings.Web (GHSA-ghhp-997w-qr28). It holds where the
+             tests run. The TV loads its own, 4.7.0, and refuses code that names the type itself, so the app must not
+             encode text that comes from a site, except credentials in printable ASCII (SiteJson.Credential). -->
+        <PackageReference Include="System.Text.Encodings.Web" VersionOverride="4.7.2" />
+        <!-- Holds IAsyncDisposable for a project that uses this one on a newer .NET, which gets no copy from SignalR. -->
+        <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="1.1.1" />
+        <PackageReference Include="QRCoder" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The repository's one rule for each. Their own projects are for a .NET the TV does not have. -->
+        <Compile Include="../../Core/Nocturne.Core.Models/CallerCancellation.cs" Link="CallerCancellation.cs" />
+        <Compile Include="../../Core/Nocturne.Core.Constants/GlucoseConstants.cs" Link="GlucoseConstants.cs" />
+    </ItemGroup>
+
+</Project>

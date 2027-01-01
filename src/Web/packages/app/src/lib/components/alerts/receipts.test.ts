@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AlertActorKind,
   AlertTimelineEntryKind,
+  AlertUndeliveredReason,
   type AlertReceiptResponse,
   type AlertTimelineEntryResponse,
 } from "@nocturne/api-client";
@@ -131,6 +132,32 @@ describe("timelineEntryText", () => {
         })
       )
     ).toBe("Seen by Kitchen (clock)");
+  });
+
+  it("says which screen showed the alarm, with or without sound, and that it was seen there", () => {
+    const tv = { actorKind: AlertActorKind.Screen, actorName: "Living room TV" };
+    const shown = { ...tv, kind: AlertTimelineEntryKind.Shown };
+    expect(timelineEntryText(entry({ ...shown, soundPlayed: true }))).toBe(
+      "Shown on Living room TV, with sound"
+    );
+    expect(timelineEntryText(entry({ ...shown, soundPlayed: false }))).toBe(
+      "Shown on Living room TV, without sound"
+    );
+    expect(timelineEntryText(entry({ ...tv, kind: AlertTimelineEntryKind.Seen }))).toBe(
+      "Seen at Living room TV"
+    );
+    expect(actorName(AlertActorKind.Screen, "Living room TV")).toBe("Living room TV (screen)");
+  });
+
+  it.each([
+    [AlertUndeliveredReason.NotConnected, "none that can show it was connected"],
+    [AlertUndeliveredReason.NotSetUp, "none is set up for this alert"],
+    [AlertUndeliveredReason.RateLimited, "there were too many alerts in one minute"],
+  ])("says which kind of device the alarm did not reach, and why: %s", (undeliveredReason, why) => {
+    const undelivered = { kind: AlertTimelineEntryKind.Undelivered, undeliveredReason };
+    expect(timelineEntryText(entry({ ...undelivered, undeliveredTo: "companion" }))).toBe(
+      `Not delivered to a Companion: ${why}`
+    );
   });
 
   it("names the alert that silenced it, and says when the silence ended", () => {
