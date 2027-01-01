@@ -6,8 +6,10 @@
     displayedGlucose,
     keepSummaryFresh,
     keptSummary,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
+  import { relativeAge } from "#lib/utils/formatting.js";
   import { heldReadingOf } from "#lib/stores/first-reading.js";
   import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -252,11 +254,10 @@
   });
 
   // Reactive updates when glucose changes or settings change
-  const timeSinceReading = $derived(realtimeStore.timeSinceReading);
-
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const glucose = displayedGlucose(realtimeStore);
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
+  const readingAge = $derived(relativeAge(glucose.mills, { now: serverTime(realtimeStore.now) }));
 
   $effect(() => {
     // Determine if we should update
@@ -264,7 +265,7 @@
     const bg = glucose.value;
 
     // Explicit dependencies for visual updates
-    const title = timeSinceReading;
+    const title = readingAge;
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);

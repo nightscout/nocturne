@@ -3,14 +3,15 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
   import { shownGlucose, shownTrend } from "#lib/utils/shown-glucose.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseStatusClass } from "#lib/utils/glucose-status.js";
 
   const realtimeStore = getRealtimeStore();
@@ -18,13 +19,13 @@
   const units = $derived(glucoseUnits.current);
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
-  const timeSince = $derived(realtimeStore.timeSinceReading);
+  const readingAge = $derived(relativeAge(glucose.mills, { now: serverTime(realtimeStore.now) }));
 
   const displayBG = $derived(
     value === null ? "" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
 
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const trend = $derived(shownTrend(glucose, isStale));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const isDimmed = $derived(isStale || isDisconnected);
@@ -32,7 +33,7 @@
 
   const statusClass = $derived(getGlucoseStatusClass(glucose.status));
 
-  const statusText = $derived(isDisconnected ? "Connection error" : timeSince);
+  const statusText = $derived(isDisconnected ? "Connection error" : readingAge);
 </script>
 
 <div class="flex items-center gap-3 border-b px-3 py-2 text-sm" class:opacity-50={isDimmed}>

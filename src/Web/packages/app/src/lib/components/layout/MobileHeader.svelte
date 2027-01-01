@@ -9,7 +9,7 @@
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -29,13 +29,12 @@
   // This header is the glucose surface of a phone, so it carries the same stale and disconnected
   // states. The dashboard has its field in place of it.
   const value = $derived(glucose.value);
-  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(serverTime(realtimeStore?.now ?? Date.now()));
   const displayCurrentBG = $derived(
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const trend = $derived(shownTrend(glucose, isStale));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
@@ -47,10 +46,10 @@
     )
   );
   const statusText = $derived(
-    isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
+    isDisconnected ? "Connection error" : relativeAge(glucose.mills, { now, fallback: "Unknown" })
   );
   const statusTooltip = $derived(
-    `Last reading: ${relativeAge(lastUpdated, { now, fallback: "Unknown" })}`
+    `Last reading: ${relativeAge(glucose.mills, { now, fallback: "Unknown" })}`
   );
 
   // Handle scroll events
