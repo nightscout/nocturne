@@ -2,6 +2,7 @@ using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Drawing;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
+using Theme = Nocturne.Tv.Core.Drawing.Theme;
 
 namespace Nocturne.Tv;
 
@@ -19,27 +20,25 @@ internal sealed class GlucoseView
     private const int PlotLeft = 130;
     private const int PlotRight = Width - 80;
 
-    private static readonly Color OnField = new(0.933f, 0.969f, 0.973f, 1f);
-    private static readonly Color OnGray = new(0.725f, 0.745f, 0.784f, 1f);
-
     private static readonly HorizontalAlignment[] Sides = [HorizontalAlignment.Begin, HorizontalAlignment.Center, HorizontalAlignment.End];
 
     /// <summary>The pictures on the screen. The TV frees one when nothing holds its address.</summary>
     private readonly List<ImageUrl> _pictures = [];
 
     private IReadOnlyList<GlucosePanel> _shown = [];
+    private Theme _theme = Theme.Nocturne;
 
     public View View { get; } = Look.Box(Left, 0, Width, Height, Color.Transparent);
 
     /// <summary>
-    /// Draws <paramref name="panels"/>. Only when they changed, which is about once a minute: the remote would be
+    /// Draws <paramref name="panels"/>. Only when they or their colors changed, which is about once a minute: the remote would be
     /// slow if each press drew the graphs again.
     /// </summary>
-    public void Draw(IReadOnlyList<GlucosePanel> panels, DateTimeOffset now)
+    public void Draw(IReadOnlyList<GlucosePanel> panels, DateTimeOffset now, Theme theme)
     {
-        if (panels.SequenceEqual(_shown))
+        if (panels.SequenceEqual(_shown) && theme == _theme)
             return;
-        _shown = [];
+        (_shown, _theme) = ([], theme);
         while (View.ChildCount > 0)
         {
             var old = View.GetChildAt(0);
@@ -76,7 +75,7 @@ internal sealed class GlucoseView
     private void AddField(GlucosePanel panel)
     {
         var color = ColorOn(panel);
-        View.Add(Look.Box(0, 0, Width, 440, Look.Of(GlucoseColors.Field(panel.Field))));
+        View.Add(Look.Box(0, 0, Width, 440, Look.Of(_theme.Field(panel.Field))));
         View.Add(Look.Line(panel.Name ?? "Current glucose", Edge, 36, Width - (2 * Edge), 48, 36, color));
         var value = Look.Line(panel.Value, Edge, 78, 900, 220, 232, color, Weight.SemiBold);
         View.Add(value);
@@ -94,7 +93,7 @@ internal sealed class GlucoseView
     private void AddBar(GlucosePanel panel, int top, int height)
     {
         var color = ColorOn(panel);
-        View.Add(Look.Box(0, top, Width, height, Look.Of(GlucoseColors.Field(panel.Field))));
+        View.Add(Look.Box(0, top, Width, height, Look.Of(_theme.Field(panel.Field))));
         View.Add(Look.Line(panel.Name ?? "", Edge, top, 290, height, 38, Strong(panel), Weight.Bold));
         var value = Look.Line(panel.Value, 370, top, 260, height, height * 3 / 4, color, Weight.SemiBold);
         View.Add(value);
@@ -125,12 +124,12 @@ internal sealed class GlucoseView
     {
         if (panel.History is not { } history)
             return;
-        var graph = GlucoseGraph.Of(history, now);
+        var graph = GlucoseGraph.Of(history, now, _theme);
         var plot = new Plot(PlotLeft, (int)(26 * scale), PlotRight, height - (int)(8 * scale));
-        View.Add(Image(GlucosePictures.Graph(graph, panel.Field, Width, height, plot, scale), 0, top));
+        View.Add(Image(GlucosePictures.Graph(graph, panel.Field, Width, height, plot, scale, _theme), 0, top));
         foreach (var limit in new[] { graph.Low, graph.High }.OfType<GraphLine>())
         {
-            var label = Look.Line(limit.Label, 0, top + (int)plot.Down(limit.Y) - 20, PlotLeft - 20, 40, 30, Look.Muted);
+            var label = Look.Line(limit.Label, 0, top + (int)plot.Down(limit.Y) - 20, PlotLeft - 20, 40, 30, Look.Of(_theme.Muted));
             label.HorizontalAlignment = HorizontalAlignment.End;
             View.Add(label);
         }
@@ -142,14 +141,14 @@ internal sealed class GlucoseView
         {
             var hours = GlucoseGraph.Hours * (2 - i) / 2;
             var label = Look.Line(
-                hours == 0 ? "Now" : $"{hours} h ago", PlotLeft + (i * (PlotRight - PlotLeft - 200) / 2), Height - HoursHeight, 200, 40, 30, Look.Muted);
+                hours == 0 ? "Now" : $"{hours} h ago", PlotLeft + (i * (PlotRight - PlotLeft - 200) / 2), Height - HoursHeight, 200, 40, 30, Look.Of(_theme.Muted));
             label.HorizontalAlignment = Sides[i];
             View.Add(label);
         }
     }
 
     private ImageView Arrow(TrendArrow trend, GlucoseField field, int x, int y, int size) =>
-        Image(GlucosePictures.Arrow(trend, size, field, new Rgb(0xEE, 0xF7, 0xF8)), x, y);
+        Image(GlucosePictures.Arrow(trend, size, field, _theme), x, y);
 
     private ImageView Image(Picture picture, int x, int y)
     {
@@ -164,7 +163,7 @@ internal sealed class GlucoseView
         };
     }
 
-    private static Color ColorOn(GlucosePanel panel) => panel.Field is GlucoseField.Old or GlucoseField.None ? OnGray : OnField;
+    private Color ColorOn(GlucosePanel panel) => Look.Of(_theme.OnField(panel.Field));
 
-    private static Color Strong(GlucosePanel panel) => panel.Field is GlucoseField.Old or GlucoseField.None ? Look.Text : OnField;
+    private Color Strong(GlucosePanel panel) => Look.Of(_theme.StrongOnField(panel.Field));
 }

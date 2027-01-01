@@ -1,3 +1,5 @@
+using Nocturne.Tv.Core.Drawing;
+
 namespace Nocturne.Tv.Core.Alerts;
 
 /// <summary>
@@ -111,8 +113,14 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     public void UpdateGlucose(Guid person, Glucose? glucose, DateTimeOffset askedAt)
     {
         if (_people.TryGetValue(person, out var known) && askedAt >= known.GlucoseAskedAt)
-            (known.Glucose, known.GlucoseAskedAt) = (glucose, askedAt);
+            (known.Glucose, known.GlucoseAskedAt, known.Theme) = (glucose, askedAt, glucose?.Theme ?? known.Theme);
     }
+
+    /// <summary>
+    /// The colors of the app's own screen, as chosen for the first person whose site said them. All people have the
+    /// same: a color that is low for one of them and high for the next would be misread.
+    /// </summary>
+    public Theme Theme => _people.Values.Select(p => p.Theme).FirstOrDefault(t => t is not null) ?? Theme.Nocturne;
 
     /// <summary>Stops following a person and takes their alerts off the screen.</summary>
     public void Unfollow(Guid person) => _people.Remove(person);
@@ -431,6 +439,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         public bool Heard { get; set; }
         public Glucose? Glucose { get; set; }
         public DateTimeOffset GlucoseAskedAt { get; set; } = DateTimeOffset.MinValue;
+        public Theme? Theme { get; set; }
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
 
         /// <summary>What was hidden before the app started, until the site first says which alerts are still active.</summary>

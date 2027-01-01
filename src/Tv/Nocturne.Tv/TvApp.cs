@@ -104,7 +104,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         foreach (var request in _alerts.TakeRequests())
             Guard("Request", () => Do(request));
         Guard("Keyboard", _setup.WatchKeyboard);
-        Guard("Setup", () => _setup.Draw(Now));
+        Guard("Setup", () => _setup.Draw(Now, _alerts.Theme));
         if (Now >= _saveAgainAt)
         {
             _saveAgainAt = Now + SaveAgainEvery;

@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Drawing;
 using Nocturne.Tv.Core.Sites;
 using Npgsql;
 using Xunit;
@@ -235,8 +236,8 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         shown.Detail.Should().StartWith("Rising slowly");
         var history = shown.History!;
         history.Points.Select(p => p.Mgdl).Should().Equal(65, 121);
-        history.Low.Should().BePositive();
-        history.High.Should().BeGreaterThan(history.Low!.Value);
+        history.Limits!.VeryLow.Should().BePositive();
+        new[] { history.Limits.VeryLow, history.Limits.Low, history.Limits.High, history.Limits.VeryHigh }.Should().BeInAscendingOrder();
         await SetUnitsOfSiteAsync("mmol");
         try
         {
@@ -247,9 +248,10 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
             await SetUnitsOfSiteAsync(null);
         }
 
-        (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol" } }))
+        (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol", colorTheme = "trio", glucoseRangePalette = "clarity" } }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await Shown()).Unit.Should().Be("mmol/L");
+        (await client.GlucoseAsync(CancellationToken.None))!.Theme.Should().Be(Theme.Of("trio", "clarity"));
     }
 
     private async Task SetUnitsOfSiteAsync(string? units)

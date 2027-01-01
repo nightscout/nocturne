@@ -10,7 +10,7 @@ public class GlucoseGraphTests
     private static readonly DateTimeOffset Now = new(2027, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static GlucoseGraph Graph(double? low, double? high, bool mmol, params (double HoursAgo, double Mgdl)[] points) =>
-        GlucoseGraph.Of(new GlucoseHistory([.. points.Select(p => new GlucosePoint(Now.AddHours(-p.HoursAgo), p.Mgdl))], low, high, mmol), Now);
+        GlucoseGraph.Of(new GlucoseHistory([.. points.Select(p => new GlucosePoint(Now.AddHours(-p.HoursAgo), p.Mgdl))], low is null ? null : new GlucoseLimits(54, low.Value, high!.Value, 250), mmol), Now, Theme.Nocturne);
 
     [Fact]
     public void A_dot_is_placed_by_its_time_and_value_and_what_is_older_than_the_graph_is_left_out()
@@ -23,10 +23,10 @@ public class GlucoseGraphTests
     [Fact]
     public void A_dot_has_the_color_of_its_glucose_and_none_of_them_where_the_limits_are_not_known()
     {
-        Graph(70, 180, false, (1, 90)).Dots.Single().Color.Should().Be(GlucoseColors.Of(90));
+        Graph(70, 180, false, (1, 90)).Dots.Single().Color.Should().Be(Theme.Nocturne.Of(90, new GlucoseLimits(54, 70, 180, 250)).Rgb);
 
         var graph = Graph(null, null, false, (1, 90));
-        (graph.Low, graph.High, graph.Dots.Single().Color).Should().Be((null, null, GlucoseColors.Neutral));
+        (graph.Low, graph.High, graph.Dots.Single().Color).Should().Be((null, null, Theme.Nocturne.Muted.Rgb));
     }
 
     [Theory]

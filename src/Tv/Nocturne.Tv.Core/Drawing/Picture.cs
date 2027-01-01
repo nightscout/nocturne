@@ -3,8 +3,6 @@ namespace Nocturne.Tv.Core.Drawing;
 /// <summary>A color without transparency.</summary>
 public readonly record struct Rgb(byte R, byte G, byte B)
 {
-    public static Rgb Of(int hex) => new((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
-
     /// <summary>The color that is <paramref name="part"/> of the way to <paramref name="other"/>.</summary>
     public Rgb Towards(Rgb other, double part)
     {

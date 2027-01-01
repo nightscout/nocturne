@@ -7,12 +7,14 @@ namespace Nocturne.Tv.Core.Alerts;
 /// <param name="Mgdl">What it was.</param>
 public readonly record struct GlucosePoint(DateTimeOffset At, double Mgdl);
 
+/// <summary>Where the ranges of the glucose begin, in mg/dL.</summary>
+public sealed record GlucoseLimits(double VeryLow, double Low, double High, double VeryHigh);
+
 /// <summary>The glucose of the last hours, and where the site draws its limits.</summary>
 /// <param name="Points">What was measured, the oldest first.</param>
-/// <param name="Low">Below this is low, or null when the site did not say.</param>
-/// <param name="High">Above this is high, or null when the site did not say.</param>
+/// <param name="Limits">The limits, or null when the site did not say.</param>
 /// <param name="Mmol">Whether to show it in mmol/L.</param>
-public sealed record GlucoseHistory(IReadOnlyList<GlucosePoint> Points, double? Low, double? High, bool Mmol);
+public sealed record GlucoseHistory(IReadOnlyList<GlucosePoint> Points, GlucoseLimits? Limits, bool Mmol);
 
 /// <summary>A dot of the graph. Both places are from 0 to 1, from the left and from the top.</summary>
 /// <param name="X">Its place from the left.</param>
@@ -36,19 +38,18 @@ public sealed record GlucoseGraph(IReadOnlyList<GraphDot> Dots, GraphLine? Low, 
     /// <summary>The top of the graph, unless a glucose is above it: a scale that always fits would make every day look alike.</summary>
     private const double UsuallyHighest = 270;
 
-    public static GlucoseGraph Of(GlucoseHistory history, DateTimeOffset now)
+    public static GlucoseGraph Of(GlucoseHistory history, DateTimeOffset now, Theme theme)
     {
         var start = now.AddHours(-Hours);
         var points = history.Points.Where(p => p.At >= start).ToList();
         var gaps = Gaps(points);
         var highest = points.Select(p => p.Mgdl).Append(UsuallyHighest).Max();
-        var limited = history is { Low: not null, High: not null };
         double Top(double mgdl) => 1 - Math.Max(0, Math.Min(1, (mgdl - Lowest) / (highest - Lowest)));
         GraphLine? Line(double? mgdl) => mgdl is { } limit ? new GraphLine(Top(limit), Glucose.Number(limit, history.Mmol)) : null;
         return new GlucoseGraph(
             [.. points.Select((p, i) => new GraphDot(
-                Math.Min(1, (p.At - start).TotalHours / Hours), Top(p.Mgdl), limited ? GlucoseColors.Of(p.Mgdl) : GlucoseColors.Neutral, gaps[i]))],
-            Line(history.Low), Line(history.High));
+                Math.Min(1, (p.At - start).TotalHours / Hours), Top(p.Mgdl), theme.Of(p.Mgdl, history.Limits).Rgb, gaps[i]))],
+            Line(history.Limits?.Low), Line(history.Limits?.High));
     }
 
     /// <summary>

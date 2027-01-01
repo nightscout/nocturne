@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Drawing;
 using Nocturne.Tv.Core.Sites;
 using Xunit;
 
@@ -430,6 +431,19 @@ public class SiteTests
     }
 
     [Theory]
+    [InlineData("nightscout", null)]
+    [InlineData("trio", "clarity")]
+    [InlineData(null, "theme")]
+    public async Task The_colors_are_those_the_person_who_approved_the_TV_chose(string? colorTheme, string? glucoseRangePalette)
+    {
+        Site_glucose(new { sgv = 121.0, mills = 9_820_000 });
+        _site.Answers["/api/auth/oidc/session"] = _ =>
+            (HttpStatusCode.OK, new { isAuthenticated = true, preferences = new { colorTheme, glucoseRangePalette } });
+
+        (await Client().GlucoseAsync(default))!.Theme.Should().Be(Theme.Of(colorTheme, glucoseRangePalette));
+    }
+
+    [Theory]
     [InlineData("UrgentLow", GlucoseField.VeryLow)]
     [InlineData("Low", GlucoseField.Low)]
     [InlineData("InRange", GlucoseField.InRange)]
@@ -465,14 +479,14 @@ public class SiteTests
         var current = new { sgv = 121.0, direction = "Flat", mills = 9_820_000 };
         _site.Answers["/api/v4/summary"] = _ => (HttpStatusCode.OK, new
         {
-            current, history = new[] { new { sgv = 65.0, mills = 9_520_000 } }, thresholds = new { low = 70.0, high = 180.0 },
+            current, history = new[] { new { sgv = 65.0, mills = 9_520_000 } }, thresholds = new { urgentLow = 54.0, low = 70.0, high = 180.0, urgentHigh = 250.0 },
             staleAfterMills = 720_000, serverMills = 10_000_000,
         });
 
         var history = (await Client().GlucoseAsync(default))!.History;
 
         history.Points.Should().Equal(new GlucosePoint(_now.AddMinutes(-8), 65), new GlucosePoint(_now.AddMinutes(-3), 121));
-        (history.Low, history.High, history.Mmol).Should().Be((70, 180, true));
+        (history.Limits, history.Mmol).Should().Be((new GlucoseLimits(54, 70, 180, 250), true));
     }
 
     [Fact]

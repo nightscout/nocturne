@@ -132,21 +132,25 @@ internal sealed record SessionAnswer : IReadFromJson
 internal sealed record DisplayPreferences : IReadFromJson
 {
     public string? GlucoseUnits { get; init; }
+    public string? ColorTheme { get; init; }
+    public string? GlucoseRangePalette { get; init; }
 }
 
 internal sealed record SummaryAnswer : IReadFromJson
 {
     public GlucoseNow? Current { get; init; }
     public GlucoseNow[]? History { get; init; }
-    public GlucoseLimits? Thresholds { get; init; }
+    public SummaryLimits? Thresholds { get; init; }
     public long StaleAfterMills { get; init; }
     public long ServerMills { get; init; }
 }
 
-internal sealed record GlucoseLimits : IReadFromJson
+internal sealed record SummaryLimits : IReadFromJson
 {
+    public double UrgentLow { get; init; }
     public double Low { get; init; }
     public double High { get; init; }
+    public double UrgentHigh { get; init; }
 }
 
 internal sealed record GlucoseNow : IReadFromJson

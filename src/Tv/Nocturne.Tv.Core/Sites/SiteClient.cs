@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Drawing;
 
 namespace Nocturne.Tv.Core.Sites;
 
@@ -146,7 +147,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         return [.. intents.Select(ToAlert)];
     }
 
-    /// <summary>The glucose now and in the hours before, in the unit that the person who approved this TV reads, or null when there is none.</summary>
+    /// <summary>The glucose now and in the hours before, in the unit and the colors of the person who approved this TV, or null when there is none.</summary>
     public async Task<Glucose?> GlucoseAsync(CancellationToken ct)
     {
         using var answer = await SendAsync(HttpMethod.Get, $"/api/v4/summary?hours={GlucoseGraph.Hours}", null, ct).ConfigureAwait(false);
@@ -176,7 +177,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             value, outside is not null ? null : mmol ? "mmol/L" : "mg/dL", At(current), TimeSpan.FromMilliseconds(summary.StaleAfterMills),
             new GlucoseHistory(
                 [.. (summary.History ?? []).Append(current).Select(r => new GlucosePoint(At(r), r.Sgv))],
-                summary.Thresholds?.Low, summary.Thresholds?.High, mmol))
+                summary.Thresholds is { } limits ? new GlucoseLimits(limits.UrgentLow, limits.Low, limits.High, limits.UrgentHigh) : null, mmol))
         {
             Range = current.Status switch
             {
@@ -189,6 +190,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             },
             // Past what the sensor can measure, the number stands still whatever the glucose does.
             Trend = outside is not null && current.Direction == "Flat" ? null : TrendArrow.Of(current.Direction),
+            Theme = Theme.Of(session.Preferences?.ColorTheme, session.Preferences?.GlucoseRangePalette),
             Detail = outside ?? Glucose.DetailOf(current.Direction, current.Delta, mmol),
         };
     }

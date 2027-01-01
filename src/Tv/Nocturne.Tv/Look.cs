@@ -1,6 +1,7 @@
 using Nocturne.Tv.Core.Drawing;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
+using Theme = Nocturne.Tv.Core.Drawing.Theme;
 
 namespace Nocturne.Tv;
 
@@ -17,20 +18,22 @@ internal static class Look
     /// <summary>The font of the web app, from the files in res/fonts.</summary>
     public const string Font = "Cabin";
 
-    // The colors of the web app on a dark page.
-    public static readonly Color Text = Of(Rgb.Of(0xF9FAFB));
-    public static readonly Color Muted = Of(Rgb.Of(0x99A1AF));
-    public static readonly Color Background = Of(GlucoseColors.Page);
-    public static readonly Color Side = Of(Rgb.Of(0x101828));
+    // For the cards, which are over video, so their colors do not follow a theme.
+    public static readonly Color Text = Of(Theme.Nocturne.Text);
+    public static readonly Color Muted = Of(Theme.Nocturne.Muted);
     public static readonly Color Card = new(0.06f, 0.07f, 0.11f, 0.94f);
-    public static readonly Color Row = Of(Rgb.Of(0x1E2939));
-    public static readonly Color Selected = Of(Rgb.Of(0xE5E7EB));
-    public static readonly Color OnSelected = Of(Rgb.Of(0x101828));
+    public static readonly Color Row = Of(Theme.Nocturne.Row);
+    public static readonly Color Selected = Of(Theme.Nocturne.Selected);
+    public static readonly Color OnSelected = Of(Theme.Nocturne.OnSelected);
     public static readonly Color Critical = new(0.94f, 0.27f, 0.30f, 1f);
     public static readonly Color Warning = new(0.96f, 0.70f, 0.20f, 1f);
     public static readonly Color Info = new(0.40f, 0.62f, 0.95f, 1f);
 
-    public static Color Of(Rgb color) => new(color.R / 255f, color.G / 255f, color.B / 255f, 1f);
+    public static Color Of(Oklch color)
+    {
+        var (r, g, b) = color.Rgb;
+        return new Color(r / 255f, g / 255f, b / 255f, 1f);
+    }
 
     public static View Box(int x, int y, int width, int height, Color color, float radius = 0) => new()
     {

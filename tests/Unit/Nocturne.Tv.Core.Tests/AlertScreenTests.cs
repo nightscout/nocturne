@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Drawing;
 using Xunit;
 
 namespace Nocturne.Tv.Core.Tests;
@@ -39,7 +40,7 @@ public class AlertScreenTests
 
     private static IEnumerable<AlertKey> CardsOf(ScreenView view) => view.Cards.Select(c => c.Alert.Key);
 
-    private static readonly GlucoseHistory History = new([new GlucosePoint(Start, 121)], 70, 180, Mmol: true);
+    private static readonly GlucoseHistory History = new([new GlucosePoint(Start, 121)], new GlucoseLimits(54, 70, 180, 250), Mmol: true);
 
     private static Glucose Reading(string value) => new(value, "mmol/L", Start, TimeSpan.FromMinutes(12), History)
     {
@@ -101,6 +102,21 @@ public class AlertScreenTests
     public void Each_range_is_named(GlucoseField range, string name)
     {
         GlucosePanel.Of(null, Reading("6.7") with { Range = range }, inContact: true, Start).State.Should().Be(name);
+    }
+
+    [Fact]
+    public void All_people_have_the_colors_of_the_first_one_whose_site_said_them_and_keep_them_without_a_reading()
+    {
+        var (trio, aaps) = (Theme.Of("trio", null), Theme.Of("aaps", null));
+        _screen.Follow(Sam, "Sam", Start);
+        _screen.Theme.Should().Be(Theme.Nocturne);
+
+        _screen.UpdateGlucose(Sam, Reading("6.7") with { Theme = aaps }, Start);
+        _screen.Theme.Should().Be(aaps);
+        _screen.UpdateGlucose(Alex, Reading("6.7") with { Theme = trio }, Start);
+        _screen.Theme.Should().Be(trio);
+        _screen.UpdateGlucose(Alex, null, Start.AddMinutes(1));
+        _screen.Theme.Should().Be(trio);
     }
 
     [Fact]

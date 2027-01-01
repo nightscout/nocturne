@@ -7,6 +7,7 @@ namespace Nocturne.Tv.Core.Tests;
 
 public class GlucosePicturesTests
 {
+    private static readonly Theme Colors = Theme.Nocturne;
     private static readonly Rgb White = new(255, 255, 255);
     private static readonly Rgb Black = new(0, 0, 0);
 
@@ -34,27 +35,16 @@ public class GlucosePicturesTests
         picture.Pixels.Should().OnlyContain(b => b == 255);
     }
 
-    [Theory]
-    [InlineData(30, 0xDE, 0x21, 0x31)]
-    [InlineData(40, 0xDE, 0x21, 0x31)]
-    [InlineData(400, 0xBF, 0x2E, 0xA9)]
-    public void The_ends_of_the_scale_keep_their_color(double mgdl, byte r, byte g, byte b)
-    {
-        var color = GlucoseColors.Of(mgdl);
-
-        new[] { color.R - r, color.G - g, color.B - b }.Should().OnlyContain(off => Math.Abs(off) <= 12);
-    }
-
     [Fact]
     public void The_color_of_the_field_runs_down_into_the_newest_glucose()
     {
         var picture = Draw(GlucoseField.InRange);
 
-        picture.At(150, 0).Should().Be(GlucoseColors.Field(GlucoseField.InRange));
-        picture.At(150, 100).Should().Be(GlucoseColors.Newest(GlucoseField.InRange));
-        picture.At(150, 50).Should().NotBe(GlucoseColors.Page);
-        picture.At(140, 50).Should().Be(GlucoseColors.Page, "the line is thin there");
-        picture.At(130, 0).Should().Be(GlucoseColors.Field(GlucoseField.InRange), "it is wide where it leaves the field");
+        picture.At(150, 0).Should().Be(Colors.Field(GlucoseField.InRange).Rgb);
+        picture.At(150, 100).Should().Be(Colors.Newest(GlucoseField.InRange).Rgb);
+        picture.At(150, 50).Should().NotBe(Colors.Page.Rgb);
+        picture.At(140, 50).Should().Be(Colors.Page.Rgb, "the line is thin there");
+        picture.At(130, 0).Should().Be(Colors.Field(GlucoseField.InRange).Rgb, "it is wide where it leaves the field");
     }
 
     [Fact]
@@ -62,8 +52,8 @@ public class GlucosePicturesTests
     {
         var picture = Draw(GlucoseField.Old);
 
-        picture.At(150, 100).Should().Be(GlucoseColors.Page);
-        picture.At(155, 100).Should().Be(GlucoseColors.Old);
+        picture.At(150, 100).Should().Be(Colors.Page.Rgb);
+        picture.At(155, 100).Should().Be(Colors.OnField(GlucoseField.Old).Rgb);
     }
 
     [Theory]
@@ -71,11 +61,11 @@ public class GlucosePicturesTests
     [InlineData(3, 120)]
     public void A_fast_trend_has_more_arrows(int count, int width)
     {
-        var picture = GlucosePictures.Arrow(new TrendArrow(0, count), 48, GlucoseField.Low, White);
+        var picture = GlucosePictures.Arrow(new TrendArrow(0, count), 48, GlucoseField.Low, Colors);
 
         picture.Width.Should().Be(width);
-        Enumerable.Range(0, count).Should().OnlyContain(i => picture.At(24 + (i * 36), 24) == White);
-        picture.At(2, 2).Should().Be(GlucoseColors.Field(GlucoseField.Low));
+        Enumerable.Range(0, count).Should().OnlyContain(i => picture.At(24 + (i * 36), 24) == Colors.OnField(GlucoseField.Low).Rgb);
+        picture.At(2, 2).Should().Be(Colors.Field(GlucoseField.Low).Rgb);
     }
 
     [Theory]
@@ -84,10 +74,10 @@ public class GlucosePicturesTests
     [InlineData(180, 24, 42)]
     public void The_arrow_points_where_the_glucose_goes(int degrees, int x, int y)
     {
-        GlucosePictures.Arrow(new TrendArrow(degrees, 1), 48, GlucoseField.Low, White).At(x, y).Should().Be(White);
+        GlucosePictures.Arrow(new TrendArrow(degrees, 1), 48, GlucoseField.Low, Colors).At(x, y).Should().Be(Colors.OnField(GlucoseField.Low).Rgb);
     }
 
     private static Picture Draw(GlucoseField field) =>
         GlucosePictures.Graph(
-            new GlucoseGraph([new GraphDot(0.5, 0.5, White, AfterGap: false)], null, null), field, 300, 200, new Plot(0, 0, 300, 200), scale: 1);
+            new GlucoseGraph([new GraphDot(0.5, 0.5, White, AfterGap: false)], null, null), field, 300, 200, new Plot(0, 0, 300, 200), scale: 1, Colors);
 }

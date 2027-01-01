@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.Core.Constants;
+using Nocturne.Tv.Core.Drawing;
 
 namespace Nocturne.Tv.Core.Alerts;
 
@@ -57,6 +58,9 @@ public sealed record Glucose(string Value, string? Unit, DateTimeOffset At, Time
 
     /// <summary>The trend and the change in words, or null when there is nothing to say.</summary>
     public string? Detail { get; init; }
+
+    /// <summary>The colors that the person who approved the TV chose on the site.</summary>
+    public Theme Theme { get; init; } = Theme.Nocturne;
 
     /// <summary>A glucose without its unit, as the site rounds it.</summary>
     internal static string Number(double mgdl, bool mmol) => Rounded(mgdl, mmol).ToString(mmol ? "F1" : "F0", CultureInfo.InvariantCulture);
