@@ -177,10 +177,18 @@ internal sealed class V4TreatmentChanges(
 
     /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
     public Task SendChangedByConnectorAsync(
-        IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed) =>
+        SendChangedRowsAsync([.. changed.Select(RowOf).OfType<Row>()], stayed);
+
+    /// <summary>Sends the state spans among what a connector wrote (<see cref="ITreatmentService.ChangingSpansByConnectorAsync"/>).</summary>
+    public Task SendSpansChangedByConnectorAsync(IReadOnlyCollection<Row> changed) =>
+        SendChangedRowsAsync(changed, new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+
+    private Task SendChangedRowsAsync(
+        IReadOnlyCollection<Row> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
     {
         var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, Stayed = stayed };
-        foreach (var row in changed.Select(RowOf).OfType<Row>())
+        foreach (var row in changed)
             changes.Written[row.Id] = row;
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
     }

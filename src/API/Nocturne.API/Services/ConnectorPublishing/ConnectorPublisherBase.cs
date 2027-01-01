@@ -239,6 +239,18 @@ internal abstract class ConnectorPublisherBase
                 ? Task.CompletedTask
                 : _treatments.SendChangedByConnectorAsync(written.Updated));
 
+    /// <inheritdoc cref="ITreatmentService.ChangingSpansByConnectorAsync"/>
+    /// <remarks>An override that a device status reports ends one that a treatment started, so a status is written in it too.</remarks>
+    protected Task<T> ChangingSpansAsync<T>(Func<Task<T>> change) =>
+        _treatments is null ? change() : _treatments.ChangingSpansByConnectorAsync(change);
+
+    /// <inheritdoc cref="ITreatmentService.DeletingByConnectorAsync"/>
+    protected async Task<T> DeletingAsync<T>(Func<Task<T>> delete)
+    {
+        using (PushSystemAudit())
+            return _treatments is null ? await delete() : await _treatments.DeletingByConnectorAsync(delete);
+    }
+
     private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>
         writes is [var whole]
             ? whole
