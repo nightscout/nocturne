@@ -600,7 +600,7 @@ public class GlookoConnectorService
     /// <summary>Ends what a change of the mode began (<see cref="GlookoReadState.Importing"/>): all it deleted is read again.</summary>
     private async Task RecordImportedAsync(GlookoConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        if (config.ReadState is { Importing: true } state)
+        if (await ReturnFoodsAsync(config, cancellationToken, complete: true) && config.ReadState is { Importing: true } state)
             await WriteStateBestEffortAsync(
                 "record that the records of the mode are imported",
                 async () =>
@@ -938,7 +938,10 @@ public class GlookoConnectorService
             TakeFoods(context.V4TreatmentMapper.FoodRecords(batchData));
 
         // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
-        await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken);
+        var foodsReturned = await ReturnFoodsAsync(config, result, activeTypes, cancellationToken);
+        landed &= foodsReturned;
+        if (foodsReturned)
+            await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken);
 
         var stateSpans = context.StateSpanMapper.TransformV2ToStateSpans(batchData);
         var modesLanded = Landed(activeTypes, SyncDataType.StateSpans, stateSpans,
@@ -1569,6 +1572,7 @@ public class GlookoConnectorService
                 allCarbs, context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories!, graphData: v3Data),
                 result, cancellationToken, PlacesOf(historyMeals, mealBoluses));
         await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, mealBoluses, graphPoints, cancellationToken);
+        var foodsReturned = await ReturnFoodsAsync(config, result, activeTypes, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, manualBoluses, config, cancellationToken));
@@ -1601,7 +1605,8 @@ public class GlookoConnectorService
 
             var foodEntries = await PublishFoodEntriesAsync(
                 foodEntryImports, config, result, activeTypes, cancellationToken);
-            await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken, mealBoluses.BolusOfMeal);
+            if (foodsReturned)
+                await AttributeFoodEntriesAsync(foodEntryImports, foodEntries ?? [], cancellationToken, mealBoluses.BolusOfMeal);
         }
 
         var stateSpans = context.StateSpanMapper.TransformV3ToStateSpans(v3Data);
@@ -2010,6 +2015,47 @@ public class GlookoConnectorService
 
         RecordPublishOutcome(result, SyncDataType.Food, foodEntryImports.Count, importedEntries is not null);
         return importedEntries;
+    }
+
+    /// <summary>
+    ///     Gives the foods of the carbs that a change of the mode deleted to the ones that are read again
+    ///     (<see cref="ITreatmentPublisher.ReturnFoodsAsync"/>), before any other food is attributed to these.
+    /// </summary>
+    /// <returns>Whether the foods were given, or there can be none. A failure is recorded as a failed publish.</returns>
+    private async Task<bool> ReturnFoodsAsync(
+        GlookoConnectorConfiguration config, SyncResult result, HashSet<SyncDataType> activeTypes, CancellationToken cancellationToken)
+    {
+        if (!activeTypes.Contains(SyncDataType.CarbIntake)
+            || config.ReadState is not ({ Importing: true } or { DeleteStopped: true })
+            || await ReturnFoodsAsync(config, cancellationToken))
+            return true;
+
+        RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+        return false;
+    }
+
+    /// <param name="config">The settings of the run.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="complete">
+    ///     Whether every record was read, so no more carbs come back. It is not while the carbs are off or the delete of them stopped.
+    /// </param>
+    private async Task<bool> ReturnFoodsAsync(
+        GlookoConnectorConfiguration config, CancellationToken cancellationToken, bool complete = false)
+    {
+        if (config.ReadState is not { } state || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        try
+        {
+            await publisher.Treatments.ReturnFoodsAsync(
+                ConnectorSource, complete && !state.DeleteStopped && config.IsDataTypeEnabled(SyncDataType.CarbIntake), cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "[{ConnectorSource}] Could not give the foods of deleted carbs to the ones read again", ConnectorSource);
+            return false;
+        }
     }
 
     /// <summary>

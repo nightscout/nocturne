@@ -139,6 +139,25 @@ public static class GlookoModeKinds
     public static IReadOnlyList<Type> TurnedOnSince(GlookoConnectorConfiguration settings, GlookoReadState state) =>
         [.. Types.Keys.Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind))];
 
+    /// <summary>
+    ///     Of <paramref name="turnedOn"/> (<see cref="TurnedOnSince"/>), the kinds that a stopped import of some of them was
+    ///     about: none when these are off again, and null when what stopped was a change of every kind.
+    /// </summary>
+    /// <remarks>
+    ///     A state that does not name the kinds is taken for an import when any kind is turned on. If it was a change of every
+    ///     kind, the mode in use reads the others again, since a delete clears where its syncs resume before it starts.
+    /// </remarks>
+    public static IReadOnlyList<Type>? StoppedImport(GlookoReadState state, IReadOnlyList<Type> turnedOn)
+    {
+        if (state.StoppedKinds is not { } stopped)
+            return turnedOn.Count > 0 ? turnedOn : null;
+
+        return stopped.All(kind => state.NotReadAgain?.Contains(kind) == true
+            || (kind == nameof(ConnectorFoodEntry) && stopped.Contains(nameof(CarbIntake))))
+            ? [.. turnedOn.Where(kind => stopped.Contains(kind.Name))]
+            : null;
+    }
+
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
     /// <remarks>The food goes with the carbs: an entry stays matched to the deleted row, and a sync matches only an entry without a match.</remarks>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
@@ -167,6 +186,7 @@ public static class GlookoModeKinds
                 NotReadAgain = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))],
                 Importing = true,
                 DeleteStopped = false,
+                StoppedKinds = null,
             });
     }
 

@@ -44,11 +44,12 @@ public enum GlookoReadMode
 /// <param name="DeleteStopped">
 ///     Whether a change began to delete and did not end. Records are missing then, and the change waits whatever is stored.
 /// </param>
+/// <param name="StoppedKinds">The kinds that the stopped change was about, or null when it stopped before they were stored.</param>
 public sealed record GlookoReadState(
     [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>))] GlookoReadMode Mode,
     DateTime? From = null, IReadOnlyDictionary<string, DateTime>? NotBefore = null,
     IReadOnlyList<string>? NotReadAgain = null, IReadOnlyList<DateTime>? SplitDays = null,
-    bool Importing = false, bool DeleteStopped = false)
+    bool Importing = false, bool DeleteStopped = false, IReadOnlyList<string>? StoppedKinds = null)
 {
     /// <summary>What <paramref name="stored"/> says, or null when it says nothing that can be read.</summary>
     public static GlookoReadState? Read(JsonNode? stored)

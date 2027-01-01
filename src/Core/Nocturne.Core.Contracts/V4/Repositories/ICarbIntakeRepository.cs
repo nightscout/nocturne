@@ -218,10 +218,39 @@ public interface ICarbIntakeRepository
 
     /// <summary>
     /// Gives the food lines of the intake <paramref name="fromId"/>, and the food entries matched to it, to the intake
-    /// <paramref name="toId"/>, which holds the same carbs, before <paramref name="fromId"/> is deleted.
+    /// <paramref name="toId"/>, which holds the same carbs.
     /// </summary>
-    Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default);
+    /// <param name="fromId">The intake that has the foods.</param>
+    /// <param name="toId">The intake that gets them.</param>
+    /// <param name="lines">The food lines to give, each with the entry of its id, or null for all.</param>
+    /// <param name="ct">Cancels the write.</param>
+    Task HandOverFoodsAsync(Guid fromId, Guid toId, IReadOnlyCollection<Guid>? lines = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The foods of deleted intakes of <paramref name="dataSource"/> that an intake it stored again can have: one of the
+    /// same time and carbs, stored after the delete, that has no food yet. A food whose intake has none goes to one of
+    /// its own carbs at that time, for a source that gives the foods of a meal as one intake or as several.
+    /// </summary>
+    /// <remarks>
+    /// The foods of an intake that a person deleted stay with it. Of several intakes of one time and carbs each gets
+    /// the foods of one.
+    /// </remarks>
+    Task<IReadOnlyList<FoodHandOver>> FindFoodHandOversAsync(string dataSource, CancellationToken ct = default);
+
+    /// <summary>
+    /// Has the food entries that are still matched to a deleted intake of <paramref name="dataSource"/> wait for a match
+    /// again, without the food lines they had there. For when no intake of it can come back. Those of an intake that a
+    /// person deleted stay.
+    /// </summary>
+    /// <returns>How many entries wait.</returns>
+    Task<int> ReleaseFoodsOfDeletedAsync(string dataSource, CancellationToken ct = default);
 }
+
+/// <summary>Foods of a deleted carb intake that a live one can have.</summary>
+/// <param name="From">The deleted intake.</param>
+/// <param name="To">The live intake.</param>
+/// <param name="Lines">The food lines, or null for all the foods of the deleted intake.</param>
+public sealed record FoodHandOver(CarbIntake From, CarbIntake To, IReadOnlyList<Guid>? Lines);
 
 /// <summary>A served food log intake that a held one replaced.</summary>
 /// <param name="Held">The held intake, or null when a person deleted it or the caller's history clamp hides it.</param>

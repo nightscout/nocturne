@@ -343,8 +343,27 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 return 0;
 
             foreach (var id in surplus.Where(successors.ContainsKey))
-                await _repositories.CarbIntakes.HandOverFoodsAsync(held[id].Id, held[successors[id]].Id, ct);
+                await _repositories.CarbIntakes.HandOverFoodsAsync(held[id].Id, held[successors[id]].Id, ct: ct);
             return await DeletingAsync(() => _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, ct));
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default)
+    {
+        using var audit = PushSystemAudit();
+        var given = await _repositories.CarbIntakes.FindFoodHandOversAsync(source, cancellationToken);
+        if (given.Count > 0)
+            await (_foodNames?.AnnouncingHandOverAsync(
+                [.. given.Select(foods => foods.From)], [.. given.Select(foods => foods.To)], WriteAsync, cancellationToken) ?? WriteAsync());
+        if (complete)
+            await _repositories.CarbIntakes.ReleaseFoodsOfDeletedAsync(source, cancellationToken);
+
+        async Task<int> WriteAsync()
+        {
+            foreach (var foods in given)
+                await _repositories.CarbIntakes.HandOverFoodsAsync(foods.From.Id, foods.To.Id, foods.Lines, cancellationToken);
+            return given.Count;
         }
     }
 

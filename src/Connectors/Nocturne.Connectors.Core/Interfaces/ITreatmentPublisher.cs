@@ -371,6 +371,14 @@ public interface ITreatmentPublisher
         TimeSpan sameMeal,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Gives the foods of deleted carb intakes of <paramref name="source"/> to the ones it stored again
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.ICarbIntakeRepository.FindFoodHandOversAsync"/>). When
+    /// <paramref name="complete"/>, no more of them come, so the food entries that are left wait for a match again. Call it
+    /// before new food entries are linked to the intakes: one with a food gets no other. A failure of the store is thrown.
+    /// </summary>
+    Task ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
     Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,

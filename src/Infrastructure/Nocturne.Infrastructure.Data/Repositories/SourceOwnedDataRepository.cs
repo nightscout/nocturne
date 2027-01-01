@@ -427,6 +427,21 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         return written;
     }
 
+    /// <inheritdoc/>
+    public virtual async Task<int> MealsWithOtherFoodAsync(string source, SourcePart part, CancellationToken ct)
+    {
+        if (!part.Kinds.ContainsKey(typeof(CarbIntake)))
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var meals = V4RecordTables.All.OfType<V4RecordTable<CarbIntakeEntity>>().Single().Selected(db, RecordSelector.ForSource(source, part));
+        var readsFood = part.Kinds.ContainsKey(typeof(ConnectorFoodEntry));
+        return await meals.CountAsync(
+            meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id
+                && !(readsFood && db.ConnectorFoodEntries.Any(entry => entry.Id == line.Id && entry.ConnectorSource == source))),
+            ct);
+    }
+
     private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>
         V4RecordTables.All.Where(table => V4RecordTables.IsTallied(table)
             && (selector is not RecordSelector.BySource { Part: { } part } || part.Kinds.ContainsKey(table.Model)));

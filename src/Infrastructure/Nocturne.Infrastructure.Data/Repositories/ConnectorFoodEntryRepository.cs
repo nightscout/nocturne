@@ -1111,6 +1111,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             var ids = stored.Select(e => e.Id).ToList();
             var purged = db.ConnectorFoodEntries.Where(e => ids.Contains(e.Id));
             await db.ReadPlannedForAsync(
+                ids.Count,
+                t => db.TreatmentFoods.PurgeAsync(
+                    // A purge reads soft-deleted rows, in this inner test too.
+                    line => ids.Contains(line.Id)
+                        && !db.CarbIntakes.Any(intake => intake.Id == line.CarbIntakeId && intake.DeletedAt == null), t),
+                token);
+            await db.ReadPlannedForAsync(
                 ids.Count, t => purged.Where(e => e.MatchedCarbIntakeId == null).ExecuteDeleteAsync(t), token);
 
             var matched = await db.ReadPlannedForAsync(ids.Count, t => purged.ToListAsync(t), token);
