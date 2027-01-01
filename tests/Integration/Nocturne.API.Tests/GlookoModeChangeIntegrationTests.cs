@@ -1122,7 +1122,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     }
 
     [Fact]
-    public async Task Only_a_person_who_may_change_the_settings_can_confirm()
+    public async Task Only_a_person_who_may_change_the_settings_can_preview_or_confirm_a_change()
     {
         await ConfigureAsync(GlookoReadMode.V3);
         using var reader = await CreateScopedApiClientAsync(Nocturne.Core.Models.Authorization.Scope.ConnectorsRead);
@@ -1130,15 +1130,16 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
         const string mode = "/api/v4/connectors/glooko/mode";
-        var answer = await reader.PostAsJsonAsync($"{mode}/describe", new { useSsv2Sync = true });
+        var answer = await owner.PostAsJsonAsync($"{mode}/describe", new { useSsv2Sync = true });
         var described = await answer.Content.ReadFromJsonAsync<JsonNode>();
         described!["asked"]!.GetValue<string>().Should().Be("ssv2");
         described["inUse"]!.GetValue<string>().Should().Be("v3");
-        (await owner.GetFromJsonAsync<JsonNode>(mode))!["asked"]!.GetValue<string>().Should().Be("v3");
+        (await reader.GetFromJsonAsync<JsonNode>(mode))!["asked"]!.GetValue<string>().Should().Be("v3");
         (await owner.PostAsJsonAsync($"{mode}/describe", new { email = "user@example.com" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var outcome = await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3", types = new[] { "ManualBG" } });
         (await outcome.Content.ReadFromJsonAsync<JsonNode>())!["outcome"]!.GetValue<string>().Should().Be("not_waiting");
+        (await reader.PostAsJsonAsync($"{mode}/describe", new { useSsv2Sync = true })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await reader.PostAsJsonAsync($"{mode}/confirm", new { mode = "ssv2", types = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
