@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { resolve } from "$app/paths";
-  import { RadioGroup } from "@nocturne/ui/ui/radio-group";
-  import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
+  import ChoicePicker from "../choice/ChoicePicker.svelte";
   import { hosting, type Hosting } from "./hosting.svelte.js";
 
   interface Props {
@@ -30,29 +28,18 @@
     },
   ] satisfies { value: Hosting; href: string; title: string; description: string }[];
 
-  const LABEL = "How do you run Nocturne?";
-  const labelId = $props.id();
-
-  // Before the page runs in a browser (the prerender, or no JavaScript), the options are links.
-  onMount(() => hosting.start());
-
-  function isHosting(value: string): value is Hosting {
-    return OPTIONS.some((option) => option.value === value);
-  }
-
   // @wc-ignore
   const LINK_CARD =
     "relative flex flex-col items-start gap-2 rounded-lg border-2 border-border p-4 text-left no-underline focus-visible:outline-hidden transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-accent/30 aria-[current=page]:system-mark";
 </script>
 
-{#snippet card(option: (typeof OPTIONS)[number])}
-  <span class="text-sm font-semibold text-foreground">{option.title}</span>
-  <span class="text-sm text-muted-foreground">{option.description}</span>
-{/snippet}
-
-<div class="not-prose mb-8">
-  <p id={labelId} class="text-sm font-medium text-foreground mb-3">{LABEL}</p>
-  {#if current || !hosting.started}
+<ChoicePicker
+  choice={hosting}
+  label="How do you run Nocturne?"
+  options={OPTIONS}
+  rests={current !== undefined}
+>
+  {#snippet resting(labelId)}
     <nav aria-labelledby={labelId} class="grid gap-3 sm:grid-cols-2">
       {#each OPTIONS as option (option.value)}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- option.href is resolve()d in OPTIONS -->
@@ -62,40 +49,26 @@
           onclick={() => hosting.choose(option.value)}
           class={LINK_CARD}
         >
-          {@render card(option)}
+          <span class="text-sm font-semibold text-foreground">{option.title}</span>
+          <span class="text-sm text-muted-foreground">{option.description}</span>
         </a>
         <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/each}
     </nav>
-  {:else}
-    <RadioGroup
-      value={hosting.current ?? ""}
-      onValueChange={(value) => isHosting(value) && hosting.choose(value)}
-      aria-labelledby={labelId}
-      class="sm:grid-cols-2"
-    >
-      {#each OPTIONS as option (option.value)}
-        <ChoiceCard value={option.value}>
-          <span class="flex flex-col gap-2 pr-7">
-            {@render card(option)}
-          </span>
-        </ChoiceCard>
-      {/each}
-    </RadioGroup>
-    <p class="text-sm text-muted-foreground mt-3 mb-0">
-      {#if hosting.current === "managed"}
-        The page now shows only the steps for a managed service. See
-        <a href={resolve("/docs/managed-service")} class="text-primary hover:underline">
-          the providers
-        </a>.
-      {:else if hosting.current === "self-host"}
-        The page now shows only the steps to self-host. See
-        <a href={resolve("/docs/installation")} class="text-primary hover:underline">
-          the installation guide
-        </a>.
-      {:else}
-        Select one, and the page shows only the steps for it.
-      {/if}
-    </p>
-  {/if}
-</div>
+  {/snippet}
+  {#snippet hint()}
+    {#if hosting.current === "managed"}
+      The page now shows only the steps for a managed service. See
+      <a href={resolve("/docs/managed-service")} class="text-primary hover:underline">
+        the providers
+      </a>.
+    {:else if hosting.current === "self-host"}
+      The page now shows only the steps to self-host. See
+      <a href={resolve("/docs/installation")} class="text-primary hover:underline">
+        the installation guide
+      </a>.
+    {:else}
+      Select one, and the page shows only the steps for it.
+    {/if}
+  {/snippet}
+</ChoicePicker>

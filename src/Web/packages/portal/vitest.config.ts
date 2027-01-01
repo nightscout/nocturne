@@ -22,6 +22,16 @@ const releaseAssets: Plugin = {
   },
 };
 
+const appStubs = {
+  // The app has a stub for its own tests.
+  "$app/env": fileURLToPath(
+    new URL("../app/src/lib/test-stubs/app-environment.ts", import.meta.url)
+  ),
+  "$app/navigation": stub("app-navigation"),
+  "$app/paths": stub("app-paths"),
+  "$app/state": stub("app-state.svelte"),
+};
+
 // Deliberately not the SvelteKit plugin: these suites cover plain modules, and components that import
 // nothing of Kit's but what the stubs below replace. The alert simulator's adapter imports app modules, and with them the generated
 // API client, which CI generates first.
@@ -35,6 +45,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        resolve: { alias: appStubs },
         test: {
           name: "node",
           environment: "node",
@@ -49,15 +60,7 @@ export default defineConfig({
         // Svelte's client build, which Node's own conditions do not pick, mounts a component.
         resolve: {
           conditions: ["browser"],
-          alias: {
-            // The app has a stub for its own tests.
-            "$app/env": fileURLToPath(
-              new URL("../app/src/lib/test-stubs/app-environment.ts", import.meta.url)
-            ),
-            "$app/navigation": stub("app-navigation"),
-            "$app/paths": stub("app-paths"),
-            "$app/state": stub("app-state.svelte"),
-          },
+          alias: appStubs,
         },
         test: {
           name: "dom",
