@@ -1016,8 +1016,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var bolus = new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Insulin = 2, CorrelationId = meal };
         CarbIntakeEntity Carbs(Guid? group) => new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
         var (own, gone) = (Carbs(meal), Carbs(meal));
+        gone.DeletedAt = Now.UtcDateTime;
         await StoreAsync(bolus, own, gone, Carbs(other), Carbs(null));
-        await DeleteAsync(gone, byPerson: true);
 
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetCarbsOfMealAsync(bolus.Id)).Should().Equal(own.Id);
     }
