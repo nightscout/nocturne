@@ -314,7 +314,9 @@ describe("the steps", () => {
       finishAll();
       answer(change.more ? { ...change } : {});
       show(PlanMap, {});
-      expect(card()!.textContent).toContain("Gluroo is not in your answers now");
+      expect(card()!.textContent).toContain(
+        "Gluroo is on in Nocturne, and this plan does not use it."
+      );
     }
     // Nothing else has the doses, or the account left them off.
     guide.answer("insulin", ["pen"]);
@@ -326,33 +328,115 @@ describe("the steps", () => {
     expect(guide.stillOn).toEqual([]);
   });
 
-  it("do not stop the only glucose", () => {
-    const names = ["add-connector", "enter-account", "turn-on-connector", "check-active"];
+  const GLUROO_ON = ["add-connector", "enter-account", "turn-on-connector", "check-active"].map(
+    (kind) => `gluroo/${kind}`
+  );
+
+  it("keep the glucose of an account until the new source has a reading", async () => {
     answer({ ...TANDEM, more: ["gluroo"] });
     guide.reachMap();
-    guide.done = names.map((kind) => `gluroo/${kind}`);
+    guide.done = [...GLUROO_ON];
     show(PlanMap, {});
     expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
-    expect(card()!.textContent).toContain("First leave only “Sync glucose” on in Gluroo");
-    expect(card()!.textContent).toContain("When the first reading from Dexcom shows");
+    expect(card()!.textContent).toContain("Leave only “Sync glucose” on");
+    expect(card()!.textContent).toContain("before the first reading from Dexcom shows");
+    expect(control("It is off now")).toBeUndefined();
+    show(OnePage, {});
+    expect(card()!.textContent).toContain("Leave only “Sync glucose” on");
+    expect(notes()).toBe(0);
+    show(PlanMap, {});
+    await press("Only “Sync glucose” is on now");
+    expect(card()).toBeNull();
+    // Dexcom has a reading, so the last switch goes off too.
     finishAll();
     show(PlanMap, {});
-    expect(card()!.textContent).toContain("Do this now");
-    expect(card()!.textContent).not.toContain("Sync glucose");
-    // Its last step had the glucose off.
-    guide.done = names.map((kind) =>
-      kind === "enter-account" ? `gluroo/${kind}/glucose` : `gluroo/${kind}`
+    expect(card()!.textContent).toContain("Turn Gluroo off in Nocturne");
+    expect(card()!.textContent).toContain("Another source shows the glucose");
+    await press("It is off now");
+    expect(card()).toBeNull();
+    expect(guide.done.some((id) => id.startsWith("gluroo/"))).toBe(false);
+  });
+
+  it("never ask to turn off the only glucose of the plan", async () => {
+    answer({ glucose: ["dexcom-one-plus"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    answer({ ...TANDEM, glucose: ["dexcom-one-plus"], more: ["nothing"] });
+    show(PlanMap, {});
+    const text = card()!.textContent!;
+    expect(text).toContain("Do this before you connect Tandem Source");
+    expect(text).toContain(
+      "No other source in this plan has the glucose, so do not turn Gluroo off."
     );
-    show(PlanMap, {});
-    expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
-    expect(card()!.textContent).not.toContain("Sync glucose");
-    // The new source of the glucose is an account beside the main plan.
-    guide.clear();
-    answer({ glucose: [], more: ["gluroo"] });
+    expect(text).toContain("Until Tandem Source is connected, Nocturne then gets no doses.");
+    expect(text).toContain("Keep the alarms of");
+    await press("Only “Sync glucose” is on now");
+    expect(guide.stillOn).toEqual([]);
     finishAll();
-    guide.answer("more", ["tidepool"]);
+    expect(guide.stillOn).toEqual([]);
+  });
+
+  it("name the step of an account that stays in the plan, before the new source", async () => {
+    answer({ more: ["tidepool"] });
+    guide.reachMap();
+    finishAll();
+    answer({ ...TANDEM, more: ["tidepool"] });
     show(PlanMap, {});
-    expect(card()!.textContent).toContain("When the first reading from Tidepool shows");
+    expect(card()!.textContent).toContain("Leave off the insulin of Tidepool first");
+    expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
+    await press("Open this step");
+    expect(opened().at(-1)).toBe("step/tidepool/enter-account/glucose+insulin+carbs");
+    guide.finish(guide.find("tidepool/enter-account/glucose+insulin+carbs")!.step);
+    expect(guide.stillOn).toEqual([]);
+  });
+
+  it("leave the glucose on in that step too, while no other source shows it", () => {
+    answer({ glucose: [], more: ["tidepool"] });
+    guide.reachMap();
+    finishAll();
+    answer({ ...TANDEM, more: ["tidepool"] });
+    showStep("tidepool/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("leave only “Sync glucose” and “Sync manual BG” on.");
+    expect(body()).toContain("Leave “Sync glucose” on until the first reading from Dexcom shows.");
+  });
+
+  it("say to turn the switches on again in an account that comes back", () => {
+    answer({ ...TANDEM, more: ["nothing"] });
+    guide.reachMap();
+    finishAll();
+    guide.leftGlucoseOn("tandem");
+    showStep("tandem/enter-account");
+    expect(body()).toContain("Make sure that all the switches that start with “Sync” are on.");
+  });
+
+  it("say that Nightscout is still on for a person who starts without it", async () => {
+    answer({ start: ["nightscout"] });
+    guide.reachMap();
+    finishAll();
+    guide.done = guide.done.filter((id) => !id.endsWith("turn-off-nightscout-connector"));
+    answer();
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Leave it on until the first reading from Dexcom shows.");
+    expect(control("It is off now")).toBeUndefined();
+    finishAll();
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Turn the Nightscout connection off");
+    await press("It is off now");
+    expect(card()).toBeNull();
+    // The setup of the site does not start again, and Nightscout can come back.
+    expect(steps()).not.toContain("hosted/open-site");
+    guide.answer("start", ["nightscout"]);
+    expect(guide.isDone(guide.find("nightscout/connect-nightscout")!.step)).toBe(false);
+  });
+
+  it("move the focus to what is next when a card is done", async () => {
+    answer({ more: ["gluroo", "tidepool"] });
+    guide.reachMap();
+    finishAll();
+    answer({ ...TANDEM, more: ["nothing"] });
+    show(PlanMap, {});
+    await press("It is off now");
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("map-next"));
   });
 
   it("name the account that took over after a move", async () => {
@@ -361,7 +445,7 @@ describe("the steps", () => {
     finishAll();
     guide.answer("more", ["gluroo", "nocturneremote"]);
     show(PlanMap, {});
-    expect(card()!.textContent).toContain("the doses come from Nocturne Remote");
+    expect(card()!.textContent).toContain("The doses come from Nocturne Remote");
     await press("It is off now");
     expect([card(), notes()]).toEqual([null, 1]);
     expect(document.querySelector("[data-left-off]")!.textContent).not.toContain("Nightscout");

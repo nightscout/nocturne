@@ -20,6 +20,7 @@
     chapterResult,
     chapterWait,
     leftOutText,
+    stillOnText,
     placeText,
     stepText,
     type StepReader,
@@ -38,6 +39,9 @@
   });
   const chapters = $derived(
     guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
+  );
+  const leftAccounts = $derived(
+    guide.plan.leftOut.filter(({ what }) => !guide.stillOn.some((each) => each.what === what))
   );
   /** The plan has no part for the insulin of a pump without a name. */
   const openPump = $derived.by(() => {
@@ -139,7 +143,16 @@
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
       <!-- First, because an account that is on already must be off before another one is on. -->
-      {#each guide.plan.leftOut as account (account.what)}
+      {#each guide.stillOn as account (account.what)}
+        {@const text = stillOnText(account, reader)}
+        <li class="break-inside-avoid print:flow-root" data-still-on>
+          <h2 class="break-after-avoid text-lg font-semibold print:text-base">{text.title}</h2>
+          {#each [`${text.lead}.`, ...text.lines] as line (line)}
+            <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>
+          {/each}
+        </li>
+      {/each}
+      {#each leftAccounts as account (account.what)}
         <li class="break-inside-avoid print:flow-root" data-left-off>
           <h2 class="break-after-avoid text-lg font-semibold print:text-base">
             {#if account.later}

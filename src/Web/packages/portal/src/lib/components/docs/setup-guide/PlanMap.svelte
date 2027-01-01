@@ -4,7 +4,7 @@
   import CirclePause from "@lucide/svelte/icons/circle-pause";
   import Printer from "@lucide/svelte/icons/printer";
   import Smartphone from "@lucide/svelte/icons/smartphone";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
   import { fly } from "svelte/transition";
@@ -20,6 +20,7 @@
   import PartNeeds from "./PartNeeds.svelte";
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
+  import type { StillOn } from "./still-on.js";
   import PhoneNote from "./PhoneNote.svelte";
   import { misfitNotes, runnerNote } from "./phone-notes.js";
   import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
@@ -71,8 +72,22 @@
   const leftAccounts = $derived(
     plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
-  /** An account that is the only one with glucose stays on until another one has it. */
-  const turnOffFirst = $derived(guide.stillOn.some(({ glucose }) => glucose === undefined));
+  /** The cards with something to do now. */
+  const firstCards = $derived(
+    guide.stillOn.filter(
+      (account) => account.step || stillOnText(account, guide.stepReader).done !== undefined
+    )
+  );
+  /** The card is gone after that, so the focus goes to what is next. */
+  async function confirm({ what, glucose }: StillOn) {
+    if (glucose) guide.leftGlucoseOn(what);
+    else guide.turnedOff(what);
+    await tick();
+    const place = ["[data-still-on] h2", "#map-next", "#guide-heading"]
+      .map((selector) => document.querySelector<HTMLElement>(selector))
+      .find((element) => element !== null);
+    place?.focus();
+  }
   const connectLater = $derived(
     leftAccounts.filter(({ later, lacksGlucose }) => later || lacksGlucose)
   );
@@ -257,36 +272,37 @@
     {/if}
 
     {#each guide.stillOn as account (account.what)}
-      {@const text = stillOnText(
-        account,
-        account.doses !== undefined && guide.connections.connected.has(account.doses),
-        guide.stepReader
-      )}
+      {@const text = stillOnText(account, guide.stepReader)}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-still-on-{account.what}"
         data-still-on
       >
         <p class="text-sm text-muted-foreground">{text.lead}</p>
-        <h2 id="map-still-on-{account.what}" class="mt-1 text-xl font-semibold">
-          Turn {product(account.what).name} off in Nocturne
+        <h2
+          id="map-still-on-{account.what}"
+          class="mt-1 text-xl font-semibold outline-none"
+          tabindex="-1"
+        >
+          {text.title}
         </h2>
         {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
-        <div class="mt-5">
-          <SiteButton
-            {...connectorAction(product(account.what))}
-            variant={turnOffFirst ? "default" : "outline"}
-            field={account === guide.stillOn[0]}
-          />
-        </div>
-        <Button
-          variant="outline"
-          size="cta"
-          class="mt-3"
-          onclick={() => guide.turnedOff(account.what)}
-        >
-          It is off now
-        </Button>
+        {#if account.step}
+          {@const id = account.step}
+          <Button size="cta" class="mt-5" onclick={() => open({ kind: "step", id, stuck: false })}>
+            Open this step
+          </Button>
+        {:else if text.done}
+          <div class="mt-5">
+            <SiteButton
+              {...connectorAction(product(account.what))}
+              field={account === firstCards.find(({ step }) => !step)}
+            />
+          </div>
+          <Button variant="outline" size="cta" class="mt-3" onclick={() => confirm(account)}>
+            {text.done}
+          </Button>
+        {/if}
       </section>
     {/each}
 
@@ -322,7 +338,9 @@
         in:fly|global={settle(0)}
       >
         <p class="text-sm text-muted-foreground">Next</p>
-        <h2 id="map-next" class="mt-1 text-xl font-semibold">{title(next)}</h2>
+        <h2 id="map-next" class="mt-1 text-xl font-semibold outline-none" tabindex="-1">
+          {title(next)}
+        </h2>
         {#if next.asks.length > 0}
           <p class="mt-1 text-muted-foreground">
             The guide cannot say how, because you left a question open.
@@ -369,7 +387,7 @@
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               size="cta"
-              variant={turnOffFirst ? "outline" : "default"}
+              variant={firstCards.length > 0 ? "outline" : "default"}
               onclick={() => go(next)}
             >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
@@ -588,7 +606,7 @@
           {/if}
           <SiteButton
             label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
-            field={guide.stillOn.length === 0}
+            field={firstCards.every(({ step }) => step)}
             path="/setup"
             setup="start"
             variant="outline"

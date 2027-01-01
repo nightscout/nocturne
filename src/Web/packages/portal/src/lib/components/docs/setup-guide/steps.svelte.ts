@@ -39,7 +39,7 @@ import {
   type Product,
   type StepKind,
 } from "./products.js";
-import type { StillOn } from "./guide.svelte.js";
+import type { StillOn } from "./still-on.js";
 import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText, waitText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
@@ -62,6 +62,10 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** Accounts that alone have the glucose now, each with the source that takes their place. */
+  readonly keepsGlucose?: Readonly<Partial<Record<ProductId, ProductId>>>;
+  /** Accounts whose switches the person turned off for an earlier plan. */
+  readonly switchedOff?: readonly ProductId[];
   /** The setup of Nocturne has a step for something in the plan. */
   readonly forSetup?: boolean;
   /** The plan goes to that setup with the button, and the setup knows it. */
@@ -276,12 +280,22 @@ function leftOff(product: ProductId | undefined, leavesOff: LeavesOff) {
 }
 
 /** The types that the step of an account keeps on. */
-export const keepsOn = ({ product, leavesOff = [] }: PlanStep): readonly string[] => {
-  const isOff = leftOff(product, leavesOff);
+export const keepsOn = (
+  { product, leavesOff = [] }: PlanStep,
+  keepsGlucose?: StepReader["keepsGlucose"]
+): readonly string[] => {
+  const stays = product && keepsGlucose?.[product] !== undefined;
+  const isOff = leftOff(
+    product,
+    leavesOff.filter(({ kind }) => !(stays && kind === "glucose"))
+  );
   return typesOf(product, (goesWith) => !isOff(goesWith));
 };
 
 const TWICE = () => "With both on, a dose or a meal can count two times.";
+
+const ONLY_ONE = (name: string) =>
+  `If only ${name} has the glucose now, leave only “Sync glucose” on until another source shows a reading.`;
 
 function noTherapyText(doses: ProductId): string[] {
   return isConnector(doses) && !hasType(doses, "Profiles")
@@ -307,7 +321,7 @@ export function leftOutText({
   if (later) {
     return [
       `Nightscout can send the same data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
-      `Is ${name} on in Nocturne already? Then turn it off until that step. ${TWICE()}`,
+      `Is ${name} on in Nocturne already? Then turn it off until that step. ${TWICE()} ${ONLY_ONE(name)}`,
     ];
   }
   const names = formatList(by.map((id) => productOf(id).name));
@@ -317,36 +331,87 @@ export function leftOutText({
       : `In this plan, ${names} send the glucose, the insulin and the carbs. Do not connect ${name}.`,
     `The meter values and the notes of ${name} then do not come to Nocturne.`,
     ...noTherapyText(doses),
-    `Is ${name} on in Nocturne already? Then turn it off before you connect ${productOf(doses).name}. ${TWICE()}`,
+    `Is ${name} on in Nocturne already? Then turn it off before you connect ${productOf(doses).name}. ${TWICE()} ${ONLY_ONE(name)}`,
   ];
 }
 
-/** For an account that the person turned on and that this plan does not use. */
+const ONLY_GLUCOSE = (name: string) =>
+  `Open ${name} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”.`;
+
+interface StillOnText {
+  readonly title: string;
+  readonly lead: string;
+  readonly lines: readonly string[];
+  /** What the person says when it is done. Missing when a step asks it, or when it is too early. */
+  readonly done?: string;
+}
+
+/** For an account that is on and that does not fit the plan. */
 export function stillOnText(
-  { what, doses, glucose }: StillOn,
-  dosesAreOn: boolean,
+  { what, doses, dosesAreOn = false, glucose, step }: StillOn,
   reader: StepReader
-): { lead: string; lines: string[] } {
+): StillOnText {
   const { name } = productOf(what);
+  const isNightscout = what === "nightscout";
   const other = doses && productOf(doses).name;
+  const reading = glucose && glucose !== what ? productOf(glucose).name : undefined;
   const waits = other !== undefined && !dosesAreOn;
-  const why = other
-    ? `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`
-    : `${name} is not in your answers now, and another source has the doses. ${TWICE()}`;
-  const gap = waits ? [`Until ${other} is connected, Nocturne then gets no doses.`] : [];
+  const past = step
+    ? `You turned ${name} on before.`
+    : `${name} is on in Nocturne, and this plan does not use it.`;
+  const why = other ? [past, `The doses come from ${other}.`, TWICE()] : [past];
+  const after = [
+    ...(waits ? [`Until ${other} is connected, Nocturne then gets no doses.`] : []),
+    ...(glucose || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
+  ];
+  const lead = waits ? `Do this before you connect ${other}` : "Do this now";
+
+  if (step) {
+    return {
+      title: `Leave off the insulin of ${name} first`,
+      lead,
+      lines: [why.join(" "), ...after],
+    };
+  }
+  if (glucose && doses) {
+    return {
+      title: `Leave only the glucose of ${name} on`,
+      lead,
+      lines: [
+        why.join(" "),
+        ONLY_GLUCOSE(name),
+        reading
+          ? `Do not turn ${name} off before the first reading from ${reading} shows. Until then, no other source has the glucose.`
+          : `No other source in this plan has the glucose, so do not turn ${name} off.`,
+        ...after,
+      ],
+      done: "Only “Sync glucose” is on now",
+    };
+  }
+  // Only Nightscout: it is no answer any more, and it is the one that shows the glucose.
+  if (glucose) {
+    return {
+      title: "The Nightscout connection is still on",
+      lead: "For later",
+      lines: [
+        past,
+        `Leave it on until the first reading from ${reading ?? name} shows. Then turn it off.`,
+        ...after,
+      ],
+    };
+  }
   return {
-    lead: waits ? `Do this before you connect ${other}` : "Do this now",
+    title: isNightscout ? "Turn the Nightscout connection off" : `Turn ${name} off in Nocturne`,
+    lead,
     lines: [
-      why,
-      ...(glucose
-        ? [
-            `First leave only “Sync glucose” on in ${name}, and turn off all the other switches that start with “Sync”. ${name} then still brings the glucose.`,
-            `When the first reading from ${productOf(glucose).name} shows in Nocturne, turn ${name} off.`,
-          ]
-        : []),
-      ...gap,
-      ...(glucose || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
+      ...(other
+        ? [why.join(" ")]
+        : [
+            `${past} Another source shows the glucose, so you do not need the same readings twice.`,
+          ]),
+      ...after,
     ],
+    done: "It is off now",
   };
 }
 
@@ -386,10 +451,15 @@ function withoutNightscoutText(product: ProductId | undefined, leavesOff: Leaves
 }
 
 /** It says what each switch must be, because an earlier answer can have asked for something else. */
-function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
+function leaveOffText(
+  { leavesOff: all = [], product }: PlanStep,
+  { keepsGlucose, switchedOff }: Pick<StepReader, "keepsGlucose" | "switchedOff">
+): string[] {
+  const glucose = product && keepsGlucose?.[product];
+  const leavesOff = glucose ? all.filter(({ kind }) => kind !== "glucose") : all;
   const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
   if (leavesOff.length === 0) {
-    return isAccount
+    return isAccount || (product && switchedOff?.includes(product))
       ? [
           "Make sure that all the switches that start with “Sync” are on.",
           ...therapyText(product, leavesOff),
@@ -427,6 +497,11 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
           `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,
           "Make sure that all the other “Sync” switches are on.",
         ]),
+    ...(glucose && all.length > leavesOff.length
+      ? [
+          `Leave “Sync glucose” on until the first reading from ${productOf(glucose).name} shows. Then turn it off too.`,
+        ]
+      : []),
     ...therapyText(product, leavesOff),
     ...withoutNightscoutText(product, leavesOff),
   ];
@@ -1351,7 +1426,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: `The page of ${known.name}.`,
     fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
   }),
-  "enter-account": ({ step, product }) => {
+  "enter-account": ({ step, product, reader }) => {
     const { id, name } = product;
     const signsInThere = id === "carelink";
     const asks = accountText(product);
@@ -1364,10 +1439,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : [
             ...(asks.where ? [asks.where] : []),
             asks.body,
-            ...leaveOffText(step),
+            ...leaveOffText(step, reader),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
           ],
-      onPaper: leaveOffText(step),
+      onPaper: leaveOffText(step, reader),
       device: "here",
       picture:
         id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
