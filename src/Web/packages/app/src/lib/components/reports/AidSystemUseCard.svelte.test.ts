@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { afterEach, describe, expect, it } from "vitest";
 import { TimeZoneUnavailableReason, type AidSystemMetrics } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -14,7 +15,9 @@ const metrics = {
 } as AidSystemMetrics;
 
 describe("AidSystemUseCard", () => {
+  const own = pageState.data;
   afterEach(() => {
+    pageState.data = own;
     glucoseUnits.current = "mg/dl";
   });
 
@@ -65,5 +68,16 @@ describe("AidSystemUseCard", () => {
     await expect
       .element(page.getByText(/The range that you selected ends before the last 24 hours/))
       .toBeVisible();
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("has a target unless a share link shows it (%s)", async (isShareHost, count) => {
+    pageState.data = { ...own, isShareHost };
+    await render(AidSystemUseCard, { props: { metrics } });
+
+    await expect.element(page.getByText("Site changes")).toBeVisible();
+    expect(page.getByText("Target", { exact: true }).elements()).toHaveLength(count);
   });
 });
