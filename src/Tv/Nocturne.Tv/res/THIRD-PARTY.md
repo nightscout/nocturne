@@ -1,5 +1,7 @@
 # Third-party work
 
+Nocturne itself is licensed under AGPL-3.0-only, and its source code is at https://github.com/nightscout/nocturne. This file is about the work of others in the app.
+
 The way `AlertOverlay` draws over what is playing, and the way `TvApp` tells that Art Mode is on, follow Tizen Notifier, https://github.com/saue0/tizen-notifier, which has this license:
 
 > MIT License
@@ -30,14 +32,11 @@ The QR code comes from QRCoder, https://github.com/Shane32/QRCoder, which has th
 >
 > Copyright (c) 2024-2025 Shane Krueger
 
-The app contains these libraries of .NET, https://github.com/dotnet/runtime, which have the same license:
-`Microsoft.Bcl.AsyncInterfaces`, `System.IO.Pipelines` and `System.Text.Encodings.Web`.
+`Microsoft.Bcl.AsyncInterfaces`, `System.IO.Pipelines` and `System.Text.Encodings.Web` are libraries of .NET, https://github.com/dotnet/corefx, which has the same license. The work of others in them is in `NOTICES-dotnet.txt`.
 
 > Copyright (c) .NET Foundation and Contributors
 
-It also contains the libraries of ASP.NET Core 3.1, https://github.com/dotnet/aspnetcore, whose names start with
-`Microsoft.AspNetCore` and `Microsoft.Extensions`. They have the Apache License 2.0, which is in
-`LICENSE-Apache-2.0.txt`.
+The libraries whose names start with `Microsoft.AspNetCore` and `Microsoft.Extensions` come from https://github.com/aspnet/AspNetCore and https://github.com/aspnet/Extensions. They have the Apache License 2.0, which is in `LICENSE-Apache-2.0.txt`.
 
 > © Microsoft Corporation. All rights reserved.
 
