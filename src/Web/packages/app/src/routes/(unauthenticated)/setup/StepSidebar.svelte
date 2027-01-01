@@ -71,7 +71,7 @@
           disabled={index > furthestStep}
           aria-current={isCurrent ? "step" : undefined}
           data-testid="step-{step.id}"
-          class="group flex items-center gap-3 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring"
+          class="group flex items-center gap-3 rounded-md text-left text-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
         >
           <span
             aria-hidden="true"

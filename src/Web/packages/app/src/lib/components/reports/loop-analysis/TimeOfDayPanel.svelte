@@ -153,7 +153,7 @@
     </div>
   {:else}
     <div
-      class="relative {heightClass} w-full cursor-crosshair touch-pan-y rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="relative {heightClass} w-full cursor-crosshair touch-pan-y rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       bind:this={element}
       bind:clientWidth={width}
       role="slider"
