@@ -200,6 +200,8 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
   }
 }
 
+type LeavesOff = NonNullable<PlanStep["leavesOff"]>;
+
 interface SyncSwitch {
   readonly label: string;
   /** The data that it goes with. An account keeps one with "nothing" on, whatever the plan has. */
@@ -210,9 +212,9 @@ interface SyncSwitch {
  * The switches of a connector, by the type of data, with their labels in Nocturne. More than the
  * doses go with the insulin, because two copies of them are not safe:
  *
- * - Nocturne reads the newest profile of any source (`ProfileStoreTimeline`), and the bolus wizard
- *   preview calculates from it. State spans have the profile switches.
- * - It reads the newest insulin on board of any device status (`DeviceReadings`).
+ * - Nocturne reads the newest profile and does not look at its source (`ProfileStoreTimeline`), and
+ *   the bolus wizard preview calculates from it. State spans have the profile switches.
+ * - It reads the insulin on board from the device statuses of all sources (`DeviceReadings`).
  * - It can join two copies of a device event or of a bolus calculation (`DuplicateMatching`), and not
  *   each pair: the names of a site change differ, and so do the times of a correction.
  *
@@ -259,14 +261,61 @@ function hasType(product: ProductId | undefined, type: string): boolean {
   return types.includes(type);
 }
 
+const goesWithOne =
+  (kinds: readonly DataKind[]) =>
+  (goesWith: SyncSwitch["goesWith"]): boolean =>
+    kinds.some((kind) => kind === goesWith);
+
+/** Why an account leaves off its therapy settings, and where they come from then. */
+function therapyText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  const insulin = leavesOff.find(({ kind }) => kind === "insulin");
+  if (!hasType(product, "Profiles")) return [];
+  if (!insulin) {
+    return [
+      "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place.",
+    ];
+  }
+  const sends = !isConnector(insulin.by) || hasType(insulin.by, "Profiles");
+  return [
+    [
+      hasType(product, "DeviceStatus")
+        ? "“Sync profiles” has the therapy settings, and “Sync device status” has the status of the pump. Each must come from one place, so leave both off here."
+        : "“Sync profiles” has the therapy settings. They must come from one place, so leave it off here.",
+      ...(sends
+        ? []
+        : [
+            `${productOf(insulin.by).name} does not send therapy settings, so enter them in Nocturne.`,
+          ]),
+    ].join(" "),
+  ];
+}
+
+/** What an account does when Nightscout is off already, when it then brings more. */
+function withoutNightscoutText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  if (!leavesOff.some(({ untilNightscoutIsOff }) => untilNightscoutIsOff)) return [];
+  const stays = leavesOff.filter((each) => !each.untilNightscoutIsOff).map(({ kind }) => kind);
+  const then =
+    stays.length > 0
+      ? `turn off only ${switchesOf(product, goesWithOne(stays))}, and leave all the others on.`
+      : "leave all the switches that start with “Sync” on.";
+  return [
+    `Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, ${then}`,
+  ];
+}
+
 /** It says what each switch must be, because an earlier answer can have asked for something else. */
 function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
   if (leavesOff.length === 0) {
-    return isAccount ? ["Make sure that all the switches that start with “Sync” are on."] : [];
+    return isAccount
+      ? [
+          "Make sure that all the switches that start with “Sync” are on.",
+          ...therapyText(product, leavesOff),
+        ]
+      : [];
   }
   const kinds = leavesOff.map(({ kind }) => kind);
-  const isOff = (goesWith: SyncSwitch["goesWith"]) => kinds.some((kind) => kind === goesWith);
+  const isOff = goesWithOne(kinds);
   const from = formatList(
     [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name)
   );
@@ -290,31 +339,25 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
           `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,
           "Make sure that all the other “Sync” switches are on.",
         ]),
-    ...(insulin && hasType(product, "Profiles")
-      ? [
-          hasType(product, "DeviceStatus")
-            ? "The therapy settings and the status of the pump in Nocturne must come from one place."
-            : "The therapy settings in Nocturne must come from one place.",
-        ]
-      : []),
-    ...(leavesOff.some(({ by }) => by === "nightscout")
-      ? [
-          "Later, the step “Turn the Nightscout connection off” says what to turn on again. Is that connection off already? Then turn off only the data that another connection in Nocturne sends.",
-        ]
-      : []),
+    ...therapyText(product, leavesOff),
+    ...withoutNightscoutText(product, leavesOff),
   ];
 }
 
 /** What an account brings from the day that Nightscout does not. */
 const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
-  turnsOn.map(({ product, kinds }) => {
-    const on = switchesOf(product, (goesWith) => kinds.some((kind) => kind === goesWith));
+  turnsOn.flatMap(({ product, kinds, staysOff }) => {
+    const { name } = productOf(product);
+    const but =
+      staysOff.length > 0 ? `, but leave ${switchesOf(product, goesWithOne(staysOff))} off` : "";
     return [
-      `Then open ${productOf(product).name} in Nocturne and turn on ${on}. Until now, this data came from Nightscout.`,
+      `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data came from Nightscout.`,
       ...(kinds.includes("insulin") && hasType(product, "Profiles")
-        ? ["After that, make sure that the therapy settings in Nocturne are correct."]
+        ? [
+            "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now.",
+          ]
         : []),
-    ].join(" ");
+    ];
   });
 
 const pages = (links: readonly string[]) =>
@@ -415,7 +458,7 @@ function otherSiteToken(): StepText {
   return {
     title: "Create a token on the other Nocturne site",
     body: [
-      "Use only a site with the data of the same person.",
+      "The other site must have the data of the same person as your site. Do not connect the site of a different person.",
       "A token is a password for one app. With it, your site can read the other site.",
       "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
       "Enter a label, such as the name of your site.",
@@ -446,18 +489,18 @@ function otherSiteToken(): StepText {
 /** What the page of a connector asks for. */
 function accountText({ id, name }: Pick<Product, "id" | "name">): {
   readonly title: string;
-  readonly body: string;
   /** Where the other app shows what the page asks for. */
   readonly where?: string;
+  readonly body: string;
   readonly fix: string;
 } {
   switch (id) {
     case "gluroo":
       return {
         title: `Enter the address and the secret of ${name}`,
-        body: "In “URL”, enter the address of Gluroo Global Connect, and in “API secret” its secret. Enter them only in Nocturne, and not in this guide.",
         where:
-          "In Gluroo, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”. Both are there. If you cannot find it, open “Menu”, “Devices and Integrations”, and then “Other”.",
+          "In Gluroo, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”. The address and the secret are there. If you cannot find this page, open “Menu”, “Devices and Integrations”, and then “Other”.",
+        body: "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide.",
         fix: "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them.",
       };
     case "nocturneremote":
@@ -1222,8 +1265,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
           ]
         : [
-            asks.body,
             ...(asks.where ? [asks.where] : []),
+            asks.body,
             ...leaveOffText(step),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
           ],
@@ -2110,10 +2153,15 @@ const productsOf = (steps: readonly PlanStep[]) =>
     .map((id) => productOf(id));
 
 /** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
-export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
+export function chapterLimits({
+  limits,
+  steps,
+  waiting = [],
+}: Omit<Has, "needs"> & Partial<Pick<Chapter, "waiting">>): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
-  if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
+  const isOne = about.length > 0 && about.every((id) => id === about[0]);
+  if (isOne && waiting.length === 0) return limits.map(limitText);
   return limits.map((limit) => {
     const by = productsOf(steps).filter((known) => known.limits.includes(limit));
     const names = formatList(by.map(({ name }) => name));

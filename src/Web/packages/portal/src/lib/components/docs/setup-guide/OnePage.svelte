@@ -42,7 +42,24 @@
     const { usesPump, pump } = guide.reading.selections;
     return usesPump === true && !pump && !chapters.some(({ id }) => id === "insulin");
   });
+  /** The part that the insulin has its place before. */
+  const pumpBefore = $derived(
+    chapters.find(({ id }) => id === "server" || id === "more-data" || id === "followers")
+  );
 </script>
+
+{#snippet pumpWaits()}
+  {#if openPump}
+    <li class="print:flow-root">
+      <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+        {chapterTitle("insulin", guide.moves)}
+      </h2>
+      <p class="mt-1 text-sm font-medium print:flow-root print:text-xs" data-waits>
+        It needs an answer first. {@render answerFirst(["pump"])}
+      </p>
+    </li>
+  {/if}
+{/snippet}
 
 {#snippet answerFirst(asks: readonly Question[])}
   Open the guide and answer:
@@ -120,6 +137,7 @@
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
       {#each chapters as chapter (chapter.id)}
+        {#if chapter === pumpBefore}{@render pumpWaits()}{/if}
         {@const reason = chapterReason(chapter, reader)}
         <!-- A part stays together beside the picture. -->
         <li class="print:flow-root">
@@ -207,16 +225,7 @@
           {/if}
         </li>
       {/each}
-      {#if openPump}
-        <li class="print:flow-root">
-          <h2 class="break-after-avoid text-lg font-semibold print:text-base">
-            {chapterTitle("insulin", guide.moves)}
-          </h2>
-          <p class="mt-1 text-sm font-medium print:flow-root print:text-xs" data-waits>
-            It needs an answer first. {@render answerFirst(["pump"])}
-          </p>
-        </li>
-      {/if}
+      {#if pumpBefore === undefined}{@render pumpWaits()}{/if}
     </ol>
   </div>
 </div>

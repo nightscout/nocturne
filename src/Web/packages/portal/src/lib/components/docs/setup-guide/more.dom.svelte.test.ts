@@ -152,13 +152,14 @@ describe("the steps", () => {
     showStep("gluroo/enter-account/glucose+insulin+carbs");
     expect(body()).toContain("leave only “Sync manual BG” and “Sync notes” on. Turn off all the");
     expect(body()).toContain("Dexcom and Tandem Source");
-    expect(body()).toContain("The therapy settings in Nocturne must come from one place.");
+    expect(body()).toContain("so leave it off here.");
+    expect(body()).not.toContain("does not send therapy settings");
     showStep("nocturneremote/enter-account/glucose+insulin+carbs");
     expect(body()).toContain(
       "leave only “Sync manual BG”, “Sync notes”, “Sync activity”, “Sync food”, “Sync heart rate”, and “Sync sleep” on."
     );
     expect(body()).toContain("a dose or a meal can count two times");
-    expect(body()).toContain("therapy settings and the status of the pump");
+    expect(body()).toContain("“Sync device status” has the status of the pump.");
     guide.answer("more", ["tidepool"]);
     showStep("tidepool/enter-account/glucose+insulin+carbs");
     expect(body()).toContain("leave only “Sync manual BG” on.");
@@ -169,9 +170,14 @@ describe("the steps", () => {
     answer({ more: ["gluroo", "nocturneremote"] });
     showStep("gluroo/enter-account/glucose");
     expect(body()).toContain("all the other “Sync” switches are on");
-    expect(body()).not.toContain("therapy settings");
+    expect(body()).toContain("Then turn “Sync profiles” off too.");
     showStep("nocturneremote/enter-account/glucose+insulin+carbs");
     expect(body()).toContain("must come from one place");
+    expect(body()).not.toContain("Then turn “Sync profiles” off too.");
+    // Tidepool has the doses, and no therapy settings.
+    guide.answer("more", ["tidepool", "gluroo"]);
+    showStep("gluroo/enter-account/glucose+insulin+carbs");
+    expect(body()).toContain("Tidepool does not send therapy settings, so enter them in Nocturne.");
   });
 
   it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
@@ -184,13 +190,25 @@ describe("the steps", () => {
     guide.answer("start", ["nightscout"]);
     showStep("gluroo/enter-account/glucose+insulin-nightscout+carbs-nightscout");
     expect(body()).toContain("what to turn on again");
+    expect(body()).toContain(
+      "is off already, turn off only “Sync glucose”, and leave all the others on."
+    );
     showStep("nightscout/turn-off-nightscout-connector");
     expect(body()).toContain(
-      "open Gluroo in Nocturne and turn on “Sync boluses”, “Sync profiles”, and “Sync carb intake”"
+      "open Gluroo in Nocturne. Turn on all the switches that start with “Sync”, but leave “Sync glucose” off."
     );
-    expect(body()).toContain("make sure that the therapy settings in Nocturne are correct");
+    expect(body()).toContain("look at the therapy settings in Nocturne");
     show(OnePage, {});
-    expect(text()).toContain("“Sync boluses”, “Sync profiles”, and “Sync carb intake”");
+    expect(text()).toContain("but leave “Sync glucose” off.");
+    expect(text()).toContain("look at the therapy settings in Nocturne");
+    // Nothing else has the glucose, and the second account leaves off what the first one has.
+    guide.answer("glucose", ["dexcom-one-plus"]);
+    guide.answer("more", ["gluroo", "nocturneremote"]);
+    const same = "enter-account/glucose-nightscout+insulin-nightscout+carbs-nightscout";
+    showStep(`gluroo/${same}`);
+    expect(body()).toContain("is off already, leave all the switches that start with “Sync” on.");
+    showStep(`nocturneremote/${same}`);
+    expect(body()).not.toContain("is off already");
   });
 
   it("have the same warning on paper", () => {
@@ -198,7 +216,7 @@ describe("the steps", () => {
     guide.answer("more", ["gluroo", "googlehealth"]);
     show(OnePage, {});
     expect(text()).toContain("leave only “Sync manual BG” and “Sync notes” on.");
-    expect(text()).toContain("The therapy settings in Nocturne must come from one place.");
+    expect(text()).toContain("“Sync profiles” has the therapy settings.");
     expect(text()).toContain("leave “Count meals as carbs” off");
   });
 
@@ -215,6 +233,10 @@ describe("the steps", () => {
       )
     );
     expect(waits()).toContainEqual(expect.stringMatching(/^It needs an answer first\. .*pump/));
+    const parts = [...document.querySelectorAll("h2")].map((part) => part.textContent!.trim());
+    const at = (name: string) => parts.findIndex((part) => part.startsWith(name));
+    expect(at("Add the insulin")).toBe(at("Add more data") - 1);
+    expect(text()).toContain("Oura: Nocturne does not get new data");
     guide.answer("more", ["gluroo"]);
     guide.answer("pump", ["tslim-x2"]);
     show(OnePage, {});
@@ -286,12 +308,14 @@ describe("the switches of an account", () => {
   const connectors = CONNECTOR_SOURCES.filter(({ id }) => MORE_SOURCES.some((more) => more === id));
   const accounts = connectors.filter(({ id }) => product(id).role === "account");
 
+  /** No page has a switch for them. */
+  const NO_SWITCH = ["PatientInsulins", "PatientDevices"];
+
   it("are all kept on or turned off on purpose", () => {
     expect(accounts.length).toBeGreaterThan(2);
     for (const { id, dataTypes } of accounts) {
-      const types = dataTypes.filter((type) => labels.has(type));
-      expect(types.length).toBeGreaterThan(3);
-      for (const type of types) {
+      for (const type of dataTypes.filter((each) => !NO_SWITCH.includes(each))) {
+        expect(labels.get(type), `${id} ${type}`).toBeDefined();
         expect(syncSwitches()[type]?.label, `${id} ${type}`).toBe(labels.get(type));
       }
     }
