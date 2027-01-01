@@ -48,6 +48,29 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(5000, 6000);
     }
 
+    /// <summary>The steps of one watch reach Nocturne from the watch's own upload and through Google Health.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneWatchOnTwoWays_CountsOnce_WhicheverArrivesFirst(bool googleFirst)
+    {
+        const string watch = "pebble";
+        await SetZoneAsync("Pacific/Auckland");
+        var morning = Monday.AddHours(8);
+        foreach (var source in googleFirst ? new[] { Google, watch } : [watch, Google])
+        {
+            await PostStepsAsync((source, morning, 40), (source, morning.AddMinutes(1), 60));
+            await PostHeartRatesAsync((source, morning, 70));
+        }
+
+        (await StepsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal((Google, 40), (Google, 60));
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal(100);
+        (await JsonAsync(AuthenticatedClient, $"/api/v4/heartrate?{Range(Monday, Tuesday)}")).GetArrayLength().Should().Be(1);
+
+        await ChooseAsync(new { steps = watch });
+        (await StepsAsync(AuthenticatedClient, Monday, Tuesday)).Should().Equal((watch, 40), (watch, 60));
+    }
+
     [Fact]
     public async Task TheChosenSourceOwnsEachDayItHasARecordFor_AlsoWhenItHasLess()
     {

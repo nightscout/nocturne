@@ -85,6 +85,38 @@ starts a new sign-in, which you can ignore.
 
 You can also remove the access from your site, under **Site settings > Connectors & apps**.
 
+## Steps, heart rate and sleep
+
+The watchface does not send steps, heart rate or sleep to Nocturne. The Pebble app can share them
+with the health store of your phone, and another app then sends them to Nocturne. You do not need
+the Nocturne watchface for this.
+
+| | Google Health | Prelude |
+| --- | --- | --- |
+| Phone | Android or iPhone | Android |
+| Data | Steps, heart rate and sleep | Steps and heart rate |
+| You need | A Google account, and a server with [Google Health](/docs/data-sources/google-health) enabled | Prelude, connected to your site |
+
+Use Google Health if you have an iPhone, or if you want your sleep in Nocturne. Use Prelude if you
+already have it on your phone, or if you do not want to use a Google account.
+
+1. In the Pebble app, open the watch settings, and then **Health**.
+2. On an Android phone, turn on **Sync to Health Connect**. On an iPhone, turn on **Sync to Apple
+   Health**. Allow steps, heart rate and sleep.
+3. Connect one of these:
+   - **Google Health:** in the Google Health app, connect Health Connect or Apple Health, and allow
+     the same data. Then [connect Google Health to Nocturne](/docs/data-sources/google-health).
+   - **Prelude:** in its settings, find **Health Connect**, and turn on steps and heart rate.
+
+In Nocturne, **Site settings > Connectors & apps > Add a connection > Pebble** shows the same steps.
+
+A Pebble without a heart rate sensor sends steps and sleep only. Nocturne cannot read Apple Health
+itself, so on an iPhone the data always goes through Google Health.
+
+If the same steps arrive in more than one way, each day shows one source only, and the steps do not
+count two times. See [Step count](/docs/reports/steps). Data that comes through Google Health has the
+source Google Health, because Google does not tell Nocturne that it is from a Pebble.
+
 ## Troubleshooting
 
 **The settings show "Connecting to" and nothing happens.**

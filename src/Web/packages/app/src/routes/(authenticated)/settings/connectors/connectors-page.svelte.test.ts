@@ -250,7 +250,12 @@ describe("connections page states", () => {
     await render(ConnectorsPage);
 
     await expect
-      .element(browserPage.getByRole("heading", { name: "Connectors & apps", level: 1 }))
+      .element(
+        browserPage.getByRole("heading", {
+          name: "Connectors & apps",
+          level: 1,
+        })
+      )
       .toBeVisible();
     await expect
       .element(browserPage.getByText("No connections", { exact: true }))
@@ -333,7 +338,9 @@ describe("connections list", () => {
   it("keeps connections that are not in use behind a disclosure that counts them", async () => {
     await render(ConnectorsPage);
 
-    const disclosure = browserPage.getByRole("button", { name: "Not in use (1)" });
+    const disclosure = browserPage.getByRole("button", {
+      name: "Not in use (1)",
+    });
     await expect.element(disclosure).toBeVisible();
     await expect
       .element(browserPage.getByRole("button", { name: /API token/ }))
@@ -440,7 +447,14 @@ describe("connection detail", () => {
 
   it("tells that a quiet connection that sends treatments only is normal", async () => {
     loaded({
-      connections: [{ ...loop, id: "app:pump", name: "Pump app", status: ConnectionStatus.Quiet }],
+      connections: [
+        {
+          ...loop,
+          id: "app:pump",
+          name: "Pump app",
+          status: ConnectionStatus.Quiet,
+        },
+      ],
     });
     await render(ConnectorsPage);
     await browserPage.getByRole("button", { name: "Not in use (1)" }).click();
@@ -1102,6 +1116,24 @@ describe("add a connection", () => {
     await expect.element(browserPage.getByRole("button", { name: /Home Assistant/ })).toHaveFocus();
   });
 
+  it.each([/A cloud account/, /An app on your phone or computer/])(
+    "offers Pebble under %s, and finds it by its name",
+    async (branch) => {
+      await render(ConnectorsPage);
+      await browserPage.getByRole("button", { name: "Add a connection" }).click();
+
+      const dialog = browserPage.getByRole("dialog");
+      await dialog.getByRole("button", { name: branch }).click();
+      await dialog.getByRole("searchbox").fill("pebb");
+
+      const pebble = dialog.getByRole("link", { name: /^Pebble/ });
+      await expect.element(pebble).toHaveAttribute("href", "/settings/connectors/pebble");
+
+      await dialog.getByRole("searchbox").fill("zzz");
+      await expect.element(pebble).not.toBeInTheDocument();
+    }
+  );
+
   it("shows an unavailable Google Health as a reason, not a link", async () => {
     mocks.googleHealth.mockReturnValue(
       remoteQuery(() => ({ available: false, configured: false, connected: false }), {
@@ -1253,7 +1285,11 @@ describe("a session opened from a sign-in link", () => {
     await render(ConnectorsPage);
 
     await expect
-      .element(browserPage.getByText("Sign in again to see your connections", { exact: false }))
+      .element(
+        browserPage.getByText("Sign in again to see your connections", {
+          exact: false,
+        })
+      )
       .toBeVisible();
     await expect.element(browserPage.getByText("xDrip+")).not.toBeInTheDocument();
     expect(mocks.connections).not.toHaveBeenCalled();
@@ -1263,7 +1299,9 @@ describe("a session opened from a sign-in link", () => {
     page.data.effectivePermissions = ["*"];
     await render(ConnectorsPage);
 
-    const move = browserPage.getByRole("link", { name: /Move from Nightscout/ });
+    const move = browserPage.getByRole("link", {
+      name: /Move from Nightscout/,
+    });
     await expect.element(move).toBeVisible();
     expect(move.elements()).toHaveLength(1);
     const gate = browserPage.getByTestId("sign-in-gate").element();
@@ -1469,7 +1507,11 @@ describe("a link that names an app for a token", () => {
     await follow("create-token=loopfollow", HEALTH);
 
     await expect
-      .element(box().getByText("Some permissions are above your own access.", { exact: false }))
+      .element(
+        box().getByText("Some permissions are above your own access.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
     await expect.element(create()).toBeDisabled();
   });
@@ -1563,7 +1605,9 @@ describe("a link that names an app for a token", () => {
 
     await browserPage.getByRole("button", { name: "Add a connection" }).first().click();
     const add = browserPage.getByRole("dialog", { name: "Add a connection" });
-    const app = add.getByRole("button", { name: /An app on your phone or computer/ });
+    const app = add.getByRole("button", {
+      name: /An app on your phone or computer/,
+    });
     if (app.elements().length > 0) await app.click();
     await add.getByRole("button", { name: /Create API token/ }).click();
 
