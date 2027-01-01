@@ -101,7 +101,7 @@
   <div class="space-y-0.5 px-1">
     <h3 class="flex items-center gap-2 text-sm font-medium">
       <span
-        class="inline-block h-0.5 w-3 rounded-full bg-(--curve)"
+        class="inline-block h-0.5 w-3 rounded-full bg-(--curve) color-key"
         style:--curve={color}
         aria-hidden="true"
       ></span>

@@ -1134,6 +1134,18 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetCarbsOfMealAsync(Guid bolusId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Guid>>(
+            async token => (await db.CarbIntakes.AsNoTracking()
+                .Where(c => c.CorrelationId != null && db.Boluses.Any(b => b.Id == bolusId && b.CorrelationId == c.CorrelationId))
+                .Select(c => c.Id)
+                .ToListAsync(token)).ToHashSet(),
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

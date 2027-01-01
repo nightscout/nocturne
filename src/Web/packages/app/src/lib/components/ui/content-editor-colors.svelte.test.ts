@@ -5,6 +5,7 @@ import { userEvent } from "vitest/browser";
 import {
   createEditor,
   MediaExtended,
+  QuickColors,
   SlashCommandList,
 } from "@nocturne/web-test-sources/content-editor";
 import "@nocturne/web-test-sources/content-editor.css";
@@ -146,5 +147,45 @@ describe("the editor of site content", () => {
     await rerender({ selected: true });
 
     expect(markAround(picture, before, await painted())).toBeGreaterThan(1.5);
+  });
+
+  /** The mean color painted in a box. */
+  function meanIn({ left, top, width, height }: DOMRect, image: ImageData): string {
+    const sum = [0, 0, 0];
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const at = (Math.floor(top + y) * image.width + Math.floor(left + x)) * 4;
+        sum.forEach((_, k) => (sum[k]! += image.data[at + k]!));
+      }
+    return String(sum.map((total) => Math.round(total / (width * height))));
+  }
+
+  it.each(["light", "dark"] as const)(
+    "shows each text and highlight color apart from the others, %s palette",
+    async (palette) => {
+      await forceColors(palette);
+      const editor = { getAttributes: () => ({}), isActive: () => false };
+      const { container } = await render(QuickColors, { props: { editor } });
+      await userEvent.click(container.querySelector("button")!);
+      await expect.poll(() => document.querySelectorAll("[data-slot=toggle]").length).toBe(20);
+      await userEvent.unhover(document.body);
+      // The first of each ten takes the color away.
+      const swatches = [...document.querySelectorAll("[data-slot=toggle]")].filter(
+        (_, i) => i % 10
+      );
+      const image = await painted();
+      const means = swatches.map((swatch) => meanIn(swatch.getBoundingClientRect(), image));
+
+      expect(new Set(means).size).toBe(18);
+    }
+  );
+
+  it("keeps the sample beside a color code", async () => {
+    await forceColors("light");
+    holder.innerHTML = `<span class="color" style="--color: rgb(180, 0, 90)">#b4005a</span>`;
+    const { left, top, height } = holder.firstElementChild!.getBoundingClientRect();
+
+    const sample = new DOMRect(left + 5, top + height / 2 - 2, 4, 4);
+    expect(meanIn(sample, await painted())).toBe("180,0,90");
   });
 });

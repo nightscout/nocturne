@@ -109,7 +109,10 @@
     <ul class="space-y-0.5 tabular-nums">
       {#each bands as band (band.key)}
         <li class="flex items-center gap-1.5">
-          <span class="size-2.5 shrink-0 rounded-xs {SWATCH[band.key]}" aria-hidden="true"></span>
+          <span
+            class="size-2.5 shrink-0 rounded-xs color-key {SWATCH[band.key]}"
+            aria-hidden="true"
+          ></span>
           {band.text}
         </li>
       {/each}

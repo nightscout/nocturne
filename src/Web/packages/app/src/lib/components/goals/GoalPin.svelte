@@ -74,7 +74,7 @@
           class="shrink-0 rounded-full border-2 border-foreground {size === 'sm'
             ? 'size-2.5'
             : 'size-3'}
-            {head === 'filled' ? 'bg-foreground' : 'bg-background'}"
+            {head === 'filled' ? 'bg-foreground forced-colors:bg-system-text' : 'bg-background'}"
         ></span>
       {:else}
         <span

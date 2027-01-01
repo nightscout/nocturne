@@ -196,9 +196,9 @@
               onclick={() => show(at, at < index ? -1 : 1)}
             >
               <span
-                class="size-1.5 rounded-full transition-colors motion-reduce:transition-none
+                class="size-1.5 rounded-full transition-colors forced-colors:border motion-reduce:transition-none
                   {at === index
-                  ? 'bg-foreground'
+                  ? 'bg-foreground forced-colors:bg-system-text'
                   : 'bg-muted-foreground/40 group-hover:bg-muted-foreground'}"
               ></span>
             </Button>

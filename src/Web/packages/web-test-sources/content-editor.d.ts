@@ -11,4 +11,5 @@ interface Editor {
 }
 export function createEditor(element: HTMLElement, content: string): Editor;
 export const MediaExtended: Component<Record<string, unknown>>;
+export const QuickColors: Component<Record<string, unknown>>;
 export const SlashCommandList: Component<{ props: Record<string, unknown> }>;

@@ -663,7 +663,8 @@ internal sealed class TandemRedate(
                     return new StoredWrite(0, 0, Stopped: false);
                 if (stop.IsCancellationRequested)
                     return new StoredWrite(0, 0, Stopped: true);
-                var updated = await stateSpans.UpdateStateSpansAsync(rows, WriteOrigin.Backfill, token);
+                var updated = await treatments.ChangingSpansByConnectorAsync(
+                    () => stateSpans.UpdateStateSpansAsync(rows, WriteOrigin.Backfill, token));
                 var written = updated.Count(span => span is not null);
                 return new StoredWrite(written, rows.Count - written, Stopped: false);
             });

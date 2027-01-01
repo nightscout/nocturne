@@ -88,7 +88,7 @@ public sealed record RecordTypeChange(
     public IReadOnlyList<object> Replaced { get; init; } = [];
 
     /// <summary>
-    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// The updated records a write changed without being given them: the state spans another one ended or
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];

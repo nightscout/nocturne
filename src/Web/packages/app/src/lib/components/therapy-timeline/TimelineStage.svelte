@@ -664,9 +664,9 @@
           >
             <span
               class="block size-2 rotate-45 border {selected
-                ? 'scale-150 border-foreground bg-foreground'
+                ? 'scale-150 border-foreground bg-foreground forced-colors:bg-system-text'
                 : isSwitch(change)
-                  ? 'border-foreground bg-foreground/70'
+                  ? 'border-foreground bg-foreground/70 forced-colors:bg-system-text'
                   : 'border-foreground bg-card'}"
             ></span>
           </Button>

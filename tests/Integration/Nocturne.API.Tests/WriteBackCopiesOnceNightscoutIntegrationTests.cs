@@ -449,4 +449,213 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await AssertTotalAsync(left, 0);
     }
+
+    /// <summary>Changes the one bolus or carb intake the person entered or the app sent, over v4.</summary>
+    private async Task EditRowAsync(string route, string legacyId, string field, double value)
+    {
+        var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray();
+        var row = rows.Single(r => legacyId.Length == 0 ? (string?)r!["dataSource"] != DataSources.NightscoutConnector : (string?)r!["legacyId"] == legacyId)!
+            .DeepClone().AsObject();
+        row[field] = value;
+        await V4Async(HttpMethod.Put, $"{route}/{(string)row["id"]!}", row);
+    }
+
+    /// <summary>
+    /// Nocturne sent the dose before it pulled the other app's document of it. An edit goes onto that one, and the
+    /// document of the dose goes with it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EditsOfADoseHeldTwice))]
+    public async Task AnEditOfADoseThatNightscoutHoldsTwice_LeavesItThereOnce(string over, double? carbs, string edit)
+    {
+        await SendHereAsync(over, 2, carbs, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(2, null));
+        await SyncAsync();
+        var (insulin, grams) = (2d, carbs ?? 0);
+
+        switch (edit)
+        {
+            case "insulin over v1":
+                await EditDoseAsync("insulin", insulin = 3);
+                break;
+            case "insulin over v4":
+                await EditRowAsync(Boluses, await IdOfTheSentBolusAsync(), "insulin", insulin = 3);
+                break;
+            case "carbs over v1":
+                await EditDoseAsync("carbs", grams = 40);
+                break;
+            case "carbs over v4":
+                await EditRowAsync(Carbs, "", "carbs", grams = 40);
+                break;
+            default:
+                await DeleteAsync($"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}");
+                grams = 0;
+                break;
+        }
+
+        await AssertTotalAsync(insulin, grams);
+        await SyncAsync();
+        await AssertTotalAsync(insulin, grams);
+    }
+
+    [Theory]
+    [InlineData("v1 POST", "v1")]
+    [InlineData("v1 POST", "v4")]
+    [InlineData("v4", "v1")]
+    [InlineData("v4", "v4")]
+    public async Task AnEditOfCarbsAloneThatNightscoutHoldsTwice_LeavesThemThereOnce(string over, string editedOver)
+    {
+        await SendHereAsync(over, null, 24, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(null, 24));
+        await SyncAsync();
+
+        foreach (var grams in new[] { 40, 50 })
+        {
+            if (editedOver == "v1")
+                await EditDoseAsync("carbs", grams);
+            else
+                await EditRowAsync(Carbs, "", "carbs", grams);
+            await AssertTotalAsync(0, grams);
+        }
+    }
+
+    private async Task<string> IdOfTheSentBolusAsync()
+    {
+        var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{Boluses}"))!["data"]!.AsArray();
+        return (string?)rows.Single(r => (string?)r!["dataSource"] != DataSources.NightscoutConnector)!["legacyId"] ?? "";
+    }
+
+    public static IEnumerable<object[]> EditsOfADoseHeldTwice() =>
+    [
+        .. Cross(["v1 POST", "v4"], [24d], ["insulin over v1", "insulin over v4", "carbs over v1", "carbs over v4", "carbs deleted"]),
+        .. Cross(["v1 POST", "v4"], [null!], ["insulin over v1", "insulin over v4"]),
+    ];
+
+    /// <summary>A meal that lost its carbs gets others, seconds after its bolus.</summary>
+    [Theory]
+    [InlineData("pump", 0)]
+    [InlineData("pump", 13)]
+    [InlineData("none", 13)]
+    [InlineData("pulled and pump", 13)]
+    public async Task NewCarbsInAMealThatLostItsOwn_AreHeldOnce(string behind, int seconds)
+    {
+        if (behind != "none")
+            await HideTheNextMealAsync(behind);
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        var carbs = await OneV4Async(Carbs);
+        await DeleteAsync($"/api/v4/{Carbs}/{(string)carbs["id"]!}");
+
+        await CreateV4Async(Carbs, And(
+            CarbsOf(35, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7 + seconds))));
+
+        await AssertTotalAsync(2, 35);
+    }
+
+    /// <summary>Nightscout has the dose, and the meal came while write-back was off.</summary>
+    [Fact]
+    public async Task AMealStoredWhileWriteBackWasOff_IsHeldOnceAfterItIsSentAgainAndEdited()
+    {
+        await HideTheNextMealAsync("pulled and pump");
+        await SetWriteBackAsync(false);
+        var id = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", MealOfALoop(id));
+        await SetWriteBackAsync(true);
+
+        await UploadAsync("v1 POST", And(MealOfALoop(id), d => d["carbs"] = 45));
+        await AssertTotalAsync(2, 45);
+
+        await EditCarbsAsync(await OneV4Async(Carbs), 50);
+        await AssertTotalAsync(2, 50);
+        await EditCarbsAsync(await OneV4Async(Carbs), 55);
+        await AssertTotalAsync(2, 55);
+    }
+
+    /// <summary>Two apps and a pump report the meal of which Nightscout has the dose, and an edit is undone by a delete.</summary>
+    [Fact]
+    public async Task ADeleteOfEditedCarbsThatTwoAppsReport_LeavesNoneOfThem()
+    {
+        await HideTheNextMealAsync("pulled and pump");
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d =>
+        {
+            var at = _at.AddSeconds(3);
+            (d["created_at"], d["date"], d["data_source"]) = (Iso(at), at.ToUnixTimeMilliseconds(), DataSources.AndroidAps);
+        }));
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
+
+        await DeleteAsync($"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
+
+        await AssertTotalAsync(2, 0);
+    }
+
+    /// <summary>The document of the dose goes, and what only it had is in the other app's with the edit.</summary>
+    [Fact]
+    public async Task AnEditOfADoseThatNightscoutHoldsTwice_KeepsItsNoteAndItsExtendedPart()
+    {
+        await UploadAsync("v1 POST", And(Combo(2), d => d["notes"] = "sent here"));
+        await WriteUpstreamAsync(Treatments, And(Without(HeldThere(2, null), "notes"), d => d["created_at"] = Iso(_at.AddSeconds(7))));
+        await SyncAsync();
+
+        await EditDoseAsync("insulin", 3);
+
+        var document = await TreatmentUpstreamAsync();
+        (Number(document, "insulin"), Number(document, "relative"), Number(document, "duration"), (string?)document["notes"])
+            .Should().Be((3, 1, 90, "sent here"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(24d)]
+    public async Task ARefusedEditOfADoseThatNightscoutHoldsTwice_LosesNothing(double? carbs)
+    {
+        await SendHereAsync("v1 POST", 2, carbs, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(2, null));
+        await SyncAsync();
+        _upstream.Refuses = write => write.Method != "DELETE" && write.Body.Contains("\"insulin\":3");
+
+        await EditDoseAsync("insulin", 3);
+
+        var held = await HeldAsync();
+        held.Sum(d => d.Carbs).Should().Be(carbs ?? 0);
+        held.Sum(d => d.Insulin).Should().BeGreaterThanOrEqualTo(2);
+        if (carbs is null)
+            held.Should().BeEquivalentTo([(2d, 0d), (2d, 0d)]);
+
+        _upstream.Refuses = null;
+        await EditDoseAsync("insulin", 4);
+        await AssertTotalAsync(4, carbs ?? 0);
+    }
+
+    /// <summary>More carbs of the meal have a document of their own.</summary>
+    [Fact]
+    public async Task AnEditOfAMealWithMoreCarbsThatNightscoutHoldsTwice_LeavesItThereOnce()
+    {
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, BolusOf(2, group));
+        await CreateV4Async(Carbs, CarbsOf(24, group));
+        await CreateV4Async(Carbs, And(CarbsOf(10, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+        await AssertTotalAsync(2, 34);
+        await WriteUpstreamAsync(Treatments, And(HeldThere(2, null), d => d["created_at"] = Iso(_at.AddSeconds(7))));
+        await SyncAsync();
+
+        await EditRowAsync(Boluses, "", "insulin", 3);
+
+        await AssertTotalAsync(3, 34);
+    }
+
+    /// <summary>A pump reports the insulin of an upload with a temp basal, of which Nightscout has nothing yet.</summary>
+    [Fact]
+    public async Task AnEditOfTheCarbsOfATempBasalWhoseDoseAPumpReports_LeavesItATempBasal()
+    {
+        await ReportFromPumpAsync(2);
+        await SetWriteBackAsync(false);
+        await UploadWithDoseAsync(TempBasal, 2, 24);
+        await SetWriteBackAsync(true);
+
+        await EditRowAsync(Carbs, "", "carbs", 45);
+
+        var held = await TreatmentsUpstreamAsync();
+        held.Sum(d => Number(d, "carbs") ?? 0).Should().Be(45);
+        held.Should().ContainSingle(d => (string?)d["eventType"] == TempBasal);
+    }
 }
