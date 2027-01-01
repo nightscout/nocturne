@@ -6,6 +6,7 @@ describe("withoutPlatformTokens", () => {
     ["/webhooks/1100/s3cret-t_k.n/messages/@original", "/webhooks/1100/{token}/messages/@original"],
     ["/webhooks/my-bot/s3cret/messages/@original", "/webhooks/my-bot/{token}/messages/@original"],
     ["/webhooks/1100 /s3cret?wait=true", "/webhooks/1100 /{token}?wait=true"],
+    ["/webhooks/1100\n/s3cret?wait=true", "/webhooks/1100\n/{token}?wait=true"],
     ["/webhooks//s3cret?wait=true", "/webhooks//{token}?wait=true"],
     ["/webhooks/1100/s3cret?wait=true", "/webhooks/1100/{token}?wait=true"],
     [
@@ -30,6 +31,15 @@ describe("withoutPlatformTokens", () => {
     ).toBe(`PATCH "${shown}" (${shown}), ${shown}, status 400; ${shown} failed`);
   });
 
+  it.each(["/webhooks/telegram ", '{"url":"/webhooks/telegram","path":"'])(
+    "finds a token after an address that holds none, %s",
+    (before) => {
+      expect(withoutPlatformTokens(`${before}/webhooks/11/s3cret?wait=true`)).toBe(
+        `${before}/webhooks/11/{token}?wait=true`
+      );
+    }
+  );
+
   it.each([
     "/channels/1100/messages/2200/threads",
     "/webhooks/1100",
@@ -37,6 +47,7 @@ describe("withoutPlatformTokens", () => {
     "/services/status/today/all",
     "/bots/123456",
     "/app/E2E/src/foo.js:1:2",
+    "/app/templates/email/alert.js:1:2",
   ])("leaves %s as it is", (address) => {
     expect(withoutPlatformTokens(address)).toBe(address);
   });

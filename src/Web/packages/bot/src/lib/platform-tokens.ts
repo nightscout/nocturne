@@ -5,8 +5,8 @@
  * refuses every answer when it is wrong.
  */
 const TOKEN_IN_PATH = [
-  /(\/(?:webhooks|interactions)\/[^/\n]*\/)[^\s/?#"'`<>(),;]+/gi,
-  /(\/(?:actions|app|commands|services)\/[TE][A-Z0-9]{5,}\/\w+\/)[^\s/?#"'`<>(),;]+/gi,
+  /(\/(?:webhooks|interactions)\/[^/"'`<>(),;]*\/)(?!(?:webhooks|interactions)\/)[^\s/?#"'`<>(),;]+/gi,
+  /(\/(?:actions|app|commands|services)\/[TE][A-Z0-9]{5,}\/\w+\/)[^\s/?#"'`<>(),;]+/g,
   /(\/)bot\d+(?::|%3a)[^\s/?#"'`<>(),;]+/gi,
 ];
 
