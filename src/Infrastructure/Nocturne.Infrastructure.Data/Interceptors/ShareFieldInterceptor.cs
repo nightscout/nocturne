@@ -3,7 +3,10 @@ using Nocturne.Infrastructure.Data.Security;
 
 namespace Nocturne.Infrastructure.Data.Interceptors;
 
-/// <summary>Applies <see cref="ShareFields"/> to each row a context of a share reads, before anything sees it.</summary>
+/// <summary>
+/// Applies <see cref="ShareFields"/> to each row a context of a share reads, before anything sees it.
+/// <see cref="NocturneDbContext"/> puts it on a share's contexts alone.
+/// </summary>
 public sealed class ShareFieldInterceptor : IMaterializationInterceptor
 {
     /// <summary>The one instance: EF builds a service provider of its own for each.</summary>
@@ -16,8 +19,7 @@ public sealed class ShareFieldInterceptor : IMaterializationInterceptor
     /// <inheritdoc />
     public object InitializedInstance(MaterializationInterceptionData materializationData, object entity)
     {
-        if (materializationData.Context is NocturneDbContext { IsShareContext: true })
-            ShareFields.Withhold(entity);
+        ShareFields.Withhold(entity);
         return entity;
     }
 }

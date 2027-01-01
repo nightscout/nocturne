@@ -1,4 +1,6 @@
 using Nocturne.Tests.Shared.Infrastructure;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -88,6 +90,24 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
         context.VisibleCategories.Should().Be("glucose.read");
         context.HistoryClamped.Should().BeTrue("a share without full history is clamped");
         context.AuditContext.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IAuditContext>());
+    }
+
+    /// <summary>EF Core makes an interceptor of rows cost every read, so a context of another reader has none.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_a_context_of_a_share_withholds_fields(bool share)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        Resolve(scope, ScopeTenant);
+        if (share)
+            MarkShare(scope, "glucose.read", clamp: true);
+
+        await using var context = await Factory(scope).CreateForTenantAsync(ScopeTenant);
+
+        (context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()!.Interceptors ?? [])
+            .OfType<IMaterializationInterceptor>().Should().HaveCount(share ? 1 : 0);
+        context.WithholdsShareFields.Should().Be(share);
     }
 
     [Fact]

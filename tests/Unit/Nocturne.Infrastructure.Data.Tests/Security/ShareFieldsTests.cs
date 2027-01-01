@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -37,7 +38,7 @@ public class ShareFieldsTests
              "duration":30,"rate":1.2,"predBGs":{"IOB":[120,118],"ZT":[120,110],"UAM":[120,119],"COB":[120]},"COB":0,"IOB":0.5,
              "variable_sens":50,"isfMgdlForCarbs":50,"smbAllowed":true,"consoleLog":["Basal unchanged: 1.2"],"consoleError":["profile 1.2"]}
             """,
-            ["reason", "consoleLog", "consoleError"]
+            ["reason", "insulinReq", "consoleLog", "consoleError"]
         },
         {
             "Trio",
@@ -47,7 +48,7 @@ public class ShareFieldsTests
              "temp":"absolute","bg":120,"reservoir":100,"ISF":50,"CR":10,"timestamp":"2026-01-01T10:00:00Z","TDD":30,
              "current_target":100,"minDelta":1,"expectedDelta":1,"minGuardBG":90,"minPredBG":90,"threshold":70,"received":true}
             """,
-            ["reason"]
+            ["reason", "insulinReq"]
         },
         {
             "Trio status",
@@ -136,12 +137,14 @@ public class ShareFieldsTests
     }
 
     [Theory]
-    [InlineData(0.6, -50.0, null, 0.6)]
-    [InlineData(0.6, null, -50.0, 0.6)]
-    [InlineData(null, -50.0, null, null)]
-    [InlineData(null, -100.0, null, 0.0)]
-    [InlineData(null, null, -100.0, 0.0)]
-    public void A_temp_basal_keeps_its_rate_and_loses_its_percentage(double? rate, double? percent, double? reported, double? served)
+    [InlineData(0.6, -50.0, null, null, null)]
+    [InlineData(0.6, null, -50.0, null, null)]
+    [InlineData(null, -50.0, null, null, null)]
+    [InlineData(null, -99.9, null, null, null)]
+    [InlineData(null, -100.0, null, -100.0, null)]
+    [InlineData(0.0, null, -100.0, null, -100.0)]
+    public void A_temp_basal_keeps_its_rate_and_loses_a_percentage_that_delivers(
+        double? rate, double? percent, double? reported, double? servedPercent, double? servedReported)
     {
         var temp = new TempBasalEntity
         {
@@ -154,8 +157,22 @@ public class ShareFieldsTests
 
         ShareFields.Withhold(temp);
 
-        (temp.Rate, temp.Percent, temp.ReportedPercent, temp.RateFromSchedule).Should().Be((served, null, null, false));
+        (temp.Rate, temp.Percent, temp.ReportedPercent, temp.RateFromSchedule).Should().Be((rate, servedPercent, servedReported, false));
         temp.AdditionalPropertiesJson.Should().Be("""{"uploadedRest":{"fields":{"rawDuration":1}}}""");
+    }
+
+    [Theory]
+    [InlineData(nameof(AidAlgorithm.Loop), 0.4)]
+    [InlineData(nameof(AidAlgorithm.Trio), null)]
+    [InlineData(nameof(AidAlgorithm.AndroidAps), null)]
+    [InlineData(nameof(AidAlgorithm.Unknown), null)]
+    public void Only_a_bolus_that_Loop_recommends_stays(string algorithm, double? served)
+    {
+        var aps = new ApsSnapshotEntity { AidAlgorithm = algorithm, RecommendedBolus = 0.4 };
+
+        ShareFields.Withhold(aps);
+
+        aps.RecommendedBolus.Should().Be(served);
     }
 
     [Fact]
@@ -223,15 +240,8 @@ public class ShareFieldsTests
     [Fact]
     public void Every_json_column_a_share_reads_leaves_out_a_field_nobody_checked()
     {
-        using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql("Host=none").Options);
-        var shared = ShareDataCategories.GovernedTables.Values.SelectMany(tables => tables).ToHashSet();
-        var columns = context.Model.GetEntityTypes()
-            .Where(entity => entity.GetTableName() is { } table && shared.Contains(table))
-            .SelectMany(entity => entity.ClrType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.PropertyType == typeof(string)
-                    && (p.GetCustomAttribute<ColumnAttribute>()?.TypeName is "jsonb" or "json" || p.Name.EndsWith("Json", StringComparison.Ordinal)))
-                .Select(p => (Entity: entity.ClrType, Property: p)))
-            .ToList();
+        var columns = SharedColumns(p => p.PropertyType == typeof(string)
+            && (p.GetCustomAttribute<ColumnAttribute>()?.TypeName is "jsonb" or "json" || p.Name.EndsWith("Json", StringComparison.Ordinal)));
 
         columns.Should().Contain((typeof(PumpSnapshotEntity), typeof(PumpSnapshotEntity).GetProperty(nameof(PumpSnapshotEntity.AdditionalPropertiesJson))!));
         List<string> whole = [];
@@ -245,6 +255,48 @@ public class ShareFieldsTests
         }
 
         whole.Should().BeEquivalentTo(Whole);
+    }
+
+    /// <summary>Columns of a shared table whose name sounds of a schedule, and that a share gets.</summary>
+    private static readonly HashSet<string> Told =
+    [
+        // What was delivered or enacted, and not what was scheduled
+        "TempBasalEntity.Rate", "TempBasalEntity.ExtendedBolusRate", "ApsSnapshotEntity.EnactedRate", "ApsSnapshotEntity.BasalIob",
+        // Taken off where a record is served, see the remarks on ShareFields
+        "TempBasalEntity.ScheduledRate",
+        // No insulin at all
+        "PumpSnapshotEntity.BatteryPercent", "SensorStateReportEntity.TransmitterBatteryPercent", "SensorGlucoseEntity.TrendRate",
+    ];
+
+    /// <summary>A new column for a rate, a percentage or a profile has to be withheld, or named in <see cref="Told"/>.</summary>
+    [Fact]
+    public void Every_column_that_sounds_of_a_schedule_is_withheld_or_named()
+    {
+        List<string> told = [];
+        foreach (var (entity, property) in SharedColumns(p => p.CanWrite
+            && Regex.IsMatch(p.Name, "Basal|Rate(?!d)|Percent|Profile|Schedule|Recommended") && !p.Name.EndsWith("Json", StringComparison.Ordinal)))
+        {
+            var row = Activator.CreateInstance(entity)!;
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            property.SetValue(row, type == typeof(string) ? "Weekend" : type == typeof(bool) ? true : Convert.ChangeType(1, type));
+            ShareFields.Withhold(row);
+            if (property.GetValue(row) is not (null or false))
+                told.Add($"{entity.Name}.{property.Name}");
+        }
+
+        told.Should().BeEquivalentTo(Told);
+    }
+
+    private static List<(Type Entity, PropertyInfo Property)> SharedColumns(Func<PropertyInfo, bool> which)
+    {
+        using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql("Host=none").Options);
+        var shared = ShareDataCategories.GovernedTables.Values.SelectMany(tables => tables).ToHashSet();
+        return context.Model.GetEntityTypes()
+            .Where(entity => entity.GetTableName() is { } table && shared.Contains(table))
+            .SelectMany(entity => entity.ClrType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(which)
+                .Select(p => (entity.ClrType, p)))
+            .ToList();
     }
 
     /// <summary>The paths of <paramref name="sent"/> that <paramref name="served"/> lacks or has another value at.</summary>

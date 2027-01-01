@@ -107,6 +107,12 @@ public class TenantConnectionInterceptor : DbConnectionInterceptor
         }
 
         var session = ConnectionSession.Of(ctx);
+        if (session.IsShare && !ctx.WithholdsShareFields)
+        {
+            throw new InvalidOperationException(
+                "The reader became a public share after this context was first used, so its rows would be read whole.");
+        }
+
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = SessionSql;
         AddParameter(cmd, "tenant_id", Pin(session.TenantId));

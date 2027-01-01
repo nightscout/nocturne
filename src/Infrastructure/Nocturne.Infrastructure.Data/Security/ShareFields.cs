@@ -19,8 +19,13 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// An uploader can send either under a name of its own. So of the fields no column holds a share gets only those listed
 /// here, each checked in the source of the app that sends it, and an unlisted one is left out with all it holds. The
 /// lists name fields at any depth. Left out on purpose: the <c>reason</c> and console text of an oref algorithm, which
-/// say "setting current basal of 1.2 as temp"; the preferences OpenAPS and AAPS send along; a raw pump value, which can
-/// be a percentage; and a superbolus, which is two hours of the scheduled rate.
+/// say "setting current basal of 1.2 as temp"; its <c>insulinReq</c>, since it sets a temp to the scheduled rate and
+/// twice that; the preferences OpenAPS and AAPS send along; a raw pump value, which can be a percentage; and a
+/// superbolus, which is two hours of the scheduled rate.
+/// </para>
+/// <para>
+/// An estimate stays possible from what a share is meant to see: the temp an algorithm set for a given forecast and
+/// target, or a bolus that is larger than the parts of its calculation.
 /// </para>
 /// <para>
 /// The <see cref="TempBasal.ScheduledRate"/> stays on the record, since the division of an extended bolus needs it. Who
@@ -51,7 +56,7 @@ public static class ShareFields
         firmwareVersion RSSI pumpRSSI RileyLinkBatteryVoltage
 
         suggested algorithm runningDynamicIsf bg tick temp units smb eventualBG targetBG target_bg current_target snoozeBG
-        insulinReq carbsReq carbsReqWithin deliverAt sensitivityRatio variable_sens isfMgdlForCarbs smbAllowed predBGs COB IOB
+        carbsReq carbsReqWithin deliverAt sensitivityRatio variable_sens isfMgdlForCarbs smbAllowed predBGs COB IOB
         ZT UAM aCOB ISF CR BGI TDD deviation minDelta expectedDelta minGuardBG minPredBG threshold insulinForManualBolus
         mealAssist activity bolussnooze netbasalinsulin bolusinsulin hightempinsulin netInsulin extendedBolusInsulin
         iobWithZeroTemp lastBolusTime lastTemp started_at id dosingMode iobForecast watchBattery scanDetails setFreq usedDefault
@@ -97,10 +102,8 @@ public static class ShareFields
         switch (row)
         {
             case TempBasalEntity temp:
-                // A cancel can be told by its percentage alone.
-                if (temp.Rate is null && (temp.Percent ?? temp.ReportedPercent) <= -100)
-                    temp.Rate = 0;
-                (temp.Percent, temp.ReportedPercent, temp.RateFromSchedule) = (null, null, false);
+                (temp.Percent, temp.ReportedPercent) = (OfNoDelivery(temp.Percent), OfNoDelivery(temp.ReportedPercent));
+                temp.RateFromSchedule = false;
                 temp.AdditionalPropertiesJson = Served(temp.AdditionalPropertiesJson, OfTreatment);
                 break;
             case PumpSnapshotEntity pump:
@@ -108,6 +111,8 @@ public static class ShareFields
                 pump.AdditionalPropertiesJson = Served(pump.AdditionalPropertiesJson, OfStatus);
                 break;
             case ApsSnapshotEntity aps:
+                if (aps.AidAlgorithm != nameof(AidAlgorithm.Loop))
+                    aps.RecommendedBolus = null;
                 aps.SuggestedJson = Served(aps.SuggestedJson, OfStatus);
                 aps.EnactedJson = Served(aps.EnactedJson, OfStatus);
                 aps.LoopJson = Served(aps.LoopJson, OfStatus);
@@ -130,6 +135,9 @@ public static class ShareFields
                 break;
         }
     }
+
+    /// <summary>A percentage that stops the delivery says nothing of the scheduled rate, and can be all that tells it stopped.</summary>
+    private static double? OfNoDelivery(double? percent) => percent <= -100 ? percent : null;
 
     /// <summary><paramref name="json"/> with the fields <paramref name="served"/> names alone, or null when it cannot be read.</summary>
     private static string? Served(string? json, FrozenSet<string> served)

@@ -104,6 +104,20 @@ public class TenantReaderMatrixTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AContextUsedBeforeItsReaderBecameAShare_ReadsNoMore()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        await using var context = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        (await TenantReaderData.CountAsync(context, _tenant)).Should().Be(ReaderCounts.Owner);
+
+        TenantReaderData.MarkShare(scope.ServiceProvider, StepsAndFood, fullHistory: true);
+
+        await FluentActions.Awaiting(() => TenantReaderData.CountAsync(context, _tenant))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*became a public share*");
+    }
+
+    [Fact]
     public async Task JobScope_SeesItsTenant()
     {
         await using var scope = _provider.CreateAsyncScope();
