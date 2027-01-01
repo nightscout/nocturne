@@ -317,30 +317,23 @@ export function stillOnText(
 ): { lead: string; lines: string[] } {
   const { name } = productOf(what);
   const other = doses && productOf(doses).name;
-  const first = glucose && productOf(glucose).name;
   const waits = other !== undefined && !dosesAreOn;
-  const lead = first
-    ? waits && first !== other
-      ? `Do this after ${first} is connected, and before you connect ${other}`
-      : `Do this directly after ${first} is connected`
-    : waits
-      ? `Do this before you connect ${other}`
-      : "Do this now";
+  const why = other
+    ? `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`
+    : `${name} is not in your answers now, and another source has the doses. ${TWICE()}`;
+  const gap = waits ? [`Until ${other} is connected, Nocturne then gets no doses.`] : [];
   return {
-    lead,
+    lead: waits ? `Do this before you connect ${other}` : "Do this now",
     lines: [
-      other
-        ? `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`
-        : `${name} is not in your answers now, and another source has the doses. ${TWICE()}`,
-      ...(first
+      why,
+      ...(glucose
         ? [
-            `When ${name} is off, Nocturne gets no glucose from it. So connect ${first} first, and look for the first reading.`,
+            `First leave only “Sync glucose” on in ${name}, and turn off all the other switches that start with “Sync”. ${name} then still brings the glucose.`,
+            `When the first reading from ${productOf(glucose).name} shows in Nocturne, turn ${name} off.`,
           ]
         : []),
-      ...(waits && first !== other
-        ? [`When ${name} is off, Nocturne gets no doses until ${other} is connected.`]
-        : []),
-      ...(first || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
+      ...gap,
+      ...(glucose || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
     ],
   };
 }

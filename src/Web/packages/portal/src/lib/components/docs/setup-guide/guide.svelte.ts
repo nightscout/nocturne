@@ -210,10 +210,9 @@ export class SetupGuide {
    * is no answer any more is among them: the guide knows no step that turned it off.
    */
   readonly stillOn = $derived.by((): StillOn[] => {
-    const { leftOut, chapters, dosesBy, sources } = this.plan;
+    const { leftOut, chapters, dosesBy, glucoseBy } = this.plan;
     return MORE_SOURCES.filter((what) => brings(what, "insulin", this.done)).flatMap((what) => {
       const out = leftOut.find((each) => each.what === what);
-      const glucoseBy = sources.glucose ?? out?.by.find((id) => id !== out.doses) ?? out?.doses;
       const waits = glucoseBy && !this.connections.connected.has(glucoseBy);
       const glucose = waits && brings(what, "glucose", this.done) ? glucoseBy : undefined;
       if (out) return [{ what, doses: out.doses, glucose }];

@@ -297,12 +297,19 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
 export function planOf(reading: Reading, done: readonly string[]): Plan {
   const plan = planWithSite(reading, done);
   if (!done.includes(NIGHTSCOUT_OFF)) return plan;
-  // Nightscout brings no doses any more, also when a later answer makes its last part wait.
-  const { dosesBy, dosesAfterNightscout, leftOut } = plan;
+  // Nightscout brings nothing any more, also when a later answer makes its last part wait.
+  const { dosesAfterNightscout: after, leftOut } = plan;
+  const now = (by: ProductId | undefined) => (by === "nightscout" ? after : by);
   return {
     ...plan,
-    dosesBy: dosesBy === "nightscout" ? dosesAfterNightscout : dosesBy,
-    leftOut: leftOut.filter(({ doses }) => doses !== "nightscout"),
+    dosesBy: now(plan.dosesBy),
+    glucoseBy: now(plan.glucoseBy),
+    leftOut: leftOut.flatMap((each) => {
+      const doses = now(each.doses);
+      if (!doses || doses === each.what) return [];
+      const by = [...new Set(each.by.flatMap((id) => now(id) ?? []))];
+      return [{ ...each, by, doses }];
+    }),
   };
 }
 

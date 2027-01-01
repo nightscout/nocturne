@@ -175,8 +175,9 @@ export interface Plan {
     /** The part that turns Nightscout off connects it. */
     readonly later: boolean;
   }[];
-  /** Who brings the insulin to Nocturne now, also when that is an account beside the main plan. */
+  /** Who brings the insulin and the glucose now, also an account beside the main plan. */
   readonly dosesBy?: ProductId;
+  readonly glucoseBy?: ProductId;
   /** The account beside the main plan that brings it after Nightscout. */
   readonly dosesAfterNightscout?: ProductId;
   /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
@@ -883,6 +884,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     safeToStopAfter,
     covered,
     dosesBy: brings.get("insulin"),
+    glucoseBy: brings.get("glucose"),
     dosesAfterNightscout,
     leftOut: leftOut.map((each) => ({ ...each, later: each.later && connectsLater })),
     sources: {

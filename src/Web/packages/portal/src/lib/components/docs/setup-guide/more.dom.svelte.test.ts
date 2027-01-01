@@ -288,7 +288,9 @@ describe("the steps", () => {
     guide.answer("more", ["gluroo", "nocturneremote"]);
     show(PlanMap, {});
     expect(card()!.textContent).toContain("Do this before you connect Nocturne Remote");
-    expect(card()!.textContent).toContain("no doses until Nocturne Remote is connected");
+    expect(card()!.textContent).toContain(
+      "Until Nocturne Remote is connected, Nocturne then gets no doses"
+    );
     expect(notes()).toBe(0);
     expect(guide.complete).toBe(false);
     finishAll();
@@ -330,20 +332,39 @@ describe("the steps", () => {
     guide.reachMap();
     guide.done = names.map((kind) => `gluroo/${kind}`);
     show(PlanMap, {});
-    expect(card()!.textContent).toContain(
-      "after Dexcom is connected, and before you connect Tandem Source"
-    );
-    expect(card()!.textContent).toContain("So connect Dexcom first");
+    expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
+    expect(card()!.textContent).toContain("First leave only “Sync glucose” on in Gluroo");
+    expect(card()!.textContent).toContain("When the first reading from Dexcom shows");
     finishAll();
     show(PlanMap, {});
     expect(card()!.textContent).toContain("Do this now");
-    expect(card()!.textContent).not.toContain("connect Dexcom");
+    expect(card()!.textContent).not.toContain("Sync glucose");
     // Its last step had the glucose off.
     guide.done = names.map((kind) =>
       kind === "enter-account" ? `gluroo/${kind}/glucose` : `gluroo/${kind}`
     );
     show(PlanMap, {});
     expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
+    expect(card()!.textContent).not.toContain("Sync glucose");
+    // The new source of the glucose is an account beside the main plan.
+    guide.clear();
+    answer({ glucose: [], more: ["gluroo"] });
+    finishAll();
+    guide.answer("more", ["tidepool"]);
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("When the first reading from Tidepool shows");
+  });
+
+  it("name the account that took over after a move", async () => {
+    answer({ start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    guide.answer("more", ["gluroo", "nocturneremote"]);
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("the doses come from Nocturne Remote");
+    await press("It is off now");
+    expect([card(), notes()]).toEqual([null, 1]);
+    expect(document.querySelector("[data-left-off]")!.textContent).not.toContain("Nightscout");
   });
 
   it.each<[string, Answers, boolean]>([
