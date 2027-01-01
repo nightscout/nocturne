@@ -525,8 +525,15 @@ internal class TreatmentReadService : ITreatmentStore
         _store.ReadBackAsync(stored, ct);
 
     /// <inheritdoc />
-    public Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default) =>
-        _store.GetUpstreamDocumentAsync(written, ct);
+    public async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default)
+    {
+        Guid[] rows = V4TreatmentChanges.IsOfAConnector(written.DataSource)
+            ? [.. new[] { written.RecordId, written.CarbsRecordId }.OfType<Guid>()]
+            : [];
+        return rows.Length > 0 && (await _sentRecords.GetCopiesBehindConnectorsAsync(rows, ct)).Any(copy => copy.IsSent && rows.Contains(copy.Shown))
+            ? new UpstreamDocument(written) { IsOfAHiddenCopy = true }
+            : await _store.GetUpstreamDocumentAsync(written, ct);
+    }
 
     /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>

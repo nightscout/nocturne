@@ -1801,7 +1801,11 @@ internal class TreatmentService : ITreatmentService
         try
         {
             if (await ReadingForUpstreamAsync(store => store.GetUpstreamDocumentAsync(written, CancellationToken.None)) is { } upstream)
+            {
+                if (upstream.IsOfAHiddenCopy && (await SendMealsApartAsync([written], copies, gone, _ => true)).Count > 0)
+                    return (null, true);
                 document = upstream.Treatment;
+            }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -1945,6 +1949,10 @@ internal class TreatmentService : ITreatmentService
         var (back, wentAlone) = await RemoveUpstreamAsync(deletion.Served, rows);
         if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
+
+        if (_meals is not null && copies is not null
+            && copies.DeletedRows.Where(row => copies.DeletedCopies.Contains(row.Id) && row.CorrelationId is not null).ToList() is { Count: > 0 } hidden)
+            await _meals.SendMealsAsync([], copies, hidden);
 
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Beside carbs that went
         // alone, a hidden bolus is sent only when no other document holds its dose.

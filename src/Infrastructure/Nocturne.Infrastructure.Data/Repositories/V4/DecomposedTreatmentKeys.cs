@@ -1111,24 +1111,36 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         await using var db = await contexts.CreateAsync(ct);
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
-                ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId)
-                ?? await KeyOfCopySentForConnectorAsync(db, recordId, token),
+                ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
             ct);
     }
 
-    /// <summary>
-    /// The key of the live copy whose document holds the dose of a connector's record, which has none of its own, since a
-    /// connector's record is not sent until a person changes it.
-    /// </summary>
-    private static async Task<string?> KeyOfCopySentForConnectorAsync(NocturneDbContext db, Guid recordId, CancellationToken ct)
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
-        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [recordId], ct);
-        if (!links.Any(link => link.RecordId == recordId && DataSources.IsConnector(link.DataSource) && !IsPulled(link)))
-            return null;
+        if (rowIds.Count == 0)
+            return [];
 
-        var sent = (await KeptSendsAsync(db, [.. links.Select(link => link.RecordId).Distinct()], deleted: false, byPerson: null, ct))
-            .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).OrderBy(send => send.Id).ToList();
-        return sent.Exists(send => send.Id == recordId) ? null : sent.FirstOrDefault()?.Key;
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyList<CopyBehindAConnectors>>(
+            async token =>
+            {
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], token);
+                var live = await LiveAmongAsync(db, links, token);
+                var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
+                return
+                [
+                    .. from @group in links.Where(link => live.Contains(link.RecordId)).GroupBy(link => link.CanonicalId)
+                    where !@group.Any(IsPulled)
+                    from shown in @group
+                    where shown.IsPrimary && DataSources.IsConnector(shown.DataSource) && !sends[shown.RecordId].Any(WriteBackFingerprint.OwnSendAccepted)
+                    from copy in @group
+                    where !DataSources.IsConnector(copy.DataSource)
+                    select new CopyBehindAConnectors(shown.RecordId, copy.RecordId, sends[copy.RecordId].Any(WriteBackFingerprint.SendAccepted)),
+                ];
+            },
+            ct);
     }
 
     /// <inheritdoc />

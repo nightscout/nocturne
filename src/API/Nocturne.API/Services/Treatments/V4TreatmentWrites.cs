@@ -233,11 +233,13 @@ internal sealed class V4TreatmentWrites(
                 return [];
         }
 
+        await TakeSentCopiesAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
+        (rows, var behind) = await AsShownAsync(rows, changes, ct);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
-        var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), changes, ct);
+        var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), behind, changes, ct);
         var hidden = rows.Where((row, at) => served[at] is null && row.Model == typeof(Bolus)).Select(row => row.Id).ToHashSet();
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
@@ -484,6 +486,66 @@ internal sealed class V4TreatmentWrites(
                 else
                     changes.Written.TryRemove(id, out _);
             }
+        }
+    }
+
+    /// <summary>
+    /// Takes as written the sent copies of each connector's record that was written: their documents hold its dose.
+    /// </summary>
+    private async Task TakeSentCopiesAsync(V4TreatmentChanges changes, CancellationToken ct)
+    {
+        var written = changes.Written.Values.Where(IsConnectorsDose).Select(row => row.Id).ToHashSet();
+        var copies = (await sentRecords.GetCopiesBehindConnectorsAsync(written, ct))
+            .Where(copy => copy.IsSent && written.Contains(copy.Shown)).Select(copy => copy.Copy).ToHashSet();
+        foreach (var row in await StoredAsync(copies, ct))
+            changes.Written[row.Id] = row;
+    }
+
+    private static bool IsConnectorsDose(Row row) =>
+        row.Model is var model && (model == typeof(Bolus) || model == typeof(CarbIntake)) && V4TreatmentChanges.IsOfAConnector(row.DataSource);
+
+    /// <summary>
+    /// <paramref name="rows"/> with each dose that reads hide behind a connector's as they show it, since that is the dose
+    /// its document is to hold. The connector's, which then goes in no other, and what is stored under its id are noted as
+    /// <see cref="V4TreatmentChanges.HeldElsewhere"/> once the copy was sent.
+    /// </summary>
+    private async Task<(IReadOnlyList<Row> Rows, IReadOnlySet<Guid> Behind)> AsShownAsync(IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        var copies = await sentRecords.GetCopiesBehindConnectorsAsync(
+            [.. rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).Select(row => row.Id)], ct);
+        if (copies.Count == 0)
+            return (rows, new HashSet<Guid>());
+
+        var sent = copies.Where(copy => copy.IsSent).Select(copy => copy.Shown).ToHashSet();
+        var keys = rows.Where(row => sent.Contains(row.Id)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var held in rows.Where(row => sent.Contains(row.Id) || (!IsHalf(row) && keys.Contains(row.Key))))
+        {
+            changes.HeldElsewhere[held.Id] = 0;
+            changes.Written.TryRemove(held.Id, out _);
+        }
+
+        var shown = (await StoredAsync([.. copies.Select(copy => copy.Shown).Distinct()], ct)).ToDictionary(row => row.Id);
+        var behind = copies.Where(copy => shown.ContainsKey(copy.Shown)).ToDictionary(copy => copy.Copy, copy => shown[copy.Shown]);
+        return ([.. rows.Select(row => behind.TryGetValue(row.Id, out var other) ? As(row, other) : row)], behind.Keys.ToHashSet());
+
+        static Row As(Row row, Row shown)
+        {
+            var record = ((V4RecordBase)row.Record).InGroup(row.CorrelationId);
+            switch (record, shown.Record)
+            {
+                case (Bolus bolus, Bolus other):
+                    bolus.Insulin = other.Insulin;
+                    break;
+                case (CarbIntake carbs, CarbIntake other):
+                    carbs.Carbs = other.Carbs;
+                    break;
+                default:
+                    return row;
+            }
+
+            if (((IPersonEditable)shown.Record).HoldsEdit(nameof(V4RecordBase.Timestamp)))
+                record.Timestamp = ((V4RecordBase)shown.Record).Timestamp;
+            return V4TreatmentChanges.RowOf(record) ?? row;
         }
     }
 
@@ -966,7 +1028,8 @@ internal sealed class V4TreatmentWrites(
     /// gave that no document holds, since the copy reads show is a connector's, which is not sent.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
-        ITreatmentUpstream to, IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, V4TreatmentChanges changes, CancellationToken ct)
+        ITreatmentUpstream to, IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, IReadOnlySet<Guid> behind,
+        V4TreatmentChanges changes, CancellationToken ct)
     {
         var whole = served.ToArray();
         for (var i = 0; i < rows.Count; i++)
@@ -994,7 +1057,7 @@ internal sealed class V4TreatmentWrites(
             if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase) && !await IsInNoDocumentAsync(bolus))
             {
                 var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
-                if (meal.Count < 2 && !hasLostAHalf && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
+                if (meal.Count < 2 && !hasLostAHalf && !IsWrittenAsShown(bolus) && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
                     continue;
 
                 if (!await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
@@ -1040,14 +1103,16 @@ internal sealed class V4TreatmentWrites(
             if (whole[i] is not null)
                 continue;
 
-            var withItsMeal = await IsInTheDocumentOfItsBolusAsync(carbs);
-            if (!withItsMeal && !await IsInNoDocumentAsync(carbs))
+            var isSent = (await sentRecords.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id)
+                && (behind.Contains(carbs.Id) || (await sentRecords.GetRowsOnlyTheirDocumentHoldsAsync([carbs.Id], ct)).Contains(carbs.Id));
+            if (!isSent && !await IsInNoDocumentAsync(carbs))
                 continue;
 
             // A bolus that has other carbs leaves these to a document of their own.
             var bolus = Enumerable.Range(0, rows.Count).FirstOrDefault(
                 at => rows[at].Model == typeof(Bolus) && IsLeftOf(carbs, rows[at]) && whole[at] is { Insulin: not null, CarbsRecordId: null }, -1);
-            if (bolus < 0 && withItsMeal && !changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(carbs, gone)))
+            if (bolus < 0 && isSent && !IsWrittenAsShown(carbs)
+                && !changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(carbs, gone)))
                 continue;
 
             List<int> meal = [.. Enumerable.Range(0, rows.Count).Where(at => at == i || (bolus < 0
@@ -1062,18 +1127,15 @@ internal sealed class V4TreatmentWrites(
 
         return whole;
 
+        // Its document is to hold what reads show, also when only the copy they show changed.
+        bool IsWrittenAsShown(Row row) => behind.Contains(row.Id) && changes.Written.ContainsKey(row.Id);
+
         async Task<bool> IsInNoDocumentAsync(Row row) =>
             changes is { AreTakenBack: false, OnlySent: false, SentAgain.Count: 0 }
             && !DataSources.IsNightscoutConnector(row.DataSource)
             && !(await sentRecords.GetConnectorsOwnRowsAsync([row.Id], ct)).Contains(row.Id)
             && !(await sentRecords.GetRowsWithASentCopyAsync([row.Id], ct)).Contains(row.Id)
             && (await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is not { } held || await to.HoldsAsync(held, ct) == false);
-
-        async Task<bool> IsInTheDocumentOfItsBolusAsync(Row carbs) =>
-            (await sentRecords.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id)
-            && (await sentRecords.GetStayedDocumentsAsync([carbs.Id], ct)).Count == 0
-            && (rows.Any(row => row.Model == typeof(Bolus) && row.Key == carbs.Key)
-                || !(await sentRecords.GetRowsInTheirDocumentAsync([carbs.Id], ct)).Contains(carbs.Id));
 
         async Task<bool> IsInTheDocumentOfItsMealAsync(Row bolus, Guid? carbs)
         {

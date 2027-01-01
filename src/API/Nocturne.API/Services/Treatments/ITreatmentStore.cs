@@ -339,7 +339,11 @@ internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source)
 internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
-internal sealed record UpstreamDocument(Treatment? Treatment);
+internal sealed record UpstreamDocument(Treatment? Treatment)
+{
+    /// <summary>Whether the document is that of a copy hidden behind the treatment (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).</summary>
+    public bool IsOfAHiddenCopy { get; init; }
+}
 
 /// <summary>An upload that reads serve as more than one treatment.</summary>
 /// <param name="Whole">Its own records as one document.</param>
