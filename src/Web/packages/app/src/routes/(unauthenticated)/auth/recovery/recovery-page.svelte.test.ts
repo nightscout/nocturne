@@ -6,6 +6,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/recovery"),
+  shallow: null as { url: URL } | null,
   redeem: vi.fn(),
   emailRecoveryOffered: false,
   pageData: {} as Record<string, unknown>,
@@ -20,6 +21,9 @@ vi.mock("$app/state", () => ({
   page: {
     get url() {
       return state.url;
+    },
+    get shallow() {
+      return state.shallow;
     },
     state: {},
     get data() {
@@ -57,6 +61,7 @@ describe("Recovery mode page", () => {
   beforeEach(() => {
     state.url = new URL("https://acme.nocturne.example/auth/recovery");
     state.emailRecoveryOffered = false;
+    state.shallow = null;
     state.pageData = { isAuthenticated: false };
     state.redeem.mockReset();
     state.redeem.mockResolvedValue({ username: "alex" });
@@ -83,6 +88,17 @@ describe("Recovery mode page", () => {
     await vi.waitFor(() => expect(navigation.goto).toHaveBeenCalled());
     expect(state.redeem).toHaveBeenCalledWith({ code: "linked-code" });
     expect(navigation.replaceState).toHaveBeenCalled();
+  });
+
+  it("does not send the linked code again on Back, when the address no longer shows it", async () => {
+    state.url = new URL("https://acme.nocturne.example/auth/recovery?code=linked-code");
+    state.shallow = { url: new URL("https://acme.nocturne.example/auth/recovery") };
+    await render(RecoveryPage);
+
+    await expect
+      .element(page.getByLabelText("Recovery code from your administrator"))
+      .toHaveValue("");
+    expect(state.redeem).not.toHaveBeenCalled();
   });
 
   it("explains a code that no longer works", async () => {

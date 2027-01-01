@@ -9,9 +9,6 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 /// </summary>
 internal static class GlookoProfileGlucose
 {
-    /// <summary>22.2 mmol/L read as mg/dL. No mg/dL target is this low, and no mmol/L target higher.</summary>
-    private const double HighestMmolTargetAsMgdl = 22.2;
-
     /// <summary>The highest target in mg/dL, which is 22.2 mmol/L.</summary>
     private const double HighestTargetMgdl = 400;
 
@@ -54,7 +51,7 @@ internal static class GlookoProfileGlucose
             return true;
 
         return GlucoseUnits.Parse(program.Units) is { } unit
-            && targets.All(target => GlucoseUnits.ToMgdl(target.Value, unit) is > HighestMmolTargetAsMgdl and <= HighestTargetMgdl + Rounding)
+            && targets.All(target => GlucoseUnits.ToMgdl(target.Value, unit) is > MmolTherapyBand.Highest and <= HighestTargetMgdl + Rounding)
             && program.Sens.All(sens => GlucoseUnits.ToMgdl(sens.Value, unit) <= HighestSensitivityMgdl + Rounding);
     }
 }

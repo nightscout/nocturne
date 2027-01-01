@@ -252,7 +252,7 @@
       <CannotChangeNote of="page" />
     {/if}
 
-    <RawMmolSchedulesAlert />
+    <RawMmolSchedulesAlert wrongUnitRules={data.wrongUnitRules} />
 
     {#if profileNames.length === 0}
       <EmptyState

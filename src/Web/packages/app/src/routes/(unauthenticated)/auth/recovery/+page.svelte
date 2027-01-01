@@ -16,13 +16,14 @@
   import { resolve } from "$app/paths";
   import { recoveryEnrolmentAddress } from "#lib/navigation/recovery-enrolment.js";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import RecoveryNextStep from "#lib/components/auth/RecoveryNextStep.svelte";
   import LockedOutMembers from "#lib/components/members/LockedOutMembers.svelte";
 
   // A link an administrator or an email sends carries the code, so the member lands here and goes
   // straight on to adding a sign-in method.
-  const linkedCode = page.url.searchParams.get("code");
+  const linkedCode = shownAddress().searchParams.get("code");
 
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);

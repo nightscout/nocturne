@@ -306,7 +306,7 @@
       </Card>
       <a
         href={resolve("alerts/history")}
-        class="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="block rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Card interactive>
           <CardContent>
