@@ -84,21 +84,24 @@ describe("InsulinDonutChart", () => {
     expect(container.textContent).not.toContain("Scheduled basal");
   });
 
-  it("says that a link does not show the split when the backend withholds it", async () => {
-    const { rerender } = await render(InsulinDonutChart, {
-      props: { ...props, scheduledBasal: null, additionalBasal: null, basalSplitWithheld: true },
+  it.each([
+    [true, "This link does not show scheduled and additional basal."],
+    [
+      false,
+      "The basal schedule is not known for part of this time. Scheduled and additional basal are not known.",
+    ],
+  ])("says why the split is missing when withheld is %s", async (basalSplitWithheld, note) => {
+    const { container } = await render(InsulinDonutChart, {
+      props: { ...props, scheduledBasal: null, additionalBasal: null, basalSplitWithheld },
     });
+    const basal = container.querySelector("path[class*='transition-opacity']:not([role])")!;
+    const box = basal.getBoundingClientRect();
+    for (const type of ["pointerenter", "pointermove"])
+      basal.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, clientX: box.right - 4, clientY: box.top + 4 })
+      );
 
-    await expect.element(page.getByText("Basal 6.3U")).toBeVisible();
-    (page.getByText("Basal 6.3U").element() as Element).scrollIntoView();
-    await expect
-      .element(page.getByText("This link does not show scheduled and additional basal."))
-      .toBeInTheDocument();
-
-    await rerender({ basalSplitWithheld: false });
-    await expect
-      .element(page.getByText(/The basal schedule is not known for part of this time/))
-      .toBeInTheDocument();
+    await expect.element(page.getByText(note)).toBeInTheDocument();
   });
 
   it("draws one slice per manual bolus and opens the clicked bolus", async () => {

@@ -145,7 +145,10 @@ public class ShareFieldsTests
     {
         var temp = new TempBasalEntity
         {
-            Rate = rate, Percent = percent, ReportedPercent = reported, RateFromSchedule = true,
+            Rate = rate,
+            Percent = percent,
+            ReportedPercent = reported,
+            RateFromSchedule = true,
             AdditionalPropertiesJson = """{"reason":"current basal 1.2","uploadedRest":{"dose":"-50%/1800000","fields":{"rawDuration":1}}}""",
         };
 
