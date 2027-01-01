@@ -157,8 +157,8 @@ Feeder.prototype._wantsAlerts = function () {
 };
 
 // Sent apart from an answer, for the watch to hear it also when the server gives none.
-Feeder.prototype._expectAlerts = function () {
-  this._outbox.send(alerts.toStartFields(Boolean(this.server()) && this._wantsAlerts()));
+Feeder.prototype._expectAlerts = function (isDue) {
+  this._outbox.send(alerts.toFieldsBefore(Boolean(this.server()) && this._wantsAlerts(), isDue));
 };
 
 Feeder.prototype._sendUnlessShown = function (message) {
@@ -201,7 +201,7 @@ Feeder.prototype.start = function (features) {
   this._stop();
   this._problem = Notice.None;
   var server = this.server();
-  this._expectAlerts();
+  this._expectAlerts(true);
   if (!server) {
     this._phase = Phase.NoServer;
     this._clearAuth();
@@ -216,7 +216,8 @@ Feeder.prototype.start = function (features) {
 // The watch asked for data: it has just started, or the phone link came back.
 Feeder.prototype.refresh = function () {
   this._shown = null;
-  this._expectAlerts();
+  // A link that keeps coming back must not hide that no alert can come.
+  this._expectAlerts(this._phase === Phase.Reading && this._problem === Notice.None);
   switch (this._phase) {
     case Phase.Reading:
       this._reading.now();
@@ -254,6 +255,7 @@ Feeder.prototype.settingsSaved = function (previousServer, features) {
   var signOuts = [];
   if (!signOut && !moved && this._phase === Phase.SigningIn && this._signIn.awaitsApproval(server)) {
     // A new sign-in would replace the code that the person is looking at.
+    this._expectAlerts(false);
     return Promise.resolve();
   }
   this._phase = Phase.Restarting;

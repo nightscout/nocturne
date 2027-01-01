@@ -54,8 +54,9 @@ test('a name is cut to what the watch keeps, between characters', () => {
 });
 
 test('a start says what the watch may expect before the first answer', () => {
-  assert.deepEqual(alerts.toStartFields(true), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 120 });
-  assert.deepEqual(alerts.toStartFields(false), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 0, [Key.AlertLevel]: 0 });
+  assert.deepEqual(alerts.toFieldsBefore(true, true), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 120 });
+  assert.deepEqual(alerts.toFieldsBefore(true, false), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 1 });
+  assert.deepEqual(alerts.toFieldsBefore(false, true), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 0, [Key.AlertLevel]: 0 });
 });
 
 test('the levels are those of V4AlarmState', () => {

@@ -21,15 +21,13 @@ function levelOf(alarm) {
   return alarm.level === 1 ? AlertLevel.Warning : AlertLevel.Urgent;
 }
 
-// The fields for the watch when a feed starts, before its first answer. So the watch hears that alerts
-// were turned on or off also when the server does not answer.
-function toStartFields(isOn) {
-  if (!isOn) {
-    return toFields(null, false, false);
+// The fields for the watch before an answer, `isDue` when one can be expected. So the watch hears that
+// alerts were turned on or off also when the server does not answer.
+function toFieldsBefore(isOn, isDue) {
+  var fields = toFields(null, isOn, false);
+  if (isOn && isDue) {
+    fields[Key.AlertsFor] = DUE_SECONDS;
   }
-  var fields = {};
-  fields[Key.Source] = wire.Source.Nocturne;
-  fields[Key.AlertsFor] = DUE_SECONDS;
   return fields;
 }
 
@@ -60,4 +58,4 @@ function toFields(summary, isOn, isAllowed) {
   return fields;
 }
 
-module.exports = { toFields: toFields, toStartFields: toStartFields, KNOWN_FOR_SECONDS: KNOWN_FOR_SECONDS };
+module.exports = { toFields: toFields, toFieldsBefore: toFieldsBefore, KNOWN_FOR_SECONDS: KNOWN_FOR_SECONDS };
