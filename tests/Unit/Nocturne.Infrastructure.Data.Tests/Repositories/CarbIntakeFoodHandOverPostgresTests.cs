@@ -194,6 +194,32 @@ public class CarbIntakeFoodHandOverPostgresTests(CarbIntakeFoodHandOverPostgresT
         (await LinesOnAsync(meal)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Two_equal_older_foods_go_each_with_their_own_entry()
+    {
+        var meal = await CarbsAsync(40, deleted: true);
+        Guid[] foods = [await FoodAsync(meal, 20, older: true), await FoodAsync(meal, 20, older: true)];
+        Guid[] halves = [await CarbsAsync(20), await CarbsAsync(20)];
+
+        await GiveAsync();
+
+        (await Repository().ReleaseFoodsOfDeletedAsync(Source)).Should().Be(0);
+        new[] { (await HolderAsync(foods[0])).Entry, (await HolderAsync(foods[1])).Entry }
+            .Should().BeEquivalentTo(halves.Select(half => (Guid?)half));
+    }
+
+    [Fact]
+    public async Task The_release_of_an_older_food_leaves_an_equal_one_by_hand()
+    {
+        var meal = await CarbsAsync(60, deleted: true);
+        await FoodAsync(meal, 20, older: true);
+        await FoodAsync(meal, 20, log: null);
+
+        (await Repository().ReleaseFoodsOfDeletedAsync(Source)).Should().Be(1);
+
+        (await LinesOnAsync(meal)).Should().Equal(20);
+    }
+
     /// <summary>V3 gives a meal as one intake, and V2 each of its foods as one.</summary>
     [Fact]
     public async Task The_foods_of_a_meal_go_apart_when_it_comes_back_as_its_foods()

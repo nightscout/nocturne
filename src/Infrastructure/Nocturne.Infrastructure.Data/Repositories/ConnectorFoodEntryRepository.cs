@@ -1110,11 +1110,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             // by the row now, so an entry that an accept links meanwhile is among the matched ones read next.
             var ids = stored.Select(e => e.Id).ToList();
             var purged = db.ConnectorFoodEntries.Where(e => ids.Contains(e.Id));
-            var lines = db.EntryLinesOf(purged);
+            var lines = (await db.ReadPlannedForAsync(ids.Count, t => db.EntryLinesAsync(purged, t), token))
+                .Select(food => food.LineId).ToList();
             await db.ReadPlannedForAsync(
-                ids.Count,
+                lines.Count,
                 t => db.TreatmentFoods.PurgeAsync(
-                    line => lines.Any(own => own.LineId == line.Id)
+                    line => lines.Contains(line.Id)
                         && db.CarbIntakes.Any(intake => intake.Id == line.CarbIntakeId && intake.DataSource == connectorSource
                             && intake.DeletedAt != null && !EF.Property<bool>(intake, NocturneDbContext.DeletedByUserProperty)), t),
                 token);

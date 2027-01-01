@@ -438,10 +438,15 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         if (withDeleted)
             meals = meals.IncludingDeleted()
                 .Where(meal => meal.DeletedAt == null || !EF.Property<bool>(meal, NocturneDbContext.DeletedByUserProperty));
-        var readsFood = part.Kinds.ContainsKey(typeof(ConnectorFoodEntry));
-        var readAgain = db.EntryLinesOf(db.ConnectorFoodEntries.Where(entry => readsFood && entry.ConnectorSource == source));
-        return await meals.CountAsync(
-            meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id && !readAgain.Any(own => own.LineId == line.Id)), ct);
+        var readAgain = part.Kinds.ContainsKey(typeof(ConnectorFoodEntry))
+            ? (await db.EntryLinesAsync(db.ConnectorFoodEntries.Where(entry => entry.ConnectorSource == source), ct))
+                .Select(food => food.LineId).ToList()
+            : [];
+        return await db.ReadPlannedForAsync(
+            readAgain.Count,
+            token => meals.CountAsync(
+                meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id && !readAgain.Contains(line.Id)), token),
+            ct);
     }
 
     private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>

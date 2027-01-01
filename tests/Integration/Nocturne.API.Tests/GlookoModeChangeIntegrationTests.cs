@@ -1039,6 +1039,26 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     }
 
     [Fact]
+    public async Task A_stopped_import_of_a_type_that_is_off_is_still_stopped_after_a_change_of_the_mode()
+    {
+        await StopTheImportOfCarbsAsync();
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["syncCarbIntake"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, DeleteStopped = true });
+
+        await ConfigureAsync(GlookoReadMode.V3);
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { DeleteStopped = true, DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food } });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await LiveAsync("meal recent")).Should().Be(1);
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+        (await DescribeAsync()).DeleteStopped.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_stopped_import_does_not_say_that_it_repairs_another_type_that_is_stored_twice()
     {
         await StopTheImportOfCarbsAsync();

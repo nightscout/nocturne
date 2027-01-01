@@ -201,8 +201,7 @@ internal sealed class GlookoModeChange(
         if (!configuration.Enabled)
             return GlookoModeChangeOutcome.ConnectorOff;
         var inUse = await StateAsync(ct) ?? new GlookoReadState(configuration.ReadMode());
-        var waiting = await WaitingAsync(configuration, inUse, ct);
-        if (configuration.ReadMode() != mode || waiting.Change is not { } change
+        if (configuration.ReadMode() != mode || (await WaitingAsync(configuration, inUse, ct)).Change is not { } change
             || !TypesOf(change.Part.Kinds.Keys).ToHashSet().SetEquals(types))
             return GlookoModeChangeOutcome.NotWaiting;
 
@@ -234,9 +233,8 @@ internal sealed class GlookoModeChange(
             starting: () => StoreAsync(inUse with
             {
                 DeleteStopped = true,
-                // What stopped before an import of other kinds is still missing.
-                StoppedKinds = [.. part.Kinds.Keys.Select(kind => kind.Name)
-                    .Union(waiting.OnlyTurnedOn ? inUse.StoppedKinds ?? [] : [])],
+                // What an earlier stopped change was about is still missing.
+                StoppedKinds = [.. part.Kinds.Keys.Select(kind => kind.Name).Union(inUse.StoppedKinds ?? [])],
             }),
             releasing: () => TakeBackAsync([.. written.Where(row => sentRows.Contains(row.Id))]),
             deleted: () => StoreAsync(state),

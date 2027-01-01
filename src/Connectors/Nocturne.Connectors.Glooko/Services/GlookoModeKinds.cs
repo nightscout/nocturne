@@ -92,7 +92,7 @@ public static class GlookoModeKinds
     /// <param name="before">The state the change ends, or null for none.</param>
     /// <param name="left">
     ///     Of the kinds that <paramref name="settings"/> do not read (<see cref="NotRead"/>), those that hold records. One
-    ///     that holds none is read from its start once it is turned on.
+    ///     that holds none is read from its start once it is turned on, unless a stopped delete emptied it.
     /// </param>
     public static (SourcePart Part, GlookoReadState State) Change(
         GlookoConnectorConfiguration settings, DateTime now, IReadOnlyList<string> appCarbs,
@@ -103,11 +103,12 @@ public static class GlookoModeKinds
         var gone = new Dictionary<Type, KeptIds>();
         var notBefore = new Dictionary<string, DateTime>();
         var notReadAgain = new List<string>();
+        var stopped = StoppedOf(before);
         foreach (var (kind, kept) in ReadBy(mode, appCarbs))
         {
             if (!IsRead(settings, kind))
             {
-                if (left.Contains(kind))
+                if (left.Contains(kind) || stopped.Contains(kind.Name))
                 {
                     notBefore[kind.Name] = now;
                     notReadAgain.Add(kind.Name);
@@ -121,11 +122,13 @@ public static class GlookoModeKinds
                 notBefore[kind.Name] = start;
         }
 
+        stopped = [.. stopped.Where(notReadAgain.Contains)];
         IEnumerable<DateTime> split = notReadAgain.Count > 0 ? [now.Date] : [];
         return (
             new SourcePart(from, gone),
             new GlookoReadState(
-                mode, from, notBefore, notReadAgain, [.. (before?.SplitDays ?? []).Union(split)], Importing: true));
+                mode, from, notBefore, notReadAgain, [.. (before?.SplitDays ?? []).Union(split)], Importing: true,
+                DeleteStopped: stopped.Count > 0, StoppedKinds: stopped.Count > 0 ? stopped : null));
     }
 
     /// <summary>The kinds that the mode of <paramref name="settings"/> reads and that are turned off in them.</summary>
@@ -161,7 +164,7 @@ public static class GlookoModeKinds
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
     /// <remarks>
     ///     The food goes with the carbs, so each meal comes back with the food that Glooko has for it now. What stopped of
-    ///     other kinds, which are off, stays stopped.
+    ///     other kinds, which are off, stays stopped, as it does after a change of every kind.
     /// </remarks>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
         GlookoConnectorConfiguration settings, GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now,
@@ -182,7 +185,7 @@ public static class GlookoModeKinds
 
         var names = kinds.Select(kind => kind.Name).ToHashSet();
         List<string> left = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))];
-        List<string> stopped = state.DeleteStopped ? [.. (state.StoppedKinds ?? []).Where(left.Contains)] : [];
+        List<string> stopped = [.. StoppedOf(state).Where(left.Contains)];
         return (
             new SourcePart(from, ReadBy(state.Mode, appCarbs).Where(read => kinds.Contains(read.Key)).ToDictionary()),
             state with
@@ -195,6 +198,9 @@ public static class GlookoModeKinds
                 FoodsReturned = false,
             });
     }
+
+    private static IReadOnlyList<string> StoppedOf(GlookoReadState? state) =>
+        state is { DeleteStopped: true, StoppedKinds: { } kinds } ? kinds : [];
 
     /// <summary>The type of data that <paramref name="kind"/> is turned on and off by.</summary>
     public static SyncDataType TypeOf(Type kind) => Types[kind];
