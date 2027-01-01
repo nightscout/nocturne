@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
-import { cdp, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { forceColors } from "#lib/test-utils/forced-colors.js";
 import { guide, QuestionScreen } from "@nocturne/web-test-sources/guide-question";
 import "@nocturne/web-test-sources/guide-question.css";
 
@@ -67,15 +68,13 @@ describe("the focus ring of a checkbox card in the setup guide", () => {
   });
 
   it("is an outline where forced colors remove it, on both kinds of card", async () => {
-    const force = (value: "active" | "none") =>
-      cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value }] });
-    const outline = (card: Element) => getComputedStyle(card).outlineStyle;
-    await force("active");
+    const outline = (element: Element) => getComputedStyle(element).outlineStyle;
+    await forceColors("light");
     try {
       box(FAMILY).element().focus();
       await userEvent.keyboard("{Tab}");
-      expect(outline(cardOf(SCHOOL))).toBe("solid");
-      expect(outline(cardOf(FAMILY))).toBe("none");
+      expect(outline(box(SCHOOL).element())).toBe("solid");
+      expect(outline(box(FAMILY).element())).toBe("none");
 
       await render(QuestionScreen, { id: "start" });
       const answer = page.getByRole("radio").first();
@@ -84,7 +83,7 @@ describe("the focus ring of a checkbox card in the setup guide", () => {
       expect(outline(document.activeElement!)).toBe("solid");
       expect(outline(answer.element())).toBe("none");
     } finally {
-      await force("none");
+      await forceColors(false);
     }
   });
 });

@@ -20,7 +20,6 @@ import {
 import {
   clockText,
   compactText,
-  decimalText,
   glucoseText,
   hourText,
   isMgdl,
@@ -143,8 +142,10 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       const meals = numberText(slide.decisions.meals ?? 0);
       // @wc-include
       const dosesLabel = `${doses} insulin doses you gave`;
-      // @wc-include
-      const mealsLabel = `${meals} meals you counted`;
+      const mealsLabel = plural(slide.decisions.meals ?? 0, [
+        "# meal you counted",
+        "# meals you counted",
+      ]);
       return text(
         "You made a lot of choices this year.",
         [],
@@ -154,8 +155,10 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.Loop: {
       if (!slide.loop) return null;
       const changes = numberText(slide.loop.changes ?? 0);
-      // @wc-include
-      const sentence = `${changes} changes your loop made, so you did not have to.`;
+      const sentence = plural(slide.loop.changes ?? 0, [
+        "# change your loop made, so you did not have to.",
+        "# changes your loop made, so you did not have to.",
+      ]);
       return opensWith(changes, sentence);
     }
     case WrappedSlideKind.SharedWork: {
@@ -340,9 +343,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     }
     case WrappedSlideKind.SignatureBolus: {
       if (!slide.signatureBolus) return null;
-      const count = decimalText(slide.signatureBolus.units ?? 0, 2);
-      // @wc-include
-      const units = `${count} units`;
+      const units = plural(slide.signatureBolus.units ?? 0, ["# unit", "# units"]);
       return text(`Your signature dose was ${units}.`, [units]);
     }
     case WrappedSlideKind.Teacup: {
@@ -384,8 +385,10 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.Compression: {
       if (!slide.compression) return null;
       const count = numberText(slide.compression.count ?? 0);
-      // @wc-include
-      const sentence = `${count} times your sensor probably read low from pressure at night.`;
+      const sentence = plural(slide.compression.count ?? 0, [
+        "# time your sensor probably read low from pressure at night.",
+        "# times your sensor probably read low from pressure at night.",
+      ]);
       return opensWith(count, sentence);
     }
     case WrappedSlideKind.BestNight: {

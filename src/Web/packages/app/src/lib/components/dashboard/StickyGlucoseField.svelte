@@ -25,12 +25,14 @@
   const short = new MediaQuery("max-height: 479.98px");
   let lane = $state<HTMLElement>();
   let stick = $state<HTMLElement>();
+  let above = $state<HTMLElement>();
 
   $effect(() => {
-    if (!lane || !stick) return;
+    if (!lane || !stick || !above) return;
     const bar = followScroll({
       lane,
       stick,
+      above,
       join: () => join,
       short: () => short.current,
       reducedMotion: () => prefersReducedMotion.current,
@@ -45,6 +47,7 @@
 </script>
 
 <div bind:this={lane} class={["lane", className]} in:fade={{ duration: 200 }}>
+  <div bind:this={above} class="above"></div>
   <div bind:this={stick} data-slot="glucose-bar" class="stick" {...rest}>
     <div class="band"></div>
     {@render children()}
@@ -65,6 +68,13 @@
     content: "";
     flex: none;
     height: var(--below, 0px);
+  }
+
+  /* As high as what is pinned above the bar, whose size can change with no scroll. */
+  .above {
+    position: absolute;
+    visibility: hidden;
+    height: var(--app-chrome-top, 0px);
   }
 
   .stick {

@@ -1,5 +1,6 @@
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles;
@@ -35,17 +36,10 @@ public static class HandEnteredProfileTestDeps
         TimeProvider time,
         IRawMmolProfileDetector? rawMmol = null)
     {
-        if (rawMmol is null)
-        {
-            var none = new Mock<IRawMmolProfileDetector>();
-            none.Setup(d => d.DetectAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
-            rawMmol = none.Object;
-        }
-
         return new HandEnteredProfiles(
             contexts,
             new ProfileOrigins(contexts, time),
-            rawMmol,
+            rawMmol ?? Mock.Of<IRawMmolProfileDetector>(),
             new ActiveProfileResolver(
                 MockProfileActivations.None().Object, Mock.Of<IProfileActivationRepository>(),
                 new ProfileStoreTimelineSource(settings)),

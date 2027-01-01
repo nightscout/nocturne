@@ -27,7 +27,7 @@
       aria-hidden="true"
       data-choice-dot
       class="absolute right-4 top-4 block size-5 rounded-full border-2 transition-colors {checked
-        ? 'border-primary bg-primary inset-ring-4 inset-ring-card'
+        ? 'border-primary bg-primary inset-ring-4 inset-ring-card forced-colors:bg-system-text forced-colors:bg-clip-content forced-colors:p-0.75'
         : 'border-control'}"
     ></span>
     <!-- Muted copy over the wash falls below 4.5:1, so the chosen card sets it in the foreground. -->

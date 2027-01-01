@@ -1,10 +1,10 @@
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
 import type { AlertTemplate } from "../whatsapp/alert-template.js";
-import { createLogger } from "../lib/logger.js";
+import { createChatLogger } from "../lib/chat-logger.js";
 import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformCredentials, PlatformModule } from "./platform.js";
 
-const logger = createLogger();
+const logger = createChatLogger("whatsapp");
 
 /** Meta's language code a template is taken to be approved in when the settings name none. */
 const DEFAULT_TEMPLATE_LANGUAGE = "en";

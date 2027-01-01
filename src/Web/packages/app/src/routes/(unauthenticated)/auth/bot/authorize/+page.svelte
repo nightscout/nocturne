@@ -10,7 +10,6 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { getBotAuthorizeContext, buildTenantRedirectUrl } from "../bot.remote";
   import { getPending, claimLink } from "#lib/api/generated/chatIdentities.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -29,7 +28,6 @@
   const pendingQuery = $derived(
     context?.mode === "tenant" && stateToken ? getPending(stateToken) : null
   );
-  retainQuery(() => pendingQuery);
   const pending = $derived(pendingQuery?.current);
   const pendingError = $derived(pendingQuery?.error);
 

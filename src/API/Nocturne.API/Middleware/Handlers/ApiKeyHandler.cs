@@ -1,5 +1,7 @@
 using Nocturne.API.Authorization;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
@@ -61,15 +63,8 @@ public class ApiKeyHandler : IAuthHandler
             return AuthResult.Failure("API key requires a resolved tenant");
         }
 
-        // 4. Determine hash strategy based on prefix
-        DirectGrantLookup lookup = IsPlaintext(apiKey)
-            ? new DirectGrantLookup.ByTokenHash([HashUtils.Sha256Hex(apiKey)])
-            // Legacy path: the value sent in the header is already a SHA-1 hex hash
-            // (Nightscout clients pre-hash secrets before sending). Normalize to lowercase
-            // to match the canonical stored form (HashUtils.Sha1Hex is lowercase) — some
-            // clients (e.g. Android) emit uppercase hex, which the case-sensitive column
-            // comparison would otherwise miss.
-            : new DirectGrantLookup.ByLegacySecretHash(HashOf(apiKey));
+        // 4. Determine how the secret is matched
+        var lookup = DirectGrantLookups.OfApiSecret(apiKey);
 
         // 5. Query for matching grant
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -77,11 +72,13 @@ public class ApiKeyHandler : IAuthHandler
 
         if (found == null)
         {
+            context.PresentKey(PresentedKey.Unmatched([lookup]));
             _logger.LogDebug("No matching API key grant found");
             return AuthResult.Failure("Invalid API key");
         }
 
         var grant = found.Grant;
+        context.PresentKey(PresentedKey.Of(grant.Id));
         new RequestMembership(grant.SubjectId, tenantCtx.TenantId, MembershipFacts.From(found.Membership)).StoreOn(context);
 
         // 6. Fire-and-forget last-used stamp
@@ -144,10 +141,15 @@ public class ApiKeyHandler : IAuthHandler
         return string.IsNullOrEmpty(secret) ? request.Query["secret"].FirstOrDefault() : secret;
     }
 
-    private static bool IsPlaintext(string secret) =>
+    /// <summary>Whether the secret is a <c>noc_</c> token, and not the SHA-1 a Nightscout client sends.</summary>
+    internal static bool IsPlaintext(string secret) =>
         secret.StartsWith(DirectGrantTokenHandler.TokenPrefix, StringComparison.Ordinal);
 
-    private static string HashOf(string secret) =>
+    /// <remarks>
+    /// Some clients (Android ones, for example) send uppercase hex, which the case-sensitive column
+    /// comparison would miss: <see cref="HashUtils.Sha1Hex"/> stores lowercase.
+    /// </remarks>
+    internal static string HashOf(string secret) =>
         IsPlaintext(secret) ? HashUtils.Sha1Hex(secret) : secret.ToLowerInvariant();
 
     /// <remarks>

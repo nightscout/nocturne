@@ -177,7 +177,7 @@
                            sit above it. -->
                       <a
                         href={resolve("/(unauthenticated)/clock/[id]", { id: face.id ?? "" })}
-                        class="outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                        class="outline-none focus-visible:after:outline-hidden after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
                       >
                         {face.name || newClockName()}
                       </a>

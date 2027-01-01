@@ -360,6 +360,21 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
         }
     }
 
+    /// <summary>Lets the rival edit in once the write has read the span, before it locks the row for its transaction.</summary>
+    private sealed class BeforeTheTransaction(Func<Task> rival) : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        private Func<Task>? _rival = rival;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbTransaction>> TransactionStartingAsync(
+            System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.TransactionStartingEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbTransaction> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _rival, null) is { } edit)
+                await edit();
+            return result;
+        }
+    }
+
     [Theory]
     [InlineData(Path.Span)]
     [InlineData(Path.Activity)]
@@ -368,7 +383,9 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     public async Task A_sync_an_edit_overtakes_keeps_the_edit_and_writes_the_rest(Path path)
     {
         await SyncAsync(Path.Span, Ride());
-        var rival = new BeforeTheSpanIsSaved(() => EditAsync(Person(), span => span.State = "Running"));
+        Task Edit() => EditAsync(Person(), span => span.State = "Running");
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor rival =
+            path is Path.Activity or Path.Batch ? new BeforeTheTransaction(Edit) : new BeforeTheSpanIsSaved(Edit);
         var sync = new StateSpanRepository(
             new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenant, [rival], _ => { })),
             Mock.Of<IDuplicateLinker>(), Connector, NullLogger<StateSpanRepository>.Instance);

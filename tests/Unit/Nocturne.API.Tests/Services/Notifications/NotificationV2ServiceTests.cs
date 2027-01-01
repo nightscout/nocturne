@@ -142,9 +142,9 @@ public class NotificationV2ServiceTests
             .Returns(Task.CompletedTask)
             .Callback(() => _time.Advance(_clearTakes));
         return new NotificationV1Service(
-                Mock.Of<ILogger<NotificationV1Service>>(), Mock.Of<Nocturne.Core.Contracts.Identity.IAuthorizationService>(),
+                Mock.Of<ILogger<NotificationV1Service>>(),
                 broadcast.Object, SettableTenantAccessor.Resolved(Tenant), _snoozes,
-                new LegacyNotificationStore(_time), Mock.Of<IDocumentProcessingService>(), _time)
+                new LegacyNotificationStore(_time), new Nocturne.API.Services.Auth.RefusedKeys.RefusedKeyLog(_time), Mock.Of<IDocumentProcessingService>(), _time)
             .AckNotificationAsync(new NotificationAckRequest
             {
                 Level = level,

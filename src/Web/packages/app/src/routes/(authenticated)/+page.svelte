@@ -168,9 +168,11 @@
   <data.PeoplePage />
 {:else}
   <div
-    class="@container p-3 @md:p-6 space-y-3 @md:space-y-6 {reserveFloatingAction
-      ? 'max-md:pb-24'
-      : ''}"
+    class={[
+      "@container p-3 @md:p-6 space-y-3 @md:space-y-6",
+      phone && "pt-0 @md:pt-0",
+      reserveFloatingAction && "max-md:pb-24",
+    ]}
   >
     <h1 class="sr-only">Nocturne</h1>
 
@@ -205,11 +207,10 @@
         : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}"
     >
       {#if phone}
-        <DashboardGlucoseField
-          {join}
-          leading={menu}
-          class="-mx-3 -mt-3 @md/main:-mx-6 @md/main:-mt-6"
-        />
+        <div class="-mx-3 @md/main:-mx-6">
+          <SetupStrip part="alerts" />
+        </div>
+        <DashboardGlucoseField {join} leading={menu} class="-mx-3 @md/main:-mx-6" />
       {:else if !nightscoutLayout}
         {@render widgetGrid(topWidgets)}
       {/if}
@@ -264,7 +265,7 @@
         {@render pills()}
       {/if}
       {@render notices()}
-      <SetupStrip />
+      <SetupStrip part="rest" />
       {#if widgetsBesideField.length > 0}
         {@render widgetGrid(widgetsBesideField)}
       {/if}

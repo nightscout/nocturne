@@ -76,9 +76,8 @@ public sealed class ChatIdentityPendingLinkService(
         await db.SaveChangesAsync(ct);
 
         logger.LogInformation(
-            "Created pending link token for {Platform}:{PlatformUserId} source={Source}",
+            "Created pending link token for a {Platform} account source={Source}",
             platform,
-            platformUserId,
             source);
 
         return token;
@@ -134,9 +133,8 @@ public sealed class ChatIdentityPendingLinkService(
         if (consumed is not null)
         {
             logger.LogInformation(
-                "Consumed pending link token for {Platform}:{PlatformUserId} source={Source}",
+                "Consumed pending link token for a {Platform} account source={Source}",
                 consumed.Platform,
-                consumed.PlatformUserId,
                 consumed.Source);
         }
 

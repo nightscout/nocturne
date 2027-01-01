@@ -37,6 +37,7 @@
     towerText,
     weekdayDateText,
   } from "./story-format.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -244,7 +245,7 @@
   {@const per = perDot(total, Math.floor(view.dotCount * 0.9))}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Your signature dose was <em>{decimalText(dose.units ?? 0, 2)} units</em>.
+      Your signature dose was <em>{plural(dose.units ?? 0, ["# unit", "# units"])}</em>.
     </p>
     <div
       class="plot amounts"

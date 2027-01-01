@@ -16,7 +16,6 @@
   import Plus from "@lucide/svelte/icons/plus";
   import UsersRound from "@lucide/svelte/icons/users-round";
   import { createTeam, getMyTeams } from "#lib/api/generated/teams.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { teamNameMaxLength } from "#lib/teams/limits.js";
@@ -26,7 +25,6 @@
 
   const refused = $derived(!demoSubjectAccess(page.data).canReadTeams);
   const teamsQuery = $derived(refused ? null : getMyTeams());
-  retainQuery(() => teamsQuery);
   const myTeams = $derived(teamsQuery?.current);
   const teams = $derived(myTeams?.items ?? []);
 
@@ -168,7 +166,7 @@
           {#each teams as team (team.id)}
             <li>
               <a
-                class="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none @md:px-6"
+                class="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-hidden focus-visible:-outline-offset-2 @md:px-6"
                 href={resolve("/(authenticated)/people/teams/[teamId]", { teamId: team.id ?? "" })}
               >
                 <span class="flex min-w-0 items-center gap-2">

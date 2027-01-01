@@ -18,6 +18,7 @@ const toasts = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }));
+const log = vi.hoisted(() => ({ boluses: 1, overrides: 1 }));
 const restored = vi.hoisted(() => vi.fn(async (_kind: string, _ids: string[]) => ({})));
 
 vi.mock("svelte-sonner", () => ({
@@ -60,10 +61,14 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   contextResource: () =>
     contextQuery(
       () => ({
-        boluses: [{ id: "bolus-1", insulin: 3, mills: start }],
+        boluses: Array.from({ length: log.boluses }, (_, i) => ({
+          id: `bolus-${i + 1}`,
+          insulin: 3,
+          mills: start + i,
+        })),
         overrides: [
           { id: "override-1", state: "Custom", givenName: "Jogging", startMills: start - 60_000 },
-        ],
+        ].slice(0, log.overrides),
         temporaryTargets: [],
         withheld: remote.withheld,
         dateRange: { from: "2026-01-01", to: "2026-01-07", dayCount: 7 },
@@ -84,6 +89,8 @@ const dialog = page.getByRole("dialog");
 describe("Treatment Log page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.assign(log, { boluses: 1, overrides: 1 });
+    pageState.url = new URL("http://localhost/reports/treatments");
     remote.remove.mockReset();
     remote.withheld = [];
     pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
@@ -128,6 +135,25 @@ describe("Treatment Log page", () => {
     await page.getByRole("tab", { name: "Notes" }).click();
     await expect.element(page.getByText("No records found.")).toBeVisible();
     await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1, "1 record", /from 1 record between/],
+    [2, "2 records", /from 2 records between/],
+  ])("counts %i records", async (boluses, header, footer) => {
+    Object.assign(log, { boluses, overrides: 0 });
+    await render(TreatmentsPage, {});
+
+    await expect.element(page.getByText(header, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(footer)).toBeVisible();
+  });
+
+  it("counts the records it shows on paper out of all of them", async () => {
+    Object.assign(log, { boluses: 1, overrides: 0 });
+    pageState.url = new URL("http://localhost/reports/treatments?search=bolus");
+    await render(TreatmentsPage, {});
+
+    await expect.element(page.getByText(/^\s*Showing\s+\d of\s+1 record\b/)).toBeInTheDocument();
   });
 
   it("shows the deleted records in place of the log, and goes back", async () => {

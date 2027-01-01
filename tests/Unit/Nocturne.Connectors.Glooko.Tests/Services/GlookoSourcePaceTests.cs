@@ -92,15 +92,50 @@ public sealed class GlookoSourcePaceTests : IDisposable
         var config = GlookoSyncHarness.Config(useV3Api);
         await ShareTheAddressAsync(config);
         _glooko = new FakeHttpHandler(_ => FakeHttpHandler.Status(HttpStatusCode.UnprocessableEntity));
+
+        (await SignInAsync(config)).Should().BeNull();
+
+        TurnAfterALimit().Should().BeNull();
+    }
+
+    /// <summary>The password was accepted by then, so a 422 to the profile says nothing of it.</summary>
+    [Theory]
+    [InlineData(true, HttpStatusCode.UnprocessableEntity, true)]
+    [InlineData(false, HttpStatusCode.UnprocessableEntity, false)]
+    [InlineData(true, HttpStatusCode.Forbidden, false)]
+    public async Task ALimitOnTheProfileOfASignIn_GivesTheSyncATurn_WhenAnotherSiteAsksGlookoToo(
+        bool shared, HttpStatusCode profileStatus, bool turn)
+    {
+        var config = GlookoSyncHarness.Config(useV3Api: true);
+        if (shared)
+            await ShareTheAddressAsync(config);
+        var asked = new List<(HttpMethod Method, string Path)>();
+        _glooko = new FakeHttpHandler(request =>
+        {
+            asked.Add((request.Method, request.RequestUri!.AbsolutePath));
+            if (request.Method != HttpMethod.Post)
+                return FakeHttpHandler.Status(profileStatus);
+
+            var session = FakeHttpHandler.Json("""{"success":true,"two_fa_required":false}""");
+            session.Headers.TryAddWithoutValidation("Set-Cookie", $"{GlookoConstants.SessionCookieName}=session; Path=/");
+            return session;
+        });
+
+        (await SignInAsync(config)).Should().BeNull();
+
+        (TurnAfterALimit() is not null).Should().Be(turn);
+        asked.Should().Equal((HttpMethod.Post, GlookoConstants.V3SignInPath), (HttpMethod.Get, GlookoConstants.V3UsersPath));
+    }
+
+    private async Task<string?> SignInAsync(GlookoConnectorConfiguration config)
+    {
         var provider = new GlookoAuthTokenProvider(
             _client, new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null), ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), TimeProvider.System);
 
         using (SyncOf(Tenant, config))
-            (await provider.GetValidTokenAsync(config, CancellationToken.None)).Should().BeNull();
-
-        TurnAfterALimit().Should().BeNull();
+            return await provider.GetValidTokenAsync(config, CancellationToken.None);
     }
 
     /// <summary>Hands each request to what the test has Glooko answer now.</summary>

@@ -36,7 +36,6 @@
   } from "#lib/components/auth/passkey-errors.js";
   import { FormError, describeSubmitError } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { withWelcome } from "#lib/components/members/welcome.js";
 
   // ── URL params ────────────────────────────────────────────────────
@@ -44,7 +43,6 @@
 
   // ── Remote data ───────────────────────────────────────────────────
   const inviteInfoQuery = $derived(token ? getInviteInfo(token) : undefined);
-  retainQuery(() => inviteInfoQuery);
   const oidcQuery = getOidcProviders();
 
   const inviteInfo = $derived(inviteInfoQuery?.current);

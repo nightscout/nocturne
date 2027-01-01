@@ -334,7 +334,7 @@
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
-                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-3 has-focus-visible:ring-ring forced-colors:has-focus-visible:outline-2 {chosen.includes(
+                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-3 has-focus-visible:ring-ring {chosen.includes(
                       option.id
                     )
                       ? 'border-primary bg-accent/30'
@@ -374,14 +374,7 @@
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
-            <!-- eslint-disable shadcn/no-restyle -- forced colors remove the ring; the checkbox cards have this outline too -->
-            <ChoiceCard
-              value={option.id}
-              id="{uid}-card-{option.id}"
-              stillWash
-              class="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
-            >
-              <!-- eslint-enable shadcn/no-restyle -->
+            <ChoiceCard value={option.id} id="{uid}-card-{option.id}" stillWash>
               {@render content(option)}
             </ChoiceCard>
           {/each}

@@ -680,8 +680,9 @@ msgstr ""
 msgid "Actogram with keyboard navigation"
 msgstr ""
 
-#~ msgid "Previous week"
-#~ msgstr ""
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Previous week"
+msgstr ""
 
 #. 0: String(h).padStart(2, "0")
 #. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
@@ -700,8 +701,9 @@ msgstr ""
 msgid "{0}h"
 msgstr ""
 
-#~ msgid "Next week"
-#~ msgstr ""
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Next week"
+msgstr ""
 
 #~ msgid "Identity Providers"
 #~ msgstr ""
@@ -14496,6 +14498,7 @@ msgid "Resolved"
 msgstr ""
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Previous month"
 msgstr ""
@@ -14505,6 +14508,7 @@ msgid "loading…"
 msgstr ""
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Next month"
 msgstr ""
@@ -78802,4 +78806,28 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Member account for a school"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "First page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Previous page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Next page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Last page"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Previous day"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Next day"
 msgstr ""

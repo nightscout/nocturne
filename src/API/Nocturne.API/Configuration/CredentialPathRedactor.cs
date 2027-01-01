@@ -25,10 +25,11 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
 {
     /// <summary>
     /// The parameters a caller authenticates with (<c>?token=</c>, <c>?secret=</c> and, on SignalR,
-    /// <c>?access_token=</c>), and the ones that finish a sign-in, a device sign-in or a chat link.
+    /// <c>?access_token=</c>), and the ones that finish a sign-in, a device sign-in or a chat link. Also the id
+    /// of a chat account, which is the phone number on WhatsApp.
     /// </summary>
     public static readonly IReadOnlyList<string> CredentialQueryParameters =
-        ["token", "secret", "access_token", "code", "user_code", "claim", "state"];
+        ["token", "secret", "access_token", "code", "user_code", "claim", "state", "platformUserId"];
 
     /// <summary>
     /// The parameters that hold the address of a page to return to, which can itself hold a credential.

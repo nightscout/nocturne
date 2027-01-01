@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage } from "vitest/browser";
 import { page } from "$app/state";
@@ -40,6 +40,21 @@ describe("the confirm-it-is-you prompt", () => {
     await expect
       .element(browserPage.getByTestId("login-form-return-url"))
       .toMatchTextContent("/settings/connectors?tab=apps");
+  });
+
+  it("returns to the address that is shown, without a parameter that the page dropped", async () => {
+    page.url = new URL("http://localhost/settings/connectors?coach=tour") as typeof page.url;
+    const url = new URL("http://localhost/settings/connectors?connector=dexcom");
+    page.shallow = { params: null, route: null, url };
+    onTestFinished(() => {
+      page.shallow = null;
+    });
+    await render(ConfirmIdentityDialog);
+    void confirmIdentity.request();
+
+    await expect
+      .element(browserPage.getByTestId("login-form-return-url"))
+      .toMatchTextContent(/^\s*\/settings\/connectors\?connector=dexcom\s*$/);
   });
 
   it("closes and tells the caller the person signed in, so it can do the action again", async () => {
