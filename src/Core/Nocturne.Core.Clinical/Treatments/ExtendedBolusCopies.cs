@@ -2,7 +2,6 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -54,10 +53,12 @@ public sealed class ExtendedBolusCopies
     /// <summary>The temp basals, with each copy of a stored bolus at its schedule over the time of the bolus.</summary>
     public List<TempBasal> TempBasals { get; }
 
-    /// <param name="temps">The temp basals of one read.</param>
+    /// <summary>Whether <see cref="ReadAsync"/> read the profile's schedule.</summary>
+    public bool ScheduleRead { get; private init; }
+
+    /// <param name="temps">The temp basals of one read, each extended bolus with its scheduled rate where one is known.</param>
     /// <param name="boluses">The extended boluses that started near one of them.</param>
-    /// <param name="scheduled">The schedule at the start of every temp basal that reports no scheduled rate.</param>
-    public ExtendedBolusCopies(IReadOnlyList<TempBasal> temps, IReadOnlyList<Bolus> boluses, ScheduledBasal scheduled)
+    public ExtendedBolusCopies(IReadOnlyList<TempBasal> temps, IReadOnlyList<Bolus> boluses)
     {
         _streamStarts = temps
             .GroupBy(StreamOf)
@@ -66,7 +67,7 @@ public sealed class ExtendedBolusCopies
         var fits = (
             from temp in temps.Where(IsExtendedBolus)
             where temp.ExtendedBolusRate is null || !alsoTemps.Any(start => ExtendedBolusOverlay.IsCopy(start, temp.StartMills))
-            let rate = scheduled.Under(temp, temp.StartMills)
+            let rate = temp.ScheduledRate
             let above = temp.ExtendedBolusRate ?? temp.Rate - rate
             where above > 0
             from bolus in boluses
@@ -90,13 +91,16 @@ public sealed class ExtendedBolusCopies
     }
 
     /// <summary>
-    /// The records of one read. Reads nothing when no temp basal is an extended bolus, and no schedule when no bolus
-    /// started near one.
+    /// The records of one read, each extended bolus among the temp basals with the scheduled rate that divides it into
+    /// basal and bolus (<see cref="DeliveredPieceSplit"/>): its own, else the profile's at its start. Reads nothing when
+    /// no temp basal is an extended bolus.
     /// </summary>
+    /// <remarks>
+    /// A schedule that cannot be read fails the read: figures divided without it would look right.
+    /// </remarks>
     /// <param name="temps">The temp basals of one read.</param>
     /// <param name="boluses">Read as the caller sees them, so a bolus hidden from it takes nothing from a temp basal.</param>
-    /// <param name="basalSegments">The profile's schedule, for a temp basal that reports no scheduled rate.</param>
-    /// <param name="stateSpans">The overrides that scale that schedule.</param>
+    /// <param name="schedule">The profile's rate, for an extended bolus that reports no scheduled rate.</param>
     /// <param name="dataSources">The sources the caller counts boluses of, or null for all.</param>
     /// <param name="bolusesUntil">
     /// Where the caller stops counting boluses. One dated later, as by a pump clock that runs ahead, takes nothing yet.
@@ -109,18 +113,24 @@ public sealed class ExtendedBolusCopies
     public static async Task<ExtendedBolusCopies> ReadAsync(
         IEnumerable<TempBasal> temps,
         IBolusRepository boluses,
-        IBasalSegmentService basalSegments,
-        IStateSpanRepository stateSpans,
+        IExtendedBolusSchedule schedule,
         IReadOnlyCollection<string>? dataSources,
         DateTime bolusesUntil,
         CancellationToken ct,
         DateTime? givenAfter = null)
     {
         List<TempBasal> all = [.. temps];
-        var scheduled = new ScheduledBasal([], []);
+        var unmeasured = all.Where(t => t is { Origin: TempBasalOrigin.ExtendedBolus, ScheduledRate: null }).ToList();
+        if (unmeasured.Count > 0)
+        {
+            var rates = await schedule.RatesAtAsync([.. unmeasured.Select(t => t.StartMills)], ct);
+            foreach (var temp in unmeasured)
+                temp.MeasureAgainst(rates.TryGetValue(temp.StartMills, out var rate) ? rate : null);
+        }
+
         var extended = all.Where(IsExtendedBolus).ToList();
         if (extended.Count == 0)
-            return new ExtendedBolusCopies(all, [], scheduled);
+            return new ExtendedBolusCopies(all, []) { ScheduleRead = unmeasured.Count > 0 };
 
         var skew = StatisticsService.MirrorSkewTolerance;
         var reported = (await boluses.GetExtendedStartedWithinAsync(
@@ -130,19 +140,7 @@ public sealed class ExtendedBolusCopies
             .Where(b => !(b.Timestamp <= givenAfter && BolusDelivery.Of(b).ShapeUnknown))
             .ToList();
 
-        var unmeasured = extended
-            .Where(t => t.ScheduledRate is null && reported.Any(b => MayBeOne(t, b)))
-            .Select(t => t.StartMills)
-            .ToList();
-        if (unmeasured.Count > 0)
-        {
-            var (from, to) = (unmeasured.Min(), unmeasured.Max() + 1);
-            scheduled = new ScheduledBasal(
-                await basalSegments.GetSegmentsAsync(from, to, ct).ToListAsync(ct),
-                await ScheduledBasal.OverridesAsync(stateSpans, from, to, ct));
-        }
-
-        return new ExtendedBolusCopies(all, reported, scheduled);
+        return new ExtendedBolusCopies(all, reported) { ScheduleRead = unmeasured.Count > 0 };
     }
 
     /// <summary>

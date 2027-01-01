@@ -144,7 +144,7 @@ public class IobCobReaderTests
 
         return new IobCobReader(
             iob, cobCalculator ?? cob, _boluses.Object, _tempBasals.Object, _carbs.Object,
-            _timelines.Object, MockBasalSegments.Flat(1.0).Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
+            _timelines.Object, MockBasalSegments.Flat(1.0).Object, ExtendedBolusSchedules.Of(MockBasalSegments.Flat(1.0).Object), _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
             TestTenantCache.Create(local, partition: partition), new ScheduleConvention { Reading = reading },
             _reads, _time, NullLogger<IobCobReader>.Instance);
     }
@@ -630,7 +630,7 @@ public class IobCobReaderTests
         var fetch = new DataFetchStage(
             Mock.Of<ISensorGlucoseRepository>(), _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(),
             Mock.Of<IDeviceEventRepository>(), _tempBasals.Object, _seriesAps.Object, _seriesPump.Object, _stateSpans.Object,
-            MockBasalSegments.None().Object, MockProfileActivations.None().Object,
+            ExtendedBolusSchedules.Of(MockBasalSegments.None().Object), MockProfileActivations.None().Object,
             Mock.Of<ISystemEventRepository>(), Mock.Of<ITrackerRepository>(),
             Mock.Of<IBasalInjectionRepository>(), NullLogger<DataFetchStage>.Instance, Mock.Of<IHeartRateService>(),
             Mock.Of<IStepCountService>(), Mock.Of<IFluidIntakeService>(), Mock.Of<ISleepService>(),

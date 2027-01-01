@@ -49,7 +49,7 @@ public class ReservoirEstimationServiceTests
         SetupSegments();
         var insulinDelivery = new InsulinDeliveryReader(
             _boluses.Object, Mock.Of<ICarbIntakeRepository>(), _tempBasals.Object,
-            Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _pumpSnapshots.Object, _basalSegments.Object,
+            Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _pumpSnapshots.Object, _basalSegments.Object, ExtendedBolusSchedules.Of(_basalSegments.Object),
             Mock.Of<IStatisticsService>(), new CategoryReadContext(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
