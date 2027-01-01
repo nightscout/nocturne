@@ -2,8 +2,10 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -132,6 +134,28 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
             plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
             plan.Descendants("Index Name").Should().NotBeEmpty().And.NotContain("PK_temp_basals", plan.ToString());
         }
+    }
+
+    /// <summary>The job reads what changed since its last run for as long as the server runs, so that must not read the rest of the table.</summary>
+    [Fact]
+    public async Task TheRowsChangedSinceATime_AreReadOffTheHistoryIndexAlone()
+    {
+        var values = TempBasalValues("NULL").Replace("now(), now()", "now(), now() - make_interval(hours => g)", StringComparison.Ordinal);
+        await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), "temp_basals", TempBasalColumns, values, Rows);
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(this, tenant, "temp_basals", TempBasalColumns, values, Rows);
+
+        await using var conn = await OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
+        var table = WireHashBackfill.Tables(ctx).FindIndex(t => t.Name == "temp_basals");
+        var step = await new WireHashBackfill(new TestNocturneDbContextFactory(ctx))
+            .RunAsync(new WireHashBackfillPosition(table, DateTime.UtcNow.AddHours(-48), Guid.Empty));
+        step.Hashed.Should().Be(47);
+
+        foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, capture.Command!), await QueryPlans.ExplainGenericAsync(conn, capture.Command!) })
+            plan.Descendants("Index Name").Distinct().Should().Equal(["ix_temp_basals_tenant_history"], plan.ToString());
     }
 
     private const string HashIndex = "ix_temp_basals_tenant_legacy_id_hash";
