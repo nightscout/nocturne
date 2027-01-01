@@ -383,6 +383,21 @@ describe("the steps", () => {
     if (!isOn) expect(notes()).toBe(0);
   });
 
+  it("say that the glucose has no source when Nightscout was the last one", () => {
+    answer({ ...TANDEM, start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    guide.answer("glucose", ["dexcom-one-plus"]);
+    for (const page of [PlanMap, OnePage]) {
+      show(page, {});
+      const note = document.querySelector("[data-left-off]")!.textContent!;
+      expect(note).toContain("Connect Gluroo only for the glucose.");
+      expect(note).not.toContain("the glucose, the insulin");
+      expect(text()).toContain("Only for the glucose");
+      expect(text()).not.toContain("Already covered");
+    }
+  });
+
   it("know the last form of the step only", () => {
     answer({ ...TANDEM, glucose: ["dexcom-one-plus"], more: ["gluroo"] });
     finishAll();
