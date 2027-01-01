@@ -541,22 +541,15 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Takes <see cref="JobScheduler"/> out of a test host. A test that needs a job runs it itself.
+    /// Takes <see cref="JobScheduler"/> out of a test host, whose alert sweep would write into whichever test
+    /// runs. A test that needs a job runs it itself.
     /// </summary>
-    /// <remarks>
-    /// The cleanup takes its locks one table at a time while the scheduler's alert sweep
-    /// writes, and no order of the table list is safe from both of the sweep's orders. Its transition
-    /// (<see cref="Nocturne.API.Services.Alerts.ExcursionTransitionWriter"/>) reads a rule, then its
-    /// tracker state, then its timers and excursion: parent before child. Its lone insert of an alert
-    /// instance or delivery locks the child, then the parent in the foreign key check.
-    /// </remarks>
     internal static void RemoveJobScheduler(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobScheduler)));
 
     /// <summary>
     /// Takes <see cref="SampleDataLiveFeedService"/> out of a test host. Once a minute it writes the record tables for
-    /// every seeded demo person, so its writes would race the cleanup as the scheduler's did
-    /// (<see cref="RemoveJobScheduler"/>). No integration test needs it.
+    /// every seeded demo person, whichever test runs. No integration test needs it.
     /// </summary>
     internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));

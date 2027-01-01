@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -8,7 +9,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// <remarks>
 /// A TRUNCATE makes new files for each table and each of its indexes, also when the table is empty, and
 /// every connection of the host then plans its queries again. A test writes few of the tables. They are
-/// all locked first, as TRUNCATE locks them, so that the rows of a write still in flight are seen.
+/// all locked first, so that the rows of a write still in flight are seen: every one at once or none,
+/// since work that outlived the last test can hold one table and go on to another.
 /// </remarks>
 internal static class TableCleanup
 {
@@ -22,16 +24,35 @@ internal static class TableCleanup
         if (!Statements.TryGetValue(key, out var statements))
             Statements[key] = statements = StatementsFor(await WithReferencingAsync(conn, tables));
 
-        await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
-        await conn.ExecuteAsync(statements.Lock);
+        await using var transaction = await BeginLockedAsync(conn, statements.Lock, cancellationToken);
         var filled = await conn.QueryAsync(statements.Filled, reader => reader.GetString(0));
         if (filled.Count > 0)
             await conn.ExecuteAsync($"TRUNCATE TABLE {string.Join(", ", filled)} CASCADE");
         await transaction.CommitAsync(cancellationToken);
     }
 
+    private static async Task<NpgsqlTransaction> BeginLockedAsync(
+        NpgsqlConnection conn, string lockAll, CancellationToken cancellationToken)
+    {
+        var waiting = Stopwatch.StartNew();
+        while (true)
+        {
+            var transaction = await conn.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                await conn.ExecuteAsync(lockAll);
+                return transaction;
+            }
+            catch (PostgresException held) when (held.SqlState == PostgresErrorCodes.LockNotAvailable && waiting.Elapsed < Eventually.DefaultPatience)
+            {
+                await transaction.DisposeAsync();
+                await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+            }
+        }
+    }
+
     private static (string, string) StatementsFor(IReadOnlyCollection<string> tables) => (
-        $"LOCK TABLE {string.Join(", ", tables)} IN ACCESS EXCLUSIVE MODE",
+        $"LOCK TABLE {string.Join(", ", tables)} IN ACCESS EXCLUSIVE MODE NOWAIT",
         string.Join(" UNION ALL ", tables.Select(table => $"SELECT '{table}' WHERE EXISTS (SELECT FROM {table})")));
 
     /// <summary>The tables, then every table CASCADE reaches from them.</summary>

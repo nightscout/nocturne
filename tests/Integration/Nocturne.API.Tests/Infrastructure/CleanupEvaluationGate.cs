@@ -11,10 +11,7 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// </summary>
 /// <remarks>
 /// A write's evaluation runs after its response (<see cref="AlertFactEvaluationScheduler"/>), so it can outlive the
-/// test that wrote. Its transition reads the rule and then the rule's tracker state in one transaction
-/// (<see cref="ExcursionTransitionWriter"/>), while the cleanup locks the tracker state before the rule, and
-/// no order of the table list is safe from every order an evaluation locks in
-/// (<see cref="ApiIntegrationTestFixture.RemoveJobScheduler"/>).
+/// test that wrote, and would then write its rows into the next one, after the cleanup.
 /// </remarks>
 internal sealed class CleanupEvaluationGate
 {

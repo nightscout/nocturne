@@ -13,6 +13,9 @@ public class TableCleanupTests(ApiIntegrationTestFixture fixture, ITestOutputHel
 {
     private static readonly string[] Listed = ["cleanup_probe", "cleanup_probe_idle"];
 
+    /// <summary>Long enough for the cleanup to have met the transaction in flight.</summary>
+    private static readonly TimeSpan WhileItWaits = TimeSpan.FromMilliseconds(300);
+
     private NpgsqlConnection _conn = null!;
 
     public override async Task InitializeAsync()
@@ -86,14 +89,26 @@ public class TableCleanupTests(ApiIntegrationTestFixture fixture, ITestOutputHel
         await writer.ExecuteAsync("INSERT INTO cleanup_probe_idle VALUES (1)");
 
         var cleanup = TableCleanup.EmptyAsync(_conn, Listed);
-        await Eventually.UntilAsync("the cleanup to wait for the write", async () =>
-            cleanup.IsCompleted || await writer.ScalarAsync<bool>(
-                "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'cleanup_probe_idle'::regclass AND NOT granted)"));
-        cleanup.IsCompleted.Should().BeFalse();
+        (await Task.WhenAny(cleanup, Task.Delay(WhileItWaits))).Should().NotBeSameAs(cleanup);
         await write.CommitAsync();
         await cleanup;
 
         (await CountAsync("cleanup_probe_idle")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Lets_a_transaction_in_flight_go_on_to_a_table_that_comes_before_the_one_it_holds()
+    {
+        await using var reader = await OpenPostgresAsync();
+        await using var read = await reader.BeginTransactionAsync();
+        await reader.ScalarAsync<long>("SELECT count(*) FROM cleanup_probe_idle");
+
+        var cleanup = TableCleanup.EmptyAsync(_conn, Listed);
+        (await Task.WhenAny(cleanup, Task.Delay(WhileItWaits))).Should().NotBeSameAs(cleanup);
+        await reader.ScalarAsync<long>("SELECT count(*) FROM cleanup_probe");
+        await read.CommitAsync();
+
+        await cleanup;
     }
 
     [Fact]

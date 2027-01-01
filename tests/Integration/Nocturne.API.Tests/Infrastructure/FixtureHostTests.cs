@@ -22,14 +22,14 @@ public class FixtureHostTests : ApiIntegrationTestBase
 
     /// <summary>See <see cref="ApiIntegrationTestFixture.RemoveJobScheduler"/>.</summary>
     [Fact]
-    public void The_host_runs_no_job_scheduler_to_write_while_a_cleanup_truncates()
+    public void The_host_runs_no_job_scheduler_to_write_into_a_test()
     {
         Fixture.Services.GetServices<IHostedService>().Should().NotContain(s => s is JobScheduler);
     }
 
     /// <summary>See <see cref="ApiIntegrationTestFixture.RemoveSampleDataLiveFeed"/>.</summary>
     [Fact]
-    public void The_host_runs_no_sample_data_live_feed_to_write_while_a_cleanup_truncates()
+    public void The_host_runs_no_sample_data_live_feed_to_write_into_a_test()
     {
         Fixture.Services.GetServices<IHostedService>().Should().NotContain(s => s is SampleDataLiveFeedService);
     }
@@ -51,10 +51,7 @@ public class FixtureHostTests : ApiIntegrationTestBase
             .Should().BeOfType<CleanupEvaluationGate.GatedEvaluator>();
     }
 
-    /// <summary>
-    /// The locks of an evaluation's transition (<see cref="Nocturne.API.Services.Alerts.ExcursionTransitionWriter"/>):
-    /// the rule, then its tracker state, which the cleanup takes in the other order.
-    /// </summary>
+    /// <summary>See <see cref="CleanupEvaluationGate"/>.</summary>
     [Fact]
     public async Task A_cleanup_waits_for_an_alert_evaluation_that_holds_a_rule_before_it_reads_the_tracker_state()
     {
