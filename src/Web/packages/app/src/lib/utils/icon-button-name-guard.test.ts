@@ -62,10 +62,10 @@ function iconImports(text: string): Set<string> {
         continue;
       const clause = statement.importClause;
       if (clause?.name) names.add(clause.name.text);
-      if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
-        names.add(clause.namedBindings.name.text);
-      } else if (clause?.namedBindings) {
-        for (const element of clause.namedBindings.elements) names.add(element.name.text);
+      const bindings = clause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) names.add(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) names.add(element.name.text);
       }
     }
   }
