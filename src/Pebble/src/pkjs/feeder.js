@@ -2,6 +2,7 @@
 // (sign-in.js), then reads (reading.js). This module only says which of the two runs, and what the
 // watch and the settings page hear of it.
 
+var health = require('./health');
 var nocturne = require('./nocturne');
 var notices = require('./notices');
 var Reading = require('./reading');
@@ -29,7 +30,7 @@ function isRefusedByPhone(error) {
   return !(error instanceof nocturne.HttpError) || error.status === 403;
 }
 
-// `deps`: { client, outbox, store, schedule, cancel, now }.
+// `deps`: { client, outbox, store, watch, schedule, cancel, now }.
 function Feeder(deps) {
   var self = this;
   this._client = deps.client;
@@ -83,8 +84,13 @@ function Feeder(deps) {
   this._allowRefused = false;
   this._allowFailure = null;
 
+  this._health = new health.Health(shared({ outbox: deps.outbox, watch: deps.watch }));
+
   this._reading = new Reading(shared({
-    onSummary: function (answer, unit) { self._showSummary(answer, unit); },
+    onSummary: function (answer, unit) {
+      self._showSummary(answer, unit);
+      self._health.round(self.server());
+    },
     onSignedOut: function () { self._beginSignIn(); }
   }));
 }
@@ -154,6 +160,7 @@ Feeder.prototype._stop = function () {
   this._signIn.stop();
   this._stopAllowing();
   this._reading.stop();
+  this._health.stop();
 };
 
 // Starts over from the saved settings: on load, and after they change.
@@ -192,6 +199,16 @@ Feeder.prototype.refresh = function () {
   }
 };
 
+// A message from the watch.
+Feeder.prototype.received = function (payload) {
+  if (payload[Key.Refresh] !== undefined || payload.Refresh !== undefined) {
+    this.refresh();
+  }
+  if (this._phase === Phase.Reading) {
+    this._health.received(payload);
+  }
+};
+
 // Saved settings: sign out if asked, or of a server no longer used, then start over.
 Feeder.prototype.settingsSaved = function (previousServer, features) {
   var self = this;
@@ -208,6 +225,8 @@ Feeder.prototype.settingsSaved = function (previousServer, features) {
   // to go, would otherwise reach the watch after the Forget.
   this._stop();
   if (moved || signOut) {
+    settings.stopSendingHealth(this._store);
+    this._health.forget();
     var message = {};
     message[Key.Forget] = wire.Source.Nocturne;
     this._outbox.replace(message);
@@ -290,7 +309,8 @@ Feeder.prototype.signInStatus = function () {
       return self._client.allows(server, feature);
     }),
     allowing: allowing && this._allowing.isUnderWay(),
-    allowRefused: allowing && this._allowRefused
+    allowRefused: allowing && this._allowRefused,
+    health: this._health.status(server)
   };
 };
 

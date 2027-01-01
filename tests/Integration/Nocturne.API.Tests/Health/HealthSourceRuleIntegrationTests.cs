@@ -62,6 +62,26 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(9000, 7000);
     }
 
+    /// <summary>
+    /// A person who changes from Prelude's Health Connect upload to the watchface's own has one day with both, and the
+    /// watchface sends a minute again after a lost answer.
+    /// </summary>
+    [Fact]
+    public async Task ChangingFromPreludeToTheWatchface_CountsEachDayAndEachMinuteOnce()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync((DataSources.Prelude, Monday.AddHours(8), 500), (DataSources.Prelude, Tuesday.AddHours(8), 300));
+        var minute = Tuesday.AddHours(8);
+        for (var sent = 0; sent < 2; sent++)
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v4/stepcount", new[]
+            {
+                new { timestamp = minute, metric = 90, dataSource = DataSources.Pebble, syncIdentifier = "steps:1" },
+                new { timestamp = minute.AddMinutes(1), metric = 110, dataSource = DataSources.Pebble, syncIdentifier = "steps:2" },
+            })).EnsureSuccessStatusCode();
+
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(500, 200);
+    }
+
     [Fact]
     public async Task TheDayIsTheLocalDay()
     {

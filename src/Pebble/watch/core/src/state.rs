@@ -333,6 +333,8 @@ pub struct Applied {
     pub buzz: Option<AlertLevel>,
     /// PebbleKit JS has started: ask it for data.
     pub js_ready: bool,
+    /// The phone asks for the health minutes from this Unix second on.
+    pub health_from: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,6 +409,7 @@ impl GlucoseState {
     pub fn apply(&mut self, message: &impl Message, now: i64) -> Applied {
         let mut applied = Applied {
             js_ready: message.has(Key::JsReady),
+            health_from: message.uint(Key::HealthFrom),
             ..Applied::default()
         };
 

@@ -7,7 +7,7 @@ var configMessages = require('./config-messages');
 var configPage = require('./config-page');
 var feeding = require('./feeder');
 var http = require('./http');
-var NocturneClient = require('./nocturne').NocturneClient;
+var nocturne = require('./nocturne');
 var Outbox = require('./outbox');
 var settings = require('./settings');
 var store = require('./store');
@@ -23,20 +23,19 @@ var outbox = new Outbox(function (message, onSuccess, onFailure) {
 });
 
 var feeder = new feeding.Feeder({
-  client: new NocturneClient(http.request, store),
+  client: new nocturne.NocturneClient(http.request, store),
   outbox: outbox,
-  store: store
-});
-
-// PebbleKit JS reports a received key by its name in messageKeys, or by number.
-function received(payload, key) {
-  if (payload[key] !== undefined) {
-    return true;
+  store: store,
+  // A code that the Pebble app makes for this app from the watch's serial number. It stays on the
+  // phone. An app that cannot give one keeps one position for all watches.
+  watch: function () {
+    try {
+      return String(Pebble.getWatchToken());
+    } catch (e) {
+      return '';
+    }
   }
-  return Object.keys(Key).some(function (name) {
-    return Key[name] === key && payload[name] !== undefined;
-  });
-}
+});
 
 Pebble.addEventListener('ready', function () {
   var ready = {};
@@ -46,8 +45,8 @@ Pebble.addEventListener('ready', function () {
 });
 
 Pebble.addEventListener('appmessage', function (e) {
-  if (e && e.payload && received(e.payload, Key.Refresh)) {
-    feeder.refresh();
+  if (e && e.payload) {
+    feeder.received(e.payload);
   }
 });
 
@@ -56,6 +55,7 @@ Pebble.addEventListener('showConfiguration', function () {
     Phase: feeding.Phase,
     MessageType: configMessages.MessageType,
     serverKey: settings.SettingKey.ServerUrl,
+    Feature: nocturne.Feature,
     features: config.features,
     buttonId: settings.ItemId.SignInButton,
     statusId: settings.ItemId.SignInStatus,

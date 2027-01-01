@@ -32,7 +32,8 @@
       "watchface": true
     },
     "capabilities": [
-      "configurable"
+      "configurable",
+      "health"
     ],
     "messageKeys": {
       "JsReady": 10000,
@@ -57,7 +58,14 @@
       "ServerUrl": 10019,
       "Units": 10020,
       "SignOut": 10021,
-      "Forget": 10022
+      "Forget": 10022,
+      "SendHealth": 10023,
+      "HealthFrom": 10024,
+      "HealthStart": 10025,
+      "HealthEnd": 10026,
+      "HealthSteps": 10027,
+      "HealthHeart": 10028,
+      "HealthAccess": 10029
     },
     "usesPermissions": [
       {
@@ -68,6 +76,11 @@
           ]
         },
         "reason": "Reads your glucose from your Nocturne server when Prelude does not send it.",
+        "required": false
+      },
+      {
+        "name": "Health",
+        "reason": "Sends your steps and heart rate to your Nocturne server, if you turn that on.",
         "required": false
       }
     ],

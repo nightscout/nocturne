@@ -46,6 +46,31 @@ The page and PebbleKit JS talk through the Pebble app's `Pebble.sendMessage`, `P
 the person saves, then takes the code from the watch, or from the settings page opened again. The
 watch hides the code while it has a fresh reading from Prelude.
 
+## Steps and heart rate
+
+Off until the person turns it on. The phone asks for the minutes after a stored position
+(`HealthFrom`), the watch answers from Pebble Health's minute history, and the phone moves the
+position once the server has them. `health.js` and `core/src/health.rs` say why each step is so.
+
+- **One uploader.** Only PebbleKit JS sends the watch's own minutes. Prelude ignores the `Health` keys.
+  It can upload what the Pebble app writes to Health Connect, which is another source, and the server
+  shows one source a day (`HealthSourceOrder`).
+- **Records.** `POST /api/v4/stepcount` and `/api/v4/heartrate`, one record a minute, data source
+  `pebble`, identifier `steps:` or `heart:` and the Unix minute. The server replaces a record with the
+  same source and identifier.
+- **Two watches.** Each has its own position. Both send under the same source and identifiers, so a
+  minute in which both were worn is one record, of the watch that sent it last.
+- **Heart rate** comes as the watch measures it, about every 10 minutes at rest. The face does not ask
+  for a faster rate.
+- **Battery.** Every 15 minutes the watch reads its minute file once and sends at most about 300 bytes.
+  The reading comes from flash, with no sensor. Next to a glucose message every 5 minutes this should
+  not show, but only a measurement on a watch can say so (#5543).
+- **Another watchface.** This works only while this face is on the watch: PebbleKit JS runs only then.
+  A [background worker](https://developer.repebble.com/guides/events-and-services/background-worker/)
+  can read health data but cannot use AppMessage, and a
+  [plugin](https://developer.repebble.com/guides/plugins/preview/) has no source for it. With another
+  watchface, the way is the Pebble app's own sync to Health Connect or Apple Health (#8260).
+
 ## Store
 
 `store/LISTING.md` has the text of the Pebble store listing, and `store/PUBLISHING.md` the steps to
@@ -76,6 +101,7 @@ Dockerfile        SDK and emulator image (the SDK does not run on Windows)
 | `reading.js` | When to read the summary, and in which unit |
 | `summary.js`, `models.js` | The summary as the message for the watch |
 | `outbox.js` | One message in flight, merged and sent again |
+| `health.js` | Which minutes the server has, and the records for the next ones |
 | `settings.js`, `config*.js` | The saved settings and their page |
 | `feeder.js` | Which of sign-in and reading runs, and what the watch and the page hear of it |
 
@@ -164,6 +190,13 @@ Every value is a uint unless shown otherwise.
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
 | 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. From Prelude, which alone sends alerts, it also drops the alert. Every feeder should send its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS sends it |
+| 10023 | SendHealth | settings only | Send steps and heart rate to the server |
+| 10024 | HealthFrom | phone > watch | Unix seconds: send the health minutes from here on |
+| 10025 | HealthStart | watch > phone | Unix seconds of the first minute in the two byte arrays |
+| 10026 | HealthEnd | watch > phone | Unix seconds to ask from next: the end of what this answer covers |
+| 10027 | HealthSteps | watch > phone | bytes, up to 120: the steps of each minute; 255 is a minute without data |
+| 10028 | HealthHeart | watch > phone | bytes, up to 120: the heart rate of each minute; 0 is no reading |
+| 10029 | HealthAccess | watch > phone | `0` allowed, `1` refused by the person, `2` the watch has no health data. No answer: the read failed |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 

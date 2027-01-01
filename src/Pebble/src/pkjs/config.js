@@ -51,6 +51,16 @@ var items = [
       },
       {
         type: 'toggle',
+        messageKey: SettingKey.SendHealth,
+        label: 'Send steps and heart rate',
+        description: 'Sends the steps and the heart rate that the watch records each minute to your ' +
+          'Nocturne server, and to no other place. It starts with the last 7 days. It works while ' +
+          'this watchface is on the watch. A watch without a heart rate sensor sends steps only. ' +
+          'If you sign out or change the server, turn it on again.',
+        defaultValue: false
+      },
+      {
+        type: 'toggle',
         messageKey: SettingKey.SignOut,
         label: 'Sign out when I save',
         defaultValue: false
@@ -70,6 +80,12 @@ var items = [
 
 // The toggles that need scopes of their own: { key, feature, name }, `name` as the settings page
 // says it after "To".
-var features = [];
+var features = [
+  {
+    key: SettingKey.SendHealth,
+    feature: settings.FEATURE_SETTINGS.SendHealth,
+    name: 'send steps and heart rate'
+  }
+];
 
 module.exports = { items: items, features: features };

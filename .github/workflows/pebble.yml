@@ -9,7 +9,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "src/Pebble/**"
-      # The C# enums that src/pkjs/models.js mirrors.
+      # The C# enums and names that src/pkjs mirrors.
+      - "src/Core/Nocturne.Core.Constants/DataSources.cs"
       - "src/Core/Nocturne.Core.Models/Direction.cs"
       - "src/Core/Nocturne.Core.Models/V4/GlucoseStatus.cs"
       - "src/Core/Nocturne.Core.Models/V4/GlucoseUnit.cs"
@@ -37,6 +38,7 @@ jobs:
           sparse-checkout: |
             src/Pebble
             src/Core/Nocturne.Core.Models
+            src/Core/Nocturne.Core.Constants
       - uses: actions/setup-node@v5
         with:
           node-version: "24"

@@ -37,6 +37,7 @@ function setup(options) {
     client: new NocturneClient(server.request, store, () => NOW),
     outbox,
     store,
+    watch: () => 'watch-a',
     schedule: timers.schedule,
     cancel: timers.cancel,
     now: () => NOW
@@ -265,7 +266,8 @@ test('signing in from the settings page saves the server and gives the page a li
     mayNeedPermission: false,
     allowed: [],
     allowing: false,
-    allowRefused: false
+    allowRefused: false,
+    health: { problem: '', sentTo: 0 }
   });
 
   await timers.runAll(); // pending
@@ -477,4 +479,35 @@ test('a lost answer before the approval goes on waiting for it', async () => {
   assert.equal(s.feeder.signInStatus().code, 'ABCD-EFGH');
   await s.timers.runAll();
   assert.deepEqual(s.feeder.signInStatus().allowed, [Feature.Health]);
+});
+
+const sendsHealth = Object.assign({}, configured, { [SettingKey.SendHealth]: true });
+const mayHealth = {
+  'nocturne.session': { ...signedIn['nocturne.session'], scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` }
+};
+
+test('the watch is asked for its minutes after a reading, when that is turned on', async () => {
+  const on = setup({ settings: sendsHealth, store: mayHealth });
+  on.feeder.start();
+  await settle();
+  assert.equal(on.outbox.sent.filter((m) => m[Key.HealthFrom]).length, 1);
+  const off = setup({ settings: configured, store: mayHealth });
+  off.feeder.start();
+  await settle();
+  assert.equal(off.outbox.sent.filter((m) => m[Key.HealthFrom]).length, 0);
+});
+
+test('a sign-out or another server turns the sending of health data off', async () => {
+  const signedOut = setup({ settings: { ...sendsHealth, [SettingKey.SignOut]: true }, store: mayHealth });
+  await signedOut.feeder.settingsSaved(SERVER);
+  const moved = setup({ settings: sendsHealth, store: mayHealth });
+  await moved.feeder.settingsSaved('https://old.nocturne.run');
+  const fromPage = setup({ settings: sendsHealth, store: mayHealth });
+  await fromPage.feeder.signIn('other.nocturne.run', []);
+  for (const { store } of [signedOut, moved, fromPage]) {
+    assert.equal(store.get('clay-settings')[SettingKey.SendHealth], false);
+  }
+  const kept = setup({ settings: sendsHealth, store: mayHealth });
+  await kept.feeder.settingsSaved(SERVER);
+  assert.equal(kept.store.get('clay-settings')[SettingKey.SendHealth], true);
 });

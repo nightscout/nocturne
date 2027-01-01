@@ -13,6 +13,8 @@ module.exports = {
   Band: Object.freeze(contract.enums.Band),
   Source: Object.freeze(contract.enums.Source),
   AlertLevel: Object.freeze(contract.enums.AlertLevel),
+  HealthAccess: Object.freeze(contract.enums.HealthAccess),
+  NO_STEPS: contract.noSteps,
   GRAPH_SLOTS: contract.keys.Graph.bytes,
   SLOT_SECONDS: contract.slotSeconds,
   DEFAULT_STALE_AFTER_SECONDS: contract.defaultStaleAfterSeconds

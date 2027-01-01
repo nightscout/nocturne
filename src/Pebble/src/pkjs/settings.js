@@ -1,13 +1,15 @@
 // The settings page's values. Clay saves them in localStorage under CLAY_KEY, by message key name.
 
 var models = require('./models');
+var nocturne = require('./nocturne');
 
 var CLAY_KEY = 'clay-settings';
 
 var SettingKey = Object.freeze({
   ServerUrl: 'ServerUrl',
   Units: 'Units',
-  SignOut: 'SignOut'
+  SignOut: 'SignOut',
+  SendHealth: 'SendHealth'
 });
 
 // The settings page's items that hold no setting.
@@ -32,7 +34,7 @@ function read(store) {
 }
 
 // Which setting turns on which nocturne.js `Feature`.
-var FEATURE_SETTINGS = Object.freeze({});
+var FEATURE_SETTINGS = Object.freeze({ SendHealth: nocturne.Feature.Health });
 
 // The features that the person turned on.
 function features(store) {
@@ -46,6 +48,13 @@ function features(store) {
 function clearSignOut(store) {
   var values = store.get(CLAY_KEY) || {};
   values[SettingKey.SignOut] = false;
+  store.set(CLAY_KEY, values);
+}
+
+// The person agreed to send health data to one server. Another one needs a new yes.
+function stopSendingHealth(store) {
+  var values = store.get(CLAY_KEY) || {};
+  values[SettingKey.SendHealth] = false;
   store.set(CLAY_KEY, values);
 }
 
@@ -63,5 +72,6 @@ module.exports = {
   read: read,
   features: features,
   saveServerUrl: saveServerUrl,
-  clearSignOut: clearSignOut
+  clearSignOut: clearSignOut,
+  stopSendingHealth: stopSendingHealth
 };
