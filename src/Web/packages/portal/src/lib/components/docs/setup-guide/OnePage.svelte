@@ -231,7 +231,7 @@
       {#each guide.plan.leftOut as account (account.what)}
         <li class="break-inside-avoid print:flow-root" data-left-off>
           <h2 class="break-after-avoid text-lg font-semibold print:text-base">
-            {product(account.what).name}
+            Already covered: {product(account.what).name}
           </h2>
           {#each leftOutText(account) as line (line)}
             <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>

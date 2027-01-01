@@ -320,6 +320,12 @@ describe("what else a person uses", () => {
     const covered = draw({ phone: ["android"], more: ["nightscout-uploader"] });
     expect(covered).not.toContain("Uploader");
     expect(draw({ more: ["nothing"] })).toBe(draw({}));
+    const moving = { ...BASE, start: ["nightscout"], more: ["gluroo"] };
+    const reading = readAnswers(moving);
+    expect(pictureOf(reading, moving, planOf(reading, [])).sends).toContainEqual(
+      expect.objectContaining({ id: "gluroo", detail: "After Nightscout is off" })
+    );
+    expect(draw({ ...pump("tslim-x2", "Control-IQ"), more: ["gluroo"] })).not.toContain("Gluroo");
   });
 });
 
