@@ -40,6 +40,14 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     /// <summary>The insulin an oref algorithm asks for: with the temp it sets, it is the schedule.</summary>
     private const double Asked = 0.3131;
 
+    private const double Ratio = 11.37;
+    private const double Sensitivity = 47.31;
+    private const double TargetLow = 97.3;
+    private const double TargetHigh = 113.7;
+
+    /// <summary>What an app computes from those, as it is on a record.</summary>
+    private const double Computed = 3.1713;
+
     /// <summary>A whole hour 6 to 9 hours ago, so that the bolus is within one day in UTC and over by now.</summary>
     private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow);
 
@@ -120,7 +128,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             if (await JsonAsync(share, url, failed) is not { } answer)
                 continue;
             answered.Add(url);
-            leaks.AddRange(ScheduleIn(answer, "$").Select(found => $"{url}: {found}"));
+            leaks.AddRange(ScheduleIn(answer, "$").Concat(SettingsIn(answer, "$")).Select(found => $"{url}: {found}"));
         }
 
         leaks.Should().BeEmpty();
@@ -136,6 +144,12 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         await using var conn = await OpenPostgresAsync();
         using var member = await AuthTestHelpers.CreateTokenClientAsync(
             Fixture, conn, "Member without therapy settings", [.. ShareDataCategories.GoverningScopes, Scope.ReportsRead]);
+        foreach (var url in ReadsOfSettings)
+        {
+            SettingsIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty($"the owner is served them at {url}");
+            SettingsIn(await member.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty($"a member is served them at {url}");
+        }
+
         foreach (var (url, served) in ReadsOfTheUploads)
         {
             ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty($"the owner is served it at {url}");
@@ -311,6 +325,14 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         ("/api/v4/insulin/boluses?limit=100", ["4.44"]),
     ];
 
+    /// <summary>Reads that serve the owner and a member a sensitivity, a ratio or a target of an upload.</summary>
+    private static readonly string[] ReadsOfSettings =
+    [
+        "/api/v1/devicestatus.json?count=100", "/api/v3/devicestatus?limit=100", "/api/v2/ddata", "/api/v4/device-status/aps?limit=100",
+        "/api/v1/treatments.json?count=100", "/api/v3/treatments?limit=100", "/api/v4/insulin/boluses?limit=100",
+        "/api/v4/insulin/calculations?limit=100",
+    ];
+
     /// <summary>Reads that must have answered for the search to mean anything.</summary>
     private static readonly string[] ReadsOfADose =
     [
@@ -379,6 +401,30 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                 break;
         }
     }
+
+    /// <summary>
+    /// Where <paramref name="node"/> has a setting of <see cref="SettingNames"/>, or under any name or in a text one of the
+    /// values that the profile and the uploads have of it.
+    /// </summary>
+    private static IEnumerable<string> SettingsIn(JsonNode? node, string path) => node switch
+    {
+        JsonObject parts => parts.SelectMany(part =>
+            (part.Value is JsonValue or JsonArray && SettingNames.IsMatch(part.Key) ? [$"{path}.{part.Key} = {part.Value.ToJsonString()}"] : Array.Empty<string>())
+            .Concat(SettingsIn(part.Value, $"{path}.{part.Key}"))),
+        JsonArray items => items.SelectMany((item, i) => SettingsIn(item, $"{path}[{i}]")),
+        JsonValue value when value.TryGetValue<double>(out var number) => Settings.Any(setting => Math.Abs(number - setting) < 1e-9) ? [$"{path} = {number}"] : [],
+        JsonValue value when value.TryGetValue<string>(out var text) => SettingInText.IsMatch(text) ? [$"{path} = {text}"] : [],
+        _ => [],
+    };
+
+    private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed];
+
+    private static readonly Regex SettingNames = new(
+        "^(isf|ic|cr|sens|sensitivity|variable_sens|isfMgdl.*|insulinSensitivity|carbs?Ratio|target_?bg(low|high)?|current_target|target_?(low|high)|current_?correction_?range)$",
+        RegexOptions.IgnoreCase);
+
+    private static readonly Regex SettingInText = new(
+        $@"(?<![\d.])({string.Join('|', Settings.Select(setting => Regex.Escape(setting.ToString(CultureInfo.InvariantCulture))))})0*(?!\d)");
 
     /// <summary>A rate of the schedule as a number of its own, and not as digits of a time.</summary>
     private static readonly Regex RateInText = new(
@@ -458,10 +504,10 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                     ["dia"] = 4,
                     ["units"] = "mg/dl",
                     ["timezone"] = "UTC",
-                    ["carbratio"] = Flat(10),
-                    ["sens"] = Flat(50),
-                    ["target_low"] = Flat(80),
-                    ["target_high"] = Flat(120),
+                    ["carbratio"] = Flat(Ratio),
+                    ["sens"] = Flat(Sensitivity),
+                    ["target_low"] = Flat(TargetLow),
+                    ["target_high"] = Flat(TargetHigh),
                     ["basal"] = new JsonArray([.. byHour]),
                 },
             },
@@ -542,6 +588,20 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["deliverAt"] = Iso(minutes),
             ["reason"] = $"COB: 0; maxBasal 3; setting current basal of {Elsewhere.ToString(CultureInfo.InvariantCulture)} as temp. ",
             ["consoleLog"] = new JsonArray($"Basal unchanged: {Elsewhere.ToString(CultureInfo.InvariantCulture)}"),
+            ["ISF"] = Sensitivity,
+            ["CR"] = Ratio,
+            ["variable_sens"] = Sensitivity,
+            ["isfMgdlForCarbs"] = Sensitivity,
+            ["targetBG"] = TargetLow,
+            ["target_bg"] = TargetLow,
+            ["current_target"] = TargetLow,
+            ["threshold"] = Computed,
+            ["BGI"] = Computed,
+            ["deviation"] = Computed,
+            ["expectedDelta"] = Computed,
+            ["insulinForManualBolus"] = Computed,
+            ["eventualBG"] = 131,
+            ["COB"] = 7,
             ["later"] = Later(),
         };
         await PostAsync("/api/v3/devicestatus", new JsonObject
@@ -581,8 +641,16 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                 ["timestamp"] = Iso(1),
                 ["enacted"] = new JsonObject { ["rate"] = 0.8597, ["duration"] = 30, ["timestamp"] = Iso(1), ["received"] = true },
                 ["testingDetails"] = Later(),
+                ["recommendedBolus"] = Computed,
+                ["currentCorrectionRange"] = new JsonObject { ["minValue"] = TargetLow, ["maxValue"] = TargetHigh },
             },
-            ["override"] = new JsonObject { ["active"] = false, ["timestamp"] = Iso(1), ["later"] = Later() },
+            ["override"] = new JsonObject
+            {
+                ["active"] = false,
+                ["currentCorrectionRange"] = new JsonObject { ["minValue"] = TargetLow, ["maxValue"] = TargetHigh },
+                ["timestamp"] = Iso(1),
+                ["later"] = Later()
+            },
             ["uploader"] = new JsonObject { ["name"] = "phone", ["battery"] = 80, ["later"] = Later() },
             ["preferences"] = new JsonObject { ["current_basal"] = Elsewhere },
         }));
@@ -617,10 +685,34 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                 ["created_at"] = _start.AddHours(3).AddMinutes(50).ToString("O"),
                 ["insulin"] = 4.44,
                 ["carbs"] = 20,
-                ["boluscalc"] = new JsonObject { ["insulin"] = 4.44, ["profile"] = ProfileName },
-                ["bolusCalculatorResult"] = new JsonObject { ["ic"] = 10, ["profileName"] = ProfileName, ["superbolusInsulin"] = 2 * Elsewhere }.ToJsonString(),
+                ["boluscalc"] = new JsonObject
+                {
+                    ["insulin"] = 4.44,
+                    ["profile"] = ProfileName,
+                    ["ic"] = Ratio,
+                    ["isf"] = Sensitivity,
+                    ["targetBGLow"] = TargetLow,
+                    ["targetBGHigh"] = TargetHigh,
+                    ["insulincarbs"] = Computed,
+                    ["insulinbg"] = Computed,
+                    ["bgdiff"] = Computed,
+                },
+                ["bolusCalculatorResult"] = new JsonObject { ["ic"] = Ratio, ["isf"] = Sensitivity, ["targetBGLow"] = TargetLow, ["targetBGHigh"] = TargetHigh, ["carbsInsulin"] = Computed, ["profileName"] = ProfileName, ["superbolusInsulin"] = 2 * Elsewhere }.ToJsonString(),
                 ["later"] = Later(),
             }));
+        await PostAsync("/api/v4/insulin/calculations", new JsonObject
+        {
+            ["timestamp"] = _start.AddHours(3).ToString("O"),
+            ["utcOffset"] = 0,
+            ["bloodGlucoseInput"] = 151,
+            ["carbInput"] = 23,
+            ["insulinOnBoard"] = 0.7,
+            ["carbRatio"] = Ratio,
+            ["insulinRecommendation"] = Computed,
+            ["insulinRecommendationForCarbs"] = Computed,
+            ["insulinRecommendationForCorrection"] = Computed,
+            ["insulinProgrammed"] = 2.5,
+        });
     }
 
     /// <summary>An extended bolus as AAPS sends it: a temp basal at the schedule and the bolus together.</summary>
