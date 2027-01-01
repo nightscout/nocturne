@@ -81,7 +81,7 @@ async function chart(
     padding: { left: 0, right: 0, top: 8, bottom: 30 },
   });
   await vi.waitFor(() =>
-    expect(page.getByTestId("glucose-plot").element().querySelector("circle")).not.toBeNull()
+    expect(page.getByTestId("glucose-plot").element().querySelector("circle, path.stroke-2")).not.toBeNull()
   );
   return legend;
 }
@@ -110,12 +110,13 @@ describe("the unsmoothed values on the chart", () => {
   });
 
   it.each([
-    ["whole", null],
-    ["zoomed across the gap", [at(20), at(50)]],
-  ] as const)("are joined by no line, %s", async (_, zoom) => {
+    ["whole", null, 13],
+    // The seven readings in the window, and two more on each side.
+    ["zoomed across the gap", [at(20), at(50)], 11],
+  ] as const)("are joined by no line, %s", async (_, zoom, count) => {
     const brushDomain: [Date, Date] | null = zoom ? [zoom[0], zoom[1]] : null;
     const legend = await chart(smoothed, { brushDomain });
-    await expect.poll(() => points().length).toBe(smoothed.length);
+    await expect.poll(() => points().length).toBe(count);
     expect(ring()!.getAttribute("d")).toMatch(
       /^(M[-\d.]+,[-\d.]+(a[-\d.]+,[-\d.]+ 0 1,0 [-\d.]+,0){2})+$/
     );
@@ -130,7 +131,8 @@ describe("the unsmoothed values on the chart", () => {
 
   it.each([
     ["as large as they are for a few readings", 13, 2.4],
-    ["smaller for more readings than the plot has room for", 721, 0.9],
+    ["smaller for more readings", 500, 1.8],
+    ["no smaller than can be seen for the most", 1441, 0.9],
   ])("are %s", async (_, count, expected) => {
     await chart(
       Array.from({ length: count }, (_, i) => ({

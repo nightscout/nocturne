@@ -108,9 +108,12 @@
     axisTicks,
   }: Props = $props();
 
-  /** The size of an unsmoothed point, as a part of a shown one's, and where points do not fit. */
-  const UNSMOOTHED_SHARE = 0.8;
-  const UNSMOOTHED_CROWDED_SHARE = 0.3;
+  /**
+   * The radius of an unsmoothed point as a part of a shown one's: half the pixels that each of `count`
+   * readings has, so that many stay points and do not close into a band.
+   */
+  const unsmoothedShare = (count: number, width: number): number =>
+    Math.min(0.8, Math.max(0.3, width / Math.max(count, 1) / 2));
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -157,10 +160,8 @@
   const unsmoothedRings = $derived.by(() => {
     if (!ctx.legend?.unsmoothed) return "";
     const readings = inWindow(glucoseData);
-    const share = pointsFit(readings.length, chartCtx.width)
-      ? UNSMOOTHED_SHARE
-      : UNSMOOTHED_CROWDED_SHARE;
-    const r = pointRadius * share;
+    const share = unsmoothedShare(readings.length, chartCtx.width);
+    const r = Number((pointRadius * share).toFixed(1));
     const half = `a${r},${r} 0 1,0`;
     return readings
       .flatMap(({ time, unsmoothed }) => {
