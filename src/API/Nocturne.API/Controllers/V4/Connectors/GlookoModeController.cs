@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,19 +29,31 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
 {
     /// <summary>
-    /// Get the mode in use and what a change to the mode of the settings does. Give the two settings to describe a change
-    /// before they are saved.
+    /// Get the mode in use and what a change to the mode of the saved settings does.
     /// </summary>
-    /// <param name="useV3Api">The setting "use V3 API" to describe, or none for the stored one.</param>
-    /// <param name="useSsv2Sync">The setting "use granular sync" to describe, or none for the stored one.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet]
     [RemoteQuery]
     [RequireScope(Scope.ConnectorsRead)]
     [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
-    public async Task<ActionResult<GlookoModeStatus>> GetGlookoMode(
-        [FromQuery] bool? useV3Api = null, [FromQuery] bool? useSsv2Sync = null, CancellationToken cancellationToken = default) =>
-        Ok(await mode.DescribeAsync(useV3Api, useSsv2Sync, cancellationToken));
+    public async Task<ActionResult<GlookoModeStatus>> GetGlookoMode(CancellationToken cancellationToken = default) =>
+        Ok(await mode.DescribeAsync(unsaved: null, cancellationToken));
+
+    /// <summary>
+    /// Get what a change to settings does before they are saved. A read: a POST only so the settings travel in the body.
+    /// </summary>
+    /// <param name="settings">The settings as the connector form sends them. One that is left out is the saved one.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    [HttpPost("describe")]
+    [RemoteQuery]
+    [RequireScope(Scope.ConnectorsRead)]
+    [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<GlookoModeStatus>> DescribeGlookoMode(
+        [FromBody] JsonDocument settings, CancellationToken cancellationToken = default) =>
+        settings.RootElement.ValueKind is JsonValueKind.Object
+            ? Ok(await mode.DescribeAsync(settings, cancellationToken))
+            : Problem(detail: "The settings must be an object.", statusCode: StatusCodes.Status400BadRequest);
 
     /// <summary>
     /// Confirm the mode of the saved settings: delete the records it reads again, so that the next sync reads them in it.

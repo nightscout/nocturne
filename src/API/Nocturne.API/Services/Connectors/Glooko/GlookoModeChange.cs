@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Jobs;
@@ -105,10 +106,9 @@ public enum GlookoModeChangeOutcome
 public interface IGlookoModeChange
 {
     /// <summary>The mode in use, and what a change to the mode of the settings does.</summary>
-    /// <param name="useV3Api">The setting to describe a change to, or null for the stored one.</param>
-    /// <param name="useSsv2Sync">As <paramref name="useV3Api"/>.</param>
+    /// <param name="unsaved">The settings to describe a change to, over the stored ones, or null for these alone.</param>
     /// <param name="ct">Cancels the reads.</param>
-    Task<GlookoModeStatus> DescribeAsync(bool? useV3Api, bool? useSsv2Sync, CancellationToken ct);
+    Task<GlookoModeStatus> DescribeAsync(JsonDocument? unsaved, CancellationToken ct);
 
     /// <summary>
     /// Deletes what the mode of the settings reads again and has the connector read in it. The sign-in is tried first, so
@@ -144,13 +144,13 @@ internal sealed class GlookoModeChange(
         ConnectorRegistrationAttribute.DeclaredOn(typeof(GlookoConnectorConfiguration));
 
     /// <inheritdoc />
-    public async Task<GlookoModeStatus> DescribeAsync(bool? useV3Api, bool? useSsv2Sync, CancellationToken ct)
+    public async Task<GlookoModeStatus> DescribeAsync(JsonDocument? unsaved, CancellationToken ct)
     {
         var configuration = await settings.LoadForTenantAsync(ct);
         var state = await StateAsync(ct);
         var inUse = state?.Mode ?? configuration.ReadMode();
-        configuration.UseV3Api = useV3Api ?? configuration.UseV3Api;
-        configuration.UseSsv2Sync = useSsv2Sync ?? configuration.UseSsv2Sync;
+        if (unsaved is not null)
+            ConnectorConfigurationBinder.ApplyJsonToConfig(unsaved, configuration);
 
         var waiting = await WaitingAsync(configuration, state, ct);
         var twice = waiting.Twice;
@@ -319,7 +319,7 @@ internal sealed class GlookoModeChange(
             return new Waiting(asked, otherMode, turnedOn, false, twice, readAgain);
         return new Waiting(
             asked, false, turnedOn, turnedOn.Count > 0, twice,
-            turnedOn.Count > 0 ? GlookoModeKinds.TurnOn(state!, turnedOn, now, staying) : null);
+            turnedOn.Count > 0 ? GlookoModeKinds.TurnOn(configuration, state!, turnedOn, now, staying) : null);
     }
 
     /// <summary>Those of <paramref name="kinds"/> that the connector holds records of.</summary>

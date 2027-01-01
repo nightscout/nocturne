@@ -140,9 +140,14 @@ public static class GlookoModeKinds
         [.. Types.Keys.Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind))];
 
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
+    /// <remarks>The food goes with the carbs: an entry stays matched to the deleted row, and a sync matches only those it stored.</remarks>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
-        GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now, IReadOnlyList<string> appCarbs)
+        GlookoConnectorConfiguration settings, GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now,
+        IReadOnlyList<string> appCarbs)
     {
+        if (kinds.Contains(typeof(CarbIntake)) && IsRead(settings, typeof(ConnectorFoodEntry)))
+            kinds = [.. kinds.Union([typeof(ConnectorFoodEntry)])];
+
         var from = ReadAgainFrom(state.Mode, now);
         var notBefore = new Dictionary<string, DateTime>(state.NotBefore ?? new Dictionary<string, DateTime>());
         foreach (var kind in kinds)
@@ -197,7 +202,7 @@ public static class GlookoModeKinds
 
     /// <summary>
     ///     As <see cref="WithShownMode"/>, for alarms. They are apart from it because the repair of the days that are stored
-    ///     twice deletes every kind, doses included: a doubled alarm goes with it, and does not ask for it.
+    ///     twice can delete the doses too: a doubled alarm goes with it, and does not ask for it.
     /// </summary>
     private static readonly (Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes) AlarmsWithShownMode =
         (typeof(SystemEvent), [PrefixesOf("ssv2_alarm", "ssv2_alarm_raw"), PrefixesOf("alarm")]);

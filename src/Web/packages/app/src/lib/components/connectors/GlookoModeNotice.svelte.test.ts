@@ -19,13 +19,18 @@ const server = vi.hoisted(() => ({
   stored: {} as Record<string, unknown>,
   /** What the server says about settings that are not saved yet. */
   wanted: {} as Record<string, unknown>,
+  described: {} as Record<string, unknown>,
 }));
 
 vi.mock("#lib/api/generated/glookoModes.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getGlookoMode: (asked?: { useV3Api?: boolean; useSsv2Sync?: boolean }) =>
-      remoteQuery(() => (asked ? server.wanted : server.stored)),
+    getGlookoMode: () => remoteQuery(() => server.stored),
+    describeGlookoMode: (settings: Record<string, unknown>) =>
+      remoteQuery(() => {
+        server.described = settings;
+        return server.wanted;
+      }),
     confirmGlookoMode: remoteCommand((arg) => {
       const { mode, types } = arg as { mode: string; types: string[] };
       server.log.push(["confirm", mode, ...types].join(" "));
@@ -226,7 +231,8 @@ describe("the sync mode of Glooko", () => {
       server.onConfirm = () => (server.outcome = GlookoModeChangeOutcome.Changed);
     };
     await saveGranular();
-    await expect.element(question).toMatchTextContent(/only for these types: Boluses\./);
+    await expect.element(question).toMatchTextContent(/imports them again: Boluses\./);
+    expect(server.described).toMatchObject({ useSsv2Sync: true });
     await agree();
 
     await expect
@@ -237,6 +243,23 @@ describe("the sync mode of Glooko", () => {
     await expect
       .poll(() => server.log)
       .toEqual(["save", "confirm ssv2 Boluses", "confirm ssv2 ManualBG Boluses", "sync"]);
+  });
+
+  it("says that the settings are saved when the person cancels the second question", async () => {
+    server.outcome = GlookoModeChangeOutcome.NotWaiting;
+    server.wanted = { ...toGranular, deletesTypes: [SyncDataType.Boluses] };
+    server.stored = { ...inV3 };
+    server.onConfirm = () =>
+      (server.stored = { ...toGranular, deletesTypes: [SyncDataType.ManualBG] });
+    await saveGranular();
+    await agree();
+    await expect.element(question).toMatchTextContent(/settings changed/);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await expect
+      .element(page.getByTestId("glooko-mode-failure"))
+      .toMatchTextContent(/saved the settings and deleted nothing/);
+    expect(server.log).toEqual(["save", "confirm ssv2 Boluses"]);
   });
 
   it("warns until the import is complete", async () => {

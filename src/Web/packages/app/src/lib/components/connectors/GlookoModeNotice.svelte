@@ -4,6 +4,7 @@
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import {
     confirmGlookoMode,
+    describeGlookoMode,
     getGlookoMode,
   } from "#lib/api/generated/glookoModes.generated.remote.js";
   import { triggerConnectorSync } from "#lib/api/generated/services.generated.remote.js";
@@ -77,11 +78,7 @@
     failure = null;
     if (!canManage || !syncs) return null;
 
-    const flag = (value: unknown) => (typeof value === "boolean" ? value : undefined);
-    const wanted = await getGlookoMode({
-      useV3Api: flag(settings.useV3Api),
-      useSsv2Sync: flag(settings.useSsv2Sync),
-    });
+    const wanted = await describeGlookoMode(settings);
     if (wanted.asked === status?.asked || !wanted.needsConfirmation || !otherMode(wanted)) {
       return null;
     }
@@ -117,7 +114,11 @@
           failure = outcomeText(outcome);
           return false;
         }
-        if (!(await ask(now, true))) return false;
+        if (!(await ask(now, true))) {
+          failure =
+            "Nocturne saved the settings and deleted nothing. The change waits until a person confirms it.";
+          return false;
+        }
         change = now;
       }
     } catch (e) {
@@ -134,9 +135,7 @@
   }
 
   function sameChange(one: GlookoModeStatus, other: GlookoModeStatus): boolean {
-    return (
-      one.asked === other.asked && typeNames(one.deletesTypes) === typeNames(other.deletesTypes)
-    );
+    return one.asked === other.asked && one.deletesTypes?.join() === other.deletesTypes?.join();
   }
 
   async function review() {
@@ -317,7 +316,14 @@
         <p>The settings changed after the last question, so Nocturne deleted nothing yet.</p>
       {/if}
       {#if question.deletesTypes?.length}
-        <p>This change is only for these types: {typeNames(question.deletesTypes)}.</p>
+        <p>
+          {#if question.onlyTurnedOn}
+            This change is only for these types: {typeNames(question.deletesTypes)}.
+          {:else}
+            Nocturne deletes these types, and imports them again:
+            {typeNames(question.deletesTypes)}.
+          {/if}
+        </p>
       {/if}
       {#if !question.onlyTurnedOn}
         <p>Records that this sync mode does not import stay.</p>

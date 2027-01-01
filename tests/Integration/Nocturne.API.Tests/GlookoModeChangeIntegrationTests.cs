@@ -246,8 +246,14 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             overriding, services.GetRequiredService<IGlookoModeChange>().GetType()));
     });
 
-    private Task<GlookoModeStatus> DescribeAsync(GlookoReadMode? asked = null) => ModeAsync(mode =>
-        mode.DescribeAsync(asked is null ? null : asked is GlookoReadMode.V3, asked is null ? null : asked is GlookoReadMode.Ssv2, CancellationToken.None));
+    private Task<GlookoModeStatus> DescribeAsync(GlookoReadMode? asked = null, Action<JsonObject>? change = null) => ModeAsync(mode =>
+    {
+        if (asked is null)
+            return mode.DescribeAsync(null, CancellationToken.None);
+        var unsaved = new JsonObject { ["useV3Api"] = asked is GlookoReadMode.V3, ["useSsv2Sync"] = asked is GlookoReadMode.Ssv2 };
+        change?.Invoke(unsaved);
+        return mode.DescribeAsync(JsonSerializer.SerializeToDocument(unsaved), CancellationToken.None);
+    });
 
     /// <param name="mode">The mode the person was asked about, or null for the one of the settings.</param>
     /// <param name="question">What the person was asked, or null for what waits now.</param>
@@ -893,6 +899,99 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         });
     }
 
+    /// <summary>A meal has its food from the entries of the food log that are matched to it, so these are read again with the carbs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_import_of_turned_on_carbs_keeps_the_food_of_the_meals(bool doubled)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.V2, settings => settings["syncCarbIntake"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        Guid meal, entry;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var carbs = await db.CarbIntakes.AsNoTracking().SingleAsync(row => row.Carbs == 60 && row.DeletedAt == null);
+            (meal, entry) = (carbs.Id, (await db.ConnectorFoodEntries.SingleAsync()).Id);
+            if (doubled)
+            {
+                (carbs.Id, carbs.LegacyId) = (Guid.CreateVersion7(), "glooko_food_other");
+                db.CarbIntakes.Add(carbs);
+                await db.SaveChangesAsync();
+            }
+        }
+
+        await InScopeAsync(services => services.GetRequiredService<IMealMatchLinker>().LinkAsync(entry, meal, 60, 0, CancellationToken.None));
+        (await LiveAsync("food of meal recent")).Should().Be(1);
+        await ConfigureAsync(GlookoReadMode.V2);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            OnlyTurnedOn = true,
+            StoredTwice = doubled,
+            TurnedOn = new[] { SyncDataType.CarbIntake },
+            DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food },
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["meal recent", "food recent", "food of meal recent"]);
+    }
+
+    /// <summary>A type that is on and doubled too needs the whole repair, also beside one that was turned on.</summary>
+    [Fact]
+    public async Task A_turned_on_type_that_is_not_the_only_doubled_one_leaves_the_whole_repair()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await StateAsync(new GlookoReadState(GlookoReadMode.Ssv2, NotReadAgain: [nameof(BGCheck)]));
+
+        var status = await DescribeAsync();
+        status.Should().BeEquivalentTo(new { OnlyTurnedOn = false, RepairsStoredTwice = true });
+        status.DeletesTypes.Should().Contain([SyncDataType.ManualBG, SyncDataType.Boluses]);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task The_import_of_a_turned_on_type_names_none_that_is_doubled_only_before_it()
+    {
+        _days.Remove(Recent);
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync(from: Old.AddDays(-1));
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.V3);
+        await StateAsync(new GlookoReadState(GlookoReadMode.V3, NotReadAgain: [nameof(BGCheck)]));
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { OnlyTurnedOn = true, TwiceBeforeImport = true, RepairedTwice = Array.Empty<SyncDataType>() });
+    }
+
+    /// <summary>One save can change the mode and turn a type on or off.</summary>
+    [Fact]
+    public async Task A_question_before_the_save_names_the_types_that_the_form_turns_on_and_off()
+    {
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["syncManualBG"] = false);
+        await SyncAsync();
+
+        var types = (await DescribeAsync(GlookoReadMode.Ssv2, unsaved =>
+        {
+            unsaved["syncManualBG"] = true;
+            unsaved["syncBoluses"] = false;
+        })).DeletesTypes;
+
+        types.Should().Contain(SyncDataType.ManualBG).And.NotContain(SyncDataType.Boluses);
+    }
+
     /// <summary>Another person turns a type on while the question is open, and the change that waits then deletes the doses.</summary>
     [Fact]
     public async Task An_answer_deletes_no_type_that_its_question_did_not_name()
@@ -1030,9 +1129,16 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         using var owner = AuthTestHelpers.CreateBearerClient(
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
-        var described = await owner.GetFromJsonAsync<JsonNode>("/api/v4/connectors/glooko/mode?useSsv2Sync=true");
+        const string mode = "/api/v4/connectors/glooko/mode";
+        var answer = await reader.PostAsJsonAsync($"{mode}/describe", new { useSsv2Sync = true });
+        var described = await answer.Content.ReadFromJsonAsync<JsonNode>();
         described!["asked"]!.GetValue<string>().Should().Be("ssv2");
         described["inUse"]!.GetValue<string>().Should().Be("v3");
-        (await reader.PostAsJsonAsync("/api/v4/connectors/glooko/mode/confirm", new { mode = "ssv2", types = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await owner.GetFromJsonAsync<JsonNode>(mode))!["asked"]!.GetValue<string>().Should().Be("v3");
+        (await owner.PostAsJsonAsync($"{mode}/describe", "ssv2")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var outcome = await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3", types = new[] { "ManualBG" } });
+        (await outcome.Content.ReadFromJsonAsync<JsonNode>())!["outcome"]!.GetValue<string>().Should().Be("not_waiting");
+        (await reader.PostAsJsonAsync($"{mode}/confirm", new { mode = "ssv2", types = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
