@@ -206,7 +206,7 @@ const CONNECTORS = {
   nocturneremote: {
     searchTerms: ["Nocturne"],
     needs: ["other-nocturne-token"],
-    steps: CONNECT,
+    steps: ["create-read-token", ...CONNECT],
     links: [START],
     support: "supported",
     lastChecked: CHECKED,
@@ -736,6 +736,20 @@ const byId = new Map<string, Product>(PRODUCTS.map((product) => [product.id, pro
 export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
+
+/**
+ * What a person can use beside the things of the other questions. It adds to the plan and changes
+ * no other part of it.
+ */
+export const MORE_SOURCES = [
+  "nightscout-uploader",
+  "tidepool",
+  "gluroo",
+  "nocturneremote",
+  "myfitnesspal",
+  "googlehealth",
+  "oura",
+] as const satisfies readonly (ConnectorId | UploaderId)[];
 
 /** The apps that read a sensor and send its glucose. */
 export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(

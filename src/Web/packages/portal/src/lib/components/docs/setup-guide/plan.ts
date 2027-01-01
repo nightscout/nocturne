@@ -30,7 +30,7 @@ import {
   type StepKind,
   type UnlistedSystem,
 } from "./products.js";
-import { coveredBy, onePath } from "@nocturne/app/constants/setup-sources";
+import { coveredBy, onePath, type DataKind } from "@nocturne/app/constants/setup-sources";
 
 /** What runs the pump. `by-hand` is a pump that no automation runs. */
 export type SystemId = AlgorithmId | UnlistedSystem | OwnAutomation | "by-hand";
@@ -64,6 +64,8 @@ export interface Selections {
   /** The selected ways to look at the glucose that are for another phone. */
   unfitViews?: readonly ProductId[];
   products?: readonly ProductId[];
+  /** What the person uses beside all of this. */
+  more?: readonly ProductId[];
   /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
 }
@@ -95,6 +97,11 @@ export interface PlanStep {
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
+  /**
+   * What another source of the plan brings, so that this one must not: a dose that comes two ways
+   * can count two times.
+   */
+  readonly leavesOff?: readonly { readonly kind: DataKind; readonly by: ProductId }[];
   /** The section of an installation guide that has the text of the step. */
   readonly install?: {
     readonly guide: SharedGuideId;
@@ -402,13 +409,56 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
   }
 
-  const extras = withRole("extra");
+  const more = unique(selections.more ?? []).filter((id) => !inUse.includes(id));
+  const extras = [...withRole("extra"), ...more.filter((id) => product(id).role === "extra")];
   const alerts = withRole("alert");
   const ownerFirst = [...extras, ...alerts].filter((id) => product(id).ownerSetsUp);
 
   const insulinDraft = insulinChapter();
   const followersDraft = followersChapter();
-  const moreData = extras.length > 0 ? chapterOf("more-data", extras) : null;
+
+  /** The first source of each kind of data. What a person adds comes after the other parts. */
+  const brings = new Map<DataKind, ProductId>();
+  for (const [kind, by] of [
+    ["glucose", glucose.by],
+    ["insulin", insulin.by],
+    ["carbs", carbs.by],
+  ] as const) {
+    if (by !== null) brings.set(kind, by);
+  }
+  const moreApps = more.filter((id) => product(id).role === "app");
+  const moreAccounts = more.filter((id) => product(id).role === "account");
+  /** Who already has the glucose of an app. Nightscout has it until that app moves. */
+  const glucoseFrom = brings.get("glucose") ?? (fromNightscout ? "nightscout" : undefined);
+  const [connectedApp] = glucoseFrom ? [] : moreApps;
+  if (connectedApp) brings.set("glucose", connectedApp);
+  // Without what runs the pump, nobody knows yet what an account must leave off.
+  const accountsWait = moreAccounts.length > 0 && pump !== undefined && !system;
+
+  function stepsOfAccount(id: ProductId): PlanStep[] {
+    const { carries } = product(id);
+    const leavesOff = carries.flatMap((kind) => {
+      const by = brings.get(kind);
+      return by ? [{ kind, by }] : [];
+    });
+    for (const kind of carries) if (!brings.has(kind)) brings.set(kind, id);
+    return stepsOf(id).map((each) =>
+      each.kind === "enter-account" && leavesOff.length > 0 ? { ...each, leavesOff } : each
+    );
+  }
+
+  function moreDataChapter(): Draft | null {
+    const accounts = accountsWait ? [] : moreAccounts;
+    const connects = [...(connectedApp ? [connectedApp] : []), ...accounts, ...extras];
+    if (connects.length === 0 && !accountsWait) return null;
+    return {
+      ...chapterOf("more-data", connects),
+      steps: connects.flatMap((id) => (accounts.includes(id) ? stepsOfAccount(id) : stepsOf(id))),
+      ...(accountsWait ? { status: "needs-answer", asks: ["system"] } : {}),
+    };
+  }
+
+  const moreData = moreDataChapter();
   // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
   // Nocturne cannot read.
   const noGlucoseAlerts: LimitId[] =
@@ -665,6 +715,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const by = coveredBy(what, paths, glucoseBy);
     if (by !== null) covered.push({ what, by });
   }
+  if (glucoseFrom) for (const what of moreApps) covered.push({ what, by: glucoseFrom });
 
   return {
     chapters: drafts.map((draft, index) => ({

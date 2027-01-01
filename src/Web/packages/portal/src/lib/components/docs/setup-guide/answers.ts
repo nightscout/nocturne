@@ -3,6 +3,7 @@ import { matrix as pinnedMatrix, type Matrix, type PumpId, type SensorApp } from
 import { planFor, systemOptions, type Plan, type Selections, type SystemId } from "./plan.js";
 import {
   CHAT_APPS,
+  MORE_SOURCES,
   PRODUCTS,
   SENSOR_APPS,
   isUnlistedSystem,
@@ -181,6 +182,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     unfit: [...(appFits ? [] : (["app"] as const)), ...(runner.fits ? [] : (["system"] as const))],
     unfitViews: views.filter((id) => !fitsPhone(id, viewerPhone)),
     products: [...new Set([...followers, ...readers])],
+    more: offered(MORE_SOURCES, answers.more).filter((id) => fitsPhone(id, phoneAnswer)),
   } satisfies Selections;
   // A place for alerts is of no use without a rule.
   const makesRules = planFor(withoutChat, matrix).chapters.some(({ steps }) =>

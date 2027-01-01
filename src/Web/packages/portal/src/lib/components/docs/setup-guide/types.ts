@@ -23,6 +23,7 @@ export const QUESTION_IDS = [
   "viewer",
   "displays",
   "people",
+  "more",
   "chat",
   "hosting",
   "server",
@@ -30,7 +31,15 @@ export const QUESTION_IDS = [
 export type QuestionId = (typeof QUESTION_IDS)[number];
 
 /** The parts a person counts; a follow-up question stays in the topic that raised it. */
-export type TopicId = "who" | "start" | "glucose" | "insulin" | "places" | "people" | "hosting";
+export type TopicId =
+  | "who"
+  | "start"
+  | "glucose"
+  | "insulin"
+  | "places"
+  | "people"
+  | "more"
+  | "hosting";
 
 /** What a person selected, by question. An answer that does not apply now is kept, and not used. */
 export type Answers = Partial<Record<QuestionId, string[]>>;

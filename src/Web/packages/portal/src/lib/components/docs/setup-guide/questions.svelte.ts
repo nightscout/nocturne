@@ -28,6 +28,8 @@ import {
 } from "./plan.js";
 import {
   CHAT_APPS,
+  MORE_SOURCES,
+  PRODUCTS,
   PUMP_ACCOUNT,
   SENSOR_ACCOUNT,
   SENSOR_APPS,
@@ -204,9 +206,15 @@ export const APP_NOT_SURE = "not-sure";
 export const NO_PHONE = "none";
 export type PhoneAnswer = Phone | typeof NO_PHONE;
 
-/** An app for both kinds of phone fits each of them, and no app fits a person without a phone. */
+/**
+ * An app for both kinds of phone fits each of them, and no app fits a person without a phone. An
+ * account needs none.
+ */
 export const fitsPhone = (id: ProductId, phone: PhoneAnswer | undefined) =>
-  phone === undefined || (phone !== NO_PHONE && [undefined, phone].includes(onlyPhone(id)));
+  phone === undefined ||
+  product(id).role === "account" ||
+  product(id).role === "extra" ||
+  (phone !== NO_PHONE && [undefined, phone].includes(onlyPhone(id)));
 
 /** The question whose answer decides which apps `id` has. */
 export const phoneQuestion = (id: QuestionId, { self }: Pick<Asker, "self">) =>
@@ -322,6 +330,37 @@ function displays({ places, viewerPhone }: Asker) {
   );
 }
 
+/** What each one adds, from what its connector reads and what Nocturne takes from its uploads. */
+function addsText(id: (typeof MORE_SOURCES)[number]): string {
+  const texts: Record<typeof id, string> = {
+    "nightscout-uploader": "An Android app that sends the glucose of a sensor",
+    tidepool: "Glucose, finger sticks, bolus insulin and carbs. They can be hours late.",
+    gluroo: "Glucose, finger sticks, bolus insulin, carbs and notes",
+    nocturneremote: "The data of another Nocturne site, such as sleep and heart rate",
+    myfitnesspal: "The food that you log, to add to meals with carbs",
+    googlehealth: "Steps, heart rate, weight, sleep, meals and drinks",
+    oura: "Sleep, heart rate and steps, from a file that you get from Oura",
+  };
+  return texts[id];
+}
+
+function moreSources({ phone }: Asker): { options: Option[]; otherPhone: Option[] } {
+  const { options, otherPhone } = byPhone(
+    MORE_SOURCES,
+    (id) => id,
+    phone,
+    (id) => ({
+      id,
+      title: product(id).name,
+      description: addsText(id),
+      search: wordsOf(id),
+      ...lookOf(id, product(id).role),
+    })
+  );
+  const nothing: Option = { id: "nothing", title: "Nothing else", icon: CircleSlash, alone: true };
+  return { options: [nothing, ...options], otherPhone };
+}
+
 const matches = (option: Option, term: string) =>
   words(option.title, option.description, option.search).toLowerCase().includes(term);
 
@@ -360,6 +399,16 @@ export function answerElsewhere(
     all.find(({ title }) => title.toLowerCase().includes(term)) ??
     all[0]
   );
+}
+
+/** A service that ends, which no question offers, and the one to use in its place. */
+export function endingService(query: string): { name: string; instead: string } | undefined {
+  const term = query.trim().toLowerCase();
+  const found = PRODUCTS.find(
+    ({ leadsTo, name, searchTerms }) =>
+      leadsTo && words(name, searchTerms).toLowerCase().includes(term)
+  );
+  return found?.leadsTo && { name: found.name, instead: product(found.leadsTo).name };
 }
 
 /** What a person can still do when a search finds no answer in any question. */
@@ -639,6 +688,20 @@ export function question(id: QuestionId, asker: Asker): Question {
         help: [
           "You can invite people on any day after the setup. A care team that needs access for a longer time can get an account too.",
           "Without an answer, the plan invites nobody.",
+        ],
+      };
+    case "more":
+      return {
+        id,
+        topic: "more",
+        title: "Do you use any of these too?",
+        lead: "Each one can add data to Nocturne. You do not need any of them.",
+        several: true,
+        ...moreSources(asker),
+        help: [
+          "If you do not know these names, select “Nothing else”. The plan is complete without them.",
+          "You can add one on any day after the setup.",
+          "Finger sticks are single values from a meter. Bolus insulin is a dose for a meal or a correction.",
         ],
       };
     case "chat":

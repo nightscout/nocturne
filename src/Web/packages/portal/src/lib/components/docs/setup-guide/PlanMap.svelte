@@ -235,7 +235,7 @@
           class="mt-2 min-h-11"
           onclick={() => open({ kind: "question", id: "app" })}
         >
-          Select another app
+          Select another sensor app
         </Button>
       {/if}
     {/if}

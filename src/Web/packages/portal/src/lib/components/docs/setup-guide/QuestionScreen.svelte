@@ -21,13 +21,20 @@
   import PhoneNote from "./PhoneNote.svelte";
   import {
     answerElsewhere,
+    endingService,
     noAnswerText,
     phoneFor,
     phoneQuestion,
     searched,
   } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterTitle, phoneReason, shortListText, type PhoneReason } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    endingText,
+    phoneReason,
+    shortListText,
+    type PhoneReason,
+  } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
 
   interface Props {
@@ -107,6 +114,10 @@
     !isSearch || shown.length > 0 || foundOther.length > 0
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
+  );
+
+  const ending = $derived(
+    isSearch && shown.length === 0 && !elsewhere ? endingService(query) : undefined
   );
 
   /** What a search found for another phone, here or at another question. */
@@ -405,6 +416,8 @@
           <p class="max-w-prose text-muted-foreground">
             {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
           </p>
+        {:else if ending}
+          <p class="max-w-prose text-muted-foreground">{endingText(ending)}</p>
         {:else if shown.length === 0}
           <p class="max-w-prose text-muted-foreground">{noAnswerText(id)}</p>
         {/if}

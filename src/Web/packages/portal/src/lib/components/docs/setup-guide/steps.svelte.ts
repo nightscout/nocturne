@@ -27,10 +27,12 @@ import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
   CHAT_APPS,
+  MORE_SOURCES,
   PHONE_ACCOUNTS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
+  type DataKind,
   type NeedId,
   type Product,
   type StepKind,
@@ -125,6 +127,12 @@ function setupAction(product: Pick<Product, "id" | "name">) {
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors?connect=${id}` as const };
 }
 
+const isMoreSource = (id: string) => MORE_SOURCES.some((source) => source === id);
+
+/** The name in the list of connections. Nightscout Uploader signs each reading as `dexcom`. */
+const nameInList = (product: Pick<Product, "id" | "name">) =>
+  product.id === "nightscout-uploader" ? productOf("dexcom").name : inNocturne(product).name;
+
 const isConnector = (id: string): id is ConnectorId =>
   CONNECTOR_SOURCES.some((source) => source.id === id);
 
@@ -189,6 +197,26 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
     default:
       return name;
   }
+}
+
+/**
+ * The switches of a connector for data that another source of the plan brings. Insulin has one for
+ * each way that a pump or a pen gives it, and not each connector has all of them.
+ */
+function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
+  const switches: Record<DataKind, string[]> = {
+    glucose: ["“Sync glucose”"],
+    insulin:
+      product === "nocturneremote"
+        ? ["“Sync boluses”", "“Sync temp basals”", "“Sync basal injections”"]
+        : ["“Sync boluses”"],
+    carbs: ["“Sync carb intake”"],
+  };
+  const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
+  if (from.length === 0) return [];
+  return [
+    `Turn these off before you save: ${formatList(leavesOff.flatMap(({ kind }) => switches[kind]))}. This data comes from ${formatList(from)}. If it also comes from here, a dose or a meal can count two times.`,
+  ];
 }
 
 const pages = (links: readonly string[]) =>
@@ -282,6 +310,62 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
       },
     ],
   };
+}
+
+/** The token is for this site, and the other site makes it. A button would open the wrong site. */
+function otherSiteToken(): StepText {
+  return {
+    title: "Create a token on the other Nocturne site",
+    body: [
+      "A token is a password for one app. With it, your site can read the other site.",
+      "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+      "Enter a label, such as the name of your site.",
+    ],
+    access: {
+      lead: "Then set the permissions:",
+      rows: permissionRows(["health.read"]),
+      then: [
+        "Leave all other permissions at No access. Then select “Create token”.",
+        "Nocturne shows a token one time, so keep the page open.",
+      ],
+    },
+    device: "here",
+    sees: "A token with a button to copy it, on the other site.",
+    fixes: [
+      {
+        problem: "I cannot sign in on the other site",
+        fix: "Ask a person who can sign in there to create the token. Give the token only to your own site.",
+      },
+      {
+        problem: "I closed the page before I copied the token",
+        fix: "Create a new one on the other site, and revoke the old one.",
+      },
+    ],
+  };
+}
+
+/** What the page of a connector asks for. */
+function accountText({ id, name }: Pick<Product, "id" | "name">): {
+  readonly title: string;
+  readonly body: string;
+} {
+  switch (id) {
+    case "gluroo":
+      return {
+        title: `Enter the address and the secret of ${name}`,
+        body: "“URL” is the address of Gluroo Global Connect, and “API secret” is its secret. Gluroo gives both. Enter them only in Nocturne, and not in this guide.",
+      };
+    case "nocturneremote":
+      return {
+        title: "Enter the address and the token of the other site",
+        body: "“URL” is the address of the other site, and “Access token” is the token that you made there. Enter them only in Nocturne, and not in this guide.",
+      };
+    default:
+      return {
+        title: `Enter the sign-in for ${name}`,
+        body: "Enter it only in Nocturne, and not in this guide.",
+      };
+  }
 }
 
 /** The device in words, for the line above the title. `app` is what a viewer uses. */
@@ -635,6 +719,10 @@ function whereInApp(
   key: string
 ): string[] {
   switch (id) {
+    case "nightscout-uploader":
+      return [
+        `In the settings of ${name}, turn on “API Upload (REST)”. Its “Base URL” has the key and the address in one line. For the site home.example.com, it is https://KEY@home.example.com/api/v1, with ${key} in the place of KEY.`,
+      ];
     case "aaps":
       return [
         `Enter ${site} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`,
@@ -1000,17 +1088,19 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: `The page of ${known.name}.`,
     fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
   }),
-  "enter-account": ({ product }) => {
+  "enter-account": ({ step, product }) => {
     const { id, name } = product;
     const signsInThere = id === "carelink";
+    const asks = accountText(product);
     return {
-      title: signsInThere ? "Connect CareLink" : `Enter the sign-in for ${name}`,
+      title: signsInThere ? "Connect CareLink" : asks.title,
       body: signsInThere
         ? [
             "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
           ]
         : [
-            "Enter it only in Nocturne, and not in this guide.",
+            asks.body,
+            ...leaveOffText(step),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
           ],
       device: "here",
@@ -1069,17 +1159,31 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "import-file": ({ product: { name, links } }) => ({
-    title: `Import the file from ${name}`,
-    body: [`Get an export from ${name} first. The guide says how.`],
+  "import-file": ({ product }) => ({
+    title: `Import the file from ${product.name}`,
+    body: [
+      "Sign in at membership.ouraring.com/data-export and ask for an export of your data. Oura can need some hours to make it.",
+      "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”.",
+      "Nocturne gets no new data by itself. To add newer days later, import a new export.",
+    ],
     device: "here",
-    action: { label: `Open the ${name} guide`, href: pages(links)[0] ?? "/docs/data-sources/oura" },
+    action: connectorAction(product),
     sees: "The words “Import complete”.",
-    fixes: [NO_CONNECTION()],
+    fixes: [
+      {
+        problem: "The import stopped before the end",
+        fix: "Import the same file again. Nocturne keeps what it has, and does not add it two times.",
+      },
+      NO_CONNECTION(),
+    ],
   }),
   "connect-google": () => ({
     title: "Connect Google Health",
-    body: ["Select Connect Google Health, and then select the data to import."],
+    body: [
+      "Select “Connect Google Health”. Select your Google account, and allow Nocturne to read the data.",
+      "Then select the data that you want in Nocturne, and “Save selection and import”.",
+      "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times.",
+    ],
     device: "here",
     action: { label: "Open Google Health in Nocturne", path: "/settings/connectors/google-health" },
     sees: "Google Health is connected.",
@@ -1268,10 +1372,13 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "create-read-token": ({ product: { id, name } }) => ({
-    ...tokenStep(isTokenAppId(id) ? id : undefined, name),
-    title: `Create a token for ${name} that can only read`,
-  }),
+  "create-read-token": ({ product: { id, name } }) =>
+    id === "nocturneremote"
+      ? otherSiteToken()
+      : {
+          ...tokenStep(isTokenAppId(id) ? id : undefined, name),
+          title: `Create a token for ${name} that can only read`,
+        },
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
@@ -1341,11 +1448,20 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "check-active": ({ product, reader }) => {
     const { name } = product;
     const unchecked = uncheckedWithoutPhone(product.id, reader);
-    const listed = inNocturne(product).name;
+    const listed = nameInList(product);
+    const onPhone = product.role === "app";
     return {
       title: `Make sure that ${name} reaches Nocturne`,
       body: [
         `Find ${listed} in the list of connections. The first data can need some minutes.`,
+        ...(product.id === "nightscout-uploader"
+          ? [`Nocturne shows the readings of ${name} with the name ${listed}.`]
+          : []),
+        ...(product.id === "myfitnesspal"
+          ? [
+              "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself.",
+            ]
+          : []),
         ...unchecked,
       ],
       device: "here",
@@ -1357,7 +1473,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           fix:
             unchecked.length > 0
               ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
-              : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+              : isMoreSource(product.id) && !onPhone
+                ? `Look at the page of ${name} in Nocturne. Make sure that what you entered is correct. Then look again.`
+                : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
         },
       ],
     };

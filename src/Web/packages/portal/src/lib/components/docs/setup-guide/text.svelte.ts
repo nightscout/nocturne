@@ -102,9 +102,13 @@ export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
 }
 
-/** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
+/** Under a sensor or a pump of the picture that no known way connects, in the words of the plan. */
 export const noWayDetail = (fromNightscout: boolean) =>
-  fromNightscout ? "Only through Nightscout" : "No way to Nocturne yet";
+  fromNightscout ? "Only through Nightscout" : "Nobody checked a way yet";
+
+/** For a search for a service that no question offers, because it ends. */
+export const endingText = ({ name, instead }: { name: string; instead: string }) =>
+  `${name} is not in this guide, because its service ends. The date can be different in each country. ${instead} takes its place. When CamAPS FX runs the pump, the plan connects ${instead}.`;
 
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>
@@ -116,12 +120,12 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
   const texts: Record<Chapter["waitsFor"][number], string> = {
     glucose: "It waits for a way to get this glucose into Nocturne.",
     "late-glucose": "It waits, because the glucose would then arrive late.",
-    insulin: "It waits, because Nocturne has no way to get this insulin yet.",
+    insulin: "It waits, because nobody checked yet that Nocturne can get this insulin.",
     followers: "It waits, because a person or a screen can use only Nightscout for now.",
     alerts: "It waits, because an alert can come only from Nightscout for now.",
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
-  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
+  return waitsFor[0] ? texts[waitsFor[0]] : "Nobody checked yet that Nocturne can get this data.";
 }
 
 /**

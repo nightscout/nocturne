@@ -78,6 +78,7 @@ const TOPICS: readonly TopicId[] = [
   "insulin",
   "places",
   "people",
+  "more",
   "hosting",
 ];
 
@@ -534,7 +535,7 @@ export class SetupGuide {
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
     this.keepMakerApp(saved.mapped);
-    this.openViewer(saved.mapped);
+    this.openNewQuestions(saved.mapped);
     this.openApp();
     this.name = saved.name;
     this.done = saved.done
@@ -562,13 +563,11 @@ export class SetupGuide {
     this.open = this.open.filter((id) => id !== "app");
   }
 
-  /**
-   * An older guide did not ask which phone the person looks at, and its plan is complete without
-   * it.
-   */
-  private openViewer(mapped: boolean): void {
-    if (mapped && this.reading.questions.includes("viewer") && this.waits("viewer")) {
-      this.open.push("viewer");
+  /** An older guide did not ask these, and its plan is complete without them. */
+  private openNewQuestions(mapped: boolean): void {
+    if (!mapped) return;
+    for (const id of ["viewer", "more"] as const) {
+      if (this.reading.questions.includes(id) && this.waits(id)) this.open.push(id);
     }
   }
 

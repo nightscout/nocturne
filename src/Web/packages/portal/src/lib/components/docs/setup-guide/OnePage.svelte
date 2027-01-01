@@ -73,11 +73,14 @@
   {#if guide.misfits.length > 0}
     <p class="mt-4" data-misfit>
       {misfitText(guide.misfits, asker.helps)}
-      {#if guide.misfits.some(({ question }) => question !== "displays")}
+      {#if guide.misfits.some(({ question }) => !["displays", "more"].includes(question))}
         This page does not have all the steps yet. Open the guide, select again, and then print this
         page.
       {:else}
-        The steps on this page do not use them. Before you start, open the guide and select again.
+        {guide.misfits.length > 1
+          ? "The steps on this page do not use them."
+          : "The steps on this page do not use it."}
+        Before you start, open the guide and select again.
       {/if}
     </p>
   {/if}
