@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { guestLocals } from "#lib/test-utils/guest-locals.js";
+import { SHOWN_ADDRESS_HEADER } from "#lib/navigation/sign-in-address.js";
 import { requireSignedIn, signInAddressForRequest } from "./request-sign-in";
 
 vi.mock("$app/env/private", () => ({
@@ -16,6 +17,7 @@ const ENDPOINT = `${ORIGIN}/_app/remote/abc123/getThing`;
 function browserQuery(referer?: string, headers: Record<string, string> = {}) {
   return {
     isRemoteRequest: true,
+    isDataRequest: false,
     url: new URL(ENDPOINT),
     request: new Request(ENDPOINT, {
       headers: {
@@ -71,6 +73,7 @@ describe("signInAddressForRequest", () => {
     function viaEdge(referer: string) {
       return {
         isRemoteRequest: true,
+        isDataRequest: false,
         url: new URL(internal),
         request: new Request(internal, {
           headers: {
@@ -105,9 +108,9 @@ describe("signInAddressForRequest", () => {
     it("returns to the page of event.url", () => {
       const url = new URL(`${ORIGIN}/people/wall?group=family`);
       const request = new Request(url);
-      expect(signInAddressForRequest({ isRemoteRequest: false, url, request })).toBe(
-        loginFor("/people/wall?group=family")
-      );
+      expect(
+        signInAddressForRequest({ isRemoteRequest: false, isDataRequest: false, url, request })
+      ).toBe(loginFor("/people/wall?group=family"));
     });
 
     it("returns to the page SvelteKit left on event.url, not the data request's address", () => {
@@ -115,17 +118,42 @@ describe("signInAddressForRequest", () => {
         `${ORIGIN}/reports/__data.json?range=7d&x-sveltekit-invalidated=01`
       );
       const url = new URL(`${ORIGIN}/reports?range=7d`);
-      expect(signInAddressForRequest({ isRemoteRequest: false, url, request })).toBe(
-        loginFor("/reports?range=7d")
+      expect(
+        signInAddressForRequest({ isRemoteRequest: false, isDataRequest: false, url, request })
+      ).toBe(loginFor("/reports?range=7d"));
+    });
+
+    describe("when the browser names the address it shows", () => {
+      const asked = (shown: string, isDataRequest = true) => {
+        const url = new URL(`${ORIGIN}/settings/account?linked=success`);
+        const request = new Request(url, { headers: { [SHOWN_ADDRESS_HEADER]: shown } });
+        return signInAddressForRequest({ isRemoteRequest: false, isDataRequest, url, request });
+      };
+
+      it("returns there", () => {
+        expect(asked("/settings/account?tab=security")).toBe(
+          loginFor("/settings/account?tab=security")
+        );
+      });
+
+      it.each(["https://evil.test/", "//evil.test", "/\\\\evil.test", "/a/..//evil.test", ""])(
+        "never returns to %j",
+        (shown) => {
+          expect(asked(shown)).toBe(loginFor("/settings/account?linked=success"));
+        }
       );
+
+      it("takes it only from a request for page data", () => {
+        expect(asked("/reports", false)).toBe(loginFor("/settings/account?linked=success"));
+      });
     });
 
     it("ignores a Referer from another origin", () => {
       const url = new URL(`${ORIGIN}/reports`);
       const request = new Request(url, { headers: { referer: "https://evil.test/steal" } });
-      expect(signInAddressForRequest({ isRemoteRequest: false, url, request })).toBe(
-        loginFor("/reports")
-      );
+      expect(
+        signInAddressForRequest({ isRemoteRequest: false, isDataRequest: false, url, request })
+      ).toBe(loginFor("/reports"));
     });
 
     it("returns to the page a command or form names in x-sveltekit-pathname", () => {
@@ -134,9 +162,9 @@ describe("signInAddressForRequest", () => {
         headers: { "x-sveltekit-pathname": "/settings", "x-sveltekit-search": "?tab=a" },
       });
       const url = new URL(`${ORIGIN}/settings?tab=a`);
-      expect(signInAddressForRequest({ isRemoteRequest: true, url, request })).toBe(
-        loginFor("/settings?tab=a")
-      );
+      expect(
+        signInAddressForRequest({ isRemoteRequest: true, isDataRequest: false, url, request })
+      ).toBe(loginFor("/settings?tab=a"));
     });
   });
 });
