@@ -6,8 +6,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
     /// Hands the <c>job_ledger</c> rows of <c>wire-hash-backfill-v2</c>, which ended, to its successor, which goes on reading
-    /// the rows changed since its last run. A finished row comes due, to read what was written since it finished; one part
-    /// way goes on where it is.
+    /// the rows changed since its last run. A finished row comes due, to read what was written since it finished; one in
+    /// its first walk goes on where it is, and one in its second starts that again.
     /// </summary>
     /// <remarks>
     /// The lease is taken off, so a run an older version still has cannot write its end onto the row. The new name keeps
@@ -39,8 +39,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 DELETE FROM job_ledger WHERE job = 'wire-hash-backfill-v2';
                 UPDATE job_ledger
                 SET job = 'wire-hash-backfill-v2', lease_holder = NULL, lease_until = NULL,
-                    next_due_at = CASE WHEN (cursor->>'page')::int < 0 AND NOT cursor ? 'id' THEN NULL ELSE next_due_at END,
-                    cursor = CASE WHEN (cursor->>'page')::int < 0 AND NOT cursor ? 'id' THEN NULL ELSE cursor END
+                    next_due_at = CASE WHEN (cursor->>'page')::int < 0 AND cursor ? 'at' AND NOT cursor ? 'id' THEN NULL ELSE next_due_at END,
+                    cursor = CASE WHEN (cursor->>'page')::int < 0 AND cursor ? 'at' AND NOT cursor ? 'id' THEN NULL ELSE cursor END
                 WHERE job = 'wire-hash-backfill-v3';
                 """);
         }

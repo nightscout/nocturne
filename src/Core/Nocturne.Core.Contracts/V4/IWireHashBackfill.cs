@@ -8,7 +8,7 @@ public interface IWireHashBackfill
 {
     /// <summary>
     /// The <c>job_ledger</c> name of the per-tenant job that walks the tables twice and then reads what changed since. Its
-    /// cursor's page is the table, and from the second walk on the complement of it, which is negative.
+    /// cursor's page is the table, and negative once the first walk is done.
     /// </summary>
     const string JobName = "wire-hash-backfill-v3";
 

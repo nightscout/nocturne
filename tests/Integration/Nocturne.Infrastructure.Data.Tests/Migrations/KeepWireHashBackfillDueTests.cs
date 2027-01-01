@@ -40,6 +40,8 @@ public class KeepWireHashBackfillDueFixture : IAsyncLifetime
             INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts)
             VALUES (gen_random_uuid(), 'wire-hash-backfill-v2', '{tenants[0]}', now(), 0);
             """);
+        await NpgsqlTestCommands.ExecuteAsync(
+            _migrator, $$"""UPDATE job_ledger SET cursor = '{"page": -1}' WHERE job = 'wire-hash-backfill-v3' AND tenant_id = '{{tenants[1]}}';""");
         await MigrateAsync(PriorMigration);
         AfterDown = await ReadAsync();
     }
@@ -58,7 +60,7 @@ public class KeepWireHashBackfillDueFixture : IAsyncLifetime
         return await conn.QueryAsync(
             """
             SELECT job, CASE WHEN next_due_at IS NULL THEN 'never' WHEN next_due_at <= now() THEN 'now' ELSE 'later' END,
-                   lease_holder IS NOT NULL, (cursor->>'page') || CASE WHEN cursor ? 'id' THEN ' walks' ELSE ' since ' || to_char((cursor->>'at')::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') END
+                   lease_holder IS NOT NULL, (cursor->>'page') || CASE WHEN cursor ? 'id' THEN ' walks' WHEN NOT cursor ? 'at' THEN '' ELSE ' since ' || to_char((cursor->>'at')::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') END
             FROM job_ledger ORDER BY tenant_id
             """,
             r => (r.GetString(0), r.GetString(1), r.GetBoolean(2), r.IsDBNull(3) ? null : r.GetString(3)));
@@ -79,6 +81,6 @@ public class KeepWireHashBackfillDueTests(KeepWireHashBackfillDueFixture fixture
     public void Down_finishes_the_rows_both_walks_are_done_for() =>
         fixture.AfterDown.Should().Equal(
             ("wire-hash-backfill-v2", "never", false, null),
-            ("wire-hash-backfill-v2", "later", false, "-1 walks"),
+            ("wire-hash-backfill-v2", "later", false, "-1"),
             ("wire-hash-backfill-v2", "now", false, "3 walks"));
 }

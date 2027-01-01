@@ -34,7 +34,7 @@ namespace Nocturne.API.Services.Jobs;
 /// <para>
 /// A claim that fills every free slot, or all the room a group's <see cref="IScheduledJob.MaxConcurrency"/>
 /// left it, may have left due rows behind, so until a claim comes back short of both each finished run
-/// claims again at once; an idle ledger is read every <see cref="PollInterval"/>.
+/// claims again at once. So does one whose group was at its cap, as the claims made meanwhile left that group out; an idle ledger is read every <see cref="PollInterval"/>.
 /// </para>
 /// </remarks>
 public sealed class JobScheduler : BackgroundService
@@ -321,9 +321,9 @@ public sealed class JobScheduler : BackgroundService
         }
         finally
         {
-            _runningByGroup.AddOrUpdate(job.ConcurrencyGroup, 0, (_, n) => n - 1);
+            var wasAtCap = _runningByGroup.AddOrUpdate(job.ConcurrencyGroup, 0, (_, n) => n - 1) == job.MaxConcurrency - 1;
             Interlocked.Decrement(ref _running);
-            if (Volatile.Read(ref _backlog))
+            if (wasAtCap || Volatile.Read(ref _backlog))
                 Volatile.Read(ref _wake).TrySetResult();
             _metrics.RecordRun(lease.Job, outcome, _time.GetElapsedTime(started));
         }

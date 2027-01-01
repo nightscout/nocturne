@@ -44,10 +44,23 @@ public class WireHashBackfillJobTests
         _backfill.Read[0].Should().Be(Beginning);
         _backfill.Read.Clear();
 
-        var after = await RunAsync(second.Cursor, stepsPerRun: 20);
+        var after = await RunAsync(second.Cursor, stepsPerRun: 1);
 
         _backfill.Read.Where(p => p.After == Guid.Empty).Should().OnlyContain(p => p.At == Beginning.At);
         after.Should().Be(JobOutcome.Resume(new JobCursor(At: Now, Page: -1), Now.AddDays(1)));
+    }
+
+    /// <summary>
+    /// A rollback that stopped an earlier version in its second walk: what was written meanwhile can be in a table that walk
+    /// had passed.
+    /// </summary>
+    [Fact]
+    public async Task A_second_walk_stopped_part_way_starts_again_at_the_first_table()
+    {
+        await RunAsync(new JobCursor(At: Now.AddDays(-20), Id: Guid.NewGuid(), Page: ~2), stepsPerRun: 1);
+
+        _backfill.Read[0].Should().Be(Beginning);
+        _backfill.Read.Where(p => p.After == Guid.Empty).Should().HaveCount(Tables + 1).And.OnlyContain(p => p.At == Beginning.At);
     }
 
     private Task<JobOutcome> RunAsync(JobCursor? cursor, int stepsPerRun) =>

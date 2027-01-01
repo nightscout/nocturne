@@ -77,8 +77,8 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     /// <summary>
-    /// An older version that ran for a while after both walks, as after a rollback, stored a treatment with no hash and gave
-    /// another one a new id beside the hash of its old one.
+    /// An older version that ran for a while after both walks, as after a rollback, stored a treatment with no hash and saved
+    /// another one under a new id beside the hash of its old one.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -94,8 +94,8 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         _clock.Advance(TimeSpan.FromDays(1));
         await ServeUntilAsync(() => HasWalkedAsync(tenant, twice: true));
 
+        var written = _clock.GetUtcNow().UtcDateTime.AddMinutes(1);
         _clock.Advance(TimeSpan.FromHours(hours));
-        var written = _clock.GetUtcNow().UtcDateTime.AddMinutes(-30);
         await using (var scope = Scope(tenant))
         {
             await scope.ServiceProvider.GetRequiredService<IBolusRepository>()
@@ -148,7 +148,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         await using var db = await Fixture.Services.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
         var row = await db.JobLedger.AsNoTracking().FirstOrDefaultAsync(j => j.Job == WireHashBackfillJob.JobName && j.TenantId == tenant.TenantId);
         return row is not null
-            && (row.NextDueAt is null || (row.Cursor?.Contains("-1") == true && (!twice || !row.Cursor.Contains("\"id\""))));
+            && (row.NextDueAt is null || (row.Cursor?.Contains("-1") == true && (!twice || row.Cursor.Contains("\"at\""))));
     }
 
     private async Task<Bolus?> LookedUpAsync(TenantContext tenant, string legacyId)
@@ -282,7 +282,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
             var outcome = await job.RunAsync(
                 new JobRun(tenant, cursor, 0, new WithBackfill(scope.ServiceProvider, backfill), DateTimeOffset.UtcNow), default);
             var resumed = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject;
-            if (resumed.Cursor is { Page: < 0, Id: null })
+            if (resumed.Cursor is { Page: < 0, At: not null })
                 return;
 
             if (between is not null)
