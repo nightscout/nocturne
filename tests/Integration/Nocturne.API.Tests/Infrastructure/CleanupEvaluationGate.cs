@@ -11,7 +11,7 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// </summary>
 /// <remarks>
 /// A write's evaluation runs after its response (<see cref="AlertFactEvaluationScheduler"/>), so it can outlive the
-/// test that wrote, and would then write its rows into the next one, after the cleanup.
+/// test that wrote. One that the cleanup overtook would go on to write from what it read before.
 /// </remarks>
 internal sealed class CleanupEvaluationGate
 {
