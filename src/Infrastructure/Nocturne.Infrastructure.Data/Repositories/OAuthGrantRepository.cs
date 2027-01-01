@@ -494,7 +494,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             credential.LegacySecretHash,
             credential.LegacyTokenDigest,
             credential.CreatedBySubjectId,
-            credential.ExpiresAt);
+            credential.ExpiresAt,
+            credential.RoleNames);
         db.OAuthGrants.Add(entity);
         await SaveAsync(db, ct);
         return entity.Id;

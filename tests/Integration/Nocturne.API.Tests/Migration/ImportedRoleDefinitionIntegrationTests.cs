@@ -10,6 +10,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
+using Subject = Nocturne.Core.Models.Subject;
 
 namespace Nocturne.API.Tests.Integration.Migration;
 
@@ -26,6 +27,7 @@ public class ImportedRoleDefinitionIntegrationTests
 {
     private const string CustomRole = "import-standing-logger";
     private const string ReservedSpelling = "Platform_Admin";
+    private const string Subjects = "/api/v2/authorization/subjects";
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -73,7 +75,7 @@ public class ImportedRoleDefinitionIntegrationTests
             if (instance == Instance.TwoTenants)
                 tenantB = await AuthTestHelpers.SeedTenantAsync(Fixture, $"import-b-{Guid.NewGuid():N}"[..20], "Import B");
 
-            await ImportAsOwnerAsync(conn, tenantA);
+            using var owner = await ImportAsOwnerAsync(conn, tenantA);
 
             (await AuthTestHelpers.RoleCountAsync(conn, CustomRole)).Should().Be(instance == Instance.OneTenant ? 1 : 0);
             (await GrantScopesAsync(conn, tenantA, "Reader")).Should().BeEquivalentTo(ReaderScopes);
@@ -99,7 +101,7 @@ public class ImportedRoleDefinitionIntegrationTests
             if (instance == Instance.TwoTenants)
                 tenantB = await AuthTestHelpers.SeedTenantAsync(Fixture, $"import-b-{Guid.NewGuid():N}"[..20], "Import B");
 
-            await ImportAsOwnerAsync(conn, tenantA);
+            using var owner = await ImportAsOwnerAsync(conn, tenantA);
 
             (await ReservedRoleCountAsync(conn)).Should().Be(0);
             (await GrantScopesAsync(conn, tenantA, "Operator")).Should().BeEquivalentTo([Scope.GlucoseRead]);
@@ -113,13 +115,57 @@ public class ImportedRoleDefinitionIntegrationTests
     }
 
     /// <summary>
-    /// Starts a subjects import from <see cref="NightscoutAuthorizationSource"/> as an owner of the
-    /// tenant who is not a platform admin, and runs it to its end.
+    /// AAPS takes a token for the one of a client phone only when the list gives it exactly the role
+    /// <c>aaps-client</c>. A token whose roles mean something else here lists its permissions.
     /// </summary>
-    private async Task ImportAsOwnerAsync(NpgsqlConnection conn, Guid tenantId)
+    [Theory]
+    [InlineData(Instance.OneTenant)]
+    [InlineData(Instance.TwoTenants)]
+    public async Task An_imported_token_lists_its_roles_when_they_mean_the_same_here_and_a_write_back_changes_nothing(
+        Instance instance)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantA = await AuthTestHelpers.GetTenantIdAsync(conn);
+        Guid? tenantB = null;
+        try
+        {
+            if (instance == Instance.TwoTenants)
+                tenantB = await AuthTestHelpers.SeedTenantAsync(Fixture, $"import-b-{Guid.NewGuid():N}"[..20], "Import B");
+
+            using var owner = await ImportAsOwnerAsync(conn, tenantA);
+
+            var listed = (await owner.GetFromJsonAsync<Subject[]>(Subjects, JsonOptions))!.ToDictionary(s => s.Name!);
+            listed["aaps-Tablet"].Roles.Should().Equal("aaps-client");
+            listed["Logger"].Roles.Should().Equal(instance == Instance.OneTenant
+                ? [CustomRole]
+                : ["api:treatments:read", "api:treatments:create", "api:treatments:update", "api:treatments:delete"]);
+            listed["Reader"].Roles.Should().Contain("api:entries:read").And.NotContain(["readable", CustomRole]);
+
+            foreach (var name in new[] { "aaps-Tablet", "Logger", "Reader" })
+            {
+                var before = await GrantScopesAsync(conn, tenantA, name);
+                (await owner.PutAsJsonAsync(Subjects, listed[name])).StatusCode.Should().Be(HttpStatusCode.OK);
+                var after = await GrantScopesAsync(conn, tenantA, name);
+                after.Should().OnlyContain(scope => Scope.Satisfies(before, scope));
+                before.Should().OnlyContain(scope => Scope.Satisfies(after, scope));
+            }
+        }
+        finally
+        {
+            await RemoveImportedRolesAsync(conn);
+            if (tenantB is { } id)
+                await conn.ExecuteAsync("DELETE FROM tenants WHERE id = @id;", ("id", id));
+        }
+    }
+
+    /// <summary>
+    /// Starts a subjects import from <see cref="NightscoutAuthorizationSource"/> as an owner of the
+    /// tenant who is not a platform admin, runs it to its end, and returns that owner's client.
+    /// </summary>
+    private async Task<HttpClient> ImportAsOwnerAsync(NpgsqlConnection conn, Guid tenantId)
     {
         var slug = await SlugAsync(conn, tenantId);
-        using var owner = AuthTestHelpers.CreateTenantBearerClient(
+        var owner = AuthTestHelpers.CreateTenantBearerClient(
             Fixture, slug, AuthTestHelpers.GetBaseDomain(ApiClient),
             await AuthTestHelpers.IssueSessionTokenAsync(Fixture, await OwnerAsync(conn, tenantId)));
 
@@ -136,6 +182,7 @@ public class ImportedRoleDefinitionIntegrationTests
 
         var status = await owner.GetFromJsonAsync<MigrationJobStatus>($"/api/v4/migration/{job!.Id}/status", JsonOptions);
         status!.State.Should().Be(MigrationJobState.Completed);
+        return owner;
     }
 
     private static async Task<Guid> OwnerAsync(NpgsqlConnection conn, Guid tenantId)
@@ -171,9 +218,9 @@ public class ImportedRoleDefinitionIntegrationTests
     }
 
     /// <summary>
-    /// A source Nightscout instance serving its role definitions and two subjects: one holding the
-    /// seeded <c>readable</c> role and a custom role, one holding a role spelt as the reserved
-    /// platform-admin name.
+    /// A source Nightscout instance serving its role definitions and four subjects: one holding the
+    /// seeded <c>readable</c> role and a custom role, one holding the custom role alone, one holding a role spelt as the reserved
+    /// platform-admin name, and one that AAPS made for a client phone.
     /// </summary>
     public sealed class NightscoutAuthorizationSource : IAsyncLifetime
     {
@@ -190,11 +237,18 @@ public class ImportedRoleDefinitionIntegrationTests
                     new { name = "readable", permissions = new[] { "*:*:read" } },
                     new { name = CustomRole, permissions = new[] { "api:treatments:*" } },
                     new { name = ReservedSpelling, permissions = new[] { "api:entries:read" } },
+                    new
+                    {
+                        name = "aaps-client",
+                        permissions = new[] { "*:*:read", "api:settings:admin", "api:settings:create", "api:settings:update", "notifications:*:ack" },
+                    },
                 })),
                 ["/api/v2/authorization/subjects"] = FakeNightscout.Body(JsonSerializer.Serialize(new object[]
                 {
                     new { _id = "5f1a00000000000000000101", name = "Reader", roles = new[] { "readable", CustomRole }, accessToken = "reader-0123456789abcdef" },
                     new { _id = "5f1a00000000000000000102", name = "Operator", roles = new[] { ReservedSpelling }, accessToken = "operator-0123456789abcdef" },
+                    new { _id = "5f1a00000000000000000104", name = "Logger", roles = new[] { CustomRole }, accessToken = "logger-0123456789abcdef" },
+                    new { _id = "5f1a00000000000000000103", name = "aaps-Tablet", roles = new[] { "aaps-client" }, accessToken = "aapstablet-0123456789abcdef" },
                 })),
             });
             Url = _source.Url;
