@@ -78,7 +78,8 @@ describe("RawMmolSchedulesAlert", () => {
     glucoseUnits.current = "mg/dl";
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await page.viewport(1000, 800);
     glucoseUnits.current = "mg/dl";
   });
 
@@ -290,6 +291,29 @@ describe("RawMmolSchedulesAlert", () => {
     await expect.element(page.getByText(/Some targets still look like mmol/)).toBeVisible();
     await expect.element(field("Low from 00:00")).toHaveValue(5.9);
   });
+
+  it.each(["Weekday: Target range", "Weekday: Insulin sensitivity (ISF)"])(
+    "fits the correction of %s on a phone",
+    async (schedule) => {
+      await page.viewport(390, 844);
+      glucoseUnits.current = "mmol";
+      await render(RawMmolSchedulesAlert, {});
+      await button("Correct the values", schedule).click();
+      await overlayFocused();
+
+      const dialog = page.getByRole("dialog").element();
+      const tooWide = [dialog, ...dialog.querySelectorAll("*")].filter(
+        (e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === "auto"
+      );
+      expect(tooWide).toEqual([]);
+
+      await page.viewport(320, 640);
+      const right = (e: Element) => e.getBoundingClientRect().right;
+      await expect
+        .poll(() => right(page.getByRole("button", { name: "Save" }).element()) < right(dialog))
+        .toBe(true);
+    }
+  );
 
   it("warns about a value typed in the other unit", async () => {
     await render(RawMmolSchedulesAlert, {

@@ -126,9 +126,9 @@
     {#if schedules.length > 0}
       <section aria-labelledby="raw-mmol-title" class={alertVariants({ variant: "warning" })}>
         <TriangleAlert class="h-4 w-4" aria-hidden="true" />
-        <div class="col-start-2 space-y-3 text-sm">
+        <div class="col-start-2 space-y-3 text-sm text-foreground">
           <div>
-            <h2 id="raw-mmol-title" class="font-medium">Check these profile values</h2>
+            <h2 id="raw-mmol-title" class="font-medium text-warning">Check these profile values</h2>
             <p>
               They look like mmol/L, but Nocturne uses them as mg/dL. If they are wrong, insulin and
               alert calculations are wrong too.

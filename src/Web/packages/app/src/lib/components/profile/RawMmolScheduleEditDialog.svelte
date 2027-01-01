@@ -53,7 +53,7 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-  <Dialog.Content {onCloseAutoFocus} class="max-h-dvh overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content {onCloseAutoFocus} class="max-h-dvh max-w-full overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>Correct the values of {item.displayName}</Dialog.Title>
       <Dialog.Description>
@@ -62,39 +62,45 @@
       </Dialog.Description>
     </Dialog.Header>
 
-    <ScheduleEditor
-      title={isTarget ? "Target range" : "Insulin sensitivity (ISF)"}
-      description={isTarget ? "Desired blood glucose range" : "BG drop per unit of insulin"}
-      unit={isTarget ? getUnitLabel(units) : `${getUnitLabel(units)}/U`}
-      icon={isTarget ? Target : TrendingUp}
-      iconClass={isTarget ? "text-glucose-in-range-text" : undefined}
-      range={isTarget}
-      step={units === "mg/dl" ? 1 : 0.1}
-      glucose
-      entries={(item.entries ?? []).map((e) => ({
-        time: e.time,
-        low: e.low ?? undefined,
-        high: e.high ?? undefined,
-        value: e.value ?? undefined,
-      }))}
-      warning={wrongUnitWarning(
-        wrongUnitRules,
-        isTarget ? TherapyGlucoseField.Target : TherapyGlucoseField.Sensitivity,
-        units
-      )}
-      save={(typed) =>
-        save(
-          isTarget
-            ? { targetRange: typed.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })) }
-            : {
-                sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })),
-                othersAreRight,
-              }
-        )
-      }
-      note={isTarget ? undefined : unchangedValues}
-      cancel={() => (open = false)}
-      saveErrorMessage="We could not save the new values."
-    />
+    <!-- A grid item is as wide as its widest row unless it may shrink, which cuts the buttons off on a phone. -->
+    <div class="min-w-0 max-sm:-mx-3">
+      <ScheduleEditor
+        title={isTarget ? "Target range" : "Insulin sensitivity (ISF)"}
+        description={isTarget ? "Desired blood glucose range" : "BG drop per unit of insulin"}
+        unit={isTarget ? getUnitLabel(units) : `${getUnitLabel(units)}/U`}
+        icon={isTarget ? Target : TrendingUp}
+        iconClass={isTarget ? "text-glucose-in-range-text" : undefined}
+        range={isTarget}
+        step={units === "mg/dl" ? 1 : 0.1}
+        glucose
+        inDialog
+        entries={(item.entries ?? []).map((e) => ({
+          time: e.time,
+          low: e.low ?? undefined,
+          high: e.high ?? undefined,
+          value: e.value ?? undefined,
+        }))}
+        warning={wrongUnitWarning(
+          wrongUnitRules,
+          isTarget ? TherapyGlucoseField.Target : TherapyGlucoseField.Sensitivity,
+          units
+        )}
+        save={(typed) =>
+          save(
+            isTarget
+              ? {
+                  targetRange: typed.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })),
+                }
+              : {
+                  sensitivity: typed.map((e) => ({ time: e.time ?? "", value: e.value })),
+                  othersAreRight,
+                }
+          )
+        }
+        note={isTarget ? undefined : unchangedValues}
+        cancel={() => (open = false)}
+        saveErrorMessage="We could not save the new values."
+      />
+    </div>
   </Dialog.Content>
 </Dialog.Root>
