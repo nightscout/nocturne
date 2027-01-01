@@ -126,14 +126,9 @@ describe("the field of the current glucose", () => {
   const isLight = ({ classes, island }: { classes: string; island: boolean }) =>
     !island && !/\b(dark|nightscout-theme)\b/.test(classes);
 
-  /** Whether the Clarity palette sets the dark fields. range-palette.css has the exception. */
+  /** Whether the Clarity palette sets the fields, which it does on a dark surface. */
   const hasClarityFields = (theme: { classes: string; island: boolean }) =>
-    theme.classes.includes(RANGE_PALETTE_CLASS) &&
-    !isLight(theme) &&
-    !(
-      theme.classes.includes("nightscout-theme") &&
-      (theme.island || /\bdark\b/.test(theme.classes))
-    );
+    theme.classes.includes(RANGE_PALETTE_CLASS) && !isLight(theme);
 
   /** The lightness, chroma and hue of a colour expression, before sRGB limits it. */
   function oklch(color: string, host: Element): number[] {
@@ -309,12 +304,11 @@ describe("the field of the current glucose", () => {
     );
 
     it.each(themes.filter(({ classes }) => classes.includes(RANGE_PALETTE_CLASS)))(
-      "goes with the range colours in force, and leaves the other fields: $name",
+      "sets the field of each range but in range, and leaves the other fields: $name",
       (theme) => {
         const fieldsOf = (classes: string) => {
           const host = surfaceOf({ ...theme, classes });
           return {
-            fill: painted("--glucose-low", host),
             ranges: RANGES.map((range) => painted(`--glucose-field-${range}`, host)),
             others: ["in-range", "old", "none", "unset"].flatMap((field) => [
               painted(`--glucose-field-${field}`, host),
@@ -326,11 +320,9 @@ describe("the field of the current glucose", () => {
         const clarity = fieldsOf(theme.classes);
 
         expect(clarity.others).toEqual(plain.others);
-        const inForce = clarity.fill.join() !== plain.fill.join();
-        const own = isLight(theme)
+        const expected = isLight(theme)
           ? RANGES.map((range) => painted(`--glucose-${range}`, surfaceOf(theme)))
           : fieldsOf(`${RANGE_PALETTE_CLASS} dark`).ranges;
-        const expected = inForce ? own : plain.ranges;
         RANGES.forEach((range, i) => {
           if (range !== "in-range") expect(clarity.ranges[i], range).toEqual(expected[i]);
         });

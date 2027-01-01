@@ -83,7 +83,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),
         ("timezone-recorrection", JobEnrolment.OnRequest),
         ("tracker-alert-rule-backfill", JobEnrolment.PerTenant),
-        ("trio-target-backfill", JobEnrolment.PerTenant),
+        ("trio-target-backfill-v2", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("usage-report", JobEnrolment.Platform),
         ("live-activity-push", JobEnrolment.OnRequest),

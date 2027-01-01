@@ -353,12 +353,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         DoseOf(await OneServedAsync()).Should().Be(pumpGaveTheBolus ? (0, 22) : (22, 0));
     }
 
-    private async Task AssertHeldAsync(double insulin, double carbs)
-    {
-        var held = (await TreatmentsUpstreamAsync()).Select(DoseOf).ToList();
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-    }
-
     [Theory]
     [InlineData("v1", true)]
     [InlineData("v3", true)]

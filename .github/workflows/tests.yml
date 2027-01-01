@@ -1000,6 +1000,10 @@ jobs:
           args=(--config vitest.browser.config.ts --run --shard="$SHARD")
           [ "$APP_COVERAGE" = true ] && args+=(--coverage --coverage.reporter=json --coverage.reporter=text-summary)
           pnpm exec vitest "${args[@]}"
+      # Here for the browser; one shard is enough for its few tests.
+      - name: Documentation screenshots, what counts as settled
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: pnpm --filter @nocturne/screenshots run test
       - uses: actions/upload-artifact@v6
         if: always() && env.APP_COVERAGE == 'true'
         with:
