@@ -58,6 +58,13 @@ const PEBBLE = {
   of: "the Nocturne watchface for Pebble",
 };
 
+/** @type {File} */
+const TV = {
+  file: "portal/src/lib/assets/samsung-tv/home.webp",
+  crop: [700, 0, 1220, 1080],
+  of: "the Nocturne app on a Samsung TV",
+};
+
 /** @type {Record<string, Picture>} */
 export const PICTURES = {
   "/": { shot: "dashboard-overview", crop: [545, 265, 2335, 1535] },
@@ -243,6 +250,9 @@ export const PICTURES = {
 
   "/docs/pebble": PEBBLE,
   "/docs/pebble-privacy": PEBBLE,
+
+  "/docs/samsung-tv": TV,
+  "/docs/samsung-tv-privacy": TV,
 
   "/docs/connecting-apps/device-flow": { shot: "device-code-entry" },
   "/docs/connecting-apps/aid-app-keys": { shot: "api-token-create" },

@@ -709,6 +709,19 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     ],
   },
   {
+    id: "samsung-tv",
+    title: "Samsung TV app",
+    items: [
+      {
+        href: "/docs/samsung-tv",
+        label: "Overview & setup",
+        title: "Samsung TV app",
+        description:
+          "See Nocturne alerts on a Samsung TV over what is playing, and your glucose in the app. Install it from a computer while it is not in Samsung's store yet.",
+      },
+    ],
+  },
+  {
     id: "connecting-apps",
     title: "Connecting apps",
     items: [
@@ -805,5 +818,11 @@ export const DOCS_PAGES_OUTSIDE_NAV: DocsPage[] = [
     title: "Pebble watchface privacy policy",
     description:
       "The privacy policy of the Nocturne watchface for Pebble: the data it reads, what stays on your phone and your watch, and the one site that it connects to.",
+  },
+  {
+    href: "/docs/samsung-tv-privacy",
+    title: "Samsung TV app privacy policy",
+    description:
+      "The privacy policy of the Nocturne app for Samsung TVs: the data it reads from your site, what stays on your TV, and the only sites that it connects to.",
   },
 ];

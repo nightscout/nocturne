@@ -1,0 +1,393 @@
+---
+title: Samsung TV app
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import TvPicture from '#lib/components/docs/TvPicture.svelte';
+</script>
+
+# Nocturne for Samsung TVs
+
+The Nocturne TV app shows your alerts on the TV, over what is playing. When you open the
+app, it shows the current glucose and a graph. It works with a hosted site and with a site
+you host yourself.
+
+<TvPicture name="home" alt="The app on a TV: a graph of the last 6 hours with insulin and carbs, and beside it the current glucose on a field in the color of its range" />
+
+<Callout type="warning" title="Do not use the TV as your only alarm">
+
+  A TV can be off, muted or without a connection, and nobody is always in the room. Keep
+  the alarms of your sensor and your pump on. Keep your phone near you. Nocturne never
+  counts an alert on a TV as an alert that reached a person.
+
+</Callout>
+
+The app is not a medical device, and it gives no medical advice. Do not use the TV to
+decide about treatment. Talk to your care team about the alarms that you need.
+
+## What it shows
+
+- **Alerts over the picture.** A card comes up in a corner while you watch a film, or use
+  another app.
+- **The current glucose** of a maximum of four people, in the app itself. The app does not
+  show it over a film.
+- **A graph of the last 6 hours.** For one person, the graph can also show the forecast,
+  the basal, the insulin and the carbs.
+
+## Supported TVs
+
+You need a Samsung smart TV from **2022 or later**. An earlier model cannot install the app.
+The app has run on one real TV, a 2022 model of The Frame. Nobody tried it on other models
+yet, so it possibly does not work on yours.
+
+TVs from other brands cannot use the app. To show glucose on them, open a
+[clock](/docs/sharing/clock) in the browser of the TV.
+
+## Before you start
+
+The app is not in Samsung's store yet. Until it is there, you build the app on a computer
+and install it from there. This is also called sideloading.
+
+This procedure is for a person who can enter commands on a computer. Samsung made these
+tools for developers, and the menus can be different in your version.
+
+You need:
+
+- The TV and its remote
+- A computer with Windows 10 or later, in the same home network as the TV
+- A Samsung account, which is free
+- A Nocturne site that supports TVs, and an account on it that can see alerts. If your site
+  is too old, the TV tells you so when you connect.
+
+<Callout type="info" title="Mac and Linux">
+
+  The tools also exist for macOS and Linux. Nobody tried this procedure there yet. The
+  commands on this page are for PowerShell on Windows.
+
+</Callout>
+
+## Install the app
+
+### 1. Install the tools on the computer
+
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). It builds
+   the app.
+2. Install [Visual Studio Code](https://code.visualstudio.com/).
+3. In Visual Studio Code, install the
+   [Tizen Extension](https://marketplace.visualstudio.com/items?itemName=tizen.vscode-tizen-csharp)
+   from Samsung. Tizen is the system of the TV.
+4. Select the **Tizen** icon at the side of the window. When the extension shows
+   **Tizen SDK Path Setup**, select **Use default path**.
+5. Wait until the download is complete.
+
+### 2. Enable Developer Mode on the TV
+
+Developer Mode lets one computer install apps on the TV. The TV needs the address of that
+computer.
+
+1. On the computer, open PowerShell and enter `ipconfig`. Write down the **IPv4 Address**
+   of the network that the TV uses. It looks like `192.168.1.20`.
+2. On the TV, open **Apps**, and then **App Settings**.
+3. Enter **12345** with the number buttons of the remote or the number pad on the screen.
+4. Set **Developer mode** to **On**.
+5. Enter the address of the computer, and select **OK**.
+6. Pull the power plug of the TV, wait 10 seconds, and plug it in again. The power button
+   is not sufficient, because it does not fully restart the TV.
+
+When you open **Apps** again, the TV shows that Developer Mode is on.
+
+Samsung describes this in
+[TV Device](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html).
+
+<Callout type="info" title="When the address of the computer changes">
+
+  The TV accepts only the address that you entered. A router can give the computer a new
+  address later. If the connection fails after some weeks, do this step again.
+
+</Callout>
+
+### 3. Connect the computer to the TV
+
+1. Find the address of the TV in its network settings, under **Network Status** and then
+   **IP Settings**.
+2. In Visual Studio Code, press **Ctrl + Shift + P**, and enter `Tizen: Remote Devices`.
+3. Select **Create Custom Connection**.
+4. Enter a name, the address of the TV, and the port `26101`. Select **Add**.
+5. Select the TV in the list, and connect it.
+
+### 4. Create a certificate for your TV
+
+A TV installs only apps that are signed for it. The certificate is the signature. It
+contains the number of your TV (the DUID), so it works on your TV and not on others.
+
+1. In Visual Studio Code, press **Ctrl + Shift + P**, and enter `Tizen: Create Certificate`.
+2. Select **Create Samsung Certificate**.
+3. Enter `nocturne-tv` as the profile name, and enter your name as the author.
+4. Make a password for the certificate. Use only letters and digits, and do not use the
+   password of an account.
+5. Use the same password for the distributor certificate.
+6. Set **Privilege Level** to **Partner**.
+7. Select the DUID of your TV in the list. If the list is empty, connect the TV first.
+8. Select **Create**, and sign in with your Samsung account.
+
+The certificate is in the folder `SamsungCertificate\nocturne-tv` in your user folder. Keep
+a copy of this folder and its password in a safe place. You need the same author certificate
+to update the app.
+
+Do not send these files to other people.
+
+### 5. Build the app
+
+1. Download the
+   [source code of Nocturne](https://github.com/nightscout/nocturne/archive/refs/heads/main.zip).
+2. Extract the file into a new folder, such as `C:\nocturne`.
+3. Open PowerShell, and go to the folder that contains `global.json`:
+
+   ```powershell
+   cd C:\nocturne\nocturne-main
+   ```
+
+4. Enter these commands. The second one waits for the password of the certificate:
+
+   ```powershell
+   $cert = "$HOME\SamsungCertificate\nocturne-tv"
+   $password = Read-Host "Certificate password"
+   dotnet build src\Tv\Nocturne.Tv -c Release "-p:AuthorPath=$cert\author.p12" "-p:AuthorPass=$password" "-p:DistributorPath=$cert\distributor.p12" "-p:DistributorPass=$password"
+   ```
+
+The last lines say **Build succeeded**. The app is a file that ends in `.tpk`, in the folder
+`src\Tv\Nocturne.Tv\bin\Release\tizen90`.
+
+If the text contains "signed with Default Certificates", the app is not signed for your TV.
+Enter all the commands again in the same window.
+
+### 6. Install it on the TV
+
+The installation can stop what the TV is playing. In the same PowerShell window, enter these
+commands. Replace `192.168.1.50` with the address of your TV:
+
+```powershell
+$sdb = "$HOME\.tizen-extension-platform\server\sdktools\data\tools\sdb.exe"
+& $sdb connect 192.168.1.50
+& $sdb install (Get-Item src\Tv\Nocturne.Tv\bin\Release\tizen90\*.tpk).FullName
+```
+
+When the text says that the installation is complete, open **Nocturne** in the **Apps** of the
+TV. You can also open it from the computer:
+
+```powershell
+& $sdb shell 0 was_execute NocturneTv.app
+```
+
+After this, you do not need the computer until the next update.
+
+## Connect your site
+
+You enter the address of your site on your phone, and not with the remote. The phone must be
+in the same network as the TV. A guest network or mobile data does not work.
+
+<TvPicture name="connect" alt="The TV shows a QR code with the text Scan to connect" />
+
+1. On the TV, select **Connect to Nocturne**.
+2. Scan the QR code with the camera of your phone. A page from the TV opens.
+3. Enter the address of your Nocturne site.
+4. Choose if the TV can acknowledge alerts, and select **Continue**. See
+   [Hide or acknowledge an alert](#hide-or-acknowledge-an-alert).
+5. Your site opens. If it shows its sign-in page, sign in.
+6. Make sure that the code is the same as the code on the TV, and approve the TV.
+
+The TV says **Connected**, and then it shows the glucose. Press **Back** to return to what
+was playing. The app continues to run, and it shows alerts from that moment.
+
+If your phone cannot open the page, select **Enter the address here** on the TV, and use the
+remote.
+
+The TV gets these permissions on your site:
+
+| Permission         | What the TV uses it for                                    |
+| ------------------ | ---------------------------------------------------------- |
+| `glucose.read`     | The current glucose, the graph and the forecast            |
+| `alerts.read`      | The alerts                                                 |
+| `device.notify`    | To register the TV, and to say that it showed an alert     |
+| `treatments.read`  | Insulin and carbs                                          |
+| `devices.read`     | The pump mode, and when the pump last sent data            |
+| `therapy.read`     | The scheduled basal and the profiles                       |
+| `alerts.readwrite` | To acknowledge alerts, only if you choose this             |
+
+The TV cannot change glucose data, treatments or alert rules.
+
+### More than one person
+
+One TV can follow a maximum of four people, such as two children with their own sites. Open
+**Settings** and select **Add a person**. Each card then has the name of the person on it.
+
+<TvPicture name="people" alt="The app with a row for each of several people: a graph, and the current glucose beside it" />
+
+To see the full graph of one person, select the person and press **OK**.
+
+## Alerts on the TV
+
+The rules on your Nocturne site decide when an alert starts. See
+[Building a rule](/docs/alerts/building-rules). You do not need to change your rules for
+critical and warning alerts.
+
+<TvPicture name="alert" alt="An alert card in the top corner of the TV, over a video, with the buttons Hide and Acknowledge" />
+
+| Level        | On the TV                                                                                                               |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **Critical** | A large card. It makes a sound again and again for one minute. Then a small card stays until the alert ends.             |
+| **Warning**  | A small card for about 15 seconds, without a sound. In Art Mode, it stays until the alert ends.                          |
+| **Info**     | Only an alert whose rule has the channel **Device** with **TV** selected. It looks like a warning.                     |
+
+- If an alert ends, or if a person acknowledges or snoozes it in another place, the card
+  goes away.
+- If the TV is off when an alert starts, the TV shows the alert when you turn it on.
+- If the TV loses the connection during a critical alert, the card becomes gray and stays.
+
+<Callout type="warning" title="A TV without a connection shows no alerts">
+
+  If the TV cannot reach your site, it cannot show a new alert. It does not tell you this
+  over a film. Only the screen of the app itself says **No connection**.
+
+</Callout>
+
+On your site, **Alerts > History** shows that the TV showed an alert, and if it made a sound.
+This does not mean that a person saw it. If a rule sends an alert only to a TV, the rule
+editor shows a warning.
+
+### Hide or acknowledge an alert
+
+- **Hide:** press **Back** or **OK**. The TV does not show this alert again until it ends.
+  Other alarms and other people still get it. Less serious alerts for that person also stay
+  away until then. A new critical alert still comes up.
+- **Acknowledge:** press **Right**, and then **OK**. This stops the alert for all people, not
+  only for the TV. It works only if you let the TV acknowledge alerts when you connected it.
+
+Think about who can use the remote before you let the TV acknowledge alerts.
+
+## The glucose screen
+
+The field beside the graph has the color of the range. It also shows the range in words, the
+trend, the change and the age of the reading. An old reading is gray, and the field says
+**Old reading**.
+
+The TV uses the units and the colors that the person who approved it has on the site.
+
+### The full graph
+
+When the app shows one person, the graph has the same parts as the graph on your site:
+
+- Basal, insulin on board and carbs on board
+- Bolus insulin and carbs, with the amounts
+- Pump modes, overrides and profiles
+- Alarms, and changes of a sensor, a site or a reservoir
+
+To hide a part, press **Right** to go to the list below the glucose, and press **OK** on the
+part. The TV remembers your choices for each person.
+
+Stripes show a time for which the TV has no data, for example when the pump did not send
+data.
+
+### The forecast
+
+If your site can make a forecast, the graph shows it to the right of **Now**. It uses the
+forecast settings of the person who approved the TV: on or off, how many minutes, and the
+type. You can hide it in the list.
+
+<Callout type="warning" title="A forecast can be wrong">
+
+  A forecast is a calculation from past data. It does not know about food, exercise or
+  insulin that nobody entered. Do not use it to decide about treatment.
+
+</Callout>
+
+## Settings
+
+Press **Left** to go to **Settings**.
+
+- **Alerts to show:** critical alerts only, or warning and critical alerts. If a rule sends
+  its alert to a TV, the TV always shows that alert.
+- **Sound for critical alerts:** on or off. While it is off, the screen of the app says
+  **Sound off**.
+- **Change name** and **Disconnect**, for each person. If the TV follows more than one
+  person, press **OK** on the person first.
+- **Add a person**.
+
+## Update the app
+
+The app does not update itself. To install a new version:
+
+1. Download the source code again, and extract it.
+2. Do [step 5](#5-build-the-app) and [step 6](#6-install-it-on-the-tv) again, with the same
+   certificate.
+
+The TV keeps its connections and its settings.
+
+### When the certificate expires
+
+A certificate from Samsung is valid for one year. After that, you cannot install or update
+the app with it. Create a new certificate as in [step 4](#4-create-a-certificate-for-your-tv),
+and build the app again.
+
+If the TV then refuses the new version, [remove the app](#remove-the-app) and install it
+again. You must then connect your site again.
+
+Nobody knows yet if an installed app continues to run after the certificate expires. Write
+down the date, and do not depend on the TV.
+
+## Remove the app
+
+1. In the app, open **Settings** and select **Disconnect** for each person. This ends the
+   access of the TV to your site.
+2. Delete **Nocturne** in the **Apps** settings of the TV. You can also delete it from the
+   computer with `& $sdb uninstall NocturneTv`.
+3. To disable Developer Mode, do [step 2](#2-enable-developer-mode-on-the-tv) again and
+   set it to **Off**.
+
+If you no longer have the TV, remove its access on your site, under
+**Site settings > Connectors & apps**.
+
+## Troubleshooting
+
+**The computer cannot connect to the TV.**
+Make sure that the two are in the same network, and that a VPN is not on. Do a check of the
+address of the computer in Developer Mode. Then pull the power plug of the TV for 10 seconds.
+
+**The installation fails.**
+The certificate is the most frequent cause. Make sure that it has the DUID of this TV, and
+that it is not expired. If you installed the app before with a different author certificate,
+remove the app first.
+
+**PowerShell cannot find `sdb.exe`.**
+The path is different if you did not use the default folder. Look for `sdb.exe` in the folder
+that you selected for the Tizen SDK.
+
+**The phone cannot open the page from the QR code.**
+Connect the phone to the same network as the TV, and disable mobile data and a VPN. The QR
+code works for 10 minutes. You can also enter the address on the TV.
+
+**The TV says that this version of Nocturne cannot send alerts to a TV yet.**
+Update your Nocturne site, or ask the person who operates it. Then connect again.
+
+**The TV shows only the glucose, without insulin and carbs.**
+The person who approved the TV possibly cannot see them on the site. A person who can must
+approve the TV. Select **Show insulin and carbs** if the app shows it.
+
+**No alerts come up after the TV lost its power.**
+Nobody tried yet if the app starts again by itself after a power cut. Open **Nocturne** one
+time, and make sure that it shows the glucose.
+
+**I want to test the alerts.**
+See [Testing rules](/docs/alerts/testing). Do this before you depend on a new rule.
+
+## Privacy
+
+The app sends data only to the Nocturne sites that you connect. Everyone who can see the TV
+can also see the alerts and the glucose on it. See the
+[privacy policy](/docs/samsung-tv-privacy).
+
+## Source code
+
+The source code is in
+[src/Tv](https://github.com/nightscout/nocturne/tree/main/src/Tv).

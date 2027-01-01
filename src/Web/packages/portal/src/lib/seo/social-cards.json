@@ -493,6 +493,10 @@
     "heading": "Pebble watchface",
     "alt": "Pebble watchface, beside the Nocturne watchface for Pebble"
   },
+  "/docs/samsung-tv": {
+    "heading": "Samsung TV app",
+    "alt": "Samsung TV app, beside the Nocturne app on a Samsung TV"
+  },
   "/docs/connecting-apps": {
     "heading": "App authorization with OAuth",
     "line": "Connecting apps",
@@ -543,5 +547,9 @@
   "/docs/pebble-privacy": {
     "heading": "Pebble watchface privacy policy",
     "alt": "Pebble watchface privacy policy, beside the Nocturne watchface for Pebble"
+  },
+  "/docs/samsung-tv-privacy": {
+    "heading": "Samsung TV app privacy policy",
+    "alt": "Samsung TV app privacy policy, beside the Nocturne app on a Samsung TV"
   }
 }
