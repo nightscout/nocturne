@@ -159,9 +159,8 @@ describe("the steps", () => {
   it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
     answer({ more: ["gluroo"] });
     showStep("gluroo/enter-account/glucose");
-    expect(body()).toContain(
-      "turn off “Sync glucose”, and make sure that the other “Sync” switches are on."
-    );
+    expect(body()).toContain("turn off “Sync glucose”. This data comes from Dexcom.");
+    expect(body()).toContain("all the other “Sync” switches are on");
     expect(body()).not.toContain("count two times");
     expect(body()).not.toContain("turn on “");
     guide.answer("start", ["nightscout"]);

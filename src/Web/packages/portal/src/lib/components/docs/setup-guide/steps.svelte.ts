@@ -235,14 +235,11 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
           : "You do not need the same readings from two places.";
   const left = kinds.length === 3 && product ? leftText(product) : undefined;
   return [
-    [
-      `Before you save, turn off ${switchesOf(product, kinds)}, and make sure that the other “Sync” switches are on. This data comes from ${formatList(from)}.`,
-      why,
-      ...(left ? [left] : []),
-    ].join(" "),
+    `Before you save, turn off ${switchesOf(product, kinds)}. This data comes from ${formatList(from)}. ${why}`,
+    ["Make sure that all the other “Sync” switches are on.", ...(left ? [left] : [])].join(" "),
     ...(leavesOff.some(({ by }) => by === "nightscout")
       ? [
-          "When you turn Nightscout off later, that step says what to turn on again. If Nightscout is off already, leave on what no other connection brings.",
+          "Later, the step “Turn the Nightscout connection off” says what to turn on again. Is that connection off already? Then turn off only the data that another connection in Nocturne sends.",
         ]
       : []),
   ];
