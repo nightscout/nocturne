@@ -211,9 +211,10 @@ describe("the steps", () => {
     show(OnePage, {});
     expect(waits()).toContainEqual(
       expect.stringMatching(
-        /^Tidepool and Gluroo need an answer first\. Open the guide and answer “/
+        /^Tidepool and Gluroo need an answer first\. Open the guide and answer: “/
       )
     );
+    expect(waits()).toContainEqual(expect.stringMatching(/^It needs an answer first\. .*pump/));
     guide.answer("more", ["gluroo"]);
     guide.answer("pump", ["tslim-x2"]);
     show(OnePage, {});

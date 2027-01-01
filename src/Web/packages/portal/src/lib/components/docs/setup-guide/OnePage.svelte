@@ -9,6 +9,7 @@
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
+  import type { Question } from "./plan.js";
   import { isExtra } from "./progress.js";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -36,7 +37,17 @@
   const chapters = $derived(
     guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
   );
+  /** The plan has no part for the insulin of a pump without a name. */
+  const openPump = $derived.by(() => {
+    const { usesPump, pump } = guide.reading.selections;
+    return usesPump === true && !pump && !chapters.some(({ id }) => id === "insulin");
+  });
 </script>
+
+{#snippet answerFirst(asks: readonly Question[])}
+  Open the guide and answer:
+  {formatList(asks.map((ask) => `“${guide.question(QUESTION_OF[ask]).title}”`))}
+{/snippet}
 
 <div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
   <div class="mb-8 flex flex-wrap items-center gap-x-6 gap-y-3 print:hidden">
@@ -128,10 +139,8 @@
               class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
               data-waits
             >
-              {chapterWait(chapter)} Open the guide and answer
-              {formatList(
-                chapter.asks.map((ask) => `“${guide.question(QUESTION_OF[ask]).title}”`)
-              )}.
+              {chapterWait(chapter)}
+              {@render answerFirst(chapter.asks)}
             </p>
           {/if}
           {#if reason}
@@ -198,6 +207,16 @@
           {/if}
         </li>
       {/each}
+      {#if openPump}
+        <li class="print:flow-root">
+          <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+            {chapterTitle("insulin", guide.moves)}
+          </h2>
+          <p class="mt-1 text-sm font-medium print:flow-root print:text-xs" data-waits>
+            It needs an answer first. {@render answerFirst(["pump"])}
+          </p>
+        </li>
+      {/if}
     </ol>
   </div>
 </div>
