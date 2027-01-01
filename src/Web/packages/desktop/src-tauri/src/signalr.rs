@@ -547,8 +547,9 @@ mod tests {
     async fn a_server_that_opens_no_socket_is_an_error_without_the_token() {
         use crate::http::tests::{ok, Server};
 
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let closed = format!("http://{}", closed.local_addr().unwrap());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
         let wrong_key = "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\n\
              upgrade: websocket\r\nsec-websocket-accept: wrong\r\n\r\n";
         for (server, expected) in [
