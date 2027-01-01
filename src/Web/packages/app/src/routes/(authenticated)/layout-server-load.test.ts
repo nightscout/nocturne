@@ -20,10 +20,12 @@ vi.mock("#lib/api/generated/sleepReports.generated.remote.js", async () => {
   return { getSingleNightByDate: (date: string) => remoteQuery(() => ({ night: date })) };
 });
 import { isRedirect, type Cookies } from "@sveltejs/kit";
+import { page } from "$app/state";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
+import { SHOWN_ADDRESS_HEADER } from "#lib/navigation/sign-in-address.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { load } from "./+layout.server";
 import { load as universalLoad } from "./+layout";
@@ -79,6 +81,8 @@ interface Situation {
   params?: Record<string, string>;
   /** Whether the browser asks for the data alone, as a revalidation does. */
   isDataRequest?: boolean;
+  /** What the browser says it shows, where that is not the requested address. */
+  shownAddress?: string;
   /** Whether the hooks found a guest link this browser held that has ended. */
   guestLinkExpired?: boolean;
 }
@@ -140,12 +144,16 @@ async function runLoad(situation: Situation) {
   // arrives on it as anonymously as a stranger does.
   const signedIn = !shareHost && (situation.signedIn ?? true);
   const pageUrl = `https://${situation.host}${situation.pathname ?? "/"}`;
+  const request = new Request(pageUrl, {
+    headers: situation.shownAddress ? { [SHOWN_ADDRESS_HEADER]: situation.shownAddress } : {},
+  });
   const locals = {
     signInAddress: () =>
       signInAddressForRequest({
         url: new URL(pageUrl),
-        request: new Request(pageUrl),
+        request,
         isRemoteRequest: false,
+        isDataRequest: situation.isDataRequest ?? false,
       }),
     isGuestSession: false,
     guestLinkExpired: situation.guestLinkExpired ?? false,
@@ -212,6 +220,7 @@ async function runLoad(situation: Situation) {
     url,
     route,
     params,
+    request,
     isDataRequest: situation.isDataRequest ?? false,
     untrack,
     depends: (key: string) => declaredDependencies.push(key),
@@ -493,6 +502,17 @@ describe("(authenticated) layout load — demo tenant sign-in", () => {
     );
   });
 
+  it("returns from the demo session to the address that the browser shows", async () => {
+    await expect(
+      redirectLocation({
+        ...demo,
+        pathname: "/reports?coach=tour",
+        isDataRequest: true,
+        shownAddress: "/reports",
+      })
+    ).resolves.toBe("/api/v4/demo/session?redirect=%2Freports%3F__autologin%3D1");
+  });
+
   it("falls back to the login page once the one auto-login attempt has been spent", async () => {
     await expect(redirectLocation({ ...demo, pathname: "/reports?__autologin=1" })).resolves.toBe(
       "/auth/login?returnUrl=%2Freports%3F__autologin%3D1"
@@ -761,6 +781,18 @@ describe("(authenticated) layout load — a session that ended since the server 
     await expect(locationOf(navigate({ cookie: "nocturne-language=en" }))).resolves.toBe(
       "/auth/login?returnUrl=%2Freports%3Frange%3D7d"
     );
+  });
+
+  it("returns to the address that is shown, without a parameter that the page dropped", async () => {
+    page.url = new URL(`https://acme.${BASE}/reports?range=7d`);
+    vi.stubGlobal("window", { location: new URL(`https://acme.${BASE}/reports`) });
+    try {
+      await expect(locationOf(navigate({ cookie: "" }))).resolves.toBe(
+        "/auth/login?returnUrl=%2Freports"
+      );
+    } finally {
+      page.url = new URL("http://localhost");
+    }
   });
 
   it("does not take a similarly named cookie for the marker", async () => {
