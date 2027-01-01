@@ -24,7 +24,11 @@ public enum RemoteKey
 /// <param name="Name">The name it shows.</param>
 /// <param name="InContact">Whether their site answered recently.</param>
 /// <param name="Panel">Their glucose.</param>
-public sealed record FollowedPerson(Guid Person, string Name, bool InContact, GlucosePanel Panel);
+public sealed record FollowedPerson(Guid Person, string Name, bool InContact, GlucosePanel Panel)
+{
+    /// <summary>Whether their site lets the TV show insulin and carbs.</summary>
+    public bool MayChart { get; init; } = true;
+}
 
 /// <summary>A card over what is playing.</summary>
 /// <param name="Alert">The alert it shows.</param>

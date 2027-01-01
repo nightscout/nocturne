@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 
 namespace Nocturne.Tv.Core.Sites;
@@ -25,6 +26,11 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     private (Guid Id, DateTimeOffset RegisterAgainAt)? _device;
     private bool _forgotten;
     private int _refusals;
+    private bool _mayChart = link.MayChart;
+    private (TreatmentChart Chart, DateTimeOffset At)? _chart;
+
+    /// <summary>How long the last chart stays when the site gives no new one. Its right side is then empty by as much.</summary>
+    private static readonly TimeSpan KeepChart = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// How many reads in a row the site refuses with a new token before the link counts as ended. It is about a
@@ -66,6 +72,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
             // Set before anything is stored: a token that came has to work also when the storage does not.
             _access = (SiteJson.Credential(token.AccessToken), clock().AddSeconds(token.ExpiresIn));
+            _mayChart = token.MayChart() ?? _mayChart;
             var renewed = _link with
             {
                 RefreshToken = token.RefreshToken is { } refresh ? SiteJson.Credential(refresh) : _link.RefreshToken,
@@ -109,17 +116,28 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     /// </summary>
     public async Task ForgetAsync()
     {
+        await LetGoAsync(() => store.Remove(_link.Person)).ConfigureAwait(false);
+        await LeaveAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Stops storing the link, and then does <paramref name="then"/> before anything else can use it.</summary>
+    internal async Task LetGoAsync(Action then)
+    {
         await _renewing.WaitAsync().ConfigureAwait(false);
         try
         {
             _forgotten = true;
-            store.Remove(_link.Person);
+            then();
         }
         finally
         {
             _renewing.Release();
         }
+    }
 
+    /// <summary>Asks the site to take the TV off its list, once the link is let go.</summary>
+    internal async Task LeaveAsync()
+    {
         try
         {
             // Registering a TV that the site already lists gives the id it has there.
@@ -148,7 +166,9 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     }
 
     /// <summary>The glucose now and in the hours before, in the unit and the colors of the person who approved this TV, or null when there is none.</summary>
-    public async Task<Glucose?> GlucoseAsync(CancellationToken ct)
+    /// <param name="withChart">Whether to ask for the insulin, the carbs and the rest of the chart too.</param>
+    /// <param name="ct">Stops it.</param>
+    public async Task<Glucose?> GlucoseAsync(bool withChart, CancellationToken ct)
     {
         using var answer = await SendAsync(HttpMethod.Get, $"/api/v4/summary?hours={GlucoseGraph.Hours}", null, ct).ConfigureAwait(false);
         answer.EnsureSuccessStatusCode();
@@ -172,11 +192,11 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             _ => (Glucose.Number(current.Sgv, mmol), null),
         };
         // Its age is told by the clock of the site alone: the one of a TV can be wrong.
-        DateTimeOffset At(GlucoseNow reading) => readAt - TimeSpan.FromMilliseconds(summary.ServerMills - reading.Mills);
+        DateTimeOffset At(long mills) => readAt - TimeSpan.FromMilliseconds(summary.ServerMills - mills);
         return new Glucose(
-            value, outside is not null ? null : mmol ? "mmol/L" : "mg/dL", At(current), TimeSpan.FromMilliseconds(summary.StaleAfterMills),
+            value, outside is not null ? null : mmol ? "mmol/L" : "mg/dL", At(current.Mills), TimeSpan.FromMilliseconds(summary.StaleAfterMills),
             new GlucoseHistory(
-                [.. (summary.History ?? []).Append(current).Select(r => new GlucosePoint(At(r), r.Sgv))],
+                [.. (summary.History ?? []).Append(current).Select(r => new GlucosePoint(At(r.Mills), r.Sgv))],
                 summary.Thresholds is { } limits ? new GlucoseLimits(limits.UrgentLow, limits.Low, limits.High, limits.UrgentHigh) : null, mmol))
         {
             Range = current.Status switch
@@ -192,7 +212,29 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             Trend = outside is not null && current.Direction == "Flat" ? null : TrendArrow.Of(current.Direction),
             Theme = Theme.Of(session.Preferences?.ColorTheme, session.Preferences?.GlucoseRangePalette),
             Detail = outside ?? Glucose.DetailOf(current.Direction, current.Delta, mmol),
+            MayChart = _mayChart,
+            Chart = withChart && _mayChart ? await ChartAsync(summary.ServerMills, At, ct).ConfigureAwait(false) : null,
         };
+    }
+
+    /// <summary>The chart up to <paramref name="until"/>. One that fails does not take the glucose with it.</summary>
+    private async Task<TreatmentChart?> ChartAsync(long until, Func<long, DateTimeOffset> at, CancellationToken ct)
+    {
+        try
+        {
+            var from = until - (long)TimeSpan.FromHours(GlucoseGraph.Hours).TotalMilliseconds;
+            using var answer = await SendAsync(
+                HttpMethod.Get, $"/api/v4/chartdata/dashboard?startTime={from}&endTime={until}&intervalMinutes=5&includeHealthSeries=false", null, ct)
+                .ConfigureAwait(false);
+            answer.EnsureSuccessStatusCode();
+            var chart = (await SiteJson.ReadAsync<ChartAnswer>(answer).ConfigureAwait(false)).ToChart(at);
+            _chart = (chart, clock());
+            return chart;
+        }
+        catch (Exception ex) when (ex is JsonException || SitePairing.IsNetworkFailure(ex, ct))
+        {
+            return _chart is { } last && clock() - last.At < KeepChart ? last.Chart : null;
+        }
     }
 
     public Task ReportShownAsync(Guid alert, bool soundPlayed, CancellationToken ct) =>

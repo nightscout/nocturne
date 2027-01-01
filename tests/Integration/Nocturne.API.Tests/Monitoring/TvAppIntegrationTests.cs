@@ -8,6 +8,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 using Nocturne.Tv.Core.Sites;
 using Npgsql;
@@ -193,7 +194,7 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         var (outcome, link) = await PairAsync(await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member), mayAcknowledge: true);
 
         outcome.Should().Be(PairingOutcome.Connected);
-        link!.MayAcknowledge.Should().BeFalse();
+        (link!.MayAcknowledge, link.MayChart).Should().Be((false, false));
         await RaiseAsync();
         (await new SiteClient(_http, link, _links, () => DateTimeOffset.UtcNow).ActiveAsync(CancellationToken.None))
             .Should().ContainSingle().Which.CanAcknowledge.Should().BeFalse();
@@ -215,10 +216,10 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
-    public async Task A_TV_shows_the_glucose_in_the_unit_of_the_member_who_approved_it()
+    public async Task A_TV_shows_the_glucose_and_the_chart_as_the_member_who_approved_it_sees_them()
     {
         var client = await ConnectAsync(mayAcknowledge: false);
-        (await client.GlucoseAsync(CancellationToken.None)).Should().BeNull();
+        (await client.GlucoseAsync(false, CancellationToken.None)).Should().BeNull();
         using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
         var at = DateTimeOffset.UtcNow.AddMinutes(-3);
         var before = at.AddHours(-5);
@@ -229,7 +230,7 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         async Task<GlucosePanel> Shown() =>
-            GlucosePanel.Of(null, await client.GlucoseAsync(CancellationToken.None), inContact: true, DateTimeOffset.UtcNow);
+            GlucosePanel.Of(null, await client.GlucoseAsync(false, CancellationToken.None), inContact: true, DateTimeOffset.UtcNow);
         var shown = await Shown();
         (shown.Value, shown.Unit, shown.Trend, shown.State, shown.Age)
             .Should().Be(("121", "mg/dL", new TrendArrow(45, 1), "In range", "3 min ago"));
@@ -238,6 +239,7 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         history.Points.Select(p => p.Mgdl).Should().Equal(65, 121);
         history.Limits!.VeryLow.Should().BePositive();
         new[] { history.Limits.VeryLow, history.Limits.Low, history.Limits.High, history.Limits.VeryHigh }.Should().BeInAscendingOrder();
+        await HasChartAsync(owner, client);
         await SetUnitsOfSiteAsync("mmol");
         try
         {
@@ -251,7 +253,29 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol", colorTheme = "trio", glucoseRangePalette = "clarity" } }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await Shown()).Unit.Should().Be("mmol/L");
-        (await client.GlucoseAsync(CancellationToken.None))!.Theme.Should().Be(Theme.Of("trio", "clarity"));
+        (await client.GlucoseAsync(false, CancellationToken.None))!.Theme.Should().Be(Theme.Of("trio", "clarity"));
+    }
+
+    /// <summary>It has no test of its own, because the site lets one address connect only so many TVs in a minute.</summary>
+    private static async Task HasChartAsync(HttpClient owner, SiteClient client)
+    {
+        var at = DateTimeOffset.UtcNow.AddMinutes(-30);
+        (await owner.PostAsJsonAsync("/api/v1/treatments", new object[]
+        {
+            new { eventType = "Meal Bolus", insulin = 2.5, carbs = 30, created_at = at.UtcDateTime.ToString("o"), enteredBy = "test" },
+            new { eventType = "Temp Basal", absolute = 1.2, duration = 20, created_at = at.UtcDateTime.ToString("o"), enteredBy = "test" },
+            new { eventType = "Sensor Change", created_at = at.UtcDateTime.ToString("o"), enteredBy = "test" },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var glucose = (await client.GlucoseAsync(true, CancellationToken.None))!;
+
+        glucose.MayChart.Should().BeTrue();
+        var chart = glucose.Chart!;
+        chart.Boluses.Should().ContainSingle(b => b.Amount == 2.5 && !b.Automatic).Which.At.Should().BeCloseTo(at, TimeSpan.FromSeconds(30));
+        chart.Carbs.Should().ContainSingle(c => c.Amount == 30);
+        chart.Basal.Should().Contain(b => b.Rate == 1.2 && b.Kind == BasalKind.Temporary);
+        chart.Changes.Should().ContainSingle().Which.Label.Should().Be("Sensor");
+        chart.Iob.Should().Contain(v => v.Value == 0, "nothing was given in the first hours");
     }
 
     private async Task SetUnitsOfSiteAsync(string? units)

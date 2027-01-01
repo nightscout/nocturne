@@ -35,6 +35,35 @@ public sealed class AlertFollower(
         _followed[person] = new Followed(client, signal, stop, Task.Run(() => ReadAsync(client, signal, stop.Token)));
     }
 
+    /// <summary>
+    /// Follows a person through a new link to their site, which lets the TV do more, and ends the old one. The new one
+    /// is stored in its place only once the old one can no longer store itself.
+    /// </summary>
+    /// <param name="link">The new link, for a person the TV follows.</param>
+    /// <param name="connect">Makes what talks to the site.</param>
+    public async Task ReplaceAsync(SiteLink link, Func<SiteLink, (SiteClient Client, ISiteSignal Signal)> connect)
+    {
+        if (!_followed.TryGetValue(link.Person, out var old))
+            return;
+        _followed.Remove(link.Person);
+        await old.StopAsync().ConfigureAwait(false);
+        await old.Client.LetGoAsync(() => { }).ConfigureAwait(false);
+        post(() =>
+        {
+            // Someone at the TV may have disconnected the person in the meantime.
+            if (!screen.Follows(link.Person))
+            {
+                _ = connect(link).Client.ForgetAsync();
+                return;
+            }
+
+            store.Save(link);
+            var (client, signal) = connect(link);
+            Follow(client, signal);
+        });
+        await old.Client.LeaveAsync().ConfigureAwait(false);
+    }
+
     /// <summary>Changes the name the TV shows a person with.</summary>
     public Task RenameAsync(Guid person, string name)
     {
@@ -43,6 +72,9 @@ public sealed class AlertFollower(
         screen.Follow(person, name, clock());
         return followed.Client.RenameAsync(name);
     }
+
+    /// <summary>The link to the site of a person, or null when the TV does not follow them.</summary>
+    public SiteLink? LinkOf(Guid person) => _followed.TryGetValue(person, out var followed) ? followed.Client.Link : null;
 
     /// <summary>The addresses of the sites the TV follows.</summary>
     public IEnumerable<Uri> Addresses => _followed.Values.Select(f => f.Client.Link.Address);
@@ -55,15 +87,16 @@ public sealed class AlertFollower(
     }
 
     /// <summary>Reads the glucose of everyone. One that fails leaves the last one, which goes when it is too old.</summary>
-    public Task ReadGlucoseAsync() =>
-        Task.WhenAll(_followed.Select(f => ReadGlucoseAsync(f.Key, f.Value.Client, f.Value.Stop.Token)));
+    /// <param name="charted">Whose insulin and carbs to read too, as only one full chart shows at a time.</param>
+    public Task ReadGlucoseAsync(Guid? charted) =>
+        Task.WhenAll(_followed.Select(f => ReadGlucoseAsync(f.Key, f.Value.Client, f.Key == charted, f.Value.Stop.Token)));
 
-    private async Task ReadGlucoseAsync(Guid person, SiteClient client, CancellationToken ct)
+    private async Task ReadGlucoseAsync(Guid person, SiteClient client, bool withChart, CancellationToken ct)
     {
         try
         {
             var askedAt = clock();
-            var glucose = await client.GlucoseAsync(ct).ConfigureAwait(false);
+            var glucose = await client.GlucoseAsync(withChart, ct).ConfigureAwait(false);
             post(() =>
             {
                 if (!ct.IsCancellationRequested)

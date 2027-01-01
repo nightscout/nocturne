@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.Core.Constants;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 
 namespace Nocturne.Tv.Core.Alerts;
@@ -62,6 +63,12 @@ public sealed record Glucose(string Value, string? Unit, DateTimeOffset At, Time
     /// <summary>The colors that the person who approved the TV chose on the site.</summary>
     public Theme Theme { get; init; } = Theme.Nocturne;
 
+    /// <summary>The insulin, the carbs and the rest of the chart, or null when they were not asked for or did not come.</summary>
+    public TreatmentChart? Chart { get; init; }
+
+    /// <summary>Whether the site lets the TV show them.</summary>
+    public bool MayChart { get; init; } = true;
+
     /// <summary>A glucose without its unit, as the site rounds it.</summary>
     internal static string Number(double mgdl, bool mmol) => Rounded(mgdl, mmol).ToString(mmol ? "F1" : "F0", CultureInfo.InvariantCulture);
 
@@ -112,6 +119,9 @@ public sealed record GlucosePanel(
     string? Name, GlucoseField Field, string Value, string? Unit, TrendArrow? Trend, string State, string? Detail, string? Age,
     GlucoseHistory? History)
 {
+    /// <summary>What the graph shows besides the glucose, or null for the glucose alone.</summary>
+    public TreatmentChart? Chart { get; init; }
+
     public static GlucosePanel Of(string? name, Glucose? glucose, bool inContact, DateTimeOffset now)
     {
         if (glucose is null)
@@ -121,7 +131,8 @@ public sealed record GlucosePanel(
         if (!inContact || age > glucose.StaleAfter)
         {
             return new GlucosePanel(
-                name, GlucoseField.Old, glucose.Value, glucose.Unit, null, inContact ? "Old reading" : "No connection", null, Ago(age), glucose.History);
+                name, GlucoseField.Old, glucose.Value, glucose.Unit, null, inContact ? "Old reading" : "No connection", null, Ago(age), glucose.History)
+            { Chart = glucose.Chart };
         }
 
         return new GlucosePanel(
@@ -135,7 +146,8 @@ public sealed record GlucosePanel(
                 GlucoseField.VeryHigh => "Very high",
                 _ => "Range not known",
             },
-            glucose.Detail, Ago(age), glucose.History);
+            glucose.Detail, Ago(age), glucose.History)
+        { Chart = glucose.Chart };
     }
 
     private static string Ago(TimeSpan age)

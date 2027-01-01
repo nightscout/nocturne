@@ -85,6 +85,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             _people[person] = new Person { Name = name, LastContact = now, HiddenBefore = [.. hidden ?? []] };
     }
 
+    public bool Follows(Guid person) => _people.ContainsKey(person);
+
     /// <summary>The alerts of a person that are hidden here and have not ended, to keep for the next start of the app.</summary>
     public IReadOnlyCollection<Guid> HiddenOf(Guid person) =>
         _people.TryGetValue(person, out var known)
@@ -103,7 +105,10 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     {
         var inContact = person.Heard && person.AskedAt >= _awakeSince && !IsStale(person, now);
         var glucose = person.GlucoseAskedAt >= _awakeSince ? person.Glucose : null;
-        return new FollowedPerson(key, person.Name, inContact, GlucosePanel.Of(NameOf(person), glucose, inContact, now));
+        return new FollowedPerson(key, person.Name, inContact, GlucosePanel.Of(NameOf(person), glucose, inContact, now))
+        {
+            MayChart = person.Glucose?.MayChart ?? true,
+        };
     }
 
     /// <summary>Takes over the glucose of a person.</summary>

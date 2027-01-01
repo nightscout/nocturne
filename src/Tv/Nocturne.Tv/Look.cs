@@ -29,9 +29,11 @@ internal static class Look
     public static readonly Color Warning = new(0.96f, 0.70f, 0.20f, 1f);
     public static readonly Color Info = new(0.40f, 0.62f, 0.95f, 1f);
 
-    public static Color Of(Oklch color)
+    public static Color Of(Oklch color) => Of(color.Rgb);
+
+    public static Color Of(Rgb color)
     {
-        var (r, g, b) = color.Rgb;
+        var (r, g, b) = color;
         return new Color(r / 255f, g / 255f, b / 255f, 1f);
     }
 

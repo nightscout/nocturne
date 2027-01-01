@@ -91,6 +91,9 @@ internal sealed record TokenIssued : IReadFromJson
     /// <summary>Whether the site let the TV acknowledge alerts, or null when it did not say.</summary>
     public bool? MayAcknowledge() => Scope?.Split(' ').Contains("alerts.readwrite");
 
+    /// <summary>Whether the site lets the TV show insulin and carbs, or null when it did not say.</summary>
+    public bool? MayChart() => Scope?.Split(' ').Contains("treatments.read");
+
     /// <summary>
     /// Whether the site lets the TV show alerts. It grants no more than the person who approved the TV may do
     /// themselves, and with less than this the TV would stay quiet as if all were well.

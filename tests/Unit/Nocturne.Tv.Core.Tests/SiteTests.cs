@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Drawing;
 using Nocturne.Tv.Core.Sites;
 using Xunit;
@@ -141,7 +142,7 @@ public class SiteTests
         await PairAsync(allowed);
 
         Uri.UnescapeDataString(_site.BodiesOf("/api/oauth/device").Single()).Replace('+', ' ')
-            .Should().EndWith($"scope=glucose.read {scope} device.notify");
+            .Should().EndWith($"scope=glucose.read {scope} device.notify treatments.read devices.read therapy.read");
     }
 
     [Theory]
@@ -422,7 +423,7 @@ public class SiteTests
     {
         Site_glucose(new { sgv = 121.0, direction, delta, status = "InRange", mills = 9_820_000, outsideSensorRange = outside }, units);
 
-        var glucose = (await Client().GlucoseAsync(default))!;
+        var glucose = (await Client().GlucoseAsync(false, default))!;
 
         (glucose.Value, glucose.Unit, glucose.Detail).Should().Be((value, unit, detail));
         glucose.Trend.Should().Be(degrees is null ? null : new TrendArrow(degrees.Value, count!.Value));
@@ -440,7 +441,7 @@ public class SiteTests
         _site.Answers["/api/auth/oidc/session"] = _ =>
             (HttpStatusCode.OK, new { isAuthenticated = true, preferences = new { colorTheme, glucoseRangePalette } });
 
-        (await Client().GlucoseAsync(default))!.Theme.Should().Be(Theme.Of(colorTheme, glucoseRangePalette));
+        (await Client().GlucoseAsync(false, default))!.Theme.Should().Be(Theme.Of(colorTheme, glucoseRangePalette));
     }
 
     [Theory]
@@ -455,7 +456,7 @@ public class SiteTests
     {
         Site_glucose(new { sgv = 121.0, status, mills = 9_820_000 });
 
-        (await Client().GlucoseAsync(default))!.Range.Should().Be(range);
+        (await Client().GlucoseAsync(false, default))!.Range.Should().Be(range);
     }
 
     [Fact]
@@ -469,7 +470,7 @@ public class SiteTests
             return session(body);
         };
 
-        (await Client().GlucoseAsync(default))!.At.Should().Be(read.AddMinutes(-3));
+        (await Client().GlucoseAsync(false, default))!.At.Should().Be(read.AddMinutes(-3));
     }
 
     [Fact]
@@ -483,10 +484,85 @@ public class SiteTests
             staleAfterMills = 720_000, serverMills = 10_000_000,
         });
 
-        var history = (await Client().GlucoseAsync(default))!.History;
+        var history = (await Client().GlucoseAsync(false, default))!.History;
 
         history.Points.Should().Equal(new GlucosePoint(_now.AddMinutes(-8), 65), new GlucosePoint(_now.AddMinutes(-3), 121));
         (history.Limits, history.Mmol).Should().Be((new GlucoseLimits(54, 70, 180, 250), true));
+    }
+
+    private const string ChartPath = "/api/v4/chartdata/dashboard";
+
+    private void Site_chart(object chart) => _site.Answers[ChartPath] = _ => (HttpStatusCode.OK, chart);
+
+    [Fact]
+    public async Task The_chart_is_by_the_clock_of_the_TV_and_leaves_out_what_was_noted()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        Site_chart(new
+        {
+            iobSeries = new object[] { new { timestamp = 9_700_000, value = 1.5 }, new { timestamp = 10_000_000, value = (double?)null } },
+            basalSeries = new object[]
+            {
+                new { timestamp = 9_700_000, rate = 1.2, scheduledRate = 0.8, origin = "Algorithm" },
+                new { timestamp = 9_400_000, rate = 3.0, scheduledRate = 0.8, origin = "Algorithm", drawn = new { rate = 1.4, extendedBolusRate = 0.6, origin = "ExtendedBolus" } },
+                new { timestamp = 9_900_000, rate = (double?)null, origin = "Unknown" },
+            },
+            bolusMarkers = new object[] { new { time = 9_700_000, insulin = 2.5, bolusType = "Bolus" }, new { time = 9_760_000, insulin = 0.2, bolusType = "Smb" } },
+            carbMarkers = new object[] { new { time = 9_700_000, carbs = 30, label = "Lunch" } },
+            pumpModeSpans = new object[] { new { startMills = 9_700_000, endMills = (long?)null, state = "EaseOff", category = "PumpMode", color = "pump-mode-ease-off" } },
+            deviceEventMarkers = new object[] { new { time = 9_700_000, eventType = "PumpBatteryChange", renewal = "PumpBattery", notes = "private" } },
+            lastPumpSyncMills = 9_940_000,
+        });
+
+        var glucose = (await Client().GlucoseAsync(true, default))!;
+
+        var chart = glucose.Chart!;
+        var at = _now.AddMinutes(-5);
+        glucose.MayChart.Should().BeTrue();
+        chart.Iob.Should().Equal(new ChartValue(at, 1.5), new ChartValue(_now, null));
+        chart.Basal.Should().Equal(
+            new BasalStep(_now.AddMinutes(-10), 1.4, 0.8, BasalKind.ExtendedBolus, OnScheduled: true),
+            new BasalStep(at, 1.2, 0.8, BasalKind.Temporary), new BasalStep(_now.AddSeconds(-100), null, null, BasalKind.Unknown));
+        chart.Boluses.Should().Equal(new Dose(at, 2.5), new Dose(at.AddMinutes(1), 0.2, Automatic: true));
+        chart.Carbs.Should().Equal(new Dose(at, 30));
+        chart.PumpModes.Should().Equal(new ChartSpan(at, null, "Ease off", "pump-mode-ease-off"));
+        chart.Changes.Should().Equal(new ChartEvent(at, "Battery"));
+        chart.PumpSyncedAt.Should().Be(_now.AddMinutes(-1));
+    }
+
+    [Fact]
+    public async Task The_chart_is_asked_for_only_where_it_shows_and_the_site_allows_it()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        Site_chart(new { });
+
+        (await Client().GlucoseAsync(false, default))!.Chart.Should().BeNull();
+        _site.Answers["/api/oauth/token"] = _ => (HttpStatusCode.OK, new
+        {
+            access_token = "a", expires_in = 3600, refresh_token = "refresh-1", scope = "glucose.read alerts.read device.notify",
+        });
+        var refused = (await Client().GlucoseAsync(true, default))!;
+
+        (refused.Chart, refused.MayChart).Should().Be((null, false));
+        _site.Requests.Should().NotContain(r => r.Path == ChartPath);
+    }
+
+    [Fact]
+    public async Task A_chart_that_fails_leaves_the_glucose_and_for_ten_minutes_the_last_chart()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        Site_chart(new { });
+        var client = Client();
+        var first = (await client.GlucoseAsync(true, default))!.Chart;
+        first.Should().NotBeNull();
+        _site.Answers[ChartPath] = _ => (HttpStatusCode.InternalServerError, null);
+
+        _now = _now.AddMinutes(9);
+        (await client.GlucoseAsync(true, default))!.Chart.Should().BeSameAs(first);
+        _now = _now.AddMinutes(2);
+        var later = (await client.GlucoseAsync(true, default))!;
+
+        (later.Value, later.Chart).Should().Be(("121", null));
     }
 
     [Fact]
@@ -494,7 +570,7 @@ public class SiteTests
     {
         Site_glucose(current: null);
 
-        (await Client().GlucoseAsync(default)).Should().BeNull();
+        (await Client().GlucoseAsync(false, default)).Should().BeNull();
     }
 
     [Theory]
@@ -505,7 +581,7 @@ public class SiteTests
     {
         Site_glucose(new { sgv = 121.0, direction = "NONE", mills = 9_820_000 }, units, ofSite);
 
-        (await Client().GlucoseAsync(default))!.Unit.Should().Be(shown);
+        (await Client().GlucoseAsync(false, default))!.Unit.Should().Be(shown);
     }
 
     [Theory]
@@ -517,7 +593,7 @@ public class SiteTests
         if (fails)
             _site.Answers["/api/auth/oidc/session"] = _ => (HttpStatusCode.InternalServerError, null);
 
-        await Client().Invoking(c => c.GlucoseAsync(default)).Should().ThrowAsync<HttpRequestException>();
+        await Client().Invoking(c => c.GlucoseAsync(false, default)).Should().ThrowAsync<HttpRequestException>();
     }
 
     [Fact]

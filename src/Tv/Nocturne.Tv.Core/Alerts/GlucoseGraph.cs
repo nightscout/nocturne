@@ -38,19 +38,27 @@ public sealed record GlucoseGraph(IReadOnlyList<GraphDot> Dots, GraphLine? Low, 
     /// <summary>The top of the graph, unless a glucose is above it: a scale that always fits would make every day look alike.</summary>
     private const double UsuallyHighest = 270;
 
+    private double Highest { get; init; } = UsuallyHighest;
+
     public static GlucoseGraph Of(GlucoseHistory history, DateTimeOffset now, Theme theme)
     {
         var start = now.AddHours(-Hours);
         var points = history.Points.Where(p => p.At >= start).ToList();
         var gaps = Gaps(points);
         var highest = points.Select(p => p.Mgdl).Append(UsuallyHighest).Max();
-        double Top(double mgdl) => 1 - Math.Max(0, Math.Min(1, (mgdl - Lowest) / (highest - Lowest)));
+        double Top(double mgdl) => TopOf(mgdl, highest);
         GraphLine? Line(double? mgdl) => mgdl is { } limit ? new GraphLine(Top(limit), Glucose.Number(limit, history.Mmol)) : null;
         return new GlucoseGraph(
             [.. points.Select((p, i) => new GraphDot(
                 Math.Min(1, (p.At - start).TotalHours / Hours), Top(p.Mgdl), theme.Of(p.Mgdl, history.Limits).Rgb, gaps[i]))],
-            Line(history.Limits?.Low), Line(history.Limits?.High));
+            Line(history.Limits?.Low), Line(history.Limits?.High))
+        { Highest = highest };
     }
+
+    /// <summary>The place of a glucose from the top, from 0 to 1.</summary>
+    public double Top(double mgdl) => TopOf(mgdl, Highest);
+
+    private static double TopOf(double mgdl, double highest) => 1 - Math.Max(0, Math.Min(1, (mgdl - Lowest) / (highest - Lowest)));
 
     /// <summary>
     /// Before which points measurements are missing, by the rule of the site (GlucoseGaps there): the time since the

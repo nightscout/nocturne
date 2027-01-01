@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Nocturne.Tv.Core;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Setup;
 using Nocturne.Tv.Core.Sites;
 using Tizen.NUI;
@@ -37,6 +38,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private DateTimeOffset _checkArtAt;
     private DateTimeOffset _saveAgainAt;
     private DateTimeOffset _readGlucoseAt;
+    private Guid? _charted;
     private bool _displayOn = true;
 
     /// <summary>Whether the stored links are followed. They are not yet when the storage failed as the app started.</summary>
@@ -111,11 +113,19 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             Guard("Storage", SaveAgain);
         }
 
+        // Someone who opens the page of a person waits for their chart.
+        if (_setup.Charted != _charted)
+        {
+            _charted = _setup.Charted;
+            if (_charted is not null)
+                _readGlucoseAt = Now;
+        }
+
         // Only the app's own screen shows it.
         if (_setup.IsOpen && Now >= _readGlucoseAt)
         {
             _readGlucoseAt = Now + ReadGlucoseEvery;
-            Guard("Glucose", () => _ = _follower.ReadGlucoseAsync());
+            Guard("Glucose", () => _ = _follower.ReadGlucoseAsync(_charted));
         }
     }
 
@@ -225,8 +235,14 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     private void StartFollowing(SiteLink link)
     {
+        var (client, signal) = Connect(link);
+        _follower.Follow(client, signal);
+    }
+
+    private (SiteClient Client, ISiteSignal Signal) Connect(SiteLink link)
+    {
         var client = new SiteClient(_http, link, _storage, () => Now);
-        _follower.Follow(client, new SiteSignal(client));
+        return (client, new SiteSignal(client));
     }
 
     /// <summary>Never takes a token, an address or a name: other apps can read the log.</summary>
@@ -268,6 +284,20 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     void ISetupActions.Rename(Guid person, string name) => _ = _follower.RenameAsync(person, name);
 
     void ISetupActions.Disconnect(Guid person) => _ = _follower.DisconnectAsync(person);
+
+    SiteLink? ISetupActions.LinkOf(Guid person) => _follower.LinkOf(person);
+
+    void ISetupActions.Replace(SiteLink link) => _ = ReplaceAsync(link);
+
+    private async Task ReplaceAsync(SiteLink link)
+    {
+        await _follower.ReplaceAsync(link, Connect).ConfigureAwait(false);
+        _posted.Enqueue(() => _readGlucoseAt = Now);
+    }
+
+    IReadOnlyCollection<ChartPart> ISetupActions.PartsOf(Guid person) => _storage.PartsOf(person);
+
+    void ISetupActions.Switch(Guid person, ChartPart part) => _storage.Switch(person, part);
 
     private static void Main(string[] args) => new TvApp().Run(args);
 }

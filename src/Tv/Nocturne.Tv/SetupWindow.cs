@@ -35,6 +35,9 @@ internal sealed class SetupWindow
 
     public bool IsOpen => _open;
 
+    /// <summary>Whose full chart is on the screen.</summary>
+    public Guid? Charted { get; private set; }
+
     /// <summary>Brings the app's screen to the front.</summary>
     public void Open()
     {
@@ -52,8 +55,9 @@ internal sealed class SetupWindow
         if (!_open)
             return;
         var page = _setup.View;
-        _glucose.Draw(page.Panels, now, theme);
-        var shown = $"{page.Panels.Count > 0}\n{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        Charted = page.Chart?.Person;
+        _glucose.Draw(page.Panels, page.Chart, now, theme);
+        var shown = $"{page.Panels.Count > 0}\n{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{HintFor(page.Chart)}\n{string.Join("\n", page.Rows)}";
         // Drawing the page again would lose what someone is typing.
         if (shown == _shown && (theme == _theme || _field is not null))
             return;
@@ -77,6 +81,11 @@ internal sealed class SetupWindow
         else if (state == InputMethodContext.State.Hide && _keyboardWasOpen)
             StopTyping(field);
     }
+
+    private static string? HintFor(SetupChart? chart) =>
+        chart is not { Legend.Count: > 0 } ? null
+        : chart.Selected is null ? "Press Right to choose what the graph shows."
+        : "Press OK to show or hide it. Press Back to return here.";
 
     private void StopTyping(TextField field)
     {
@@ -169,7 +178,9 @@ internal sealed class SetupWindow
         if (page.Text is { } text)
             _content.Add(Look.Words(text, Edge, 152, Width, 120, 30, Look.Of(_theme.Muted)));
         for (var i = 0; i < page.Rows.Count; i++)
-            _content.Add(Row(page.Rows[i], Edge, 288 + (i * 92), Width, 80, 32, i == page.Selected));
+            _content.Add(Row(page.Rows[i], Edge, 288 + (i * 92), Width, 80, 32, i == page.Selected && page.Chart?.Selected is null));
+        if (HintFor(page.Chart) is { } hint)
+            _content.Add(Look.Words(hint, Edge, 968, Width, 90, 28, Look.Of(_theme.Muted)));
     }
 
     private TextField Field(string text)

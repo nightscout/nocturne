@@ -72,10 +72,11 @@ public sealed class SitePairing
     /// <summary>
     /// What this TV asks for. Acknowledging is asked for only when the person at the TV turned it on, so a
     /// TV without it cannot acknowledge whatever this app does. Reading is asked for as well then: the site leaves
-    /// out what the person who approves may not do, and someone who may only see alerts can still connect the TV.
+    /// out what the person who approves may not do, and someone who may only see alerts can still connect the TV. The
+    /// last three are for the chart.
     /// </summary>
     public static string ScopesFor(bool mayAcknowledge) =>
-        $"glucose.read alerts.read {(mayAcknowledge ? "alerts.readwrite " : "")}device.notify";
+        $"glucose.read alerts.read {(mayAcknowledge ? "alerts.readwrite " : "")}device.notify treatments.read devices.read therapy.read";
 
     /// <summary>Asks the site for a code.</summary>
     public static async Task<SitePairing> StartAsync(
@@ -134,7 +135,8 @@ public sealed class SitePairing
                     var link = new SiteLink(
                         // A name of its own for each link: the site refuses a device that belongs to someone else.
                         Guid.NewGuid(), NameFrom(_address), _address, _clientId, SiteJson.Credential(refresh), Guid.NewGuid().ToString(),
-                        token.MayAcknowledge() == true);
+                        token.MayAcknowledge() == true)
+                    { MayChart = token.MayChart() ?? true };
                     if (token.MayShow())
                         return (PairingOutcome.Connected, link);
                     await EndAsync(_http, link).ConfigureAwait(false);

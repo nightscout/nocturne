@@ -23,5 +23,6 @@
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
         <ProjectReference Include="..\..\..\src\Tv\Nocturne.Tv.Core\Nocturne.Tv.Core.csproj" />
+        <ProjectReference Include="..\..\Shared\Nocturne.Tests.RepoTree\Nocturne.Tests.RepoTree.csproj" />
     </ItemGroup>
 </Project>

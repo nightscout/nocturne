@@ -53,7 +53,8 @@ public class AlertFollowerTests : IAsyncLifetime
     private sealed class Links : ISiteLinkStore
     {
         public List<Guid> Removed { get; } = [];
-        public void Save(SiteLink link) { }
+        public ConcurrentQueue<SiteLink> Saved { get; } = [];
+        public void Save(SiteLink link) => Saved.Enqueue(link);
         public void Remove(Guid person) => Removed.Add(person);
         public IReadOnlyCollection<Guid> Hidden { get; private set; } = [];
         public IReadOnlyCollection<Guid> HiddenOf(Guid person) => Hidden;
@@ -124,15 +125,50 @@ public class AlertFollowerTests : IAsyncLifetime
         RunUntil(() => View().Cards.Count == 0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_link_takes_the_place_of_the_old_one_unless_the_person_was_disconnected(bool stays)
+    {
+        RunUntil(() => View().Cards.Count == 1);
+        var renewed = Link with { RefreshToken = "refresh-new", InstallId = "install-2" };
+        var connected = new List<SiteClient>();
+
+        var replacing = _follower.ReplaceAsync(renewed, link =>
+        {
+            connected.Add(new SiteClient(new HttpClient(_site), link, _links, () => _now));
+            return (connected[0], _signal);
+        });
+        _follower.LinkOf(Link.Person).Should().BeNull("the old link is no longer in use");
+        if (!stays)
+            await _follower.DisconnectAsync(Link.Person);
+        RunUntil(() => connected.Count == 1);
+        await replacing;
+
+        _site.Posts.Should().Contain("/api/oauth/revoke", "the site is to forget the old one");
+        if (stays)
+        {
+            _follower.LinkOf(Link.Person)!.InstallId.Should().Be("install-2");
+            _links.Removed.Should().BeEmpty("what is kept with the link stays");
+            _links.Saved.Should().Contain(renewed);
+            View().Cards.Should().ContainSingle();
+        }
+        else
+        {
+            _follower.LinkOf(Link.Person).Should().BeNull();
+            _links.Saved.Should().NotContain(l => l.InstallId == "install-2");
+        }
+    }
+
     [Fact]
     public async Task A_glucose_that_cannot_be_read_leaves_the_last_one()
     {
         string Shown() => _screen.People(_now).Single().Panel.Value;
-        await _follower.ReadGlucoseAsync();
+        await _follower.ReadGlucoseAsync(null);
         RunUntil(() => Shown() == "6.7");
 
         _site.Down = true;
-        await _follower.ReadGlucoseAsync();
+        await _follower.ReadGlucoseAsync(null);
         while (_posted.TryTake(out var action))
             action();
 
@@ -145,7 +181,7 @@ public class AlertFollowerTests : IAsyncLifetime
         var summary = new TaskCompletionSource();
         _site.Summary = summary.Task;
         _screen.Watch(displayOn: true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-        var reading = _follower.ReadGlucoseAsync();
+        var reading = _follower.ReadGlucoseAsync(null);
         await Task.Delay(50);
         _screen.Watch(displayOn: true, DateTimeOffset.UtcNow.AddHours(8), DateTimeOffset.UtcNow).Should().BeTrue();
 

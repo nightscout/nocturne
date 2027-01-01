@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Sites;
 
 namespace Nocturne.Tv.Core.Setup;
@@ -25,7 +26,23 @@ public sealed record SetupRow(string Label, string? Value = null);
 /// <param name="Panels">The glucose of each person to show beside the rows.</param>
 public sealed record SetupPage(
     string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected,
-    IReadOnlyList<GlucosePanel> Panels);
+    IReadOnlyList<GlucosePanel> Panels)
+{
+    /// <summary>The full chart, on a page that shows one person, or null on the others.</summary>
+    public SetupChart? Chart { get; init; }
+}
+
+/// <summary>The full chart of a person and its legend.</summary>
+/// <param name="Person">Whose it is. It is asked for also when <paramref name="Legend"/> is still empty.</param>
+/// <param name="Legend">The parts of the chart, in lines of <see cref="SetupScreen.LegendColumns"/>.</param>
+/// <param name="Selected">The part the remote is on, or null when it is on the rows of the page.</param>
+public sealed record SetupChart(Guid Person, IReadOnlyList<LegendItem> Legend, ChartPart? Selected);
+
+/// <summary>A part of the chart in the legend.</summary>
+/// <param name="Part">The part.</param>
+/// <param name="Name">What it is called.</param>
+/// <param name="Shown">Whether the chart shows it.</param>
+public sealed record LegendItem(ChartPart Part, string Name, bool Shown);
 
 /// <summary>The ways to approve this TV.</summary>
 /// <param name="Scan">What a phone opens when it scans the page, or null when that does not fit in a QR code.</param>
@@ -63,6 +80,18 @@ public interface ISetupActions
     void Rename(Guid person, string name);
 
     void Disconnect(Guid person);
+
+    /// <summary>The link to the site of a person, or null when the TV does not follow them.</summary>
+    SiteLink? LinkOf(Guid person);
+
+    /// <summary>Follows a person through a new link in place of the one the TV has.</summary>
+    void Replace(SiteLink link);
+
+    /// <summary>The parts of the chart to show for a person.</summary>
+    IReadOnlyCollection<ChartPart> PartsOf(Guid person);
+
+    /// <summary>Shows or hides a part of the chart of a person.</summary>
+    void Switch(Guid person, ChartPart part);
 }
 
 /// <summary>
@@ -77,6 +106,9 @@ public sealed class SetupScreen
     /// <summary>The place above the rows, where the field of a page is.</summary>
     public const int OnField = -1;
 
+    /// <summary>How many parts are in a line of the legend.</summary>
+    public const int LegendColumns = 6;
+
     private readonly ISetupActions _actions;
     private readonly Action<Action> _post;
     private Func<Page> _page;
@@ -84,6 +116,9 @@ public sealed class SetupScreen
     private bool _typing;
     private string? _typed;
     private CancellationTokenSource? _pairing;
+
+    /// <summary>The part of the legend the remote is on. It is not a place, because parts come and go with the data.</summary>
+    private ChartPart? _onLegend;
 
     public SetupScreen(ISetupActions actions, Action<Action> post) =>
         (_actions, _post, _page) = (actions, post, Home);
@@ -97,14 +132,28 @@ public sealed class SetupScreen
             _selected = Math.Max(page.First, Math.Min(_selected, page.Rows.Length - 1));
             return new SetupPage(
                 page.Title, page.Text, page.LogIn, page.Field is null ? null : _typed ?? page.Field, page.Field is not null && _typing,
-                [.. page.Rows.Select(r => r.Row)], _selected, page.Panels);
+                [.. page.Rows.Select(r => r.Row)], _selected, page.Panels)
+            { Chart = ChartOf(page) };
         }
+    }
+
+    private SetupChart? ChartOf(Page page)
+    {
+        if (page.Panels.Count != 1 || page.Person is not { } person)
+            return null;
+        var shown = _actions.PartsOf(person);
+        LegendItem[] legend = [.. (page.Panels[0].Chart?.Parts ?? []).Select(p => new LegendItem(p, TreatmentChart.NameOf(p), shown.Contains(p)))];
+        if (_onLegend is { } part && legend.All(i => i.Part != part))
+            _onLegend = null;
+        return new SetupChart(person, legend, _onLegend);
     }
 
     /// <summary>Handles a key of the remote. False when it leaves the app, whose alerts go on.</summary>
     public bool Press(RemoteKey key)
     {
         var page = _page();
+        if (ChartOf(page) is { Legend.Count: > 0 } chart && PressOnLegend(key, chart))
+            return true;
         switch (key)
         {
             case RemoteKey.Up:
@@ -129,11 +178,38 @@ public sealed class SetupScreen
         return true;
     }
 
+    /// <summary>Handles a key for the legend, which Right goes to. False when the key is for the rows.</summary>
+    private bool PressOnLegend(RemoteKey key, SetupChart chart)
+    {
+        if (chart.Selected is not { } part)
+        {
+            if (key != RemoteKey.Right)
+                return false;
+            _onLegend = chart.Legend[0].Part;
+            return true;
+        }
+
+        var at = chart.Legend.ToList().FindIndex(i => i.Part == part);
+        var to = key switch
+        {
+            RemoteKey.Left when at % LegendColumns > 0 => at - 1,
+            RemoteKey.Right when at % LegendColumns < LegendColumns - 1 => at + 1,
+            RemoteKey.Up when at >= LegendColumns => at - LegendColumns,
+            // The last line can be shorter.
+            RemoteKey.Down when at / LegendColumns < (chart.Legend.Count - 1) / LegendColumns => Math.Min(at + LegendColumns, chart.Legend.Count - 1),
+            _ => at,
+        };
+        if (key == RemoteKey.Ok)
+            _actions.Switch(chart.Person, part);
+        _onLegend = key == RemoteKey.Back || (key == RemoteKey.Left && to == at) ? null : chart.Legend[Math.Min(to, chart.Legend.Count - 1)].Part;
+        return true;
+    }
+
     /// <summary>Takes what was typed once the keyboard is closed, and goes on to the button under the field.</summary>
     public void Typed(string text) => (_typed, _typing, _selected) = (text.Trim(), false, 0);
 
     private void Go(Func<Page> page) =>
-        (_page, _selected, _typed, _typing) = (page, page().First, null, true);
+        (_page, _selected, _typed, _typing, _onLegend) = (page, page().First, null, true, null);
 
     private void GoHome()
     {
@@ -176,7 +252,7 @@ public sealed class SetupScreen
                 ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
                 : "Alerts show over what is playing. Press Back to return to it.",
             [.. rows])
-        { Panels = [.. people.Select(p => p.Panel)] };
+        { Panels = [.. people.Select(p => p.Panel)], Person = people.Count == 1 ? people[0].Person : null };
     }
 
     private Page PersonPage(Guid person)
@@ -186,10 +262,11 @@ public sealed class SetupScreen
         return new Page(followed.Name,
             followed.InContact ? "Connected." : "No connection to Nocturne. The TV keeps trying.",
         [
+            .. followed.MayChart ? [] : new (SetupRow, Action)[] { (new SetupRow("Show insulin and carbs"), () => AskForChart(followed)) },
             (new SetupRow("Change name"), () => Go(() => NamePage(followed))),
             (new SetupRow("Disconnect"), () => Go(() => DisconnectPage(followed))),
         ])
-        { Back = GoHome, Panels = [followed.Panel] };
+        { Back = GoHome, Panels = [followed.Panel], Person = followed.Person };
     }
 
     private Page NamePage(FollowedPerson person) =>
@@ -250,14 +327,24 @@ public sealed class SetupScreen
     private Page Message(string title, string text) =>
         new(title, text, [(new SetupRow("OK"), GoHome)]) { Back = GoHome };
 
-    private void Pair(Uri address, string entered, bool mayAcknowledge)
+    /// <summary>
+    /// Asks the site of a person again, for a TV that was connected before it asked for insulin and carbs, or by someone
+    /// who may not see them. The old link stays until the new one is there.
+    /// </summary>
+    private void AskForChart(FollowedPerson person)
+    {
+        if (_actions.LinkOf(person.Person) is { } link)
+            Pair(link.Address, "", link.MayAcknowledge, link);
+    }
+
+    private void Pair(Uri address, string entered, bool mayAcknowledge, SiteLink? inPlaceOf = null)
     {
         var pairing = _pairing = new CancellationTokenSource();
         Go(() => new Page("Connecting", address.Host, [(new SetupRow("Cancel"), GoHome)]) { Back = GoHome });
-        _ = Task.Run(() => PairAsync(address, entered, mayAcknowledge, pairing));
+        _ = Task.Run(() => PairAsync(address, entered, mayAcknowledge, inPlaceOf, pairing));
     }
 
-    private async Task PairAsync(Uri address, string entered, bool mayAcknowledge, CancellationTokenSource stop)
+    private async Task PairAsync(Uri address, string entered, bool mayAcknowledge, SiteLink? inPlaceOf, CancellationTokenSource stop)
     {
         // Someone who left the page does not get it back, nor a link they no longer wait for.
         void Show(Action action, Action? left = null) => _post(() =>
@@ -279,10 +366,15 @@ public sealed class SetupScreen
             var (outcome, link) = await _actions.WaitForPairingAsync(pairing, stop.Token).ConfigureAwait(false);
             Show(() =>
             {
-                if (link is not null)
+                if (link is not null && inPlaceOf is not null)
+                    _actions.Replace(link with { Person = inPlaceOf.Person, Name = inPlaceOf.Name });
+                else if (link is not null)
                     _actions.Follow(link);
                 Go(() => outcome switch
                 {
+                    PairingOutcome.Connected when inPlaceOf is not null => link?.MayChart == false
+                        ? Message("Only the glucose", "The person who approved this TV may not see insulin and carbs. Ask someone who can to approve it.")
+                        : Message("Connected", "This TV now shows insulin and carbs too."),
                     PairingOutcome.Connected when mayAcknowledge && link?.MayAcknowledge == false => Message(
                         "Connected", "This TV now shows alerts over what is playing. It cannot acknowledge them, because the person who approved it may not."),
                     PairingOutcome.Connected => Message("Connected", "This TV now shows alerts over what is playing."),
@@ -304,7 +396,9 @@ public sealed class SetupScreen
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
         {
-            Show(() => Go(() => AddressPage($"Could not connect to {address.Host}. Check the address and try again.", entered)));
+            Show(() => Go(() => inPlaceOf is null
+                ? AddressPage($"Could not connect to {address.Host}. Check the address and try again.", entered)
+                : Message("Not changed", $"Could not connect to {address.Host}. Try again later.")));
         }
         catch (Exception)
         {
@@ -329,5 +423,8 @@ public sealed class SetupScreen
         public int First => Field is null ? 0 : OnField;
         public Action? Back { get; init; }
         public IReadOnlyList<GlucosePanel> Panels { get; init; } = [];
+
+        /// <summary>Whose page it is, when it shows one person.</summary>
+        public Guid? Person { get; init; }
     }
 }

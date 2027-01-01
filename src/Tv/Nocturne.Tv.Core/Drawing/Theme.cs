@@ -23,6 +23,13 @@ public sealed record RangeColors(Oklch VeryLow, Oklch Low, Oklch InRange, Oklch 
 /// </summary>
 public sealed record Theme
 {
+    private static readonly PumpModeColors NocturneModes = new PumpModeColors(
+        Automatic: new Oklch(0.6, 0.118, 184.704), Limited: new Oklch(0.7, 0.12, 220), Manual: new Oklch(0.6, 0.03, 270), Boost: new Oklch(0.7, 0.2, 50),
+        EaseOff: new Oklch(0.65, 0.15, 100), Sleep: new Oklch(0.5, 0.1, 280), Exercise: new Oklch(0.65, 0.18, 140), Suspended: new Oklch(0.6, 0.22, 30),
+        Off: new Oklch(0.4, 0.05, 270), Liberty: new Oklch(0.65, 0.13, 200));
+
+    private static readonly AlarmColors NocturneAlarms = new AlarmColors(new Oklch(0.577, 0.245, 27.325), new Oklch(0.646, 0.222, 41.116), new Oklch(0.769, 0.188, 70.08), new Oklch(0.6, 0.118, 184.704));
+
     /// <summary>The web app's own theme, which also shows while nobody is connected.</summary>
     public static readonly Theme Nocturne = new()
     {
@@ -30,6 +37,13 @@ public sealed record Theme
         Text = new(0.985, 0.002, 247.839), Muted = new(0.707, 0.022, 261.325),
         Selected = new(0.928, 0.006, 264.531), OnSelected = new(0.21, 0.034, 264.665),
         Ranges = new(new(0.577, 0.245, 27.325), new(0.646, 0.222, 41.116), new(0.6, 0.118, 184.704), new(0.65, 0.18, 270), new(0.55, 0.25, 15)),
+        Chart = new ChartColors
+        {
+            Bolus = new(new Rgb(30, 150, 252)), Basal = new(new Oklch(0.75, 0.134, 248.6).Rgb, 0.35), TemporaryBasal = new(new Oklch(0.75, 0.134, 248.6).Rgb, 0.9),
+            Iob = new(new Rgb(60, 160, 255), 0.8), Carbs = new Oklch(0.769, 0.188, 70.08), Profile = new Oklch(0.62, 0.198, 39.159), Override = new Oklch(0.66, 0.117, 184.521),
+            Modes = NocturneModes,
+            Alarms = NocturneAlarms,
+        },
     };
 
     private static readonly Theme Trio = new()
@@ -38,6 +52,13 @@ public sealed record Theme
         Text = new(0.98, 0.005, 264), Muted = new(0.6, 0.02, 264),
         Selected = new(0.65, 0.15, 264), OnSelected = new(0.15, 0.02, 264),
         Ranges = Traffic(red: new(0.653, 0.183, 23.7), yellow: new(0.847, 0.152, 80.9), green: new(0.781, 0.123, 156.5)),
+        Chart = new ChartColors
+        {
+            Bolus = new(new Rgb(30, 150, 252)), Basal = new(new Rgb(30, 150, 252), 0.5), TemporaryBasal = new(new Rgb(30, 150, 252)),
+            Iob = new(new Rgb(30, 150, 252), 0.5), Carbs = new(new Rgb(255, 240, 23)), Profile = new(new Rgb(30, 150, 252)), Override = new(new Rgb(111, 207, 151)),
+            Modes = NocturneModes,
+            Alarms = NocturneAlarms,
+        },
     };
 
     private static readonly Theme Aaps = new()
@@ -46,6 +67,16 @@ public sealed record Theme
         Text = new(0.95, 0.005, 250), Muted = new(0.6, 0.02, 240),
         Selected = new(0.72, 0.1, 230), OnSelected = new(0.15, 0.02, 280),
         Ranges = Traffic(red: new(0.55, 0.25, 29), yellow: new(0.8, 0.2, 100), green: new(0.75, 0.3, 142)),
+        Chart = new ChartColors
+        {
+            Bolus = new(new Rgb(51, 120, 197)), Basal = new(new Rgb(150, 202, 242), 0.4), TemporaryBasal = new(new Rgb(23, 222, 202), 0.5),
+            Iob = new(new Rgb(150, 202, 242), 0.6), Carbs = new Oklch(0.75, 0.17, 60), Profile = new(new Rgb(150, 202, 242)), Override = new(new Rgb(23, 222, 202)),
+            Modes = new PumpModeColors(
+                Automatic: new Oklch(0.75, 0.3, 142), Limited: new Oklch(0.6, 0.12, 240), Manual: new Oklch(0.55, 0.02, 240), Boost: new Oklch(0.7, 0.18, 60),
+                EaseOff: new Oklch(0.72, 0.15, 100), Sleep: new Oklch(0.45, 0.12, 290), Exercise: new Oklch(0.6, 0.14, 175), Suspended: new Oklch(0.55, 0.25, 29),
+                Off: new Oklch(0.4, 0.02, 240), Liberty: new Oklch(0.65, 0.13, 200)),
+            Alarms = new AlarmColors(new Oklch(0.55, 0.25, 29), new Oklch(0.7, 0.18, 60), new Oklch(0.8, 0.2, 100), new Oklch(0.75, 0.3, 142)),
+        },
     };
 
     private static readonly Theme Classic = new()
@@ -54,6 +85,16 @@ public sealed record Theme
         Text = new(0.78, 0.005, 250), Muted = new(0.55, 0.005, 250),
         Selected = new(0.78, 0.005, 250), OnSelected = new(0, 0, 0),
         Ranges = Traffic(red: new(0.55, 0.25, 29), yellow: new(0.9, 0.18, 105), green: new(0.8, 0.35, 142)),
+        Chart = new ChartColors
+        {
+            Bolus = new(new Rgb(0, 153, 255)), Basal = new(new Rgb(0, 153, 255), 0.4), TemporaryBasal = new(new Rgb(0, 153, 255), 0.3),
+            Iob = new(new Rgb(0, 153, 255), 0.6), Carbs = new Oklch(0.75, 0.17, 60), Profile = new(new Rgb(0, 153, 255)), Override = new Oklch(0.8, 0.35, 142),
+            Modes = new PumpModeColors(
+                Automatic: new Oklch(0.8, 0.35, 142), Limited: new Oklch(0.6, 0.15, 240), Manual: new Oklch(0.55, 0.01, 250), Boost: new Oklch(0.7, 0.18, 60),
+                EaseOff: new Oklch(0.75, 0.15, 105), Sleep: new Oklch(0.5, 0.12, 290), Exercise: new Oklch(0.6, 0.15, 195), Suspended: new Oklch(0.55, 0.25, 29),
+                Off: new Oklch(0.4, 0.01, 250), Liberty: new Oklch(0.7, 0.13, 200)),
+            Alarms = new AlarmColors(new Oklch(0.55, 0.25, 29), new Oklch(0.7, 0.18, 60), new Oklch(0.9, 0.18, 105), new Oklch(0.8, 0.35, 142)),
+        },
     };
 
     private static readonly Theme Nightscout = new()
@@ -63,6 +104,16 @@ public sealed record Theme
         Selected = new(0.798, 0, 0), OnSelected = new(0, 0, 0),
         Ranges = Traffic(red: new(0.628, 0.258, 29.2), yellow: new(0.968, 0.211, 109.8), green: new(0.875, 0.284, 140.3)),
         NewestLightness = 0.62,
+        Chart = new ChartColors
+        {
+            Bolus = new(new Rgb(0, 153, 255)), Basal = new(new Rgb(0, 153, 255), 0.1), TemporaryBasal = new(new Rgb(0, 153, 255), 0.2),
+            Iob = new(new Rgb(0, 153, 255), 0.6), Carbs = new(new Rgb(255, 255, 255)), Profile = new(new Rgb(0, 153, 255)), Override = new(new Rgb(76, 255, 0)),
+            Modes = new PumpModeColors(
+                Automatic: new(new Rgb(76, 255, 0)), Limited: new(new Rgb(33, 150, 243)), Manual: new(new Rgb(128, 128, 128)), Boost: new(new Rgb(251, 140, 0)),
+                EaseOff: new(new Rgb(201, 189, 96)), Sleep: new(new Rgb(142, 68, 173)), Exercise: new(new Rgb(238, 130, 238)), Suspended: new(new Rgb(255, 0, 0)),
+                Off: new(new Rgb(85, 85, 85)), Liberty: new(new Rgb(0, 210, 210))),
+            Alarms = new AlarmColors(new(new Rgb(255, 0, 0)), new(new Rgb(251, 140, 0)), new(new Rgb(255, 255, 0)), new(new Rgb(76, 255, 0))),
+        },
     };
 
     private static readonly Oklch OldLine = new(0.8, 0.015, 264);
@@ -92,6 +143,7 @@ public sealed record Theme
 
     public required Oklch OnSelected { get; init; }
     public required RangeColors Ranges { get; init; }
+    public required ChartColors Chart { get; init; }
 
     /// <summary>Whether the palette with more distinct colors was chosen, which is called "clarity" in the preferences.</summary>
     public bool Distinct { get; private init; }

@@ -14,6 +14,9 @@ namespace Nocturne.Tv.Core.Sites;
 public sealed record SiteLink(
     Guid Person, string Name, Uri Address, string ClientId, string RefreshToken, string InstallId, bool MayAcknowledge = false)
 {
+    /// <summary>Whether the site lets this TV show insulin and carbs. It is not stored: each new access token says it.</summary>
+    public bool MayChart { get; init; } = true;
+
     /// <summary>Keeps the token out of anything that prints the link.</summary>
     public override string ToString() => $"{nameof(SiteLink)} {Person}";
 }

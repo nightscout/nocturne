@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Sites;
 
 namespace Nocturne.Tv.Core.Setup;
@@ -86,7 +87,7 @@ public sealed class TvStorage : ISiteLinkStore
         Change(s => s with
         {
             Links = s.Links.Any(l => l.Person == link.Person)
-                ? [.. s.Links.Select(l => l.Person == link.Person ? stored with { Hidden = l.Hidden } : l)]
+                ? [.. s.Links.Select(l => l.Person == link.Person ? stored with { Hidden = l.Hidden, Switched = l.Switched } : l)]
                 : [.. s.Links, stored],
         });
     }
@@ -106,6 +107,29 @@ public sealed class TvStorage : ISiteLinkStore
                 Change(s => s with { Links = [.. s.Links.Select(l => l.Person == person ? l with { Hidden = [.. alerts] } : l)] });
         }
     }
+
+    /// <summary>The parts of the chart to show for <paramref name="person"/>, whose choices are kept apart from those for others.</summary>
+    public IReadOnlyCollection<ChartPart> PartsOf(Guid person)
+    {
+        var switched = _stored.Links.FirstOrDefault(l => l.Person == person)?.Switched ?? [];
+        return [.. AllParts.Where(p => TreatmentChart.ShowsAtFirst(p) != switched.Contains(p.ToString()))];
+    }
+
+    /// <summary>Shows a part of the chart of <paramref name="person"/> that was hidden, or hides one that was shown.</summary>
+    public void Switch(Guid person, ChartPart part)
+    {
+        var name = part.ToString();
+        Change(s => s with
+        {
+            Links =
+            [
+                .. s.Links.Select(l => l.Person != person ? l
+                    : l with { Switched = l.Switched.Contains(name) ? [.. l.Switched.Where(n => n != name)] : [.. l.Switched, name] }),
+            ],
+        });
+    }
+
+    private static readonly ChartPart[] AllParts = (ChartPart[])Enum.GetValues(typeof(ChartPart));
 
     /// <summary>Writes a whole new file before it replaces the old one, so losing power leaves one of the two.</summary>
     private void Change(Func<Stored, Stored> change)
@@ -185,5 +209,8 @@ public sealed class TvStorage : ISiteLinkStore
         public string InstallId { get; init; } = "";
         public bool MayAcknowledge { get; init; }
         public Guid[] Hidden { get; init; } = [];
+
+        /// <summary>The parts of the chart that are not as they are at first, by name: a number would mean another part once one is added.</summary>
+        public string[] Switched { get; init; } = [];
     }
 }

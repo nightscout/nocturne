@@ -62,6 +62,52 @@ public sealed class Picture
         ], _ => color, opacity);
     }
 
+    /// <summary>Fills an upright rectangle. Its sides are on whole pixels, so that one beside another leaves no seam.</summary>
+    public void Box(double left, double top, double right, double bottom, Ink ink)
+    {
+        for (var y = Math.Max(0, Whole(top)); y < Math.Min(Height, Whole(bottom)); y++)
+        {
+            for (var x = Math.Max(0, Whole(left)); x < Math.Min(Width, Whole(right)); x++)
+                Blend(x, y, ink.Color, ink.Opacity);
+        }
+    }
+
+    /// <summary>Fills an upright rectangle with slanted lines.</summary>
+    /// <param name="left">Its left side.</param>
+    /// <param name="top">Its upper side.</param>
+    /// <param name="right">Its right side.</param>
+    /// <param name="bottom">Its lower side.</param>
+    /// <param name="apart">How far the lines are from each other.</param>
+    /// <param name="width">How wide they are.</param>
+    /// <param name="ink">Their color.</param>
+    /// <param name="falling">Whether they go down to the right, and not up.</param>
+    public void Hatch(double left, double top, double right, double bottom, double apart, double width, Ink ink, bool falling = false)
+    {
+        for (var start = left - (bottom - top); start < right; start += apart)
+        {
+            var (from, to) = (Math.Max(left, start), Math.Min(right, start + bottom - top));
+            if (from >= to)
+                continue;
+            var (near, far) = (bottom - (from - start), bottom - (to - start));
+            if (falling)
+                Line(new Place(left + right - from, near), new Place(left + right - to, far), width, ink.Color, ink.Opacity);
+            else
+                Line(new Place(from, near), new Place(to, far), width, ink.Color, ink.Opacity);
+        }
+    }
+
+    /// <summary>A line in pieces, level or upright.</summary>
+    public void Dashes(Place from, Place to, double dash, double gap, double width, Ink ink)
+    {
+        var length = Math.Max(to.X - from.X, to.Y - from.Y);
+        if (length <= 0)
+            return;
+        Place At(double along) =>
+            new(from.X + ((to.X - from.X) * along / length), from.Y + ((to.Y - from.Y) * along / length));
+        for (double at = 0; at < length; at += dash + gap)
+            Line(At(at), At(Math.Min(length, at + dash)), width, ink.Color, ink.Opacity);
+    }
+
     /// <summary>Fills a shape. What is outside the picture is left out.</summary>
     /// <param name="corners">The corners of the shape, in order.</param>
     /// <param name="colorOf">The color of each row of pixels.</param>
@@ -107,6 +153,8 @@ public sealed class Picture
 
         crossings.Sort();
     }
+
+    private static int Whole(double place) => (int)Math.Floor(place + 0.5);
 
     private void Cover(double from, double to)
     {

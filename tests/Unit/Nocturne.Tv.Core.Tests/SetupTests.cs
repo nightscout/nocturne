@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using FluentAssertions;
 using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Setup;
 using Nocturne.Tv.Core.Sites;
 using Xunit;
@@ -81,6 +82,109 @@ public class SetupTests : IDisposable
         Shown().Should().BeEmpty("the keyboard needs the room");
     }
 
+    private static FollowedPerson Charted(Guid person, string name)
+    {
+        var chart = new TreatmentChart { PumpModes = [new ChartSpan(DateTimeOffset.UtcNow, null, "Manual", "")], Profiles = [new ChartSpan(DateTimeOffset.UtcNow, null, "Day", "")] };
+        var followed = Followed(person, name);
+        return followed with { Panel = followed.Panel with { Chart = chart } };
+    }
+
+    private ChartPart? Press(params RemoteKey[] keys)
+    {
+        foreach (var key in keys)
+            _setup.Press(key).Should().BeTrue();
+        return _setup.View.Chart!.Selected;
+    }
+
+    [Fact]
+    public void The_remote_goes_through_the_legend_and_back_to_the_rows()
+    {
+        _actions.Followed.Add(Charted(Guid.NewGuid(), "Alex"));
+        _setup.View.Chart!.Legend.Select(i => i.Name).Should()
+            .Equal("Glucose", "Basal", "IOB", "COB", "Bolus", "Carbs", "Pump mode", "Profile");
+
+        Press(RemoteKey.Right).Should().Be(ChartPart.Glucose);
+        Press(RemoteKey.Right, RemoteKey.Right).Should().Be(ChartPart.Iob);
+        Press(RemoteKey.Down).Should().Be(ChartPart.Profiles, "the last line is shorter");
+        Press(RemoteKey.Down, RemoteKey.Right).Should().Be(ChartPart.Profiles);
+        Press(RemoteKey.Up).Should().Be(ChartPart.Basal);
+        Press(RemoteKey.Left, RemoteKey.Left).Should().BeNull();
+        Press(RemoteKey.Right, RemoteKey.Back).Should().BeNull("Back leaves the legend before the page");
+        _setup.View.Selected.Should().Be(0);
+        _setup.Press(RemoteKey.Back).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_part_is_shown_and_hidden_for_one_person_only()
+    {
+        _actions.Followed.Add(Charted(Guid.NewGuid(), "Alex"));
+        _actions.Followed.Add(Charted(Guid.NewGuid(), "Sam"));
+        bool[] Shown() => [.. _setup.View.Chart!.Legend.Take(3).Select(i => i.Shown)];
+        _setup.View.Chart.Should().BeNull("the chart of two people has no legend");
+
+        Choose("Sam");
+        Press(RemoteKey.Right, RemoteKey.Right, RemoteKey.Ok).Should().Be(ChartPart.Basal);
+        Shown().Should().Equal(true, false, true);
+        Press(RemoteKey.Back).Should().BeNull();
+        _setup.Press(RemoteKey.Back);
+        Choose("Alex");
+
+        Shown().Should().Equal(true, true, true);
+    }
+
+    [Fact]
+    public void The_remote_is_back_on_the_rows_when_the_part_it_is_on_has_no_data_any_more()
+    {
+        var person = Guid.NewGuid();
+        _actions.Followed.Add(Charted(person, "Alex"));
+        Press(RemoteKey.Right, RemoteKey.Down).Should().Be(ChartPart.PumpModes);
+
+        _actions.Followed[0] = Followed(person, "Alex");
+
+        _setup.View.Chart.Should().BeEquivalentTo(new SetupChart(person, [], null), "the chart is still asked for");
+    }
+
+    [Theory]
+    [InlineData("alerts.read device.notify treatments.read", "Connected")]
+    [InlineData("alerts.read device.notify", "Only the glucose")]
+    public void A_TV_connected_before_the_chart_asks_again_and_stays_the_same_person(string granted, string title)
+    {
+        var link = LinkTo("alex") with { MayAcknowledge = true };
+        _actions.Linked.Add(link);
+        _actions.Followed.Add(Followed(link.Person, "Alexandra") with { MayChart = false });
+        _actions.Linked[0] = link with { Name = "Alexandra" };
+        _actions.Answer = $$"""{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"{{granted}}"}""";
+        _actions.Approved.SetResult();
+
+        Choose("Alexandra");
+        Choose("Show insulin and carbs");
+        RunUntil(title);
+
+        _actions.AskedToAcknowledge.Should().BeTrue("the TV keeps what it may do");
+        _actions.Replaced.Should().ContainSingle().Which.Should().Match<SiteLink>(l => l.Person == link.Person && l.Name == "Alexandra" && l.RefreshToken == "r");
+        _actions.Linked.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void The_chart_of_each_person_is_remembered_apart_and_through_a_new_token_and_a_restart()
+    {
+        var (alex, sam) = (LinkTo("alex"), LinkTo("sam"));
+        var before = new TvStorage(_directory);
+        before.Save(alex);
+        before.Save(sam);
+        before.PartsOf(alex.Person).Should().Contain(ChartPart.Basal).And.NotContain(ChartPart.Profiles);
+
+        before.Switch(alex.Person, ChartPart.Basal);
+        before.Switch(alex.Person, ChartPart.Profiles);
+        before.Switch(sam.Person, ChartPart.Iob);
+        before.Switch(sam.Person, ChartPart.Iob);
+        before.Save(alex with { RefreshToken = "refresh-1" });
+        var after = new TvStorage(_directory);
+
+        after.PartsOf(alex.Person).Should().Contain(ChartPart.Profiles).And.NotContain(ChartPart.Basal);
+        after.PartsOf(sam.Person).Should().Equal(Enum.GetValues<ChartPart>().Where(TreatmentChart.ShowsAtFirst));
+    }
+
     private sealed class Actions : ISetupActions
     {
         public List<FollowedPerson> Followed { get; } = [];
@@ -123,6 +227,19 @@ public class SetupTests : IDisposable
         public void Abandon(SiteLink link) => Abandoned.Add(link);
 
         public void Disconnect(Guid person) => Followed.RemoveAll(p => p.Person == person);
+
+        public List<SiteLink> Replaced { get; } = [];
+        public Dictionary<Guid, HashSet<ChartPart>> Hidden { get; } = [];
+        public SiteLink? LinkOf(Guid person) => Linked.FirstOrDefault(l => l.Person == person);
+        public void Replace(SiteLink link) => Replaced.Add(link);
+        public IReadOnlyCollection<ChartPart> PartsOf(Guid person) => [.. Enum.GetValues<ChartPart>().Except(Hidden.GetValueOrDefault(person, []))];
+
+        public void Switch(Guid person, ChartPart part)
+        {
+            var hidden = Hidden.TryGetValue(person, out var known) ? known : Hidden[person] = [];
+            if (!hidden.Remove(part))
+                hidden.Add(part);
+        }
 
         private sealed class Site(Actions actions) : HttpMessageHandler
         {

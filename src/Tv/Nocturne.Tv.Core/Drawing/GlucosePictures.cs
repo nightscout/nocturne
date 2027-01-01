@@ -30,16 +30,25 @@ public static class GlucosePictures
     public static Picture Graph(GlucoseGraph graph, GlucoseField field, int width, int height, Plot plot, double scale, Theme theme)
     {
         var picture = new Picture(width, height, theme.Page.Rgb);
+        Add(picture, graph, field, plot, scale, theme);
+        return picture;
+    }
+
+    /// <inheritdoc cref="Graph"/>
+    /// <param name="drop">How wide the line to the newest glucose is where it leaves the field, in pixels of the web app.</param>
+    internal static void Add(Picture picture, GlucoseGraph graph, GlucoseField field, Plot plot, double scale, Theme theme, double drop = 60)
+    {
         AddLimit(picture, graph.Low, theme.Ranges.Low.Rgb, plot, scale);
         AddLimit(picture, graph.High, theme.Ranges.High.Rgb, plot, scale);
         if (graph.Dots.Count == 0)
-            return picture;
+            return;
 
         var places = graph.Dots.Select(d => new Place(plot.Across(d.X), plot.Down(d.Y))).ToList();
         var newest = places[places.Count - 1];
         var old = field is GlucoseField.Old or GlucoseField.None;
+        // Of the time since an old one nothing is known.
         if (old)
-            AddHatch(picture, newest.X, plot, scale, theme.Muted.Rgb);
+            picture.Hatch(newest.X, plot.Top, plot.Right, plot.Bottom, 7 * scale, scale / 2, new Ink(theme.Muted.Rgb, 0.4));
 
         var dot = (graph.Dots.Count > MostDots ? 1.25 : 2.5) * scale;
         for (var i = 0; i < places.Count; i++)
@@ -52,8 +61,7 @@ public static class GlucosePictures
         if (old)
             AddOld(picture, newest, scale, theme);
         else
-            AddNewest(picture, newest, field, scale, theme);
-        return picture;
+            AddNewest(picture, newest, field, drop, scale, theme);
     }
 
     /// <summary>The arrow of a trend, or the two or three of them for a faster one.</summary>
@@ -98,20 +106,7 @@ public static class GlucosePictures
         if (line is not { } limit)
             return;
         var y = Math.Floor(plot.Down(limit.Y)) + 0.5;
-        for (double x = plot.Left; x < plot.Right; x += 8 * scale)
-            picture.Line(new Place(x, y), new Place(Math.Min(plot.Right, x + (4 * scale)), y), scale, color, 0.6);
-    }
-
-    /// <summary>Marks the time since the newest glucose, of which nothing is known.</summary>
-    private static void AddHatch(Picture picture, double from, Plot plot, double scale, Rgb color)
-    {
-        for (var start = from - (plot.Bottom - plot.Top); start < plot.Right; start += 7 * scale)
-        {
-            // Each line goes up to the right from the bottom of the graph, and is cut at its sides.
-            var (left, right) = (Math.Max(from, start), Math.Min(plot.Right, start + plot.Bottom - plot.Top));
-            if (left < right)
-                picture.Line(new Place(left, plot.Bottom - (left - start)), new Place(right, plot.Bottom - (right - start)), scale / 2, color, 0.4);
-        }
+        picture.Dashes(new Place(plot.Left, y), new Place(plot.Right, y), 4 * scale, 4 * scale, scale, new Ink(color, 0.6));
     }
 
     private static void AddOld(Picture picture, Place newest, double scale, Theme theme)
@@ -123,14 +118,14 @@ public static class GlucosePictures
         picture.Disc(newest, 4.5 * scale, theme.Page.Rgb);
     }
 
-    private static void AddNewest(Picture picture, Place newest, GlucoseField field, double scale, Theme theme)
+    private static void AddNewest(Picture picture, Place newest, GlucoseField field, double drop, double scale, Theme theme)
     {
         var (from, to) = (theme.Field(field).Rgb, theme.Newest(field).Rgb);
         Rgb ColorOf(int row) => from.Towards(to, row / newest.Y);
         var half = 1.25 * scale;
         if (newest.Y > half * 2)
         {
-            var side = Math.Min(30 * scale, Math.Min(newest.X, picture.Width - newest.X));
+            var side = Math.Min(drop / 2 * scale, Math.Min(newest.X, picture.Width - newest.X));
             var end = Math.Min(34 * scale, newest.Y * 0.75);
             picture.Fill(
             [

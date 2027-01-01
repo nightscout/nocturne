@@ -1,0 +1,150 @@
+using FluentAssertions;
+using Nocturne.Tv.Core.Alerts;
+using Nocturne.Tv.Core.Charts;
+using Nocturne.Tv.Core.Drawing;
+using Xunit;
+
+namespace Nocturne.Tv.Core.Tests;
+
+public class ChartPicturesTests
+{
+    private static readonly DateTimeOffset Now = new(2027, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly Theme Colors = Theme.Nocturne;
+    private static readonly ChartPart[] All = Enum.GetValues<ChartPart>();
+
+    /// <summary>100 pixels are an hour.</summary>
+    private static readonly Plot Plot = new(100, 0, 700, 600);
+
+    private static readonly GlucosePanel Panel = new(null, GlucoseField.InRange, "121", "mg/dL", null, "In range", null, "just now",
+        new GlucoseHistory([new GlucosePoint(Now.AddHours(-3), 120), new GlucosePoint(Now.AddMinutes(-1), 121)], new GlucoseLimits(55, 70, 180, 250), Mmol: false));
+
+    private static DateTimeOffset Ago(double hours) => Now.AddHours(-hours);
+
+    private static ChartDrawing Draw(TreatmentChart chart, params ChartPart[] shown) =>
+        ChartPictures.Draw(Panel, chart, shown, Now, 800, 600, Plot, 1, Colors);
+
+    private static IEnumerable<string> Texts(ChartDrawing drawing) => drawing.Texts.Select(t => t.Text);
+
+    private static Rgb On(Rgb background, Ink ink, double opacity = 1) => background.Towards(ink.Color, ink.Opacity * opacity);
+
+    [Fact]
+    public void Basal_hangs_from_the_top_as_long_as_its_rate_held()
+    {
+        var chart = new TreatmentChart
+        {
+            Basal = [new BasalStep(Ago(8), 1, 1, BasalKind.Scheduled), new BasalStep(Ago(4), 2, 1, BasalKind.Temporary), new BasalStep(Ago(2), 0, 1, BasalKind.Suspended)],
+        };
+
+        var drawing = Draw(chart, ChartPart.Basal);
+
+        drawing.Picture.At(150, 10).Should().Be(On(Colors.Page.Rgb, Colors.Chart.Basal));
+        drawing.Picture.At(150, 60).Should().Be(Colors.Page.Rgb);
+        drawing.Picture.At(350, 10).Should().Be(On(Colors.Page.Rgb, Colors.Chart.TemporaryBasal, 0.8));
+        drawing.Picture.At(350, 60).Should().Be(On(Colors.Page.Rgb, Colors.Chart.TemporaryBasal, 0.8));
+        drawing.Picture.At(550, 10).Should().Be(Colors.Page.Rgb, "nothing was given");
+        drawing.Picture.At(550, 0).Should().Be(Colors.Chart.Modes.Suspended.Color, "a line still says why");
+        Texts(drawing).Should().Equal("Basal", "2 U/h");
+    }
+
+    [Fact]
+    public void An_extended_bolus_is_on_top_of_the_scheduled_basal()
+    {
+        var chart = new TreatmentChart { Basal = [new BasalStep(Ago(8), 2, 1, BasalKind.ExtendedBolus, OnScheduled: true)] };
+
+        var picture = Draw(chart, ChartPart.Basal).Picture;
+
+        picture.At(150, 10).Should().Be(On(Colors.Page.Rgb, Colors.Chart.Basal));
+        picture.At(150, 60).Should().Be(On(Colors.Page.Rgb, Colors.Chart.ExtendedBolus, 0.9));
+    }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(11, true)]
+    public void A_pump_that_was_not_heard_of_lately_says_since_when(int minutes, bool said)
+    {
+        var chart = new TreatmentChart { Basal = [new BasalStep(Ago(8), 1, 1, BasalKind.Scheduled)], PumpSyncedAt = Now.AddMinutes(-minutes) };
+
+        Texts(Draw(chart, ChartPart.Basal)).Contains("Last pump sync").Should().Be(said);
+    }
+
+    [Fact]
+    public void A_mode_that_begins_during_another_covers_it()
+    {
+        var chart = new TreatmentChart
+        {
+            PumpModes = [new ChartSpan(Ago(2), Ago(1), "Suspended", "pump-mode-suspended"), new ChartSpan(Ago(20), null, "Automatic", "pump-mode-automatic")],
+        };
+
+        var drawing = Draw(chart, ChartPart.PumpModes);
+
+        drawing.Picture.At(300, 16).Should().Be(Colors.Page.Rgb.Towards(Colors.Chart.Modes.Automatic.Color, 0.6));
+        drawing.Picture.At(590, 16).Should().Be(Colors.Page.Rgb.Towards(Colors.Chart.Modes.Suspended.Color, 0.6));
+        drawing.Picture.At(650, 16).Should().Be(Colors.Page.Rgb.Towards(Colors.Chart.Modes.Automatic.Color, 0.6));
+        Texts(drawing).Should().Equal(["Mode", "Automatic"], "the other has no room for its name");
+    }
+
+    [Fact]
+    public void Insulin_points_down_and_carbs_up_with_the_amounts_that_fit()
+    {
+        var chart = new TreatmentChart
+        {
+            Boluses = [new Dose(Ago(3), 0.1, Automatic: true), new Dose(Ago(2.95), 4), new Dose(Ago(1), 0.25, Automatic: true), new Dose(Ago(7), 9)],
+            Carbs = [new Dose(Ago(3), 30.4)],
+        };
+
+        var drawing = Draw(chart, ChartPart.Bolus, ChartPart.Carbs);
+
+        Texts(drawing).Should().BeEquivalentTo("30 g", "4 U", "0.25 U");
+        var middle = (int)drawing.Texts.Average(t => t.Text == "30 g" ? t.Y : t.Text == "4 U" ? t.Y : 0) * 3 / 2;
+        drawing.Picture.At(405, middle + 2).Should().Be(Colors.Chart.Bolus.Color);
+        drawing.Picture.At(400, middle - 3).Should().Be(Colors.Chart.Carbs.Color);
+        drawing.Picture.At(600, middle + 3).Should().Be(Colors.Page.Rgb, "one that an algorithm gave is only an outline");
+    }
+
+    [Fact]
+    public void Insulin_on_board_is_not_drawn_where_it_is_not_known()
+    {
+        var chart = new TreatmentChart
+        {
+            Iob = [new ChartValue(Ago(6), 2), new ChartValue(Ago(4), 2), new ChartValue(Ago(3), null), new ChartValue(Ago(2), 2), new ChartValue(Ago(0), 2)],
+        };
+
+        var drawing = Draw(chart, ChartPart.Iob);
+
+        drawing.Picture.At(200, 590).Should().NotBe(Colors.Page.Rgb);
+        drawing.Picture.At(400, 590).Should().Be(Colors.Page.Rgb);
+        drawing.Picture.At(600, 590).Should().NotBe(Colors.Page.Rgb);
+        Texts(drawing).Should().Equal("2 U", "IOB");
+    }
+
+    [Fact]
+    public void Nothing_shows_of_what_is_hidden()
+    {
+        ChartSpan[] span = [new(Ago(4), Ago(1), "Something", "chart-1")];
+        ChartEvent[] happened = [new(Ago(2), "Something", "system-event-alarm")];
+        var chart = new TreatmentChart
+        {
+            Basal = [new BasalStep(Ago(8), 1, 1, BasalKind.Temporary)], BasalInjections = [new Dose(Ago(1), 12)], Iob = [new ChartValue(Ago(5), 2), new ChartValue(Ago(1), 1)],
+            Cob = [new ChartValue(Ago(5), 20), new ChartValue(Ago(1), 10)], Boluses = [new Dose(Ago(3), 1)], Carbs = [new Dose(Ago(3), 10)],
+            FingerSticks = [new GlucosePoint(Ago(1), 100)], PumpModes = span, Overrides = span, Profiles = span, Activities = span,
+            Targets = [new TemporaryTarget(Ago(2), null, 140, 150)], Alarms = happened, Changes = happened,
+        };
+        var empty = new Picture(800, 600, Colors.Page.Rgb).Pixels;
+
+        var hidden = Draw(chart);
+
+        hidden.Picture.Pixels.Should().Equal(empty);
+        hidden.Texts.Should().BeEmpty();
+        chart.Parts.Should().Equal(All);
+        foreach (var part in All)
+            Draw(chart, part).Picture.Pixels.Should().NotEqual(empty, $"{part} shows something");
+    }
+
+    [Fact]
+    public void Every_part_has_a_swatch_and_only_the_ones_with_data_are_in_the_legend()
+    {
+        foreach (var part in All)
+            ChartPictures.Swatch(part, 32, 28, Colors.Page, Colors).Pixels.Should().NotEqual(new Picture(32, 28, Colors.Page.Rgb).Pixels, $"{part} has one");
+        new TreatmentChart().Parts.Should().Equal(ChartPart.Glucose, ChartPart.Basal, ChartPart.Iob, ChartPart.Cob, ChartPart.Bolus, ChartPart.Carbs);
+    }
+}
