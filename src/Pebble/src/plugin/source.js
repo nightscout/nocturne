@@ -11,8 +11,8 @@ var values = require('../pkjs/values');
 
 var CACHE_KEY = 'nocturne.plugin';
 var SUMMARY_HOURS = 3;
-// More than one watchface, or a page that lists plugins, can ask at the same time.
-var FRESH_MS = 30 * 1000;
+// More than one watchface, or a page that lists plugins, can ask at the same time: one answer does for all.
+var SHARE_MS = 30 * 1000;
 // How long an answer without an end is good for.
 var NO_END_MS = 5 * 60 * 1000;
 var INSTANCE = 'current';
@@ -45,7 +45,7 @@ Source.prototype._latest = function () {
   if (cached && cached.server !== server) {
     cached = null;
   }
-  if (cached && Math.abs(deps.now() - cached.at) < FRESH_MS) {
+  if (cached && Math.abs(deps.now() - cached.at) < SHARE_MS) {
     return Promise.resolve(cached);
   }
   return Promise.all([deps.client.summary(server, SUMMARY_HOURS), units.read(deps, server)]).then(function (results) {
