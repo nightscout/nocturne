@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const { Feeder, Phase } = require('../src/pkjs/feeder');
 const { NocturneClient } = require('../src/pkjs/nocturne');
 const Outbox = require('../src/pkjs/outbox');

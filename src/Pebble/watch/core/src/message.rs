@@ -1,8 +1,8 @@
 //! One AppMessage from the phone, by key. The app reads it out of the SDK's dictionary; tests
 //! build it from a list.
 
-/// The message keys. Their numbers are fixed in `package.json` `pebble.messageKeys`, which
-/// Prelude sends by too; a test holds the two together.
+/// The message keys, as `src/pkjs/contract.json` defines them. The tests in [`crate::contract`]
+/// hold this enum to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Key {
@@ -103,27 +103,5 @@ pub trait Message {
             Value::Bytes(bytes) => Some(bytes),
             _ => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Key;
-
-    const PACKAGE_JSON: &str = include_str!("../../../package.json");
-
-    #[test]
-    fn every_key_has_its_number_in_package_json() {
-        for key in Key::ALL {
-            let declared = format_entry(key);
-            assert!(
-                PACKAGE_JSON.contains(declared.as_str()),
-                "package.json pebble.messageKeys must declare {declared}"
-            );
-        }
-    }
-
-    fn format_entry(key: Key) -> std::string::String {
-        std::format!("\"{key:?}\": {}", key.id())
     }
 }

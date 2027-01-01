@@ -8,9 +8,7 @@ var models = require('./models');
 var Key = wire.Key;
 var GlucoseUnit = models.GlucoseUnit;
 
-var SLOT_MILLS = 5 * 60 * 1000;
-// For a server from before `staleAfterMills`.
-var DEFAULT_STALE_AFTER_MILLS = 12 * 60 * 1000;
+var SLOT_MILLS = wire.SLOT_SECONDS * 1000;
 
 function isNumber(value) {
   return typeof value === 'number' && isFinite(value);
@@ -54,6 +52,13 @@ function hasValue(reading) {
   return !!reading && isNumber(reading.sgv) && reading.sgv > 0 && isNumber(reading.mills);
 }
 
+function staleAfterSeconds(summary) {
+  // A server from before `staleAfterMills` does not send it.
+  return isNumber(summary.staleAfterMills) && summary.staleAfterMills > 0
+    ? Math.round(summary.staleAfterMills / 1000)
+    : wire.DEFAULT_STALE_AFTER_SECONDS;
+}
+
 // One byte per five-minute slot ending at the current reading, oldest first: mg/dL halved, so
 // 1..255 spans 2..510 mg/dL; 0 marks a slot with no reading.
 function graphSlots(summary) {
@@ -89,9 +94,6 @@ function toWatchMessage(summary, unit) {
   var current = summary.current;
   var readingTime = Math.floor(current.mills / 1000);
   var thresholds = summary.thresholds;
-  var staleAfter = isNumber(summary.staleAfterMills) && summary.staleAfterMills > 0
-    ? summary.staleAfterMills
-    : DEFAULT_STALE_AFTER_MILLS;
 
   var message = {};
   message[Key.Source] = wire.Source.Nocturne;
@@ -102,7 +104,7 @@ function toWatchMessage(summary, unit) {
   // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
   message[Key.Trend] = pastRange && current.direction === 'Flat' ? wire.Trend.None : models.trendOf(current.direction);
   message[Key.Status] = models.bandOf(current.status);
-  message[Key.StaleAfter] = Math.round(staleAfter / 1000);
+  message[Key.StaleAfter] = staleAfterSeconds(summary);
   message[Key.Graph] = graphSlots(summary);
   message[Key.GraphEnd] = readingTime;
   message[Key.RangeLow] = thresholds && isNumber(thresholds.low) ? Math.round(thresholds.low) : 0;

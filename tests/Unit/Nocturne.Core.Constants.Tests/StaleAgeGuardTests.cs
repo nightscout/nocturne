@@ -30,7 +30,6 @@ public partial class StaleAgeGuardTests
         ("src/Core/Nocturne.Core.Constants/GlucoseConstants.cs", "StaleAfterMinutes"),
         ("src/Web/packages/ui/src/lib/glucose.ts", "STALE_AFTER_MINUTES"),
         ("src/Taskbar/mod.wh.cpp", "kStaleAfterMinutes"),
-        ("src/Pebble/src/pkjs/summary.js", "DEFAULT_STALE_AFTER_MILLS"),
         ("src/Pebble/watch/core/src/state.rs", "DEFAULT_STALE_AFTER"),
         ("src/Web/packages/desktop/src-tauri/src/tray.rs", "DEFAULT_STALE_AFTER_MILLS"),
         ("crates/nocturne-alerts-core/src/eval/glucose.rs", "DEFAULT_GLUCOSE_FRESHNESS"),

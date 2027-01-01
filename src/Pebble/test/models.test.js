@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const { csharpEnum } = require('./source');
 const models = require('../src/pkjs/models');
 const { Trend, Band } = require('../src/pkjs/wire');

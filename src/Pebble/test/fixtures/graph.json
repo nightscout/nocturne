@@ -1,0 +1,14 @@
+{
+  "readings": [
+    { "secondsBefore": -60, "mgdl": 120 },
+    { "secondsBefore": 0, "mgdl": 117 },
+    { "secondsBefore": 300, "mgdl": 112 },
+    { "secondsBefore": 749, "mgdl": 1 },
+    { "secondsBefore": 751, "mgdl": 700 },
+    { "secondsBefore": 1500, "mgdl": 90 },
+    { "secondsBefore": 1480, "mgdl": 95 },
+    { "secondsBefore": 10500, "mgdl": 80 },
+    { "secondsBefore": 10800, "mgdl": 200 }
+  ],
+  "slots": [40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 255, 1, 56, 59]
+}

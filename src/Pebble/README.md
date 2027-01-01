@@ -59,11 +59,35 @@ wscript           SDK build: cargo per platform, linked with the SDK's app heade
 watch/            Rust workspace (no_std)
   core/           face logic: message keys, state and persistence, layout, graph, arrows, text
   app/            the SDK binding: FFI, callbacks, drawing; a static library per platform
-src/pkjs/         PebbleKit JS: Nocturne client, settings page (Clay), feeder
-test/             node tests for src/pkjs
+src/pkjs/         PebbleKit JS, see below
+test/             node tests for src/pkjs; fixtures/ is shared with Prelude
+build.sh          builds the .pbw inside the SDK image, and checks that the firmware can load it
 store/            the store listing, its screenshots, and how to publish
 Dockerfile        SDK and emulator image (the SDK does not run on Windows)
 ```
+
+`src/pkjs` has one module for each thing it hides:
+
+| Module | What it knows |
+| ------ | ------------- |
+| `contract.json`, `wire.js` | The message to the watch: the one definition of keys, enums and sizes |
+| `nocturne.js`, `http.js` | The server: registration, tokens and their refresh, the endpoints |
+| `sign-in.js` | The device flow, from asking for a code to the answer |
+| `reading.js` | When to read the summary, and in which unit |
+| `summary.js`, `models.js` | The summary as the message for the watch |
+| `outbox.js` | One message in flight, merged and sent again |
+| `settings.js`, `config*.js` | The saved settings and their page |
+| `feeder.js` | Which of sign-in and reading runs, and what the watch and the page hear of it |
+
+Two things the Pebble app offers are done by hand here:
+
+- **`Pebble.secureStorage`** is private to a plugin: PebbleKit JS cannot read it. The tokens stay in
+  `localStorage`, which only this app's own scripts can read.
+- **`Pebble.oauth`** signs in through a connector registered with the Pebble app store, for one
+  provider with one address. Each Nocturne server has its own address.
+
+(The [plugin guide](https://developer.repebble.com/guides/plugins/preview/), read for version 2.3.0
+of the Pebble app.)
 
 ## Build and test
 
@@ -81,11 +105,13 @@ cd src/Pebble && npm test
 # The .pbw, for every platform
 cd src/Pebble
 docker build -t nocturne-pebble-sdk .
-docker run --rm -v "$PWD:/app" nocturne-pebble-sdk pebble build   # build/app.pbw
+docker run --rm -v "$PWD:/app" nocturne-pebble-sdk ./build.sh   # build/app.pbw
 
 # Install on a watch through the phone app's developer connection
 pebble install --phone <phone-ip> build/app.pbw
 ```
+
+`.github/workflows/pebble.yml` runs all of this when `src/Pebble` changes, and keeps the `.pbw`.
 
 The wscript runs `cargo build --release --target thumbv7m-none-eabi` once per platform, with the
 `color`, `round` and `aplite` features from the platform's `PBL_COLOR`, `PBL_ROUND` and
@@ -95,9 +121,7 @@ The wscript runs `cargo build --release --target thumbv7m-none-eabi` once per pl
 
 - **Position independence.** The firmware loads an app anywhere and relocates only absolute words
   (`R_ARM_ABS32`) and the GOT. `watch/.cargo/config.toml` builds with `-C relocation-model=pie`, so
-  no code holds an absolute address in a `MOVW`/`MOVT` pair. After a build,
-  `arm-none-eabi-readelf -r build/<platform>/pebble-app.elf | grep -E 'MOVW_ABS|MOVT_ABS'` must
-  print nothing.
+  no code holds an absolute address in a `MOVW`/`MOVT` pair. `build.sh` fails on one.
 - **Stack.** The older firmware (basalt, chalk, diorite) gives an app 2 KB of stack, and the
   firmware's text layout runs on it. `main` keeps a small frame, and each part of the face draws in
   its own frame. An overflow there shows as a frozen emulator, not as an app crash.
@@ -108,9 +132,11 @@ The wscript runs `cargo build --release --target thumbv7m-none-eabi` once per pl
 
 ## Wire contract
 
-Every value is a uint unless shown otherwise. Keys are numbered in `package.json`
-`pebble.messageKeys`; `core::message::Key` and `src/pkjs/wire.js` mirror them, and tests on both
-sides check the numbers.
+`src/pkjs/contract.json` defines the keys, the enums, the sizes of the texts and the times. PebbleKit
+JS reads it. The tests hold `package.json`, this table and the watch's Rust (`contract.rs`) to it, and
+Prelude tests its Kotlin against a copy. To change the message, change that file first.
+
+Every value is a uint unless shown otherwise.
 
 | Key | Name        | Direction    | Value |
 | --- | ----------- | ------------ | ----- |

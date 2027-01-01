@@ -21,7 +21,7 @@ release is live at once.
    ```bash
    npm test
    docker build -t nocturne-pebble-sdk .
-   docker run --rm -v "$PWD:/app" nocturne-pebble-sdk pebble build   # build/app.pbw
+   docker run --rm -v "$PWD:/app" nocturne-pebble-sdk ./build.sh   # build/app.pbw
    ```
 
 3. Install `build/app.pbw` on a watch, and check the sign-in and a reading.

@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const { Feeder, Phase, Notice, displayUrl } = require('../src/pkjs/feeder');
 const { NocturneClient } = require('../src/pkjs/nocturne');
 const { NetworkError } = require('../src/pkjs/http');

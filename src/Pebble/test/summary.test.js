@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const summary = require('../src/pkjs/summary');
 const { Key, Trend, Band, Source, GRAPH_SLOTS } = require('../src/pkjs/wire');
 const { GlucoseUnit } = require('../src/pkjs/models');
@@ -77,6 +76,14 @@ test('the graph puts each reading in its five-minute slot, newest last, halved',
   assert.equal(slots.length, GRAPH_SLOTS);
   assert.deepEqual(slots.slice(-3), [55, 56, 59]);
   assert.ok(slots.slice(0, -3).every((slot) => slot === 0));
+});
+
+// Prelude encodes the same graph, and tests against a copy of the same fixture.
+test('the graph is the one of the shared fixture', () => {
+  const fixture = require('./fixtures/graph.json');
+  const at = (reading) => ({ sgv: reading.mgdl, mills: NOW - reading.secondsBefore * 1000 });
+  const current = at(fixture.readings.find((reading) => reading.secondsBefore === 0));
+  assert.deepEqual(summary.graphSlots(response({ current, history: fixture.readings.map(at) })), fixture.slots);
 });
 
 test('graph values stay within a byte and above the no-reading mark', () => {

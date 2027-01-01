@@ -11,6 +11,8 @@
 #[cfg(test)]
 extern crate std;
 
+#[cfg(test)]
+mod contract;
 pub mod face;
 pub mod format;
 pub mod geometry;

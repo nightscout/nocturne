@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const configPage = require('../src/pkjs/config-page');
 const config = require('../src/pkjs/config');
 const { MessageType, answer } = require('../src/pkjs/config-messages');
