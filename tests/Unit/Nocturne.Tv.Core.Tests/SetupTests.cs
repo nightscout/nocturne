@@ -36,6 +36,13 @@ public class SetupTests : IDisposable
         _setup.Press(RemoteKey.Ok).Should().BeTrue();
     }
 
+    private void Enter(string text, string button = "Connect")
+    {
+        _setup.View.Typing.Should().BeTrue();
+        _setup.Typed(text);
+        Choose(button);
+    }
+
     private void RunUntil(string title)
     {
         while (_setup.View.Title != title)
@@ -125,7 +132,7 @@ public class SetupTests : IDisposable
     public void An_approved_code_connects_the_site_at_the_typed_address(string typed, string address)
     {
         Choose("Connect to Nocturne");
-        _setup.Enter(typed);
+        Enter(typed);
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
         _setup.View.LogIn!.Code.Should().Be("ABCD-EFGH");
@@ -145,7 +152,7 @@ public class SetupTests : IDisposable
     public void Acknowledging_is_asked_for_only_when_chosen_and_is_not_the_first_choice()
     {
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         _setup.View.Rows[_setup.View.Selected].Label.Should().Be("No, only hide alerts here");
 
         Choose("Yes, allow it");
@@ -162,10 +169,29 @@ public class SetupTests : IDisposable
     {
         Choose("Connect to Nocturne");
 
-        _setup.Enter(typed);
+        Enter(typed);
 
         _setup.View.Should().BeEquivalentTo(new { Title = "Nocturne address", Field = typed });
         _setup.View.Text.Should().StartWith("That is not a web address");
+    }
+
+    [Fact]
+    public void Closing_the_keyboard_goes_on_to_the_button_and_the_address_can_still_be_changed()
+    {
+        Choose("Connect to Nocturne");
+        _setup.View.Should().BeEquivalentTo(new { Typing = true, Selected = SetupScreen.OnField });
+
+        _setup.Typed("alex.exmple.test");
+        _setup.View.Should().BeEquivalentTo(new { Typing = false, Field = "alex.exmple.test", Selected = 0 });
+        _setup.View.Rows[0].Label.Should().Be("Connect");
+
+        _setup.Press(RemoteKey.Up);
+        _setup.View.Selected.Should().Be(SetupScreen.OnField);
+        _setup.Press(RemoteKey.Ok);
+        _setup.View.Should().BeEquivalentTo(new { Typing = true, Field = "alex.exmple.test" });
+
+        Enter("alex.example.test");
+        _setup.View.Title.Should().Be("Acknowledge from this TV?");
     }
 
     [Fact]
@@ -173,7 +199,7 @@ public class SetupTests : IDisposable
     {
         _actions.SiteDown = true;
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
 
         RunUntil("Nocturne address");
@@ -187,7 +213,7 @@ public class SetupTests : IDisposable
     {
         _actions.Registering = HttpStatusCode.TooManyRequests;
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
 
         RunUntil("Not connected");
@@ -200,7 +226,7 @@ public class SetupTests : IDisposable
     {
         _actions.Answer = """{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"glucose.read device.notify"}""";
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
         _actions.Approved.SetResult();
 
@@ -240,7 +266,7 @@ public class SetupTests : IDisposable
     {
         _actions.Answer = """{"error":"access_denied"}""";
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
         _actions.Approved.SetResult();
 
@@ -253,7 +279,7 @@ public class SetupTests : IDisposable
     public void Leaving_the_code_page_stops_the_pairing()
     {
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
 
@@ -272,7 +298,7 @@ public class SetupTests : IDisposable
     {
         _actions.AnswersAfterLeaving = true;
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
 
@@ -313,7 +339,7 @@ public class SetupTests : IDisposable
         _actions.Follow(LinkTo("alex"));
         Choose("alex");
         Choose("Change name");
-        _setup.Enter("  Alex B  ");
+        Enter("  Alex B  ", "Save");
         _setup.View.Title.Should().Be("Alex B");
 
         Choose("Disconnect");
@@ -333,7 +359,7 @@ public class SetupTests : IDisposable
     {
         _actions.Answer = $$"""{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"{{scope}}"}""";
         Choose("Connect to Nocturne");
-        _setup.Enter("alex.example.test");
+        Enter("alex.example.test");
         Choose("Yes, allow it");
         RunUntil("Scan to log in");
         _actions.Approved.SetResult();

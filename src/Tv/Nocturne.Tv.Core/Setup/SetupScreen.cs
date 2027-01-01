@@ -14,13 +14,16 @@ public sealed record SetupRow(string Label, string? Value = null);
 /// <param name="Text">An explanation under the heading.</param>
 /// <param name="LogIn">How to approve this TV on a phone, on the page that waits for it.</param>
 /// <param name="Field">
-/// The text to start from when the page asks for text, or null when it does not. The host shows a text field
-/// and gives the answer to <see cref="SetupScreen.Enter"/>.
+/// The text so far when the page asks for text, or null when it does not.
+/// </param>
+/// <param name="Typing">
+/// Whether the keyboard is to be open for the field. The host gives what was typed to
+/// <see cref="SetupScreen.Typed"/> when it closes.
 /// </param>
 /// <param name="Rows">What the remote can select.</param>
-/// <param name="Selected">The row it is on.</param>
+/// <param name="Selected">The row it is on, or <see cref="SetupScreen.OnField"/>.</param>
 public sealed record SetupPage(
-    string Title, string? Text, SetupLogIn? LogIn, string? Field, IReadOnlyList<SetupRow> Rows, int Selected);
+    string Title, string? Text, SetupLogIn? LogIn, string? Field, bool Typing, IReadOnlyList<SetupRow> Rows, int Selected);
 
 /// <summary>The ways to approve this TV.</summary>
 /// <param name="Scan">What a phone opens when it scans the page, or null when that does not fit in a QR code.</param>
@@ -69,10 +72,15 @@ public sealed class SetupScreen
     /// <summary>The most people one TV follows, so that the names on it stay large enough to read.</summary>
     public const int MostPeople = 4;
 
+    /// <summary>The place above the rows, where the field of a page is.</summary>
+    public const int OnField = -1;
+
     private readonly ISetupActions _actions;
     private readonly Action<Action> _post;
     private Func<Page> _page;
     private int _selected;
+    private bool _typing;
+    private string? _typed;
     private CancellationTokenSource? _pairing;
 
     public SetupScreen(ISetupActions actions, Action<Action> post) =>
@@ -84,8 +92,10 @@ public sealed class SetupScreen
         get
         {
             var page = _page();
-            _selected = Math.Max(0, Math.Min(_selected, page.Rows.Length - 1));
-            return new SetupPage(page.Title, page.Text, page.LogIn, page.Field, [.. page.Rows.Select(r => r.Row)], _selected);
+            _selected = Math.Max(page.First, Math.Min(_selected, page.Rows.Length - 1));
+            return new SetupPage(
+                page.Title, page.Text, page.LogIn, page.Field is null ? null : _typed ?? page.Field, page.Field is not null && _typing,
+                [.. page.Rows.Select(r => r.Row)], _selected);
         }
     }
 
@@ -96,10 +106,13 @@ public sealed class SetupScreen
         switch (key)
         {
             case RemoteKey.Up:
-                _selected = Math.Max(0, _selected - 1);
+                _selected = Math.Max(page.First, _selected - 1);
                 break;
             case RemoteKey.Down:
                 _selected = Math.Max(0, Math.Min(page.Rows.Length - 1, _selected + 1));
+                break;
+            case RemoteKey.Ok when _selected == OnField:
+                _typing = true;
                 break;
             case RemoteKey.Ok when _selected < page.Rows.Length:
                 page.Rows[_selected].Choose();
@@ -114,10 +127,11 @@ public sealed class SetupScreen
         return true;
     }
 
-    /// <summary>Takes the text that a page asked for.</summary>
-    public void Enter(string text) => _page().Entered?.Invoke(text.Trim());
+    /// <summary>Takes what was typed once the keyboard is closed, and goes on to the button under the field.</summary>
+    public void Typed(string text) => (_typed, _typing, _selected) = (text.Trim(), false, 0);
 
-    private void Go(Func<Page> page) => (_page, _selected) = (page, 0);
+    private void Go(Func<Page> page) =>
+        (_page, _selected, _typed, _typing) = (page, page().First, null, true);
 
     private void GoHome()
     {
@@ -178,15 +192,17 @@ public sealed class SetupScreen
     }
 
     private Page NamePage(FollowedPerson person) =>
-        new("Name on this TV", null, [])
-        {
-            Field = person.Name,
-            Entered = name =>
+        new("Name on this TV", null,
+        [
+            (new SetupRow("Save"), () =>
             {
-                if (name.Length > 0)
+                if (_typed is { Length: > 0 } name)
                     _actions.Rename(person.Person, name);
                 Go(() => PersonPage(person.Person));
-            },
+            }),
+        ])
+        {
+            Field = person.Name,
             Back = () => Go(() => PersonPage(person.Person)),
         };
 
@@ -203,18 +219,22 @@ public sealed class SetupScreen
         { Back = () => Go(() => PersonPage(person.Person)) };
 
     private Page AddressPage(string? problem, string text) =>
-        new("Nocturne address", problem ?? "Enter the address you open Nocturne with, for example alex.example.com", [])
-        {
-            Field = text,
-            Entered = entered =>
+        new("Nocturne address",
+            problem ?? "Enter the address you open Nocturne with, for example alex.example.com. If yours starts with http://, enter that too.",
+        [
+            (new SetupRow("Connect"), () =>
             {
+                var entered = _typed ?? text;
                 if (AddressFrom(entered) is not { } address)
                     Go(() => AddressPage("That is not a web address. Check it and try again.", entered));
                 else if (_actions.Follows(address))
                     Go(() => AddressPage("This TV is already connected to that address.", entered));
                 else
                     Go(() => AcknowledgePage(address, entered));
-            },
+            }),
+        ])
+        {
+            Field = text,
             Back = GoHome,
         };
 
@@ -305,7 +325,7 @@ public sealed class SetupScreen
     {
         public SetupLogIn? LogIn { get; init; }
         public string? Field { get; init; }
-        public Action<string>? Entered { get; init; }
+        public int First => Field is null ? 0 : OnField;
         public Action? Back { get; init; }
     }
 }

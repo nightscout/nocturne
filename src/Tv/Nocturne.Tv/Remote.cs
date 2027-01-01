@@ -6,10 +6,10 @@ namespace Nocturne.Tv;
 internal static class Remote
 {
     /// <summary>Whether a key was pressed, and not let go. One that is held is pressed again and again.</summary>
-    public static bool IsPress(Window.KeyEventArgs e) => e.Key.State == Key.StateType.Down;
+    public static bool IsPress(Key key) => key.State == Key.StateType.Down;
 
-    public static RemoteKey KeyOf(Window.KeyEventArgs e) =>
-        e.Key.KeyPressedName switch
+    public static RemoteKey KeyOf(Key key) =>
+        key.KeyPressedName switch
         {
             "Return" or "KP_Enter" or "Select" => RemoteKey.Ok,
             "XF86Back" or "Escape" => RemoteKey.Back,

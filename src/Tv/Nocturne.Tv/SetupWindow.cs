@@ -12,6 +12,7 @@ internal sealed class SetupWindow
     private readonly SetupScreen _setup;
     private readonly View _content = Look.Box(0, 0, 1920, 1080, Look.Background);
     private TextField? _field;
+    private bool _keyboardWasOpen;
     private string _shown = "";
     private bool _open;
 
@@ -22,8 +23,8 @@ internal sealed class SetupWindow
         _window.Add(_content);
         _window.KeyEvent += (_, e) =>
         {
-            if (_open && Remote.IsPress(e))
-                TvApp.Guard("Setup key", () => OnRemote(Remote.KeyOf(e)));
+            if (_open && Remote.IsPress(e.Key))
+                TvApp.Guard("Setup key", () => OnRemote(Remote.KeyOf(e.Key)));
         };
     }
 
@@ -45,11 +46,34 @@ internal sealed class SetupWindow
         if (!_open)
             return;
         var page = _setup.View;
-        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
+        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
         if (shown == _shown)
             return;
         Rebuild(page);
         _shown = shown;
+    }
+
+    /// <summary>
+    /// Goes on to the button when someone closes the keyboard. The field still has the remote then, and the TV can
+    /// take OK for the keyboard without telling the app.
+    /// </summary>
+    public void WatchKeyboard()
+    {
+        if (_field is not { } field)
+            return;
+        var state = field.GetInputMethodContext().GetInputPanelState();
+        if (state == InputMethodContext.State.Show)
+            _keyboardWasOpen = true;
+        else if (state == InputMethodContext.State.Hide && _keyboardWasOpen)
+            StopTyping(field);
+    }
+
+    private void StopTyping(TextField field)
+    {
+        _field = null;
+        _setup.Typed(field.Text);
+        field.GetInputMethodContext().HideInputPanel();
+        FocusManager.Instance.ClearFocus();
     }
 
     /// <summary>
@@ -68,15 +92,15 @@ internal sealed class SetupWindow
 
     private void OnRemote(RemoteKey key)
     {
-        if (_field is { } field && key == RemoteKey.Ok)
-            _setup.Enter(field.Text);
+        if (_field is { } field && key is RemoteKey.Ok or RemoteKey.Down)
+            StopTyping(field);
         else if (!_setup.Press(key))
             Leave();
     }
 
     private void Rebuild(SetupPage page)
     {
-        _field = null;
+        (_field, _keyboardWasOpen) = (null, false);
         while (_content.ChildCount > 0)
         {
             var old = _content.GetChildAt(0);
@@ -96,27 +120,45 @@ internal sealed class SetupWindow
         var y = 380;
         if (page.Field is { } start)
         {
-            var frame = Look.Box(160, y, 1100, 100, Look.Row, 20);
-            _field = new TextField
-            {
-                Position2D = new Position2D(32, 0),
-                Size2D = new Size2D(1036, 100),
-                Text = start,
-                PixelSize = 44,
-                TextColor = Look.Text,
-                PrimaryCursorColor = new Vector4(1, 1, 1, 1),
-                VerticalAlignment = VerticalAlignment.Center,
-                MaxLength = 200,
-                Focusable = true,
-            };
-            frame.Add(_field);
+            var onField = page.Selected == SetupScreen.OnField && !page.Typing;
+            var frame = Look.Box(160, y, 1100, 100, onField ? Look.Selected : Look.Row, 20);
+            if (page.Typing)
+                frame.Add(_field = Field(start));
+            else
+                frame.Add(Look.Line(start, 32, 0, 1036, 100, 44, onField ? Look.OnSelected : Look.Text));
             _content.Add(frame);
-            _content.Add(Look.Words("Press OK when you are done, or Back to cancel.", 160, y + 130, 1500, 60, 32, Look.Muted));
-            FocusManager.Instance.SetCurrentFocusView(_field);
+            if (_field is not null)
+                FocusManager.Instance.SetCurrentFocusView(_field);
+            y += 124;
         }
 
         for (var i = 0; i < page.Rows.Count; i++, y += 104)
             _content.Add(Row(page.Rows[i], y, i == page.Selected));
+    }
+
+    private TextField Field(string text)
+    {
+        var field = new TextField
+        {
+            Position2D = new Position2D(32, 0),
+            Size2D = new Size2D(1036, 100),
+            Text = text,
+            PixelSize = 44,
+            TextColor = Look.Text,
+            PrimaryCursorColor = new Vector4(1, 1, 1, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxLength = 200,
+            Focusable = true,
+        };
+        // The field would keep these for itself, and the window would not get them.
+        field.KeyEvent += (_, e) =>
+        {
+            if (!Remote.IsPress(e.Key) || Remote.KeyOf(e.Key) is not (RemoteKey.Ok or RemoteKey.Down))
+                return false;
+            TvApp.Guard("Field key", () => OnRemote(Remote.KeyOf(e.Key)));
+            return true;
+        };
+        return field;
     }
 
     private void AddLogIn(string title, SetupLogIn logIn)

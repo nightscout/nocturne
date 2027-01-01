@@ -89,6 +89,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         Guard("Overlay", () => _overlay.Draw(_alerts.View(Now), Now));
         foreach (var request in _alerts.TakeRequests())
             Guard("Request", () => Do(request));
+        Guard("Keyboard", _setup.WatchKeyboard);
         Guard("Setup", _setup.Draw);
         if (Now >= _saveAgainAt)
         {

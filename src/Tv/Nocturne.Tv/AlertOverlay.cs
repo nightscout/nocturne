@@ -60,8 +60,8 @@ internal sealed class AlertOverlay
         _window.Add(_content);
         _window.KeyEvent += (_, e) =>
         {
-            var take = Remote.IsPress(e) ? onPress : onRelease;
-            TvApp.Guard("Alert key", () => take(Remote.KeyOf(e)));
+            var take = Remote.IsPress(e.Key) ? onPress : onRelease;
+            TvApp.Guard("Alert key", () => take(Remote.KeyOf(e.Key)));
         };
         _window.VisibilityChanged += (_, e) => _visible = e.Visibility;
         _window.Hide();
