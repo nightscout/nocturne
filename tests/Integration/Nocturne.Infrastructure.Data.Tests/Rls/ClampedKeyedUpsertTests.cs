@@ -780,6 +780,27 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         (await owner.SystemEvents.AsNoTracking().SingleAsync(e => e.OriginalId == "event-hidden")).Mills.Should().Be(mills);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SystemEvent_DeletedBeforeTheWindow_ComesBackOnItsRowUnlessAPersonDeletedIt(bool byPerson)
+    {
+        var mills = DateTime.UtcNow.AddDays(-2).ToMills();
+        await SeedAsync(db =>
+        {
+            var row = HiddenEvent(mills);
+            row.DeletedAt = DateTime.UtcNow.AddDays(-1);
+            db.SystemEvents.Add(row).Property<bool>("DeletedByUser").CurrentValue = byPerson;
+        });
+        await using var scope = ClampedScope();
+
+        (await new SystemEventRepository(Factory(scope)).BulkUpsertAsync([Event(mills, "resent")])).Should().Be(byPerson ? 0 : 1);
+
+        await using var owner = await OwnerAsync();
+        (await owner.SystemEvents.Where(e => e.DeletedAt == null).Select(e => e.Description).ToListAsync())
+            .Should().Equal(byPerson ? [] : ["resent"]);
+    }
+
     private static SystemEventEntity HiddenEvent(long mills) => new()
     {
         Id = Guid.CreateVersion7(), EventType = "Info", Category = "Pump", Description = "stored", Mills = mills,

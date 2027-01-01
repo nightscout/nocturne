@@ -1242,7 +1242,7 @@ internal sealed class AlertDeliveryService(
                 // doesn't show a silent success.
                 return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct)
                     ? SendOutcome.Delivered
-                    : SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'");
+                    : SendOutcome.Failed("The device_action channel names no known device kind");
 
             default:
                 logger.LogWarning("Unsupported channel type '{ChannelType}' for delivery {DeliveryId}",

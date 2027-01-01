@@ -49,6 +49,7 @@ public class NotificationBellTests
         [InAppNotificationType.SharingLinkRotated] = (null, false, true),
         [InAppNotificationType.ApiKeyRotation] = (null, false, true),
         [InAppNotificationType.ApiKeyStoredInRecords] = (null, false, true),
+        [InAppNotificationType.ApiKeyRefused] = (null, false, true),
         [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
         [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
         [InAppNotificationType.ConnectorSignInNeeded] = (null, false, true),

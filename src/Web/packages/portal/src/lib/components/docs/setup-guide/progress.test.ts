@@ -33,6 +33,11 @@ describe("the lines of the picture", () => {
     ]);
   });
 
+  it("reach a school with the step that invites its people", () => {
+    const school = planFor({ ...NEW, products: ["school-account"] });
+    expect(at(school, "first-reading", "followers").connected).toContain("school-account");
+  });
+
   it("are connected one by one, each with all of its own steps", () => {
     const seen = idsOf(plan, "first-reading");
     const done = idsOf(plan, "followers");

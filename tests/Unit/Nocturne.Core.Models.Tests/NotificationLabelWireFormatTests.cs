@@ -25,7 +25,8 @@ public class NotificationLabelWireFormatTests
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
         "connector_sign_in_needed", "connector_sign_in_needed_subtitle",
         "doses_unread", "doses_unread_subtitle", "basal_program_unread", "basal_program_unread_subtitle",
-        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "api_key_in_records", "api_key_in_records_subtitle",
+        "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "key_refused", "key_refused_subtitle",
+        "api_key_in_records", "api_key_in_records_subtitle",
         "api_key_in_records_member_subtitle", "api_key_in_records_full_access_subtitle",
         "api_key_in_records_member_full_access_subtitle", "dismiss", "acknowledge",
         "mute_for_me", "accept", "manage_keys", "rotate_api_key", "rotate_api_key_subtitle", "membership_approved", "membership_denied",
@@ -41,7 +42,7 @@ public class NotificationLabelWireFormatTests
         "data.rejected_uploads",
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "membership.requested",
-        "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation", "api-key-stored-in-records",
+        "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation", "api-key-stored-in-records", "api-key-refused",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged", "connector.sourceEnding",
         "connector.insulin_unread", "connector.fingerSticksOnly", "connector.sign_in_needed",
     ];

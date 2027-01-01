@@ -29,7 +29,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// soft-deletable tables, where RLS filters by tenant anyway. The tables of
 /// <see cref="NocturneDbContext.DeletedListedEntities"/> have a partial index on
 /// <c>(tenant_id, deleted_at)</c>. Of the others, some have a partial index on <c>deleted_at</c> alone, whose
-/// scan reads the deleted rows of every tenant, and the rest (<c>heart_rates</c>, <c>step_counts</c>)
+/// scan reads the deleted rows of every tenant, and the rest (<c>heart_rates</c>, <c>step_counts</c>, <c>system_events</c>)
 /// have none, so a sweep reads all of the tenant's rows, the kept deleted ones included.
 /// </para>
 /// <para>

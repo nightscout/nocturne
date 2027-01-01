@@ -181,6 +181,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "API key found in records",
       description: "An API key that still works was in the text of old records.",
     },
+    [InAppNotificationType.ApiKeyRefused]: {
+      name: "Refused keys",
+      description:
+        "An app or a device sends a key that is wrong, revoked or expired, or the key of a paused member.",
+    },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",
       description: "Nocturne corrected the times of data from a device with a wrong clock.",

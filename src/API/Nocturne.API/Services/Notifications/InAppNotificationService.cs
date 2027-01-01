@@ -137,6 +137,7 @@ public class InAppNotificationService : IInAppNotificationService
         string? source = null,
         string? subtitle = null,
         Dictionary<string, object>? metadata = null,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -166,7 +167,7 @@ public class InAppNotificationService : IInAppNotificationService
             Subtitle = subtitle,
             SourceId = sourceId,
             Actions = template?.DefaultActions ?? [],
-            ResolutionConditions = template?.DefaultResolutionConditions,
+            ResolutionConditions = WithExpiry(template?.DefaultResolutionConditions, expiresAt),
             Metadata = metadata
         }, cancellationToken);
         if (created is null)
@@ -177,14 +178,33 @@ public class InAppNotificationService : IInAppNotificationService
     }
 
     /// <inheritdoc />
-    public Task<bool> ReplaceMetadataBySourceAsync(
+    public async Task<bool> ReplaceMetadataBySourceAsync(
         string userId,
         InAppNotificationType type,
         string sourceId,
         Dictionary<string, object> metadata,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default
-    ) =>
-        _repository.ReplaceMetadataBySourceAsync(userId, type.ToWireString(), sourceId, metadata, cancellationToken);
+    )
+    {
+        var updated = await _repository.ReplaceMetadataBySourceAsync(
+            userId, type.ToWireString(), sourceId, metadata, expiresAt, cancellationToken);
+        if (updated is null)
+            return false;
+
+        await BroadcastUpdatedAsync(updated, await _bell.ShowsAsync(userId, updated.Type, cancellationToken));
+        return true;
+    }
+
+    private static ResolutionConditions? WithExpiry(ResolutionConditions? conditions, DateTime? expiresAt) =>
+        expiresAt is null
+            ? conditions
+            : new ResolutionConditions
+            {
+                ExpiresAt = expiresAt,
+                SourceDeletedType = conditions?.SourceDeletedType,
+                Glucose = conditions?.Glucose,
+            };
 
     private async Task<InAppNotificationDto> AnnounceAsync(
         string userId,

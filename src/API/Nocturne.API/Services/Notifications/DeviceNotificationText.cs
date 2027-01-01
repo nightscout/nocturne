@@ -86,6 +86,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.BasalProgramUnread => "Nocturne could not read your basal program",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
                     NotificationLabel.ApiKeyInRecords => "Replace an API key",
+                    NotificationLabel.KeyRefused => "Nocturne refused a key",
                     _ => null,
                 };
         }
@@ -188,6 +189,10 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "An API key was in old records, so others possibly read it and got API tokens that work without it.",
             NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle =>
                 "The API key of a member was in old records, so others possibly read it and got API tokens that work without it.",
+            NotificationLabel.KeyRefusedSubtitle when Flag(metadata, NotificationParameters.RefusedOnlyPausedMembers) =>
+                "An app or a device sends the key of a paused member, so its data does not arrive.",
+            NotificationLabel.KeyRefusedSubtitle =>
+                "An app or a device sends a key that is wrong, revoked or expired, so its data does not arrive.",
             _ => null,
         };
         return happened is null ? null : $"{happened} {Open}";

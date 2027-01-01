@@ -6,7 +6,12 @@ import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resourc
 /** What the server knows of the site. It is the one thing that two browsers share. */
 const site = vi.hoisted(() => ({
   completed: false,
-  runs: [] as { id: string; state: MigrationJobState; from?: string }[],
+  runs: [] as {
+    id: string;
+    state: MigrationJobState;
+    from?: string;
+    documentsMigrated?: number;
+  }[],
   /** The Nightscout address that is saved now. */
   address: "a.example",
   recentDataReady: false,
@@ -26,6 +31,7 @@ const site = vi.hoisted(() => ({
 const history = () =>
   site.runs.map(({ from, ...run }) => ({
     ...run,
+    hasFailures: site.hasFailures,
     isFromSavedNightscout: from && site.connectors.nightscout ? from === site.address : undefined,
   }));
 const connectorStatus = () =>
@@ -72,7 +78,11 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
       ...site.runs.find((run) => run.id === id),
       progressPercentage: 40,
       failureCause: site.failureCause,
-      collectionProgress: {},
+      collectionProgress: Object.fromEntries(
+        site.runs
+          .filter((run) => run.id === id && run.documentsMigrated !== undefined)
+          .map(({ documentsMigrated }) => ["entries", { documentsMigrated }])
+      ),
       recentDataReady: site.recentDataReady,
       hasFailures: site.hasFailures,
     })),
@@ -159,7 +169,6 @@ async function open(session: Kept = [], load = session.length > 0 ? "reload" : "
           connectors: connectorStatus(),
           dataSources: dataSources(),
           timezone: site.timezone,
-          outcome: { state: site.runs[0]?.state, hasFailures: site.hasFailures },
         }),
   };
   return render(SetupRoute);
@@ -492,6 +501,42 @@ describe("setup closed during the import", () => {
       })
       .toBeVisible();
     await expect.element(button("Try again")).not.toBeInTheDocument();
+  });
+});
+
+describe("another API secret after an import that copied nothing", () => {
+  beforeEach(() => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Completed, documentsMigrated: 0 }];
+    site.hasFailures = true;
+    // Setup would be recorded as complete at the end, and then it does not open again.
+    site.refusesCompletion = true;
+  });
+
+  it("shows how it ended when setup only opens again, and starts none", async () => {
+    await open();
+
+    await expect.element(step(6)).toBeVisible();
+    await expect.element(page.getByText(/Nothing was copied from Nightscout/)).toBeVisible();
+    expect(calls.start).not.toHaveBeenCalled();
+  });
+
+  it("starts one import once Nightscout was saved again, and no second one beside it", async () => {
+    const view = await open();
+    await page.getByRole("button", { name: /Connect Nightscout/ }).click();
+    await expect.element(step(3)).toBeVisible();
+    expect(calls.start).not.toHaveBeenCalled();
+    await button("Stub: complete").click();
+    await expect.element(step(4)).toBeVisible();
+    await button("Continue").click();
+
+    await expect.element(page.getByText("40%")).toBeVisible();
+    expect(site.runs.map(({ id }) => id)).toEqual(["job-2", "job-1"]);
+    await view.unmount();
+
+    await open();
+    await expect.element(copying()).toMatchTextContent(/still running/);
+    expect(calls.start).toHaveBeenCalledOnce();
   });
 });
 

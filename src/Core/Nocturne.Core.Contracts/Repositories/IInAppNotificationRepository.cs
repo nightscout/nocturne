@@ -52,14 +52,15 @@ public interface IInAppNotificationRepository
 
     /// <summary>
     /// Replaces the metadata of the user's active notification of <paramref name="type"/> and
-    /// <paramref name="sourceId"/>.
+    /// <paramref name="sourceId"/>, and moves its expiry when <paramref name="expiresAt"/> is given.
     /// </summary>
-    /// <returns>Whether an active notification was found.</returns>
-    Task<bool> ReplaceMetadataBySourceAsync(
+    /// <returns>The notification as stored, or null when none is active.</returns>
+    Task<InAppNotification?> ReplaceMetadataBySourceAsync(
         string userId,
         string type,
         string sourceId,
         Dictionary<string, object> metadata,
+        DateTime? expiresAt = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Archives a notification with <paramref name="reason"/>, stamped archived now.</summary>
@@ -106,6 +107,16 @@ public interface IInAppNotificationRepository
     /// archived included.
     /// </summary>
     Task<bool> AnyBySourceAsync(
+        string userId,
+        string type,
+        string sourceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// When the user last put away a notification of this type and source identifier, by dismissing it or
+    /// by an action; null when they never did. One that expired or was superseded does not count.
+    /// </summary>
+    Task<DateTime?> GetLastDismissedAtAsync(
         string userId,
         string type,
         string sourceId,

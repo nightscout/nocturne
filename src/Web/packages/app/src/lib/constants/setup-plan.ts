@@ -14,6 +14,7 @@ import { findSourceFacts } from "./setup-sources.js";
 /** Ways to see Nocturne somewhere else. */
 export const PLAN_VIEW_IDS = [
   "member-account",
+  "school-account",
   "guest-link",
   "public-link",
   "clock",

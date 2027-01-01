@@ -71,6 +71,8 @@ public class EndOnlyMembershipReadGuardTests
             "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Controllers/V4/Platform/RelayNoticeController.cs: RelayNoticeController.CallerIsOwnerAsync"] =
             "the caller's own membership, which the request's membership read has already recomputed",
+        ["src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.KindOfAsync"] =
+            "which words name a key the sign-in has already refused",
         ["src/API/Nocturne.API/Services/Identity/DirectMembership.cs: DirectMembership.ReplaceEndedAsync"] =
             "whether a row has ended and may be replaced; a due row that has not ended is still a member",
         ["src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.GetByIdAsync"] =

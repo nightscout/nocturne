@@ -48,6 +48,7 @@ public static class NotificationReadScopes
             [InAppNotificationType.ExternalOperator] = Messages,
             [InAppNotificationType.ExternalApp] = Messages,
             [InAppNotificationType.MembershipRequested] = Messages,
+            [InAppNotificationType.ApiKeyRefused] = Messages,
             [InAppNotificationType.ConnectorInsulinUnread] = Messages,
             [InAppNotificationType.ApiKeyStoredInRecords] = Messages,
             [InAppNotificationType.SystemFallbackFailed] = Messages,

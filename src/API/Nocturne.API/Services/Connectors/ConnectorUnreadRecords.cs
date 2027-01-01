@@ -155,7 +155,7 @@ public sealed class ConnectorUnreadRecords(
                         subtitle: topic.Subtitle.ToWireString(), metadata: metadata, cancellationToken: ct))
                     continue;
 
-                await notifications.ReplaceMetadataBySourceAsync(owner, NoticeType, sourceId, metadata, ct);
+                await notifications.ReplaceMetadataBySourceAsync(owner, NoticeType, sourceId, metadata, cancellationToken: ct);
             }
 
             await records.MarkAnnouncedAsync([.. about.Where(r => r.AnnouncedAt is null).Select(r => r.Id)], ct);

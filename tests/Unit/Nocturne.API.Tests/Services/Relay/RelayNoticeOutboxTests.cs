@@ -119,13 +119,13 @@ public class RelayNoticeOutboxTests
             It.IsAny<string>(), It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.Is<Dictionary<string, object>>(m =>
                 m["channelType"].ToString() == channelType && m["destination"].ToString() == destination),
-            It.IsAny<CancellationToken>()), times);
+            It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), times);
 
     private void VerifyNobodyTold() =>
         _notifications.Verify(n => n.CreateNotificationUnlessActiveAsync(
             It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Fact]
     public async Task A_webhook_gets_a_message_of_its_own_kind_with_the_start_and_the_cause_and_no_glucose()
@@ -326,7 +326,7 @@ public class RelayNoticeOutboxTests
         var tell = _notifications.SetupSequence(n => n.CreateNotificationUnlessActiveAsync(
             It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()));
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()));
         tell.ThrowsAsync(new TimeoutException());
         tell.ReturnsAsync(true);
 
@@ -417,9 +417,9 @@ public class RelayNoticeOutboxTests
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .Callback((string _, InAppNotificationType _, string _, string source, NotificationCategory? _, string? _, string? _,
-                Dictionary<string, object>? _, CancellationToken _) => raised = source)
+                Dictionary<string, object>? _, DateTime? _, CancellationToken _) => raised = source)
             .ReturnsAsync(true);
         await StopAsync();
         var row = (await RowsAsync()).Single();

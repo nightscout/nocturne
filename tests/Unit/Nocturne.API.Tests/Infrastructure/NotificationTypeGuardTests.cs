@@ -50,6 +50,7 @@ public class NotificationTypeGuardTests
         "alerts.deviceClockAhead",
         "api-key-rotation",
         "api-key-stored-in-records",
+        "api-key-refused",
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
         "connector.fingerSticksOnly",

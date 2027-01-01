@@ -1,7 +1,11 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -130,6 +134,58 @@ public class SystemEventRepositoryPostgresTests(SystemEventRepositoryPostgresTes
         rows.Select(r => r.Code).Should()
             .BeEquivalentTo("unkeyed-1", "unkeyed-2", "empty-1", "empty-2");
         rows.Should().OnlyContain(r => r.OriginalId == null);
+    }
+
+    /// <summary>An upload that sends a deleted event again, by who deleted it and whether the clean-up erased the row since.</summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task Only_an_event_that_no_person_deleted_comes_back(bool byPerson, bool erased, bool comesBack)
+    {
+        var tenant = await NewTenantAsync();
+        await Repository(tenant).UpsertSystemEventAsync(Event("evt-1", "first"));
+        var deleting = new SystemEventRepository(new SuppliedContextFactory(() =>
+            Context(tenant, new MutationAuditInterceptor()).ActingAs(new TestAuditActor { IsSystem = !byPerson })));
+
+        (await deleting.DeleteSystemEventAsync("evt-1")).Should().BeTrue();
+        (await deleting.DeleteSystemEventAsync("evt-1")).Should().BeFalse();
+        (await RowsAsync(tenant)).Should().BeEmpty();
+        if (erased)
+            await EraseAsync(tenant);
+
+        (await Repository(tenant).UpdateStoredAsync([Event("evt-1", "moved")])).Should().Be(0);
+        (await Repository(tenant).BulkUpsertAsync([Event("evt-1", "again"), Event("evt-2", "other")]))
+            .Should().Be(comesBack ? 2 : 1);
+
+        (await RowsAsync(tenant)).Select(r => r.Code).Should().BeEquivalentTo(comesBack ? ["again", "other"] : new[] { "other" });
+        var alone = () => Repository(tenant).UpsertSystemEventAsync(Event("evt-1", "alone"));
+        if (comesBack)
+            await alone.Should().NotThrowAsync();
+        else
+            await alone.Should().ThrowAsync<RecreationBlockedException>();
+
+        await using (var db = Context(tenant))
+            await V4RecordTables.All.Single(t => t.Entity == typeof(SystemEventEntity))
+                .AllowReimportAsync(db, RecordSelector.ForSource("connector"), new TestAuditActor(), CancellationToken.None);
+        await alone.Should().NotThrowAsync("the re-import was allowed");
+    }
+
+    /// <summary>Puts the block without data in place of the row, as the nightly clean-up does.</summary>
+    private async Task EraseAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        db.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = tenant,
+            RecordTable = "system_events",
+            KeyKind = RecreationBlockKind.OriginalId,
+            Key = "evt-1",
+            DataSource = "connector",
+            DeletedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        (await db.SystemEvents.IncludingDeleted().ExecuteDeleteAsync()).Should().Be(1);
     }
 
     [Fact]
