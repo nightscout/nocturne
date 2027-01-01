@@ -174,24 +174,24 @@ public class FoodController : ControllerBase
     {
         _logger.LogDebug(
             "Food by ID endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            _logger.LogWarning("Invalid food ID: {Id}", id);
+            _logger.LogWarning("Invalid food ID: {Id}", LogText.Sanitize(id));
             return BadRequest("Food ID cannot be null or empty");
         }
 
         var food = await _foodRepository.GetFoodByIdAsync(id, cancellationToken);
         if (food == null)
         {
-            _logger.LogDebug("Food record not found with ID: {Id}", id);
+            _logger.LogDebug("Food record not found with ID: {Id}", LogText.Sanitize(id));
             return NotFound();
         }
 
-        _logger.LogDebug("Successfully retrieved food record with ID: {Id}", id);
+        _logger.LogDebug("Successfully retrieved food record with ID: {Id}", LogText.Sanitize(id));
 
         // Set response headers for caching
         Response.Headers["Cache-Control"] = "no-cache";
@@ -286,13 +286,13 @@ public class FoodController : ControllerBase
     {
         _logger.LogDebug(
             "Update food endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
+            LogText.Sanitize(id),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            _logger.LogWarning("Invalid food ID: {Id}", id);
+            _logger.LogWarning("Invalid food ID: {Id}", LogText.Sanitize(id));
             return BadRequest("Food ID cannot be null or empty");
         }
 
@@ -325,11 +325,11 @@ public class FoodController : ControllerBase
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
         if (updatedFood == null)
         {
-            _logger.LogDebug("Food record not found for update with ID: {Id}", id);
+            _logger.LogDebug("Food record not found for update with ID: {Id}", LogText.Sanitize(id));
             return NotFound();
         }
 
-        _logger.LogDebug("Successfully updated food record with ID: {Id}", id);
+        _logger.LogDebug("Successfully updated food record with ID: {Id}", LogText.Sanitize(id));
 
         return Ok(updatedFood);
     }
@@ -478,7 +478,7 @@ public class FoodController : ControllerBase
 
         var deletedCount = await _foodService.BulkDeleteFoodAsync(find, cancellationToken);
 
-        _logger.LogDebug("Deleted {Count} food records matching filter: {Query}", deletedCount, find);
+        _logger.LogDebug("Deleted {Count} food records matching filter: {Query}", deletedCount, LogText.Sanitize(find));
 
         return Ok(new { });
     }

@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -79,7 +80,7 @@ internal sealed class AlertActionHandler(
             default:
                 logger.LogWarning(
                     "Unknown action {ActionId} for alert.firing notification {NotificationId}",
-                    actionId, notificationId);
+                    LogText.Sanitize(actionId), notificationId);
                 return NotificationActionResult.NotHandled;
         }
     }

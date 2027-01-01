@@ -552,7 +552,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Deleting alarm profile: {ProfileId}", profileId);
+        _logger.LogDebug("Deleting alarm profile: {ProfileId}", LogText.Sanitize(profileId));
 
         if (_demoMode.IsEnabled)
         {
