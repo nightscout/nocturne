@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { chaptersOf, sampleTimes, schedule } from "../src/tour/timing.js";
 import { kindOf } from "./kind.js";
 
 export const published = fileURLToPath(new URL("../published/", import.meta.url));
@@ -41,6 +42,34 @@ export const wordsOf = (film) => ({
     notes: scene.beats.map((beat) => beat.note),
   })),
 });
+
+/**
+ * What the page of a film says that the film does not show, its chapters, and the moment its thumbnail is taken at,
+ * in seconds.
+ */
+export const watchOf = (film) => ({
+  watch: { title: film.watch.title, description: film.watch.description },
+  thumbnailAt: sampleTimes(film)[film.watch.thumbnail.scene][film.watch.thumbnail.beat],
+  chapters: chaptersOf(film),
+});
+
+/**
+ * `film` with the notes it was published with, which set its times, or undefined when it has other scenes, beats or
+ * actions now: its script then no longer says when its scenes start.
+ */
+export function asPublished(film, { transcript, duration }) {
+  const shape = (scenes, notes) => scenes.map((scene) => notes(scene).length).join();
+  if (shape(film.scenes, (scene) => scene.beats) !== shape(transcript, (scene) => scene.notes))
+    return undefined;
+  const then = {
+    ...film,
+    scenes: film.scenes.map((scene, i) => ({
+      ...scene,
+      beats: scene.beats.map((beat, j) => ({ ...beat, note: transcript[i].notes[j] })),
+    })),
+  };
+  return schedule(then).total === duration ? then : undefined;
+}
 
 /** The published films whose script has other words now (`old`), and those with no script (`gone`). */
 export async function withOldNotes(manifest, scripts = films) {

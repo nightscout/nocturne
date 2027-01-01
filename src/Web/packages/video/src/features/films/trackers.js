@@ -6,10 +6,17 @@ const TABS = '[role="tablist"]';
 
 export default {
   intro: { title: "Trackers", line: "Set up the reminders for your site, sensor and reservoir." },
+  watch: {
+    title: "How to set a reminder to change your infusion site",
+    description:
+      "See how much time your infusion site has left and set how long a site lasts. Then add a reminder that comes 6 hours before the end, and choose what it says.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       card: "Active trackers",
       heading: "What you are wearing now",
+      chapter: "See how much time an infusion site has left",
       beats: [
         {
           element: '[data-slot="card-content"]',
@@ -22,6 +29,7 @@ export default {
       selector: TABS,
       fill: 0.6,
       heading: "How long it lasts",
+      chapter: "Set how long an infusion site lasts",
       beats: [
         {
           do: [
@@ -40,6 +48,7 @@ export default {
       selector: TABS,
       fill: 0.6,
       heading: "When it reminds you",
+      chapter: "Add a reminder 6 hours before the end",
       beats: [
         {
           do: [{ click: '[data-testid="tracker-thresholds"] button' }],

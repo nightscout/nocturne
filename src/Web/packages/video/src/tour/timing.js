@@ -57,6 +57,21 @@ export function schedule({ scenes }) {
 }
 
 /**
+ * The parts of a film, for the page where it is watched: each scene by its `chapter`, in whole seconds, as an
+ * address gives them. One starts when the camera has come to its scene, and the next one ends it. The title card
+ * and the logo are in none.
+ */
+export function chaptersOf(film) {
+  const { planned, outro } = schedule(film);
+  const starts = planned.map(({ start }) => Math.round(start + CAMERA));
+  return film.scenes.map((scene, i) => ({
+    name: scene.chapter,
+    start: starts[i],
+    end: starts[i + 1] ?? Math.floor(outro),
+  }));
+}
+
+/**
  * A moment for each beat, by scene, when what its note describes is on screen: 1.6s after the
  * cursor arrives to rest, or 80% of the way through a scrub.
  */
