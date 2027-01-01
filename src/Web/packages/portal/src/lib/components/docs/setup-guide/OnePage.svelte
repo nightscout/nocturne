@@ -10,6 +10,7 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import type { Question } from "./plan.js";
+  import { product } from "./products.js";
   import { isExtra } from "./progress.js";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -18,6 +19,7 @@
     chapterReason,
     chapterResult,
     chapterWait,
+    leftOutText,
     placeText,
     stepText,
     type StepReader,
@@ -136,6 +138,21 @@
       <p class="mt-2 text-xs text-muted-foreground">{legendText()}</p>
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
+      <!-- First, because an account that is on already must be off before another one is on. -->
+      {#each guide.plan.leftOut as account (account.what)}
+        <li class="break-inside-avoid print:flow-root" data-left-off>
+          <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+            {#if account.later}
+              Connect later: {product(account.what).name}
+            {:else}
+              Already covered: {product(account.what).name}
+            {/if}
+          </h2>
+          {#each leftOutText(account) as line (line)}
+            <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>
+          {/each}
+        </li>
+      {/each}
       {#each chapters as chapter (chapter.id)}
         {#if chapter === pumpBefore}{@render pumpWaits()}{/if}
         {@const reason = chapterReason(chapter, reader)}
@@ -143,7 +160,7 @@
         <li class="print:flow-root">
           <h2 class="break-after-avoid text-lg font-semibold print:text-base">
             {chapterTitle(chapter.id, guide.moves)}
-            {#if isExtra(chapter)}
+            {#if isExtra(chapter, guide.done)}
               <span class="font-normal text-muted-foreground">(optional)</span>
             {/if}
           </h2>

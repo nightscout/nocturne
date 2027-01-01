@@ -20,8 +20,15 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
-import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
+import { NIGHTSCOUT_OFF, productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
+import {
+  MORE_SOURCES,
+  PHONE_ACCOUNTS,
+  SENSOR_ACCOUNT,
+  product,
+  type DataKind,
+  type ProductId,
+} from "./products.js";
 import {
   connections,
   isDone,
@@ -81,6 +88,32 @@ const TOPICS: readonly TopicId[] = [
   "more",
   "hosting",
 ];
+
+/** An id starts with what the step is about, and that can be more than the product. */
+const isStepOf = (product: ProductId, id: string) =>
+  id.split("/", 1)[0].split("+").includes(product);
+
+/** The person turned the account on, and its last step did not ask them to leave this data off. */
+function brings(account: ProductId, data: DataKind, done: readonly string[]): boolean {
+  const own = done.filter((id) => isStepOf(account, id)).map((id) => id.split("/"));
+  const off = own.flatMap(([, kind, kinds = ""]) =>
+    kind === "enter-account" ? kinds.split("+") : []
+  );
+  return (
+    product(account).carries.includes(data) &&
+    own.some(([, kind]) => kind === "turn-on-connector") &&
+    !off.includes(data) &&
+    (!off.includes(`${data}-nightscout`) || done.includes(NIGHTSCOUT_OFF))
+  );
+}
+
+/** An account that must be off in this plan, and who takes its place. */
+export interface StillOn {
+  readonly what: ProductId;
+  readonly doses?: ProductId;
+  /** The new source of the glucose, while it is not connected. */
+  readonly glucose?: ProductId;
+}
 
 /** The parts that a chat app adds steps to. */
 const CHAT_PARTS: readonly string[] = ["server", "alerts", "more-alerts"] satisfies ChapterId[];
@@ -172,10 +205,31 @@ export class SetupGuide {
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  /**
+   * Accounts that the person turned on, and that bring doses a second time in this plan. One that
+   * is no answer any more is among them: the guide knows no step that turned it off.
+   */
+  readonly stillOn = $derived.by((): StillOn[] => {
+    const { leftOut, chapters, dosesBy, glucoseBy } = this.plan;
+    return MORE_SOURCES.filter((what) => brings(what, "insulin", this.done)).flatMap((what) => {
+      const out = leftOut.find((each) => each.what === what);
+      const waits = glucoseBy && !this.connections.connected.has(glucoseBy);
+      const glucose = waits && brings(what, "glucose", this.done) ? glucoseBy : undefined;
+      if (out) return [{ what, doses: out.doses, glucose }];
+      const isInPlan = chapters.some(
+        ({ steps, waiting }) =>
+          waiting.includes(what) || steps.some(({ product: id }) => id === what)
+      );
+      return !isInPlan && dosesBy && dosesBy !== what ? [{ what, glucose }] : [];
+    });
+  });
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
     this.blockers.length === 0 &&
-      this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+      this.stillOn.length === 0 &&
+      this.plan.chapters.every(
+        (chapter) => isExtra(chapter, this.done) || !isLeft(chapter, this.done)
+      )
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
   readonly waiting = $derived(waiting(this.plan));
@@ -386,7 +440,8 @@ export class SetupGuide {
     return chapters
       .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
       .find(
-        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+        (other) =>
+          !isExtra(other, this.done) && !this.aside.includes(other.id) && isLeft(other, this.done)
       );
   }
 
@@ -421,15 +476,23 @@ export class SetupGuide {
     // A domain that comes later can add a step to an installation that is finished.
     for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
     // The page of the account has one state, so the same step with other switches is not done now.
-    const page = `${step.product}/enter-account`;
-    if (step.id === page || step.id.startsWith(`${page}/`)) {
-      this.done = this.done.filter((id) => id === step.id || id.split("/", 2).join("/") !== page);
+    if (step.kind === "enter-account" && step.product) {
+      const { product: account } = step;
+      this.done = this.done.filter(
+        (id) => id === step.id || !isStepOf(account, id) || id.split("/")[1] !== step.kind
+      );
     }
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;
     this.pace.finished(chapter, selections);
     if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
+  }
+
+  /** The account is off, so each of its steps is to do again when the plan needs it. */
+  turnedOff(what: ProductId): void {
+    this.done = this.done.filter((id) => !isStepOf(what, id));
+    this.save();
   }
 
   /** The person opened a step, or its help. */

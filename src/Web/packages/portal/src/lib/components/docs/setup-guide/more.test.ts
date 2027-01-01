@@ -122,64 +122,131 @@ describe("what else a person uses", () => {
     }
   );
 
+  const TANDEM = pump("tslim-x2", "Control-IQ");
+  const leftOut = (answers: Answers) => planned(answers).leftOut;
+  const last = (answers: Answers) =>
+    planned(answers).chapters.find(({ id }) => id === "turn-off-nightscout")!.steps;
+
   it("leaves off what the plan has from another source, so that no dose counts two times", () => {
-    const tandem = pump("tslim-x2", "Control-IQ");
     const all = ["glucose from dexcom", "insulin from tandem", "carbs from tandem"];
-    for (const id of ["tidepool", "gluroo", "nocturneremote"] as const) {
-      expect(off({ ...tandem, more: [id] }, id)).toEqual(all);
+    for (const id of ["tidepool", "nocturneremote"] as const) {
+      expect(off({ ...TANDEM, more: [id] }, id)).toEqual(all);
       expect(off({ more: [id] }, id)).toEqual(["glucose from dexcom"]);
       expect(off({ glucose: [], more: [id] }, id)).toBeUndefined();
-    }
-    // What only Nightscout brings comes from there until it is off.
-    for (const start of ["nightscout", "both"]) {
-      for (const device of [{}, pump("equil", "by-hand"), { glucose: ["dexcom-one-plus"] }]) {
-        const from = "glucose" in device ? "nightscout" : "dexcom";
-        expect(off({ ...device, start: [start], more: ["gluroo"] }, "gluroo")).toEqual([
-          `glucose from ${from}`,
-          "insulin from nightscout",
-          "carbs from nightscout",
-        ]);
+      // What only Nightscout brings comes from there until it is off.
+      for (const start of ["nightscout", "both"]) {
+        for (const device of [{}, pump("equil", "by-hand"), { glucose: ["dexcom-one-plus"] }]) {
+          const from = "glucose" in device ? "nightscout" : "dexcom";
+          expect(off({ ...device, start: [start], more: [id] }, id)).toEqual([
+            `glucose from ${from}`,
+            "insulin from nightscout",
+            "carbs from nightscout",
+          ]);
+        }
+        expect(off({ ...TANDEM, start: [start], more: [id] }, id)).toEqual(all);
       }
-      expect(off({ ...tandem, start: [start], more: ["gluroo"] }, "gluroo")).toEqual(all);
     }
-    // The first one that a person adds brings it, and the next one leaves it off.
+  });
+
+  it("has the account that sends more first, and the next one leaves off the same", () => {
     const two = { more: ["tidepool", "gluroo"] };
-    expect(off(two, "tidepool")).toEqual(["glucose from dexcom"]);
-    expect(off(two, "gluroo")).toEqual([
+    expect(off(two, "gluroo")).toEqual(["glucose from dexcom"]);
+    expect(off(two, "tidepool")).toEqual([
       "glucose from dexcom",
-      "insulin from tidepool",
-      "carbs from tidepool",
+      "insulin from gluroo",
+      "carbs from gluroo",
+    ]);
+    const other = { more: ["tidepool", "nocturneremote"] };
+    expect(off(other, "nocturneremote")).toEqual(["glucose from dexcom"]);
+    expect(off(other, "tidepool")).toContain("insulin from nocturneremote");
+  });
+
+  it("connects Gluroo for the glucose only, or not at all, beside another source of the doses", () => {
+    expect(off({ more: ["gluroo"] }, "gluroo")).toEqual(["glucose from dexcom"]);
+    expect(off({ glucose: [], more: ["gluroo"] }, "gluroo")).toBeUndefined();
+    const onlyGlucose = { ...TANDEM, glucose: ["dexcom-one-plus"], more: ["gluroo"] };
+    expect(off(onlyGlucose, "gluroo")).toEqual(["insulin from tandem", "carbs from tandem"]);
+    expect(leftOut(onlyGlucose)).toEqual([]);
+
+    const covered = { ...TANDEM, more: ["gluroo"] };
+    expect(part(covered)).toBeUndefined();
+    expect(leftOut(covered)).toEqual([
+      { what: "gluroo", by: ["dexcom", "tandem"], doses: "tandem", later: false },
+    ]);
+    expect(leftOut({ more: ["gluroo", "nocturneremote"] })).toEqual([
+      {
+        what: "gluroo",
+        by: ["dexcom", "nocturneremote"],
+        doses: "nocturneremote",
+        later: false,
+      },
     ]);
   });
 
-  it("brings each kind from one account only after Nightscout is off", () => {
-    const moving = { start: ["nightscout"], more: ["gluroo", "tidepool"] };
-    const turned = (answers: Answers) =>
-      planned(answers)
-        .chapters.flatMap(({ steps }) => steps)
-        .find(({ kind }) => kind === "turn-off-nightscout-connector")!.turnsOn;
-    expect(turned(moving)).toEqual([
-      { product: "tidepool", kinds: ["insulin", "carbs"], staysOff: ["glucose"] },
+  it("connects Gluroo after Nightscout is off", () => {
+    const moving = { start: ["nightscout"], more: ["gluroo"] };
+    expect(part(moving)).toBeUndefined();
+    expect(leftOut(moving)).toEqual([
+      { what: "gluroo", by: ["dexcom", "nightscout"], doses: "nightscout", later: true },
     ]);
-    expect(turned({ ...moving, ...pump("tslim-x2", "Control-IQ") })).toBeUndefined();
+    const kinds = last(moving).map(({ kind }) => kind);
+    const at = kinds.indexOf("turn-off-nightscout-connector");
+    expect(kinds.slice(at + 1, at + 5)).toEqual(product("gluroo").steps);
+    const account = last(moving).find(({ kind }) => kind === "enter-account")!;
+    expect(account.leavesOff).toEqual([{ kind: "glucose", by: "dexcom" }]);
+    // The step is another one than for a person who never had Nightscout.
+    expect(ids({ more: ["gluroo"] })).not.toContain(account.id);
+
+    // Nightscout stays on for these, so Gluroo has no place.
+    for (const answers of [
+      { ...moving, ...pump("equil", "by-hand") },
+      { ...moving, glucose: ["dexcom-one-plus"] },
+    ]) {
+      expect(last(answers)).toEqual([]);
+      expect(leftOut(answers)).toMatchObject([{ what: "gluroo", later: false }]);
+    }
+    // Another source has the doses after Nightscout.
+    for (const more of [{ ...TANDEM }, { more: ["gluroo", "nocturneremote"] }]) {
+      expect(last({ ...moving, ...more }).some((step) => step.product === "gluroo")).toBe(false);
+      expect(leftOut({ ...moving, ...more })).toMatchObject([{ what: "gluroo", later: false }]);
+    }
+  });
+
+  it("brings each kind from one account only after Nightscout is off", () => {
+    const turned = (answers: Answers) =>
+      last(answers).find(({ kind }) => kind === "turn-off-nightscout-connector")!.turnsOn;
+    const moving = { start: ["nightscout"], more: ["nocturneremote", "tidepool"] };
+    const takesOver = { kinds: ["insulin", "carbs"], staysOff: ["glucose"] };
+    expect(turned(moving)).toEqual([{ product: "nocturneremote", ...takesOver }]);
+    expect(turned({ ...moving, more: ["tidepool"] })).toEqual([
+      { product: "tidepool", ...takesOver },
+    ]);
+    // Gluroo takes over, with steps of its own.
+    expect(turned({ ...moving, more: ["tidepool", "gluroo"] })).toBeUndefined();
+    expect(turned({ ...moving, ...TANDEM })).toBeUndefined();
     expect(turned({ start: ["nightscout"] })).toBeUndefined();
   });
 
   it("opens the finished step again when there is something else to leave off", () => {
     const step = (answers: Answers) =>
       part(answers)!.steps.find(
-        (each) => each.product === "gluroo" && each.kind === "enter-account"
+        (each) => each.product === "tidepool" && each.kind === "enter-account"
       )!.id;
-    const alone = step({ more: ["gluroo"] });
+    const alone = step({ more: ["tidepool"] });
     expect(step({ more: ["tidepool", "gluroo"] })).not.toBe(alone);
-    expect(step({ ...pump("tslim-x2", "Control-IQ"), more: ["gluroo"] })).not.toBe(alone);
+    expect(step({ ...TANDEM, more: ["tidepool"] })).not.toBe(alone);
     // The last part turned these on again, so a pump that brings them later opens the step.
-    const moving = { start: ["nightscout"], more: ["gluroo"] };
-    expect(step({ ...moving, ...pump("tslim-x2", "Control-IQ") })).not.toBe(step(moving));
+    const moving = { start: ["nightscout"], more: ["tidepool"] };
+    expect(step({ ...moving, ...TANDEM })).not.toBe(step(moving));
     // The first account brings the doses after Nightscout, so another one must turn them off again.
-    expect(step({ ...moving, more: ["tidepool", "gluroo"] })).not.toBe(step(moving));
+    for (const more of [
+      ["tidepool", "gluroo"],
+      ["tidepool", "nocturneremote"],
+    ]) {
+      expect(step({ ...moving, more })).not.toBe(step(moving));
+    }
     // Who brings it changes nothing in Nocturne.
-    expect(step({ glucose: ["libre3-plus"], more: ["gluroo"] })).toBe(alone);
+    expect(step({ glucose: ["libre3-plus"], more: ["tidepool"] })).toBe(alone);
   });
 
   it("asks which pump it is before an account that can have the same doses", () => {
@@ -260,6 +327,12 @@ describe("what else a person uses", () => {
     const covered = draw({ phone: ["android"], more: ["nightscout-uploader"] });
     expect(covered).not.toContain("Uploader");
     expect(draw({ more: ["nothing"] })).toBe(draw({}));
+    const moving = { ...BASE, start: ["nightscout"], more: ["gluroo"] };
+    const reading = readAnswers(moving);
+    expect(pictureOf(reading, moving, planOf(reading, [])).sends).toContainEqual(
+      expect.objectContaining({ id: "gluroo", detail: "After Nightscout is off" })
+    );
+    expect(draw({ ...pump("tslim-x2", "Control-IQ"), more: ["gluroo"] })).not.toContain("Gluroo");
   });
 });
 
