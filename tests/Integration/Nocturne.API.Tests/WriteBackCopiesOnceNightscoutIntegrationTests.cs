@@ -314,20 +314,41 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 48);
     }
 
-    /// <summary>Nightscout refuses the edit that moves the document, which up to 15.0.6 is removed first.</summary>
+    /// <summary>The carbs were edited over v1 before they had a bolus, which gives them the id of their own document.</summary>
     [Fact]
-    public async Task ARefusedEditOfADoseHeldUnderAnIdItsAppGave_LeavesItThere()
+    public async Task ABolusNightscoutHolds_AddedToCarbsOfThisSite_LeavesThemInTheirDocument()
     {
-        await WriteUpstreamAsync(Treatments, And(HeldThere(2, 24), d => d["_id"] = MongoObjectId.NewObjectId()));
+        await PullAsync(2, null);
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Carbs, And(CarbsOf(24, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await EditDoseAsync("carbs", 30);
+
+        await CreateV4Async(Boluses, And(BolusOf(2, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await AssertTotalAsync(2, 30);
+
+        await EditDoseAsync("carbs", 40);
+        await AssertTotalAsync(2, 40);
+        await EditDoseAsync("insulin", 3);
+        await AssertTotalAsync(3, 40);
+    }
+
+    /// <summary>Nightscout refuses the edit that moves the document, which up to 15.0.6 is removed first.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(15)]
+    public async Task ARefusedEditOfADoseHeldUnderAnIdItsAppGave_LeavesItThere(int? preBolus)
+    {
+        await WriteUpstreamAsync(Treatments, And(Without(HeldThere(2, 24), "enteredBy"), d => (d["_id"], d["preBolus"]) = (MongoObjectId.NewObjectId(), preBolus)));
         await SyncAsync();
-        await SendHereAsync("v1 POST", 2, 24, 20);
+        await UploadAsync("v1 POST", And(SentHere(2, 24, _at.AddSeconds(20)), d => d["preBolus"] = preBolus));
         var refused = false;
         _upstream.Refuses = write => write.Method != "DELETE" && !refused && (refused = true);
 
         await EditDoseAsync("insulin", 3);
 
         refused.Should().BeTrue();
-        (await HeldAsync()).Should().Equal((2, 24));
+        var held = await HeldAsync();
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((2, 24));
     }
 
     /// <summary>Somebody gave the document another amount, which Nocturne has not pulled.</summary>

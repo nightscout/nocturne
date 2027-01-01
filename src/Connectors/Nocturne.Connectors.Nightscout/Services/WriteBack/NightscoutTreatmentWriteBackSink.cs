@@ -394,7 +394,9 @@ public class NightscoutTreatmentWriteBackSink(
 
         var copies = new List<(string Key, List<UpstreamCopy> Held, IReadOnlyList<string>? SplitCarbs)>();
         // The treatment may be written onto one of them, held under the id of another copy of it.
-        foreach (var document in absorbed.Where(document => LegacyIdCase.Stored(document.Id) != LegacyIdCase.Stored(treatment.LegacyId)))
+        var own = UpstreamIdentityJson.TreatmentWireKey(treatment);
+        foreach (var document in absorbed.Where(document => LegacyIdCase.Stored(document.Id) != LegacyIdCase.Stored(treatment.LegacyId)
+                     && MongoObjectId.Coerce(document.Id) != own))
         {
             if (await FindOwnAsync(config, document.Id, ct) is not { } held)
                 return false;
@@ -810,7 +812,7 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// Writes <paramref name="item"/> onto <paramref name="copy"/>, held under its identifier as a string <c>_id</c>.
-    /// If the POST that follows a removal then fails, the document is put back as it was.
+    /// If the POST that follows a removal then fails, the document is put back, if upstream takes it.
     /// </summary>
     private async Task<bool> RewriteAsync(NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy copy, CancellationToken ct)
     {
@@ -820,8 +822,13 @@ public class NightscoutTreatmentWriteBackSink(
         if (await PostAsync(config, item, copy, copy.Id, copy.Identifier ?? copy.Id, ct))
             return true;
 
-        if (moved)
-            await SendAsync(config, HttpMethod.Post, new[] { JsonObject.Create(copy.Json) }, null, ct);
+        if (moved && JsonObject.Create(copy.Json) is { } original)
+        {
+            // Nightscout would split it again, and write over the carbs of the first time.
+            original.Remove("preBolus");
+            await SendAsync(config, HttpMethod.Post, new[] { original }, null, ct);
+        }
+
         return false;
     }
 
