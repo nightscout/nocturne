@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,7 @@ public class LogRecordCleaningTests
         public IEnumerable<string> Lines =>
             Values.Where(v => v.Key != "exception.stacktrace")
                 .SelectMany(v => v.Value is IEnumerable<object> many ? many.Select(Text) : [Text(v.Value)])
+                .Concat(Values.Keys)
                 .Concat(Scopes)
                 .Append(Message ?? "");
 
@@ -69,7 +71,7 @@ public class LogRecordCleaningTests
         return capture.Seen.Should().ContainSingle().Subject;
     }
 
-    private static string Console(string formatter, Action<ILogger> log)
+    private static string Console(string formatter, Action<ILogger> log, IRequestPathRedactor? redactor = null)
     {
         var original = System.Console.Out;
         using var captured = new StringWriter();
@@ -84,6 +86,8 @@ public class LogRecordCleaningTests
                 ["Logging:Console:FormatterOptions:IncludeScopes"] = "true",
                 ["Logging:Console:FormatterOptions:ColorBehavior"] = "Disabled",
             });
+            if (redactor is not null)
+                builder.Services.AddSingleton(redactor);
             builder.AddServiceDefaults();
             using var host = builder.Build();
             log(host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Probe"));
@@ -152,6 +156,7 @@ public class LogRecordCleaningTests
         { "a header", log => log.LogWarning("Id {Id}", (object)new StringValues($"a\n{Forged}")) },
         { "a character", log => log.LogWarning("Id {Id}", '\n') },
         { "an interpolated object", log => log.LogWarning("Id {Id}", (FormattableString)$"{"a\n" + Forged}") },
+        { "the name of a value", log => log.LogWarning("Id {I\nd}", 1) },
         { "an exception as a value", log => log.LogWarning("Id {Id}", new InvalidOperationException($"a\n{Forged}")) },
         { "a formatter", log => log.Log(LogLevel.Warning, 0, "state", null, (_, _) => $"a\n{Forged}") },
         { "a scope", log => { using (log.BeginScope("Scope {Id}", $"a\n{Forged}")) log.LogWarning("Id"); } },
@@ -186,7 +191,7 @@ public class LogRecordCleaningTests
 
     private sealed class Detailed(string detail) : Exception("plain")
     {
-        public override string ToString() => $"{base.ToString()}\n  Detail: 1\n{detail}";
+        public override string ToString() => $"{base.ToString()}\n  Detail: {detail}";
     }
 
     public static TheoryData<string, Exception> Exceptions => new()
@@ -197,7 +202,10 @@ public class LogRecordCleaningTests
         { "a second inner message", new AggregateException(new IOException("plain"), Thrown(new ArgumentException($"a\n{Forged}"))) },
         { "a forged frame of an inner one", new InvalidOperationException("plain", Thrown(new ArgumentException($"a\n   at {Forged}"))) },
         { "a forged frame of a second inner one", new AggregateException(new IOException("plain"), Thrown(new ArgumentException($"a\n   at {Forged}"))) },
-        { "the text that its type adds", new Detailed(Forged) },
+        { "the text that its type adds", new Detailed($"a\n{Forged}") },
+        { "a forged frame in the text that its type adds", new Detailed($"a\n   at {Forged}") },
+        { "an escape in the text that its type adds", new Detailed($"a\u001b{Forged}") },
+        { "a forged inner one in the text that its type adds", new Detailed($"a\n ---> {Forged}") },
     };
 
     [Theory]
@@ -209,21 +217,97 @@ public class LogRecordCleaningTests
             var lines = written.Exception!.Split('\n');
             lines.Should().Contain(line => line.StartsWith($"   at {typeof(LogRecordCleaningTests).FullName}.Thrown"), where);
             lines.Where(line => line.Contains(Forged)).Should().NotBeEmpty(where)
-                .And.NotContain(line => line.StartsWith(Forged) || line.StartsWith("   at "));
+                .And.NotContain(line => line.StartsWith(Forged) || line.StartsWith("   at ") || line.StartsWith($" ---> {Forged}"));
+            lines.Should().NotContain(line => line.Any(char.IsControl), where);
             written.Lines.Should().NotContain(line => line.Contains('\n'), where);
         }
     }
 
-    [Fact]
-    public void A_clean_exception_reaches_the_sink_as_it_is()
+    public static TheoryData<Exception> CleanExceptions =>
+    [
+        new InvalidOperationException("plain", Thrown(new ArgumentException("inner"))),
+        new AggregateException(Thrown(new IOException("a")), Thrown(new ArgumentException("b", Thrown(new IOException("c"))))),
+        new AggregateException(new IOException("a"), new ArgumentException("b")),
+    ];
+
+    [Theory]
+    [MemberData(nameof(CleanExceptions))]
+    public void A_clean_exception_reaches_the_sink_as_it_is(Exception unthrown)
     {
-        var exception = Thrown(new InvalidOperationException("plain", Thrown(new ArgumentException("inner"))));
+        var exception = Thrown(unthrown);
 
         foreach (var written in EachSink(log => log.LogError(exception, "Failed")))
         {
             written.Exception.Should().Be(exception.ToString());
             written.Values.Should().NotContainKey("exception.type");
         }
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\n   at ")]
+    public void A_message_that_is_a_part_of_every_frame_leaves_the_frames_alone(string message)
+    {
+        foreach (var written in EachSink(log => log.LogError(Thrown(new IOException("plain", Thrown(new ArgumentException(message)))), "Failed")))
+            written.Exception!.Split('\n').Count(line => line.StartsWith("   at ")).Should().Be(2);
+    }
+
+    [Fact]
+    public void A_short_value_that_is_a_part_of_a_long_one_does_not_keep_it_from_being_cut()
+    {
+        var command = string.Join('\n', Enumerable.Repeat("SELECT 1", 1000));
+
+        foreach (var written in EachSink(log => log.LogError("Failed{NewLine}{Command}", "\n", command)))
+            written.Message.Should().Be($"Failed {command.Replace('\n', ' ')[..4000]}...");
+    }
+
+    [Fact]
+    public void A_list_and_an_exception_have_a_bounded_length()
+    {
+        var text = new string('a', 1_000_000);
+
+        foreach (var written in EachSink(log => log.LogError(Thrown(new InvalidOperationException(text)), "Ids {Ids}", (object)new[] { text, text })))
+        {
+            written.Message!.Length.Should().BeLessThan(20_000);
+            written.Exception.Should().Contain("aaa...").And.Contain($".{nameof(Thrown)}").And.Match(shown => shown.Length < 10_000);
+        }
+    }
+
+    /// <summary>Takes each path for a credential.</summary>
+    private sealed class LongestRead : IRequestPathRedactor
+    {
+        public int Length { get; private set; }
+
+        public bool TryRedact(string path, [NotNullWhen(true)] out string? redacted)
+        {
+            redacted = Read(path) ? "/{path}" : null;
+            return redacted is not null;
+        }
+
+        public bool TryRedactHost(string text, [NotNullWhen(true)] out string? redacted)
+        {
+            Read(text);
+            redacted = null;
+            return false;
+        }
+
+        private bool Read(string text)
+        {
+            Length = Math.Max(Length, text.Length);
+            return text.Length > 1000;
+        }
+    }
+
+    [Fact]
+    public void The_redactor_reads_no_more_of_a_text_than_a_bound_and_the_line_shows_the_cut()
+    {
+        var redactor = new LongestRead();
+        var text = "/" + new string('a', 1_000_000);
+
+        var output = Console("json", log => log.LogError(Thrown(new InvalidOperationException(text)), $"{text} {{Id}} {{Ids}}", text, new[] { text }), redactor);
+
+        redactor.Length.Should().BeInRange(1, 128_000);
+        JsonDocument.Parse(output.Trim()).RootElement.GetProperty("State").GetProperty("Id").GetString().Should().Be("/{path}...");
     }
 
     [Fact]

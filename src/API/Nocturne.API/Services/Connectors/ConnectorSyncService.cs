@@ -113,7 +113,6 @@ public class ConnectorSyncService : IConnectorSyncService
 
     private async Task<SyncResult> RunAsync(string connectorId, SyncRequest request, CancellationToken ct)
     {
-
         if (request.WindowError() is { } windowError)
         {
             _logger.LogWarning(

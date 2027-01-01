@@ -9,9 +9,11 @@ namespace Microsoft.Extensions.Hosting;
 
 /// <summary>
 /// Makes each log record safe to read as a line, whoever wrote the text in it: a control, format or
-/// line-separator character becomes a space (<see cref="FoldedText"/>), a long value is cut, and the
-/// credentials that the service's <see cref="IRequestPathRedactor"/> knows are redacted. Every sink writes
-/// records that passed here, so a log call passes its values as they are.
+/// line-separator character becomes a space (<see cref="FoldedText"/>), a long text is cut, and the
+/// credentials that the service's <see cref="IRequestPathRedactor"/> knows are redacted. A host that calls
+/// <see cref="Extensions.AddServiceDefaults"/> writes only records that passed here, so its log calls pass their
+/// values as they are. A new sink goes behind <see cref="CleaningLoggerProvider"/> or, in OpenTelemetry, after
+/// <see cref="CleaningLogProcessor"/>.
 /// </summary>
 /// <remarks>
 /// Credentials go first: a credential with a control character in it would be two words after the folding,
@@ -20,7 +22,11 @@ namespace Microsoft.Extensions.Hosting;
 internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
 {
     /// <summary>Bounds what a caller can make one value of a record hold. Long enough for most SQL commands.</summary>
-    internal const int MaxValueLength = 4000;
+    private const int MaxValueLength = 4000;
+
+    private const int MaxMessageLength = 4 * MaxValueLength;
+
+    private const int MaxExceptionLength = 16 * MaxValueLength;
 
     /// <summary>
     /// A copy of <paramref name="values"/> with every unclean one replaced by its clean text, or null when all
@@ -32,10 +38,12 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
         for (var i = 0; i < values.Count; i++)
         {
             var (key, value) = values[i];
-            if (CleanValue(value) is { } replacement)
+            var name = FoldedText.Fold(key);
+            var replacement = CleanValue(value);
+            if (replacement is not null || name != key)
             {
                 cleaned ??= [.. values];
-                cleaned[i] = new(key, replacement);
+                cleaned[i] = new(name, replacement ?? value);
             }
         }
 
@@ -53,9 +61,7 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
                 return Changed(text, CleanText(text));
             case Exception exception:
                 return CleanException(exception)?.ToString();
-            case Uri or char:
-                break;
-            case IConvertible or ISpanFormattable:
+            case var _ when IsNoText(value):
                 return null;
             case ICollection or IReadOnlyCollection<object>:
                 return CleanItems((IEnumerable)value);
@@ -75,21 +81,26 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
         List<KeyValuePair<string, object?>>? cleaned
     )
     {
-        for (var i = 0; i < (cleaned is null ? 0 : values?.Count ?? 0); i++)
+        if (cleaned is not null && values is not null)
         {
-            if (!ReferenceEquals(values![i].Value, cleaned![i].Value)
-                && cleaned[i].Value is string replacement
-                && values[i].Value?.ToString() is { Length: > 0 } raw)
+            // The longest first: a short one, such as a line break alone, can be a part of another.
+            var replaced = values
+                .Zip(cleaned, (value, clean) => (Raw: value.Value, Clean: clean.Value as string))
+                .Where(pair => pair.Clean is not null && !ReferenceEquals(pair.Raw, pair.Clean))
+                .Select(pair => (Raw: pair.Raw?.ToString() ?? "", Clean: pair.Clean!))
+                .Where(pair => pair.Raw.Length > 0)
+                .OrderByDescending(pair => pair.Raw.Length);
+            foreach (var (raw, clean) in replaced)
             {
-                message = message.Replace(raw, replacement, StringComparison.Ordinal);
+                message = message.Replace(raw, clean, StringComparison.Ordinal);
             }
         }
 
         return CleanLine(message);
     }
 
-    /// <summary>A text of any length as one line.</summary>
-    public string CleanLine(string text) => FoldedText.Fold(Redacted(text));
+    /// <summary>A text of several values as one line.</summary>
+    public string CleanLine(string text) => FoldedText.Fold(Redacted(text, MaxMessageLength));
 
     /// <summary>Null when <paramref name="exception"/> is null or its text is clean.</summary>
     public CleanedException? CleanException(Exception? exception)
@@ -100,20 +111,21 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
         }
 
         var text = exception.ToString();
-        var cleanedText = Redacted(text);
-        foreach (var message in Messages(exception).Select(Redacted).Distinct().OrderByDescending(message => message.Length))
+        Exception[] chain = [.. Chain(exception)];
+        var cleanedText = text;
+        foreach (var message in chain.Select(one => one.Message ?? "").Distinct().OrderByDescending(message => message.Length))
         {
-            if (FoldedText.Fold(message) is var folded && folded != message)
+            if (CleanText(message) is var cleanedMessage && cleanedMessage != message)
             {
-                cleanedText = cleanedText.Replace(message, folded, StringComparison.Ordinal);
+                cleanedText = cleanedText.Replace($": {message}", $": {cleanedMessage}", StringComparison.Ordinal);
             }
         }
 
-        cleanedText = FoldOutsideOfFrames(cleanedText);
-        var cleanedMessage = CleanLine(exception.Message);
-        return cleanedText == text && cleanedMessage == exception.Message
+        cleanedText = FoldLines(Redacted(cleanedText, MaxExceptionLength), chain);
+        var ownMessage = CleanText(exception.Message ?? "");
+        return cleanedText == text && ownMessage == exception.Message
             ? null
-            : new CleanedException(exception.GetType().Name, cleanedMessage, cleanedText);
+            : new CleanedException(exception.GetType().Name, ownMessage, cleanedText);
     }
 
     /// <summary>The key-value pairs of a scope or record state, else null.</summary>
@@ -125,10 +137,19 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
             _ => null,
         };
 
-    private string Redacted(string text) => redactor?.RedactText(text) ?? text;
+    private string CleanText(string text) => FoldedText.Fold(Redacted(text, MaxValueLength, isValue: true));
 
-    private string CleanText(string text) =>
-        FoldedText.Fold(ColumnText.Cut(redactor?.RedactValue(text) ?? text, MaxValueLength));
+    /// <summary>
+    /// <paramref name="text"/> redacted and cut to <paramref name="length"/>. The redactor reads no more than
+    /// twice of that, since its cost grows with the text and a caller sets the length. What the end of that
+    /// part breaks is past the cut.
+    /// </summary>
+    private string Redacted(string text, int length, bool isValue = false)
+    {
+        var read = ColumnText.Fit(text, 2 * length);
+        var redacted = redactor is null ? read : isValue ? redactor.RedactValue(read) : redactor.RedactText(read);
+        return read.Length < text.Length || redacted.Length > length ? ColumnText.Fit(redacted, length) + "..." : redacted;
+    }
 
     private static string? Changed(string raw, string cleaned) => cleaned == raw ? null : cleaned;
 
@@ -139,7 +160,7 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
         foreach (var item in items)
         {
             var raw = item?.ToString();
-            var text = raw is null ? null : CleanText(raw);
+            var text = raw is null || IsNoText(item) ? raw : CleanText(raw);
             changed |= text != raw;
             cleaned.Add(text);
         }
@@ -147,7 +168,11 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
         return changed ? [.. cleaned] : null;
     }
 
-    private static IEnumerable<string> Messages(Exception exception)
+    /// <summary>A number, a date, an id, a name of an enum.</summary>
+    private static bool IsNoText(object? value) =>
+        value is IConvertible and not (string or char) || value is ISpanFormattable and not (Uri or char);
+
+    private static IEnumerable<Exception> Chain(Exception exception)
     {
         IEnumerable<Exception> inner = exception switch
         {
@@ -155,30 +180,57 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
             { InnerException: { } one } => [one],
             _ => [],
         };
-        return inner.SelectMany(Messages).Prepend(exception.Message);
+        return inner.SelectMany(Chain).Prepend(exception);
     }
 
     /// <summary>
-    /// A line of the text of an exception that does not start with a space or a dash is no stack frame and no
-    /// heading of one. It is text that the type adds to its own, so it goes on the line before it.
+    /// The text of an exception with each line folded. A line that is no stack frame of one in
+    /// <paramref name="chain"/>, and no heading of one, is text that the type adds to its own, such as the
+    /// details of a database error. It gets a mark, so it does not read as a frame or as another record.
     /// </summary>
-    private static string FoldOutsideOfFrames(string text)
+    private string FoldLines(string text, Exception[] chain)
     {
+        if (!text.Contains('\n'))
+        {
+            return FoldedText.Fold(text);
+        }
+
+        var frames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var trace in chain.Select(one => one.StackTrace).OfType<string>())
+        {
+            foreach (var frame in Redacted(trace, MaxExceptionLength).AsSpan().EnumerateLines())
+            {
+                frames.Add(frame.ToString());
+            }
+        }
+
         var builder = new StringBuilder(text.Length);
         var first = true;
-        foreach (var line in text.AsSpan().EnumerateLines())
+        foreach (var span in text.AsSpan().EnumerateLines())
         {
+            var line = span.ToString();
             if (!first)
             {
-                builder.Append(line.StartsWith(" ") || line.StartsWith("---") ? Environment.NewLine : " ");
+                builder.Append(Environment.NewLine).Append(IsOwnLine(line) ? "" : "   | ");
             }
 
-            builder.Append(FoldedText.Fold(line.ToString()));
+            builder.Append(FoldedText.Fold(line));
             first = false;
         }
 
         return builder.ToString();
+
+        bool IsOwnLine(string line) =>
+            line.Length == 0
+            || line == EndOfInner
+            || frames.Contains(line.EndsWith(EndOfAggregated, StringComparison.Ordinal) ? line[..^EndOfAggregated.Length] : line)
+            || line.StartsWith(" ---> ", StringComparison.Ordinal)
+                && chain.Any(one => line.Contains(one.GetType().ToString(), StringComparison.Ordinal));
     }
+
+    private const string EndOfInner = "   --- End of inner exception stack trace ---";
+
+    private const string EndOfAggregated = "<---";
 }
 
 /// <summary>A cleaned copy of a scope's or a record's values, whose text is the cleaned text of the original.</summary>
