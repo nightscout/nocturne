@@ -1,4 +1,3 @@
-using Nocturne.Tests.Shared.Infrastructure;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +6,7 @@ using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.GoldenFiles.V3;
 
@@ -25,8 +25,8 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
     {
         var data = new TheoryData<string, string>();
         foreach (var record in Payloads.Keys)
-            foreach (var version in new[] { "v1", "v3" })
-                data.Add(record, version);
+        foreach (var version in new[] { "v1", "v3" })
+            data.Add(record, version);
         return data;
     }
 
