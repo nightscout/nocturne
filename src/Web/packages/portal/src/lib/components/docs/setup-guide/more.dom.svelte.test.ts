@@ -251,6 +251,17 @@ describe("the steps", () => {
     expect(waits()).toEqual([]);
   });
 
+  it("do not say on paper that glucose shows while the plan asks for its way", () => {
+    answer();
+    show(OnePage, {});
+    expect(text()).toContain("You can stop here");
+    // Tandem Source has the glucose hours late, so the plan asks for the sensor.
+    answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"], glucose: [] });
+    show(OnePage, {});
+    expect(text()).toContain("See the first reading");
+    expect(text()).not.toContain("You can stop here");
+  });
+
   it("are open again after each change of the switches", () => {
     answer({ more: ["gluroo"] });
     const isDone = () => guide.isDone(guide.find(now())!.step);
