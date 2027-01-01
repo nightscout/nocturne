@@ -21,9 +21,10 @@ public interface ILegacyIdCaseBackfill
 {
     /// <summary>
     /// Lower-cases the next window of rows of <paramref name="scope"/> from <paramref name="position"/>, in one
-    /// transaction. Where a live row would take an id a live row already holds in another case, every live row of
-    /// that id but the one that arrived first is soft-deleted beforehand; in <see cref="LegacyIdCaseScope.ProfileDocuments"/>
-    /// the unit is the whole document in all five tables, and the one written newest stays. After the record tables,
+    /// transaction. Where live rows of one source hold one id in different cases, all but one are soft-deleted beforehand:
+    /// one that a person edited stays before one that nobody did, and otherwise the one written last. In
+    /// <see cref="LegacyIdCaseScope.ProfileDocuments"/> the unit is the whole document in all five tables, and the one
+    /// written newest stays. Rows of different sources keep their ids as they are. After the record tables,
     /// the recreation blocks kept under a legacy id are lower-cased the same way, the extra blocks of an id dropped.
     /// </summary>
     Task<LegacyIdCaseBackfillStep> RunAsync(

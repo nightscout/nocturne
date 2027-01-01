@@ -341,6 +341,23 @@ public static class StoredCopies
             .Where(c => PersonEdits.MarksEveryEdit(row.Entity.GetType()) || taken(c.Property) || Holds(row, c))
             .ToDictionary(c => c.Property, c => c.At, StringComparer.Ordinal);
 
+    /// <summary>
+    /// The ids of those of <paramref name="rows"/> that hold an edit of a person: one the row marks, or one the audit log
+    /// names and nothing has written over since. The marks name only the edits of a record that a connector reads.
+    /// </summary>
+    internal static async Task<IReadOnlySet<Guid>> EditedAsync<T>(NocturneDbContext db, IReadOnlyCollection<T> rows, CancellationToken ct)
+        where T : class, ILegacyIdentified
+    {
+        var changes = (await PersonWritesAsync<T>(db, [.. rows.Select(r => r.Id)], ct))
+            .Where(a => a is { Action: "update", ChangesJson: not null })
+            .SelectMany(a => ChangesIn<T>(db, a.ChangesJson!).Select(c => (Row: a.EntityId!.Value, Change: new PersonChange(c.Name, c.New, a.CreatedAt))))
+            .ToLookup(c => c.Row, c => c.Change);
+        return rows
+            .Where(r => r is IPersonEditedEntity { EditedFields.Length: > 0 }
+                || changes[r.Id].GroupBy(c => c.Property, StringComparer.Ordinal).Any(g => Holds(db.Entry(r), g.MaxBy(c => c.At)!)))
+            .Select(r => r.Id).ToHashSet();
+    }
+
     private static bool Holds(EntityEntry row, PersonChange change)
     {
         var held = ValueOf(row, change.Property);
@@ -352,6 +369,8 @@ public static class StoredCopies
             return false;
 
         // The store keeps a time to the microsecond, the audit log as it was written.
+        if (held is string document && row.Property(change.Property).Metadata.GetColumnType() == "jsonb")
+            return given.ValueKind == JsonValueKind.String && JsonNode.DeepEquals(JsonNode.Parse(document), JsonNode.Parse(given.GetString()!));
         if (held is DateTime at)
             return given.ValueKind == JsonValueKind.String && given.TryGetDateTime(out var then)
                 && (at.ToUniversalTime() - then.ToUniversalTime()).Duration() < TimeSpan.FromMilliseconds(1);
