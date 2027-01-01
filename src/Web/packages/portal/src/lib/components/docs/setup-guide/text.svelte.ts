@@ -23,7 +23,7 @@ export function needText(
     "twiist-follower": "The account that follows the person who wears the pump",
     "glooko-account": "The Glooko account that gets the data of the pump",
     "tidepool-account": "The Tidepool account",
-    "gluroo-secret": "The Gluroo Global Connect secret",
+    "gluroo-secret": "The address and the secret of Gluroo Global Connect",
     "nightscout-secret": "The address and the API secret of the Nightscout site",
     "app-shows-glucose": `${product} on the phone, and it shows the glucose`,
     "other-nocturne-token":

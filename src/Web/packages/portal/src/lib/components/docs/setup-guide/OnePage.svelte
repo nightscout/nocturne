@@ -16,11 +16,13 @@
     chapterLimits,
     chapterReason,
     chapterResult,
+    chapterWait,
     placeText,
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
   import { misfitText } from "./phone-notes.js";
+  import { QUESTION_OF } from "./questions.svelte.js";
   import { chapterTitle, legendText, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
@@ -31,7 +33,9 @@
     asker: { self: asker.self, name: named ? asker.name : "" },
     site: sited ? guide.site : undefined,
   });
-  const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
+  const chapters = $derived(
+    guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
+  );
 </script>
 
 <div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
@@ -119,6 +123,17 @@
               You left this part for later.
             </p>
           {/if}
+          {#if chapter.asks.length > 0}
+            <p
+              class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
+              data-waits
+            >
+              {chapterWait(chapter)} Open the guide and answer
+              {formatList(
+                chapter.asks.map((ask) => `“${guide.question(QUESTION_OF[ask]).title}”`)
+              )}.
+            </p>
+          {/if}
           {#if reason}
             <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">{reason}</p>
           {/if}
@@ -149,7 +164,9 @@
                     {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
                   </span>
                   {#each text.onPaper as line (line)}
-                    <span class="block text-sm font-medium print:text-xs">{line}</span>
+                    <span class="block wrap-break-word text-sm font-medium print:text-xs">
+                      {line}
+                    </span>
                   {/each}
                   {#if text.access}
                     <span class="block text-sm print:text-xs">

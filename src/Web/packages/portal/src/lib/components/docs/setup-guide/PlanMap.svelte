@@ -30,6 +30,7 @@
     chapterLimits,
     chapterNeeds,
     chapterResult,
+    chapterWait,
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
@@ -148,7 +149,7 @@
   {:else if guide.aside.includes(chapter.id)}
     You left this part for later.
   {:else if chapter.status !== "to-do"}
-    {waitText(chapter)}
+    {chapterWait(chapter)}
   {:else if count > 0}
     {count} of {chapter.steps.length} steps done
   {:else if isExtra(chapter)}

@@ -211,7 +211,7 @@
         {device}
       </p>
       <GuideHeading>{text.title}</GuideHeading>
-      <div class="mt-4 max-w-prose space-y-2 text-muted-foreground">
+      <div class="wrap-break-word mt-4 max-w-prose space-y-2 text-muted-foreground">
         {#if run > 1 && text.device !== "here"}
           <p class="text-foreground">You need this device for the next {run} steps.</p>
         {/if}

@@ -338,7 +338,8 @@ function addsText(id: (typeof MORE_SOURCES)[number]): string {
     "nightscout-uploader": "An Android app that sends the glucose of a sensor",
     tidepool: "Glucose, meter values, bolus insulin and carbs. The data can be hours late.",
     gluroo: "Glucose, meter values, bolus insulin, carbs and notes",
-    nocturneremote: "A different Nocturne site, with its data, such as sleep and heart rate",
+    nocturneremote:
+      "A different Nocturne site of the same person, with its data, such as sleep and heart rate",
     myfitnesspal: "The food that you log. You can add it to carbs that Nocturne has.",
     googlehealth: "Steps, heart rate, weight, sleep, meals and drinks",
     oura: "Sleep, heart rate and steps, from a file that you get from Oura",

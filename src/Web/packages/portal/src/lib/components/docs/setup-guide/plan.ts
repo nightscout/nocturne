@@ -128,6 +128,8 @@ export interface Chapter {
   readonly notYet: readonly ProductId[];
   readonly coveredBy?: ProductId;
   readonly asks: readonly Question[];
+  /** Selected accounts that have no steps until `asks` has its answers. */
+  readonly waiting: readonly ProductId[];
   /** Other ways to the same data. Do not set up two. */
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
@@ -477,7 +479,16 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return {
       ...chapterOf("more-data", connects),
       steps: connects.flatMap((id) => (accounts.includes(id) ? stepsOfAccount(id) : stepsOf(id))),
-      ...(moreAsks.length > 0 ? { status: "needs-answer", asks: moreAsks } : {}),
+      ...(moreAsks.length > 0
+        ? {
+            status: "needs-answer",
+            asks: moreAsks,
+            waiting: [
+              ...moreApps.filter((id) => id !== connectedApp && !glucoseFrom),
+              ...moreAccounts,
+            ],
+          }
+        : {}),
     };
   }
 
@@ -761,6 +772,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       alternatives: [],
       pumpAccounts: [],
       asks: [],
+      waiting: [],
       waitsFor: [],
       ...draft,
       optional: stopIndex >= 0 && index > stopIndex,
