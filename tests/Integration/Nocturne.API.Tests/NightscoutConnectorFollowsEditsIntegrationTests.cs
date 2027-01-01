@@ -97,17 +97,20 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.IdReads.Should().BeEmpty();
     }
 
+    /// <summary>The types whose records a treatment holds, so no other collection is read.</summary>
+    private static readonly IReadOnlyList<SyncDataType> TreatmentTypes = NightscoutTreatmentSwitches.All;
+
     private async Task CrawlAsync() =>
         (await SyncAsync(new SyncRequest
         {
             From = _started.UtcDateTime.AddHours(-1),
             To = DateTime.UtcNow,
-            DataTypes = [SyncDataType.CarbIntake],
+            DataTypes = [.. TreatmentTypes],
         })).Success.Should().BeTrue();
 
     private async Task<SyncResult> CatchUpAsync()
     {
-        var result = await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        var result = await SyncAsync(new SyncRequest { DataTypes = [.. TreatmentTypes] });
         result.Success.Should().BeTrue();
         return result;
     }
@@ -546,7 +549,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             From = DateTime.UtcNow.AddHours(-2),
             To = DateTime.UtcNow,
-            DataTypes = [SyncDataType.CarbIntake],
+            DataTypes = [.. TreatmentTypes],
         })).Success.Should().BeTrue();
 
     /// <summary>The meal is stored once, under its key and at <paramref name="at"/>.</summary>
@@ -1902,7 +1905,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
         _upstream.Remove(id);
         _upstream.IdReadAnswer = status;
-        await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        await SyncAsync(new SyncRequest { DataTypes = [.. TreatmentTypes] });
         (await DosesAsync(id)).Boluses.Should().ContainSingle();
 
         _upstream.IdReadAnswer = null;

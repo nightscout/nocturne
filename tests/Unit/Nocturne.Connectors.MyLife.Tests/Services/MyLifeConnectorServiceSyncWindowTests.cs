@@ -695,6 +695,31 @@ public class MyLifeConnectorServiceSyncWindowTests
             It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
     }
 
+    /// <summary>A bolus event holds a bolus, its carbs and its calculation; those of a switch that is off stay.</summary>
+    [Theory]
+    [InlineData(SyncDataType.Boluses, typeof(Bolus))]
+    [InlineData(SyncDataType.CarbIntake, typeof(CarbIntake))]
+    [InlineData(SyncDataType.BolusCalculations, typeof(BolusCalculation))]
+    public async Task SyncDataAsync_ADeletedBolus_LeavesTheRecordsTheRunDoesNotSync(SyncDataType off, Type record)
+    {
+        var bolus = EventAt(
+            MyLifeEventType.BolusNormal, new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc), info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":30}");
+        bolus.Deleted = true;
+        var fixture = new Fixture(bolus);
+        List<IReadOnlySet<Type>> left = [];
+        fixture.Treatments.Setup(t => t.DeleteTreatmentsAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => left.Add(SwitchedOffRecords.Types)).ReturnsAsync(1);
+        SyncDataType[] all = [SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.BolusCalculations];
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, To = TreatmentWatermark.AddYears(1), DataTypes = [.. all.Except([off])] });
+
+        left.Should().NotBeEmpty();
+        left[0].Should().Contain(record);
+        left[0].Should().NotContain(
+            new[] { typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation) }.Except([record]));
+    }
+
     /// <summary>Nothing is left to write then, so only the settling of the meal can fail or be announced.</summary>
     [Theory]
     [InlineData(true)]

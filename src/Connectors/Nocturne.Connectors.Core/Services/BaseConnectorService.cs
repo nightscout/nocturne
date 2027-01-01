@@ -780,19 +780,6 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected HashSet<SyncDataType> EnabledTypes(TConfig config) => [.. config.GetEnabledDataTypes(SupportedDataTypes)];
 
     /// <summary>
-    ///     Every record type with the switches of this connector it is stored by, from the types
-    ///     <see cref="PublishRoutes"/> pairs it with. One with none of those among <see cref="SupportedDataTypes"/>
-    ///     has no switch of its own here: it goes by that of <paramref name="without"/>, or else by none.
-    /// </summary>
-    protected IReadOnlyDictionary<Type, IReadOnlyList<SyncDataType>> RecordSwitches(
-        IReadOnlyDictionary<Type, SyncDataType> without) =>
-        PublishRoutes.All.ToDictionary(route => route.RecordType, IReadOnlyList<SyncDataType> (route) =>
-        {
-            SyncDataType[] own = [.. route.DataTypes.Intersect(SupportedDataTypes)];
-            return own.Length == 0 && without.TryGetValue(route.RecordType, out var other) ? [other] : own;
-        });
-
-    /// <summary>
     ///     The broadcast origin for this run's glucose-family publishes: <see cref="WriteOrigin.Backfill"/>
     ///     on the source's first-ever glucose sync (no prior data — suppress so a first sync of history
     ///     doesn't flood clients), else <see cref="WriteOrigin.Live"/>. Memoized for the run.
