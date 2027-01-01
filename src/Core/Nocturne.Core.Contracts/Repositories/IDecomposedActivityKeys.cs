@@ -29,13 +29,13 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     /// of it, each with what its row keeps of the sends (<see cref="WriteBackFingerprint.Stored"/>).
     /// </summary>
     /// <param name="ids">The ids asked for.</param>
-    /// <param name="orPulledFrom">
-    /// When given, those whose source is that connector too, whose upstream they came from, and those upstream held until a
-    /// delete took the document away: a restored one goes there again.
+    /// <param name="orHeldBefore">
+    /// Whether those that came from a Nightscout site, pulled or imported, are among them too, and those upstream held until
+    /// a delete took the document away: a restored one goes there again.
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     Task<IReadOnlyDictionary<string, string?>> GetHeldUpstreamAsync(
-        IReadOnlyCollection<string> ids, string? orPulledFrom = null, CancellationToken ct = default);
+        IReadOnlyCollection<string> ids, bool orHeldBefore = false, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
     /// <remarks>

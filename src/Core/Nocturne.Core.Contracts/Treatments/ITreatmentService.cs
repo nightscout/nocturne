@@ -353,7 +353,7 @@ public interface ITreatmentService
     /// <summary>
     /// Runs <paramref name="delete"/>, in which a connector deletes stored records its source no longer has, and takes the
     /// documents write-back sent of them out of Nightscout, also when it fails part way: a retry does not find what it had
-    /// deleted. A document stays while another source reports its record. A failed send is logged and not thrown.
+    /// deleted. The document of a treatment stays while another source reports its record. A failed send is logged and not thrown.
     /// A state span that a deleted one had ended is sent as <see cref="WritingByConnectorAsync"/> does.
     /// </summary>
     Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete);
@@ -371,7 +371,7 @@ public interface ITreatmentService
     /// connector deleted already. <see cref="DeletingByConnectorAsync"/> finds the time spans among what it deletes itself,
     /// and no heart rate, step count or night.
     /// </summary>
-    Task SendActivitiesDeletedByConnectorAsync(IReadOnlyCollection<Guid> deleted);
+    Task SendActivitiesDeletedByConnectorAsync(IReadOnlyCollection<RowOfDelete> deleted);
 
     /// <summary>
     /// As <see cref="DeletingByConnectorAsync"/>, for <paramref name="deleted"/> that are deleted already. One that is not a

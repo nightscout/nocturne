@@ -176,7 +176,7 @@ internal sealed class CopiedRecords(
         if (activityIds.Length > 0)
             await activities.AnnounceDeletedAsync(activityIds);
         if (kind is CopiedRowKind.SleepSession or CopiedRowKind.HeartRate or CopiedRowKind.StepCount)
-            await treatments.SendActivitiesDeletedByConnectorAsync([.. deleted.Select(row => row.Id)]);
+            await treatments.SendActivitiesDeletedByConnectorAsync([.. deleted.Select(row => new RowOfDelete(row.Id, row.Key))]);
         return deleted.Count;
     }
 

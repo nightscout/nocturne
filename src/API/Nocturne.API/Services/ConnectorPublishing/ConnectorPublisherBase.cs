@@ -244,6 +244,10 @@ internal abstract class ConnectorPublisherBase
     protected Task<T> WritingAsync<T>(Func<Task<T>> change) =>
         _treatments is null ? change() : _treatments.WritingByConnectorAsync(change);
 
+    /// <inheritdoc cref="ITreatmentService.SendActivitiesDeletedByConnectorAsync"/>
+    protected Task SendActivitiesDeletedAsync(IReadOnlyCollection<RowOfDelete> deleted) =>
+        _treatments?.SendActivitiesDeletedByConnectorAsync(deleted) ?? Task.CompletedTask;
+
     /// <inheritdoc cref="ITreatmentService.DeletingByConnectorAsync"/>
     protected async Task<T> DeletingAsync<T>(Func<Task<T>> delete)
     {

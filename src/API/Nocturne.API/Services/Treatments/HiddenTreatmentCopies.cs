@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -39,7 +40,7 @@ internal sealed record LinkedCopies(
     public IReadOnlyCollection<string> Activities { get; init; } = [];
 
     /// <summary>The rows of the time spans a connector deleted that v1 serves as activities.</summary>
-    public IReadOnlyCollection<Guid> DeletedActivities { get; init; } = [];
+    public IReadOnlyCollection<RowOfDelete> DeletedActivities { get; init; } = [];
 
     /// <summary>The records it moved to another correlation id, each once, from the first it left (<see cref="RecordTypeChange.Regrouped"/>).</summary>
     public IReadOnlyList<RegroupedRecord> Regrouped { get; init; } = [];
@@ -66,7 +67,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<V4TreatmentChanges.Row> _changedSpans = new();
     private readonly ConcurrentQueue<RegroupedRecord> _regrouped = new();
     private readonly ConcurrentDictionary<string, byte> _activities = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<Guid, byte> _deletedActivities = new();
+    private readonly ConcurrentDictionary<RowOfDelete, byte> _deletedActivities = new();
 
     /// <summary>
     /// Whether the activities written are kept, which they are only during the write of a connector: nothing else takes
@@ -97,8 +98,11 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             {
                 foreach (var id in change.Created.Concat(change.Updated).Select(V4TreatmentChanges.ActivityKeyOf).OfType<string>())
                     _activities[id] = 0;
-                foreach (var id in change.Deleted.OfType<StateSpan>().Where(V4TreatmentChanges.IsActivity).Select(span => span.RecordId).OfType<Guid>())
-                    _deletedActivities[id] = 0;
+                foreach (var span in change.Deleted.OfType<StateSpan>().Where(V4TreatmentChanges.IsActivity))
+                {
+                    if (span.RecordId is { } id)
+                        _deletedActivities[new RowOfDelete(id, span.OriginalId ?? id.ToString())] = 0;
+                }
             }
 
             if (change.Origin == WriteOrigin.Live)

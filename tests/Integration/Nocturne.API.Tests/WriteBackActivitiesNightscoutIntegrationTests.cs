@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -90,6 +91,29 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
     }
 
+    /// <summary>The send is in no row yet when the span goes, so the send finds the delete.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASpanItsConnectorWithdrawsDuringItsFirstSend_LeavesNightscout(bool asCopied)
+    {
+        await PublishAsync(WriteOrigin.Live, Span(0, 30));
+        var gone = 0;
+        _upstream.WhileWriting = async write =>
+        {
+            if (write.Method != "DELETE" && Interlocked.Exchange(ref gone, 1) == 0)
+                await PublishingAsync(p => asCopied
+                    ? p.Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Pump, ["reported"])
+                    : p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "reported" }));
+        };
+        var served = (await StoredAsync(Activities)).Should().ContainSingle().Subject;
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/activity", served);
+
+        gone.Should().Be(1);
+        await AssertNightscoutHoldsAsync();
+    }
+
     [Fact]
     public async Task ASpanItsConnectorWithdraws_LeavesNightscout()
     {
@@ -146,11 +170,15 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
     }
 
     /// <summary>Nightscout holds what it gave, so an edit of it goes back as one over v1 does.</summary>
-    [Fact]
-    public async Task APulledSpanEditedOverV4_ChangesInNightscout()
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector)]
+    [InlineData(DataSources.MongoDbImport)]
+    public async Task ASpanFromTheSiteEditedOverV4_ChangesInNightscout(string source)
     {
         await WriteUpstreamAsync(Activities, Activities.Document(_at, 30));
         await SyncAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.StateSpans.ExecuteUpdateAsync(s => s.SetProperty(e => e.Source, source))).Should().Be(1);
         _upstream.Writes.Should().BeEmpty();
 
         await EndOverV4Async(await TheRowAsync(), 70);
@@ -220,10 +248,12 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
 
     /// <summary>A night, heart rate or step count copied from another Nocturne, to which an app gave another value.</summary>
     [Theory]
-    [InlineData("sleep", 480, 420)]
-    [InlineData("heart rate", 80, 95)]
-    [InlineData("steps", 100, 150)]
-    public async Task ACopiedActivityChangedAndGoneWhereItCameFrom_FollowsInNightscout(string name, double before, double after)
+    [InlineData("sleep", 480, 420, false)]
+    [InlineData("heart rate", 80, 95, false)]
+    [InlineData("heart rate", 80, 95, true)]
+    [InlineData("steps", 100, 150, false)]
+    [InlineData("steps", 100, 150, true)]
+    public async Task ACopiedActivityChangedAndGoneWhereItCameFrom_FollowsInNightscout(string name, double before, double after, bool withdrawn)
     {
         var kind = Kinds[name];
         await CopyAsync(before);
@@ -243,8 +273,13 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
         await CopyAsync(after);
         _upstream.Writes.Should().HaveCount(writes, "it is the same again");
 
-        var (rowKind, key) = await CopiedAsync();
-        (await PublishingAsync(p => p.Copied.DeleteRowsAsync(rowKind, Pump, [key]))).Should().Be(1);
+        var (rowKind, key, row) = await CopiedAsync();
+        (await PublishingAsync(p => (rowKind, withdrawn) switch
+        {
+            (CopiedRowKind.HeartRate, true) => p.Metadata.WithdrawHeartRatesAsync(Pump, new HashSet<string> { row.ToString() }),
+            (CopiedRowKind.StepCount, true) => p.Metadata.WithdrawStepCountsAsync(Pump, new HashSet<string> { row.ToString() }),
+            _ => p.Copied.DeleteRowsAsync(rowKind, Pump, [key]),
+        })).Should().Be(1);
         (await StoredAsync(kind)).Should().BeEmpty();
         (await UpstreamAsync(kind)).Should().BeEmpty();
 
@@ -258,14 +293,14 @@ public sealed class WriteBackActivitiesNightscoutIntegrationTests(
                 [new StepCount { Id = CopiedId, Mills = _at.ToUnixTimeMilliseconds(), Metric = (int)value, DataSource = Pump }], Pump, WriteOrigin.Live),
         })).Should().BeTrue();
 
-        async Task<(CopiedRowKind, string)> CopiedAsync()
+        async Task<(CopiedRowKind, string, Guid)> CopiedAsync()
         {
             await using var db = Fixture.CreateDbContext(Fixture.TenantId);
             return name switch
             {
-                "sleep" => (CopiedRowKind.SleepSession, (await db.SleepSessions.SingleAsync()).OriginalId!),
-                "heart rate" => (CopiedRowKind.HeartRate, CopiedId),
-                _ => (CopiedRowKind.StepCount, CopiedId),
+                "sleep" => (CopiedRowKind.SleepSession, (await db.SleepSessions.SingleAsync()).OriginalId!, Guid.Empty),
+                "heart rate" => (CopiedRowKind.HeartRate, CopiedId, (await db.HeartRates.SingleAsync()).Id),
+                _ => (CopiedRowKind.StepCount, CopiedId, (await db.StepCounts.SingleAsync()).Id),
             };
         }
     }

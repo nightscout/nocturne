@@ -107,7 +107,7 @@ internal sealed class V4TreatmentChanges(
     public ConcurrentDictionary<string, byte> Activities { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The rows of the activities a connector deleted. A delete of a person goes upstream with the delete itself (<see cref="IUpstreamDeletion{T}"/>).</summary>
-    public IReadOnlyCollection<Guid> DeletedActivities { get; init; } = [];
+    public IReadOnlyCollection<RowOfDelete> DeletedActivities { get; init; } = [];
 
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
@@ -233,7 +233,7 @@ internal sealed class V4TreatmentChanges(
     /// Sends the activities a connector wrote, by the ids they are served under, and takes those it deleted out of
     /// upstream, by their rows. Only what upstream already accepted is sent or removed.
     /// </summary>
-    public Task SendActivitiesByConnectorAsync(IReadOnlyCollection<string> written, IReadOnlyCollection<Guid> deleted)
+    public Task SendActivitiesByConnectorAsync(IReadOnlyCollection<string> written, IReadOnlyCollection<RowOfDelete> deleted)
     {
         var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true, DeletedActivities = deleted };
         foreach (var id in written)
@@ -320,8 +320,7 @@ internal sealed class V4TreatmentChanges(
         : RowOf(record);
 
     /// <summary>
-    /// The id v1 serves <paramref name="record"/> under as an activity, or null for one that it does not. A night of another
-    /// source than an activity is not told apart here: upstream holds none of those.
+    /// The id v1 serves <paramref name="record"/> under as an activity, or null for one that it does not.
     /// </summary>
     public static string? ActivityKeyOf(object record) => record switch
     {

@@ -567,7 +567,6 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    /// <remarks>What it deletes beside treatments is passed over.</remarks>
     public Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete) => SendingWrittenByConnectorAsync(delete);
 
     /// <inheritdoc />
@@ -591,7 +590,7 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    public Task SendActivitiesDeletedByConnectorAsync(IReadOnlyCollection<Guid> deleted) =>
+    public Task SendActivitiesDeletedByConnectorAsync(IReadOnlyCollection<RowOfDelete> deleted) =>
         _meals is null || NightscoutPull.IsUnderWay ? Task.CompletedTask : _meals.SendActivitiesByConnectorAsync([], deleted);
 
     /// <summary>

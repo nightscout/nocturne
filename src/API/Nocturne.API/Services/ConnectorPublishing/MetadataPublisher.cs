@@ -453,12 +453,21 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     /// <inheritdoc />
     public Task<int> WithdrawStepCountsAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
-        => _stepCountService.WithdrawAsync(source, ids, cancellationToken);
+        => SendingWithdrawnAsync(ids, () => _stepCountService.WithdrawAsync(source, ids, cancellationToken));
 
     /// <inheritdoc />
     public Task<int> WithdrawHeartRatesAsync(
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
-        => _heartRateService.WithdrawAsync(source, ids, cancellationToken);
+        => SendingWithdrawnAsync(ids, () => _heartRateService.WithdrawAsync(source, ids, cancellationToken));
+
+    /// <summary>Runs <paramref name="withdraw"/> of the rows <paramref name="ids"/>, of which those a person edited stay, and sends what it deleted.</summary>
+    private async Task<int> SendingWithdrawnAsync(IReadOnlySet<string> ids, Func<Task<int>> withdraw)
+    {
+        var withdrawn = await withdraw();
+        if (withdrawn > 0)
+            await SendActivitiesDeletedAsync([.. ids.Select(id => new RowOfDelete(Guid.Parse(id), id))]);
+        return withdrawn;
+    }
 
     /// <inheritdoc />
     public Task<int> WithdrawSystemEventsAsync(

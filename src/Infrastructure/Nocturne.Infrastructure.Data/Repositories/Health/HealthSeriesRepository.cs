@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// </summary>
 /// <remarks>
 /// A committed write that stores, changes, deletes or retires a row is announced
-/// (<see cref="IRecordChangePublisher"/>) as <typeparamref name="TModel"/>, naming no record; one on a
+/// (<see cref="IRecordChangePublisher"/>) as <typeparamref name="TModel"/>, naming the records of a call that stored or changed any; one on a
 /// unit is announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>).
 /// A write that changes no row announces nothing.
 /// </remarks>

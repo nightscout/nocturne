@@ -20,7 +20,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// </summary>
 /// <remarks>
 /// A committed write that stores, changes or deletes a session is announced
-/// (<see cref="IRecordChangePublisher"/>) as <see cref="SleepSession"/>, naming no record; one on a unit
+/// (<see cref="IRecordChangePublisher"/>) as <see cref="SleepSession"/>, naming it when it was stored or changed; one on a unit
 /// is announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>). A
 /// re-import release is not: the sessions stay deleted.
 /// </remarks>

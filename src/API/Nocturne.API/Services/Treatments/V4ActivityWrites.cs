@@ -1,5 +1,4 @@
 using Nocturne.API.Services.Realtime;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
@@ -13,7 +12,7 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// One that upstream holds no document of is not sent: neither a v4 write nor a connector gives upstream a new activity
-/// here. A person's edit over v4 of one that was pulled from upstream is sent, as their edit over v1 is.
+/// here. A person's edit over v4 of one that was pulled or imported from a Nightscout site is sent, as their edit over v1 is.
 /// </remarks>
 /// <param name="keys">Says which of them upstream holds.</param>
 /// <param name="activities">Reads them as they are served now.</param>
@@ -30,15 +29,18 @@ internal sealed class V4ActivityWrites(
         if (upstream is null || deletion is null || !await upstream.IsReadyAsync(CancellationToken.None))
             return;
 
+        // Before what was sent is read: a first send that is under way is in no row yet, and looks for the note once it ends.
+        // A night is served by its uuid, and the others by their key.
+        served.Note(changes.Activities.Keys.Concat(changes.DeletedActivities.SelectMany(row => new[] { row.Key, row.Id.ToString() })));
+
         // Only Nocturne's own documents: the source of a pulled one took it back itself.
-        var gone = (await keys.GetSentDocumentsOfDeletedAsync(changes.DeletedActivities, CancellationToken.None))
+        var gone = (await keys.GetSentDocumentsOfDeletedAsync([.. changes.DeletedActivities.Select(row => row.Id)], CancellationToken.None))
             .Where(document => document.IsNocturnes).Select(document => document.Id).ToList();
-        served.Note(changes.Activities.Keys.Concat(gone));
         if (gone.Count > 0)
             await deletion.RemoveAsync(gone, CancellationToken.None);
 
         var held = await keys.GetHeldUpstreamAsync(
-            [.. changes.Activities.Keys], changes.OnlySent ? null : DataSources.NightscoutConnector, CancellationToken.None);
+            [.. changes.Activities.Keys], orHeldBefore: !changes.OnlySent, CancellationToken.None);
         foreach (var (id, kept) in held)
         {
             // Records of two kinds can share the id, and which of them upstream holds is then not known. A connector writes
