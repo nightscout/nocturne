@@ -155,22 +155,30 @@ describe("resolveNotificationLabel", () => {
       expect(text(subtitle, {})).toContain("An API key was in");
       expect(text(member, { keyName: "xDrip" })).toContain("The API key xDrip of a member was in");
       expect(text(member, {})).toContain("The API key of a member was in");
+      for (const metadata of [{ keyName: "xDrip" }, {}]) {
+        expect(text(subtitle, metadata)).toContain("there. Make a new key");
+        expect(text(member, metadata)).toContain("there. Tell the member to make a new key");
+      }
     });
 
-    it("says of a key with full access only that its API tokens outlive it, and who checks them", () => {
-      for (const keyName of ["xDrip", undefined]) {
-        const limited = [
+    it("tells the reader to check the API tokens of a key with full access only, also when the key is of a member", () => {
+      const check =
+        "An API token made or read with the old key still works after that, so check the API tokens in Connections too.";
+      for (const [limited, fullAccess] of [
+        [
           NotificationLabel.ApiKeyInRecordsSubtitle,
+          NotificationLabel.ApiKeyInRecordsFullAccessSubtitle,
+        ],
+        [
           NotificationLabel.ApiKeyInRecordsMemberSubtitle,
-        ].map((label) => text(label, { keyName }));
-        const own = text(NotificationLabel.ApiKeyInRecordsFullAccessSubtitle, { keyName });
-        const member = text(NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle, { keyName });
-        const made = `An API token made or read with ${keyName ? "this" : "the old"} key still works after that,`;
-
-        expect(own).toBe(`${limited[0]} ${made} so check the API tokens in Connections too.`);
-        expect(member).toBe(
-          `${limited[1]} ${made} so the member must check the API tokens in Connections too.`
-        );
+          NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle,
+        ],
+      ] as const) {
+        for (const metadata of [{ keyName: "xDrip" }, {}]) {
+          expect(text(limited, metadata)).not.toContain("API token");
+          expect(text(fullAccess, metadata)).toBe(`${text(limited, metadata)} ${check}`);
+        }
+        expect(resolveNotificationLabel(fullAccess)).toBe(text(fullAccess, {}));
       }
     });
 
