@@ -282,7 +282,18 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     {
         using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
         using var response = await client.SendAsync(request);
-        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, path, await response.Content.ReadAsStringAsync());
+        await BodyOfSuccessAsync(response);
+    }
+
+    /// <remarks>
+    /// Not with FluentAssertions: two requests at once then share the state that a <c>ContainSingle().Subject</c> before
+    /// them left in their flow, and one can fail for an answer that succeeded.
+    /// </remarks>
+    private static async Task<string> BodyOfSuccessAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri} answered {(int)response.StatusCode} {body}");
+        return body;
     }
 
     /// <summary>Another app writes a document at Nightscout, past Nocturne.</summary>
@@ -401,7 +412,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     private protected async Task DeleteAsync(string path)
     {
         using var response = await AuthenticatedClient.DeleteAsync(path);
-        response.IsSuccessStatusCode.Should().BeTrue("DELETE {0} answered {1}", path, await response.Content.ReadAsStringAsync());
+        await BodyOfSuccessAsync(response);
     }
 
     private protected Task<List<JsonObject>> TreatmentsUpstreamAsync() => UpstreamAsync(Treatments);
@@ -412,8 +423,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     {
         using var request = new HttpRequestMessage(method, $"/api/v4/{route}") { Content = JsonContent.Create(body) };
         using var response = await AuthenticatedClient.SendAsync(request);
-        var text = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, route, text);
+        var text = await BodyOfSuccessAsync(response);
         return text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject ?? [];
     }
 
