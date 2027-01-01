@@ -240,7 +240,7 @@ describe("Google Health connector page", () => {
     await render(GoogleHealthPage);
     const button = page.getByRole("button", { name: "Sync now", exact: true });
     await expect.element(button).toBeEnabled();
-    googleHealthMocks.status.mockRejectedValueOnce(new Error("temporary status failure"));
+    googleHealthMocks.status.mockRejectedValue(new Error("temporary status failure"));
     await button.click();
     const unavailable = page.getByText("Import status is temporarily unavailable. Retrying.", {
       exact: true,

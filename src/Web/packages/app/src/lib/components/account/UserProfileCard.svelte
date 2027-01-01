@@ -95,7 +95,7 @@
         <!-- eslint-disable-next-line no-restricted-syntax -- the avatar is the upload trigger -->
         <button
           type="button"
-          class="relative rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer"
+          class="relative rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 cursor-pointer"
           onclick={handleAvatarClick}
           disabled={isUploading || isDeleting}
           title="Change avatar"

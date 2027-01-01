@@ -32,6 +32,16 @@ public class TreatmentDecompositionEarlierVersionTests
     private void Take() => _batch.TakeEarlierVersions([0], new HashSet<string> { "a" }, _earlier);
 
     [Fact]
+    public void TheSpanKeptForTheEarlierVersionIsKeptForItsPlaceInTheBatch()
+    {
+        _earlier.KeepSpan(0, StateSpanCategory.DataExclusion);
+
+        _batch.TakeEarlierVersions([2], new HashSet<string> { "a" }, _earlier);
+
+        _batch.SpansKept.Should().Equal(new Dictionary<int, StateSpanCategory> { [2] = StateSpanCategory.DataExclusion });
+    }
+
+    [Fact]
     public void WhatTheRefusedVersionStoredIsReplaced_AndARowItCreatedStaysNew()
     {
         var row = Guid.NewGuid();

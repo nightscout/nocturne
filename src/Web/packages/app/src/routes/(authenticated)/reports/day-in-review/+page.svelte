@@ -349,7 +349,13 @@
       </Button>
 
       <div class="flex items-center justify-center gap-2">
-        <Button variant="outline" size="icon" class="shrink-0" onclick={() => goToDayOffset(-1)}>
+        <Button
+          variant="outline"
+          size="icon"
+          class="shrink-0"
+          onclick={() => goToDayOffset(-1)}
+          aria-label="Previous day"
+        >
           <ChevronLeft class="h-4 w-4" />
         </Button>
         <div class="flex min-w-0 items-center justify-center gap-2 px-1 @2xl:min-w-[220px]">
@@ -358,7 +364,13 @@
             {dateDisplay}
           </span>
         </div>
-        <Button variant="outline" size="icon" class="shrink-0" onclick={() => goToDayOffset(1)}>
+        <Button
+          variant="outline"
+          size="icon"
+          class="shrink-0"
+          onclick={() => goToDayOffset(1)}
+          aria-label="Next day"
+        >
           <ChevronRight class="h-4 w-4" />
         </Button>
       </div>

@@ -125,7 +125,8 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
-      description: "An uploader sent a record that Nocturne could not store.",
+      description:
+        "An uploader sent a record that Nocturne could not store, or a change that an upload is not allowed to make.",
     },
     [InAppNotificationType.ProfileRawMmolValues]: {
       name: "Profile values look like mmol/L",

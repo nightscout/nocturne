@@ -67,7 +67,7 @@
           <!-- eslint-disable svelte/no-navigation-without-resolve -- goalHref resolves the route and adds its query -->
           <a
             href={goalHref(figure.pin.id)}
-            class="group -mx-1 block rounded-sm px-1 outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
+            class="group -mx-1 block rounded-sm px-1 focus-visible:outline-hidden hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
             data-testid="figure-goal-link"
           >
             {#if figure.note}

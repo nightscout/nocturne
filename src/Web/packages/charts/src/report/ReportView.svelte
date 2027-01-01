@@ -317,7 +317,7 @@
       {#if !embedded && panel.status === "ok" && panel.summary && panel.summary !== panel.sentence}
         <details class="group text-xs text-muted-foreground" data-testid="report-summary">
           <summary
-            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm select-none [&::-webkit-details-marker]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm select-none [&::-webkit-details-marker]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
           >
             <ChevronRight
               class="size-3.5 shrink-0 transition-transform group-open:rotate-90 print:hidden motion-reduce:transition-none"

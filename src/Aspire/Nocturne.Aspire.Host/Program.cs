@@ -97,25 +97,11 @@ class Program
         string? remoteAppConnectionString = null;
         string? remoteMigratorConnectionString = null;
         string? remoteWebUri = null;
-        var dbName =
-            builder.Configuration["Parameters:postgres-database"]
-            ?? ServiceNames.Defaults.PostgresDatabase;
+        var dbName = builder.DatabaseName();
 
         if (!useRemoteDb)
         {
-            // Read from config explicitly: the AddParameter overload taking a value uses it
-            // as-is and never consults "Parameters:postgres-username". POSTGRES_USER only
-            // applies when a data volume is first initialised, so a volume created under
-            // another bootstrap user would otherwise fail every health check once the
-            // persistent container is recreated with the default.
-            var postgresUsername = builder.AddParameter(
-                ServiceNames.Parameters.PostgresUsername,
-                builder.Configuration[$"Parameters:{ServiceNames.Parameters.PostgresUsername}"]
-                    ?? ServiceNames.Defaults.PostgresUsername,
-                secret: false
-            ).WithPublishMetadata(
-                "PostgreSQL bootstrap username",
-                defaultValue: ServiceNames.Defaults.PostgresUsername);
+            var postgresUsername = builder.AddBootstrapUsername();
             var postgresPasswordParameter = builder.AddGeneratedSecret(ServiceNames.Parameters.PostgresPassword, 32);
             // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
             var postgresPassword = postgresPasswordParameter.WithPublishMetadata(

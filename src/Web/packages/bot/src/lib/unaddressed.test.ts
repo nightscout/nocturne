@@ -23,6 +23,8 @@ describe("unaddressed", () => {
     ["each time it is there", "1555000 and 1555000", { destination: "1555000" }],
     ["an address that nobody gave", "Send only to s3cret@mail.example.", {}],
     ["a number that nobody gave", "No WhatsApp user +15550001111", {}],
+    ["a thread that nobody gave", "Invalid thread telegram:-100777", {}],
+    ["what stands before an IP address", "postgres://u:s3cret@10.0.0.5:5432/db", {}],
     ["the id of a WhatsApp message", "No message wamid.HBgLs3cret==", {}],
     ["a destination of pattern characters", "No topic a.b(c)+ here", { destination: "a.b(c)+" }],
   ])("takes out %s", (_, text, address) => {

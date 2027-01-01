@@ -40,9 +40,6 @@ public class GlookoConnectorService
     private readonly ILogger<GlookoConnectorService> _glookoLogger;
     private readonly TimeSpan _endpointPause;
 
-    /// <summary>What Glooko answers a request for data when it limits the rate. A sign-in gets it for right credentials too.</summary>
-    private const HttpStatusCode RateLimitStatus = HttpStatusCode.UnprocessableEntity;
-
     // Glooko limits a burst of v2 requests, so each request after the first in a window waits this long.
     private static readonly TimeSpan DefaultEndpointPause = TimeSpan.FromSeconds(5);
 
@@ -141,7 +138,7 @@ public class GlookoConnectorService
 
         _logger.LogDebug("GLOOKO FETCHER LOADING {Url}", absoluteUrl);
 
-        var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl).LimitedWith(RateLimitStatus);
+        var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl).LimitedWith(GlookoConstants.RateLimitStatus);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, context.SessionCookie);
 
         HttpResponseMessage response;
@@ -178,7 +175,7 @@ public class GlookoConnectorService
             throw new GlookoSessionExpiredException($"Glooko returned 401 Unauthorized for {absoluteUrl}");
         }
 
-        if (response.StatusCode == RateLimitStatus)
+        if (response.StatusCode == GlookoConstants.RateLimitStatus)
         {
             _logger.LogWarning("Rate limited (422) fetching from {Url}", absoluteUrl);
             throw new SourceFetchException("422 UnprocessableEntity - Rate limited", new(ConnectorSyncReason.RateLimited, (int)response.StatusCode));

@@ -1,3 +1,4 @@
+using System.Net;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Models;
 
@@ -49,6 +50,12 @@ public static class GlookoConstants
     ///     breaker that guards the regional sign-ins.
     /// </summary>
     public static readonly TimeSpan RegionLookupTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    ///     What Glooko answers a request made with a session when it limits the rate. The sign-in itself gets it for
+    ///     right credentials too, so there it names no limit.
+    /// </summary>
+    public const HttpStatusCode RateLimitStatus = HttpStatusCode.UnprocessableEntity;
 
     /// <summary>
     ///     The region of each host prefix the lookup answers with. The lookup names
