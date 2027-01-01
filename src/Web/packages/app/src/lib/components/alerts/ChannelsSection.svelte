@@ -188,7 +188,8 @@
   }
 
   const lacksNonRelayFirst = $derived(
-    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(reachingChannels)
+    relayRequirement === RelayChannelRequirement.NonRelayFirst &&
+      firstLevelOnRelay(reachingChannels)
   );
 
   /**
