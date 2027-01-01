@@ -24,6 +24,10 @@ export default [
     },
   }),
   {
+    // @nocturne/ui's theme.css, which every consumer supplies, declares it.
+    rules: { "shadcn/no-unknown-classes": ["error", { allow: ["color-key"] }] },
+  },
+  {
     // The static charts paint on a canvas with no stylesheet: layerchart's canvas marks take a
     // label's font and a line's dashes only through `style`, and no class reaches them.
     files: ["src/report/static/**/*.svelte", "src/static/**/*.svelte"],

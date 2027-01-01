@@ -27,7 +27,7 @@
 
 	// The author's colors are made for a light page, so with forced colors they bring their own ground.
 	const TILE =
-		'forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-[inherit]';
+		'forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-md';
 	const TEXT_KEY = 'color-key forced-colors:bg-white';
 	const HIGHLIGHT_KEY = 'color-key forced-colors:bg-(--swatch) forced-colors:text-white';
 </script>
