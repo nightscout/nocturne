@@ -2,6 +2,7 @@
 // (sign-in.js), then reads (reading.js). This module only says which of the two runs, and what the
 // watch and the settings page hear of it.
 
+var alerts = require('./alerts');
 var health = require('./health');
 var nocturne = require('./nocturne');
 var notices = require('./notices');
@@ -14,6 +15,10 @@ var wire = require('./wire');
 
 var Key = wire.Key;
 var Notice = notices.Notice;
+
+// A message that says nothing new is sent again after this long, for the watch to know that the
+// alerts are still read. Well within alerts.js `KNOWN_FOR_SECONDS`.
+var REPEAT_MS = 4 * 60 * 1000;
 
 var Phase = Object.freeze({
   NoServer: 'NoServer',
@@ -43,6 +48,9 @@ function Feeder(deps) {
   // Why the last request failed, as a Notice, until one succeeds.
   this._problem = Notice.None;
   this._mayNeedPermission = false;
+  // The last summary message, as { text, at }, unless the watch may not have it.
+  this._shown = null;
+  this._outbox.onDropped = function () { self._shown = null; };
 
   function shared(reports) {
     reports.client = deps.client;
@@ -104,6 +112,7 @@ Feeder.prototype.server = function () {
 };
 
 Feeder.prototype._notice = function (text) {
+  this._shown = null;
   var message = {};
   message[Key.Notice] = text;
   this._outbox.send(message);
@@ -116,6 +125,7 @@ Feeder.prototype._failed = function (error) {
 };
 
 Feeder.prototype._showAuth = function (code, address) {
+  this._shown = null;
   var message = {};
   message[Key.AuthCode] = code;
   message[Key.AuthUrl] = address;
@@ -136,6 +146,20 @@ Feeder.prototype._showSummary = function (answer, unit) {
   message[Key.Notice] = message[Key.ReadingTime] ? Notice.None : Notice.NoReadings;
   // Signed in: repeat the clear of the sign-in code, in case the one that ended it was dropped.
   message[Key.AuthCode] = '';
+  var fields = alerts.toFields(answer,
+    settings.features(this._store).indexOf(nocturne.Feature.Alerts) >= 0,
+    this._client.allows(this.server(), nocturne.Feature.Alerts));
+  Object.keys(fields).forEach(function (key) { message[key] = fields[key]; });
+  this._sendUnlessShown(message);
+};
+
+Feeder.prototype._sendUnlessShown = function (message) {
+  var text = JSON.stringify(message);
+  var shown = this._shown;
+  if (shown && shown.text === text && this._now() - shown.at < REPEAT_MS) {
+    return;
+  }
+  this._shown = { text: text, at: this._now() };
   this._outbox.send(message);
 };
 
@@ -157,6 +181,7 @@ Feeder.prototype._stopAllowing = function () {
 };
 
 Feeder.prototype._stop = function () {
+  this._shown = null;
   this._signIn.stop();
   this._stopAllowing();
   this._reading.stop();
@@ -181,6 +206,7 @@ Feeder.prototype.start = function (features) {
 
 // The watch asked for data: it has just started, or the phone link came back.
 Feeder.prototype.refresh = function () {
+  this._shown = null;
   switch (this._phase) {
     case Phase.Reading:
       this._reading.now();

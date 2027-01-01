@@ -2,7 +2,7 @@
 
 use core::ffi::CStr;
 
-use crate::state::{AlertLevel, GlucoseState, Source};
+use crate::state::{GlucoseState, ShownAlert, Source};
 use crate::text::Text;
 
 /// The area between the time and the footer.
@@ -38,10 +38,7 @@ impl Waiting<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Footer<'a> {
-    Alert {
-        level: AlertLevel,
-        text: &'a Text<48>,
-    },
+    Alert(ShownAlert<'a>),
     /// `left` at the left; `right` (IOB and COB) at the right, when there is one.
     Line {
         left: FooterLeft<'a>,
@@ -55,6 +52,8 @@ pub enum FooterLeft<'a> {
     NoPhone,
     /// Readings are refused: see [`GlucoseState::clock_behind`].
     ClockBehind,
+    /// The person expects alerts from the server and none could come now.
+    AlertsNotWorking,
     /// Why a stale reading is not updating, as the phone reported it.
     Notice(&'a Text<64>),
     Date,
@@ -86,16 +85,15 @@ pub fn body(state: &GlucoseState, now: i64, phone_connected: bool) -> Body<'_> {
 
 #[must_use]
 pub fn footer(state: &GlucoseState, now: i64, phone_connected: bool) -> Footer<'_> {
-    if state.alert_showing(now) {
-        return Footer::Alert {
-            level: state.alert.level,
-            text: &state.alert.text,
-        };
+    if let Some(alert) = state.shown_alert(now) {
+        return Footer::Alert(alert);
     }
     let left = if !phone_connected {
         FooterLeft::NoPhone
     } else if state.clock_behind {
         FooterLeft::ClockBehind
+    } else if state.alerts_not_working(now) {
+        FooterLeft::AlertsNotWorking
     } else if state.is_stale(now) && !state.notice.is_empty() {
         FooterLeft::Notice(&state.notice)
     } else {
@@ -126,18 +124,17 @@ pub fn address_lines(url: &Text<96>) -> (Text<96>, &CStr) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Alert, Reading, Source};
+    use crate::state::{ALERTS_START_SECONDS, Alert, AlertLevel, Reading, Source};
 
     fn with_reading(time: u32) -> GlucoseState {
-        GlucoseState {
-            reading: Reading {
-                time,
-                stale_after: 600,
-                loop_text: Text::from_bytes(b"IOB 1.25U"),
-                ..Reading::new()
-            },
-            ..GlucoseState::new()
-        }
+        let mut state = GlucoseState::new();
+        state.reading = Reading {
+            time,
+            stale_after: 600,
+            loop_text: Text::from_bytes(b"IOB 1.25U"),
+            ..Reading::new()
+        };
+        state
     }
 
     #[test]
@@ -245,18 +242,42 @@ mod tests {
     fn an_alert_takes_the_footer() {
         let mut state = with_reading(100);
         state.clock_behind = true;
-        state.alert = Alert {
+        state.restore_server_alerts(urgent_low(), true, 100);
+        let Footer::Alert(shown) = footer(&state, 101, true) else {
+            panic!("the footer shows no alert");
+        };
+        assert_eq!(shown.level, AlertLevel::Urgent);
+        assert_eq!(shown.text.as_bytes(), b"Urgent low");
+    }
+
+    fn urgent_low() -> Alert {
+        Alert {
             level: AlertLevel::Urgent,
             received: 100,
             text: Text::from_bytes(b"Urgent low"),
-        };
+            ..Alert::new()
+        }
+    }
+
+    #[test]
+    fn a_fresh_reading_does_not_hide_that_alerts_do_not_work() {
+        let mut state = with_reading(100);
+        state.restore_server_alerts(Alert::new(), true, 100);
         assert!(matches!(
             footer(&state, 101, true),
-            Footer::Alert {
-                level: AlertLevel::Urgent,
-                ..
+            Footer::Line {
+                left: FooterLeft::Date,
+                right: Some(_)
             }
         ));
+        let late = 101 + i64::from(ALERTS_START_SECONDS);
+        assert_eq!(
+            footer(&state, late, true),
+            Footer::Line {
+                left: FooterLeft::AlertsNotWorking,
+                right: None
+            }
+        );
     }
 
     #[test]

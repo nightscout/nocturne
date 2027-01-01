@@ -32,6 +32,9 @@ When you connect the watchface to your Nocturne site, it gets these permissions:
 It also reads your glucose units and your target range. With these permissions, the watchface
 cannot change your data.
 
+If you turn on **Show alerts on the watch**, it also gets permission to read your alerts
+(`alerts.read`).
+
 If you turn on **Send steps and heart rate**, it gets two more permissions: to read and write step
 counts (`stepcount.readwrite`) and heart rates (`heartrate.readwrite`).
 
@@ -65,7 +68,7 @@ The Pebble app keeps this data for the watchface:
 - Your watchface settings, and the units of your site
 - The time up to which your steps and heart rate are sent
 
-The watch keeps the last reading and the data for the graph. It can then show them again
+The watch keeps the last reading, the data for the graph, and the last alert. It can then show them again
 after a restart.
 
 If another app on your phone sends glucose to the watchface, the watch keeps that reading in

@@ -9,6 +9,8 @@ var UnitsSetting = settings.UnitsSetting;
 
 var SUMMARY_HOURS = 3;
 var RETRY_MS = 60 * 1000;
+// An alert need not come with a reading, and the delay of the watch is the time between two reads.
+var ALERTS_POLL_MS = 60 * 1000;
 var UNITS_KEY = 'nocturne.units';
 var UNITS_MAX_AGE_MS = 60 * 60 * 1000;
 
@@ -44,7 +46,9 @@ Reading.prototype.now = function () {
   Promise.all([deps.client.summary(this._server, SUMMARY_HOURS), this._unit()]).then(
     this._run.only(function (results) {
       self._underWay = false;
-      self._run.later(summary.nextPollDelay(results[0], deps.now()), again);
+      var alerts = settings.features(deps.store).indexOf(nocturne.Feature.Alerts) >= 0;
+      self._run.later(
+        summary.nextPollDelay(results[0], deps.now(), alerts ? ALERTS_POLL_MS : undefined), again);
       deps.onSummary(results[0], results[1]);
     }),
     this._run.only(function (error) {

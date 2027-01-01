@@ -17,6 +17,8 @@ function merge(older, newer) {
 
 // `send(message, onSuccess, onFailure)` is Pebble.sendAppMessage's shape.
 function Outbox(send, schedule) {
+  // Called when a message is given up after its retries.
+  this.onDropped = function () {};
   this._send = send;
   this._schedule = schedule || timers.schedule;
   this._pending = null;
@@ -65,6 +67,7 @@ Outbox.prototype._flush = function () {
     self._attempt++;
     if (self._attempt > RETRIES) {
       self._attempt = 0;
+      self.onDropped();
       self._flush();
       return;
     }

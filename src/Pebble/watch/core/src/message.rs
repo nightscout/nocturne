@@ -40,10 +40,14 @@ pub enum Key {
     HealthSteps,
     HealthHeart,
     HealthAccess,
+    /// Unix seconds at which the alert opened: the same alert sent again has the same one.
+    AlertTime = 31,
+    /// For how many seconds from now the alerts of the sender are known; 0 when it sends none.
+    AlertsFor,
 }
 
 impl Key {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::JsReady,
         Self::Refresh,
         Self::Source,
@@ -70,6 +74,8 @@ impl Key {
         Self::HealthSteps,
         Self::HealthHeart,
         Self::HealthAccess,
+        Self::AlertTime,
+        Self::AlertsFor,
     ];
 
     /// The key's number on the wire. Variants are named as in `package.json`.

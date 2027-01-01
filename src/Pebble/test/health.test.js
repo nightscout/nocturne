@@ -60,6 +60,7 @@ function setup(options = {}) {
       let answered = outbox.sent.length;
       health.round(SERVER);
       while (answered < outbox.sent.length) {
+        assert.ok(answered < 500, 'the round does not end');
         const from = outbox.sent[answered++][Key.HealthFrom];
         health.received(device.answer(from, clock.now));
         await settle();

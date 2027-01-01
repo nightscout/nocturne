@@ -511,3 +511,44 @@ test('a sign-out or another server turns the sending of health data off', async 
   await kept.feeder.settingsSaved(SERVER);
   assert.equal(kept.store.get('clay-settings')[SettingKey.SendHealth], true);
 });
+
+const showsAlerts = Object.assign({}, configured, { [SettingKey.ShowAlerts]: true });
+const mayAlerts = { 'nocturne.session': { ...signedIn['nocturne.session'], scope: `${SCOPES} alerts.read` } };
+const withAlarm = (alarm) => ({
+  status: 200, json: { ...routes['GET /api/v4/summary'].json, alarmKnown: true, alarm }
+});
+const urgentLow = { level: 2, message: 'Urgent low', triggeredMills: NOW - 1000, isSilenced: false };
+
+test('with alerts on, the server is read each minute, and what is new is sent at once', async () => {
+  const s = setup({
+    settings: showsAlerts, store: mayAlerts,
+    routes: Object.assign({}, routes, { 'GET /api/v4/summary': [withAlarm(null), withAlarm(null), withAlarm(urgentLow), withAlarm(null)] })
+  });
+  let now = NOW;
+  s.feeder._now = () => now;
+  const minute = async () => { now += 60 * 1000; await s.timers.runAll(); };
+  s.feeder.start();
+  await settle();
+  assert.deepEqual(s.timers.delays(), [60 * 1000]);
+  assert.equal(s.outbox.sent.length, 1);
+  await minute();
+  assert.equal(s.outbox.sent.length, 1, 'nothing new');
+  await minute();
+  assert.equal(s.outbox.sent.at(-1)[Key.AlertText], 'Urgent low');
+  await minute();
+  assert.equal(s.outbox.sent.at(-1)[Key.AlertLevel], 0);
+  const sent = s.outbox.sent.length;
+  for (let i = 0; i < 4; i++) await minute();
+  assert.equal(s.outbox.sent.length, sent + 1, 'the watch hears within ten minutes that the alerts are still read');
+});
+
+test('an alert that the watch did not take is sent again with the next read', async () => {
+  const s = setup({
+    settings: showsAlerts, store: mayAlerts, routes: Object.assign({}, routes, { 'GET /api/v4/summary': withAlarm(urgentLow) })
+  });
+  s.feeder.start();
+  await settle();
+  s.outbox.onDropped();
+  await s.timers.runAll();
+  assert.equal(s.outbox.sent.filter((m) => m[Key.AlertText] === 'Urgent low').length, 2);
+});

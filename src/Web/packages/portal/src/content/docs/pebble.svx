@@ -14,10 +14,10 @@ with a hosted site and with a site you host yourself.
 
 <PebbleWatchfaces />
 
-<Callout type="warning" title="The watchface does not send glucose alerts">
+<Callout type="warning" title="Do not use the watchface as your alarm">
 
-  When it reads from your Nocturne site, the watch does not vibrate for a low or a high
-  glucose. Do not use the watchface as an alarm, and keep your usual alarms on.
+  The watchface can show the alerts of your Nocturne site, but an alert can come late or not at
+  all. Keep the alarms of your phone and of your sensor app on.
 
 </Callout>
 
@@ -70,6 +70,8 @@ The watchface gets these permissions on your site:
 | `glucose.read`    | The current glucose and the graph   |
 | `treatments.read` | Insulin on board and carbs on board |
 
+When you turn on [Show alerts on the watch](#show-alerts), it also gets `alerts.read`.
+
 When you turn on [Send steps and heart rate](#send-steps-and-heart-rate), it also gets
 `stepcount.readwrite` and `heartrate.readwrite`. With the two permissions of the table alone, the
 watchface cannot change your data.
@@ -78,6 +80,33 @@ watchface cannot change your data.
 
 The watchface uses the units of your site. To use different units on the watch, change
 **Glucose units** in the watchface settings and select **Save**.
+
+## Show alerts
+
+The watchface can show the warning and critical alerts of your Nocturne site. This is off until you
+turn it on.
+
+1. In the watchface settings, turn on **Show alerts on the watch**.
+2. If the button **Allow in Nocturne** shows, select it, and approve the request in your browser.
+3. Select **Save**.
+
+When an alert starts, the watch vibrates and shows its name at the bottom. A warning does not vibrate
+during Quiet Time, and a critical alert does. The alert goes away when it ends in Nocturne, or when
+you acknowledge or snooze it there. If more than one alert is open, the watch shows the most severe
+one.
+
+**An alert can come late or not at all.** The watch gets it only when all of these are true:
+
+- The Nocturne watchface is on the watch.
+- The watch is connected to the phone, and the phone is connected to the internet.
+- The phone lets the Pebble app work in the background.
+
+The watchface reads your site about each minute, so an alert usually shows one to two minutes after
+Nocturne starts it. If the watchface gets no answer for 10 minutes, it shows **Alerts not working**.
+An alert with **Last:** before its name was open when the watch last heard from your site.
+
+If you use another watchface, send your alerts to a chat app on your phone, such as Telegram. The
+Pebble app shows the notifications of the phone on the watch. See [Alerts](/docs/alerts).
 
 ## Send steps and heart rate
 
@@ -110,6 +139,10 @@ starts a new sign-in, which you can ignore.
 You can also remove the access from your site, under **Site settings > Connectors & apps**.
 
 ## Troubleshooting
+
+**The watch shows "Alerts not working".**
+Make sure that the watch is connected to the phone and that the phone has an internet connection.
+Then open the watchface settings. If the button **Allow in Nocturne** shows, select it.
 
 **The settings show "Connecting to" and nothing happens.**
 Select the shield icon at the top of the settings page, and allow the connection to your
