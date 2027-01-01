@@ -163,7 +163,7 @@ public static class DataSources
     public const string NocturneRemoteConnector = "nocturne-remote-connector";
 
     /// <summary>
-    /// Data fetched from Twiist Insight follower API (Omnipod 5 / Tidepool Loop).
+    /// Data of a twiist pump, fetched from the Twiist Insight follower API.
     /// </summary>
     public const string TwiistConnector = "twiist-connector";
 

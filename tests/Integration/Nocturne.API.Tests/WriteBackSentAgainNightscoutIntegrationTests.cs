@@ -1,8 +1,10 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -10,7 +12,10 @@ namespace Nocturne.API.Tests.Integration;
 /// An app took back a dose that a pump still reports, so its document stayed for the pump's dose, and the app writes there
 /// again.
 /// </summary>
-public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTests<TNightscout>(
+    ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsTestBase<TNightscout>(fixture, nightscout, output)
+    where TNightscout : WriteBackFingerprintNightscout
 {
     private async Task LeaveADocumentForThePumpAsync()
     {
@@ -198,10 +203,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await CreateV4Async(Carbs, And(CarbsOf(30, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
         await AssertTotalAsync(2, 30);
     }
-
-    private Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(
-        HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}",
-        And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
 
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
     [Theory]
@@ -651,11 +652,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         // Nightscout holds what each of two apps sent it.
         held.Sum(d => d.Insulin).Should().Be(sentAgain ? 4 : 2);
     }
-
-    private async Task AssertTotalAsync(double insulin, double carbs)
-    {
-        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
-        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-    }
 }
+
+[Collection(ApiIntegrationShards.Twelve)]
+public sealed class WriteBackUploadedTreatmentsPinnedNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
+
+[Collection(ApiIntegrationShards.Thirteen)]
+public sealed class WriteBackUploadedTreatmentsOldestNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);
