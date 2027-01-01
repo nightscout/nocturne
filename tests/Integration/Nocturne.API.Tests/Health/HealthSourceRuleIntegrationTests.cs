@@ -48,6 +48,20 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(5000, 6000);
     }
 
+    [Fact]
+    public async Task TheChosenSourceOwnsEachDayItHasARecordFor_AlsoWhenItHasLess()
+    {
+        await SetZoneAsync("Pacific/Auckland");
+        await PostStepsAsync(
+            (Google, Monday.AddHours(8), 9000), (Glooko, Monday, 100), (Google, Tuesday.AddHours(8), 7000));
+
+        await ChooseAsync(new { steps = Glooko });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(100, 7000);
+
+        await ChooseAsync(new { steps = (string?)null });
+        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(9000, 7000);
+    }
+
     /// <summary>
     /// A person who changes from Prelude's Health Connect upload to the watchface's own has one day with both, and the
     /// watchface sends a minute again after a lost answer.
@@ -66,20 +80,6 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
             })).EnsureSuccessStatusCode();
 
         (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(500, 200);
-    }
-
-    [Fact]
-    public async Task TheChosenSourceOwnsEachDayItHasARecordFor_AlsoWhenItHasLess()
-    {
-        await SetZoneAsync("Pacific/Auckland");
-        await PostStepsAsync(
-            (Google, Monday.AddHours(8), 9000), (Glooko, Monday, 100), (Google, Tuesday.AddHours(8), 7000));
-
-        await ChooseAsync(new { steps = Glooko });
-        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(100, 7000);
-
-        await ChooseAsync(new { steps = (string?)null });
-        (await DayTotalsAsync(AuthenticatedClient, Monday, Wednesday)).Should().Equal(9000, 7000);
     }
 
     [Fact]
