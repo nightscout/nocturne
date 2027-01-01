@@ -25,23 +25,23 @@ public static class CiRunners
 {
     public const int Default = 1;
 
-    public static readonly IReadOnlyList<int> All = [1, 2, 3];
+    public static readonly IReadOnlyList<int> All = [1, 2, 3, 4];
 
     public static readonly IReadOnlyDictionary<string, int> ByCollection = new Dictionary<string, int>
     {
-        [ApiIntegrationShards.One] = 1,
         [ApiIntegrationShards.Two] = 1,
         [ApiIntegrationShards.Four] = 1,
         [ApiIntegrationShards.Seven] = 1,
         [ApiIntegrationShards.Five] = 2,
         [ApiIntegrationShards.Six] = 2,
-        [ApiIntegrationShards.Ten] = 2,
-        [ApiIntegrationShards.Eleven] = 2,
-        [ParityShards.One] = 2,
-        [ParityShards.Two] = 2,
+        [ApiIntegrationShards.Eight] = 2,
         [ApiIntegrationShards.Three] = 3,
-        [ApiIntegrationShards.Eight] = 3,
         [ApiIntegrationShards.Nine] = 3,
+        [ApiIntegrationShards.Ten] = 3,
+        [ApiIntegrationShards.One] = 4,
+        [ApiIntegrationShards.Eleven] = 4,
+        [ParityShards.One] = 4,
+        [ParityShards.Two] = 4,
     };
 
     public static int Of(ITestCollection collection) =>

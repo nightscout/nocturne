@@ -281,6 +281,220 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (await ClinicShapeAsync()).Should().BeEquivalentTo(fresh, options => options.WithStrictOrdering());
     }
 
+    /// <summary>Each step of a reset that deletes, failed in the database, as a statement timeout fails it.</summary>
+    [Theory]
+    [InlineData("sensor_glucose", HostSlug)]
+    [InlineData("sensor_glucose", "a person")]
+    [InlineData("tenants", HostSlug)]
+    [InlineData("tenants", "a person")]
+    public async Task A_world_reset_that_fails_leaves_a_demo_a_visitor_can_open(string table, string site)
+    {
+        await ProvisionAsync();
+        var fresh = await ClinicShapeAsync();
+        var slug = site == HostSlug ? HostSlug : DemoClinic.SlugOf(HostSlug, DemoClinic.People[1]);
+        var tenantId = await TenantIdAsync(slug);
+        await SeedReadingsAsync(tenantId, 1);
+        var key = table == "tenants" ? "id" : "tenant_id";
+        using var admin = AdminClient();
+
+        await using (await InstallAsync(
+            $"""
+            CREATE FUNCTION demo_reset_probe() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'the delete failed'; END $$;
+            CREATE TRIGGER demo_reset_probe BEFORE DELETE ON {table}
+                FOR EACH ROW WHEN (OLD.{key} = '{tenantId}') EXECUTE FUNCTION demo_reset_probe();
+            """,
+            "DROP FUNCTION demo_reset_probe() CASCADE"))
+        {
+            (await admin.PostAsync("/api/v4/admin/demo/reset", null)).IsSuccessStatusCode.Should().BeFalse();
+
+            (await SessionAsync(HostSlug, persona: null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            using var persona = await PersonaClientAsync();
+            var overview = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { });
+            (await overview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("tenants").GetArrayLength().Should().Be(11);
+        }
+
+        (await admin.PostAsync("/api/v4/admin/demo/reset", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadingsOfAsync(tenantId)).Should().Be(0);
+        (await ClinicShapeAsync()).Should().BeEquivalentTo(fresh, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task A_world_reset_its_caller_gives_up_after_the_accounts_are_retired_leaves_a_demo_a_visitor_can_open()
+    {
+        await ProvisionAsync();
+        var demoMemberId = await DemoMemberIdAsync();
+        using var caller = new CancellationTokenSource();
+        var cache = new Mock<ITenantCache>();
+        cache.Setup(c => c.RemoveTenantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { caller.Cancel(); return Task.CompletedTask; });
+
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<DemoTenantService>(scope.ServiceProvider, cache.Object);
+            await service.Invoking(s => s.ResetAsync(caller.Token)).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        (await DemoMemberIdAsync()).Should().NotBe(demoMemberId).And.NotBeEmpty();
+        (await SessionAsync(HostSlug, persona: null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SessionAsync(HostSlug, DemoClinic.SessionPersona)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_world_reset_that_fails_as_it_empties_the_host_is_still_due_and_clears_what_is_cached_of_every_site()
+    {
+        await ProvisionAsync();
+        var hostId = await TenantIdAsync(HostSlug);
+        var personId = await TenantIdAsync(DemoClinic.SlugOf(HostSlug, DemoClinic.People[1]));
+        await SeedReadingsAsync(hostId, 1);
+        var cache = new Mock<ITenantCache>();
+
+        await using (await InstallAsync(
+            """
+            CREATE FUNCTION demo_reset_probe() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'the delete failed'; END $$;
+            CREATE TRIGGER demo_reset_probe BEFORE DELETE ON sensor_glucose
+                FOR EACH ROW EXECUTE FUNCTION demo_reset_probe();
+            """,
+            "DROP FUNCTION demo_reset_probe() CASCADE"))
+        {
+            using var scope = Fixture.Services.CreateScope();
+            var service = ActivatorUtilities.CreateInstance<DemoTenantService>(scope.ServiceProvider, cache.Object);
+            await service.Invoking(s => s.ResetAsync()).Should().ThrowAsync<PostgresException>();
+        }
+
+        cache.Verify(c => c.RemoveTenantAsync(hostId, CancellationToken.None), Times.Once);
+        cache.Verify(c => c.RemoveTenantAsync(personId, CancellationToken.None), Times.Once, "it was emptied before the host");
+        await using var conn = await OpenPostgresAsync();
+        (await conn.ScalarAsync<bool>("SELECT next_reset_at <= now() FROM tenant_demo_config WHERE tenant_id = @t", ("t", hostId)))
+            .Should().BeTrue("a demo service that restarts reads from it that the demo may be half empty");
+    }
+
+    [Fact]
+    public async Task No_statement_of_a_world_reset_deletes_more_than_one_step_of_a_large_table()
+    {
+        const int largestStep = 10_000;
+        const int readings = largestStep + 2_000;
+        await ProvisionAsync();
+        var sites = new[] { await TenantIdAsync(HostSlug), await TenantIdAsync(DemoClinic.SlugOf(HostSlug, DemoClinic.People[1])) };
+        foreach (var site in sites)
+            await SeedReadingsAsync(site, readings);
+
+        List<long> steps;
+        await using (await InstallAsync(
+            """
+            CREATE TABLE demo_reset_steps (deleted bigint NOT NULL);
+            CREATE FUNCTION demo_reset_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS
+            $$ BEGIN INSERT INTO demo_reset_steps SELECT count(*) FROM gone; RETURN NULL; END $$;
+            CREATE TRIGGER demo_reset_probe AFTER DELETE ON sensor_glucose
+                REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION demo_reset_probe();
+            """,
+            "DROP FUNCTION demo_reset_probe() CASCADE; DROP TABLE demo_reset_steps"))
+        {
+            using var admin = AdminClient();
+            (await admin.PostAsync("/api/v4/admin/demo/reset", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            await using var conn = await OpenPostgresAsync();
+            steps = await conn.QueryAsync("SELECT deleted FROM demo_reset_steps", r => r.GetInt64(0));
+        }
+
+        steps.Sum().Should().Be(readings * sites.Length);
+        steps.Should().OnlyContain(deleted => deleted <= largestStep);
+    }
+
+    [Fact]
+    public async Task A_world_reset_leaves_a_real_site_on_a_persons_slug_with_its_data_and_accounts()
+    {
+        var gus = DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == "gus"));
+        var real = await AuthTestHelpers.SeedTenantAsync(Fixture, gus, "Real Gus");
+        await ProvisionAsync();
+        await SeedReadingsAsync(real, 3);
+        var owner = await AddPersonOwnerAsync(real);
+        await using var conn = await OpenPostgresAsync();
+        var before = await TenantRowAsync(conn, real);
+
+        using var admin = AdminClient();
+        (await admin.PostAsync("/api/v4/admin/demo/reset", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await TenantRowAsync(conn, real)).Should().Be(before);
+        (await ReadingsOfAsync(real)).Should().Be(3);
+        (await MembershipsAsync(owner)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_host_that_stops_being_a_demo_before_the_reset_holds_the_lock_keeps_its_data_and_accounts()
+    {
+        await ProvisionAsync();
+        var hostId = await TenantIdAsync(HostSlug);
+        var demoMemberId = await DemoMemberIdAsync();
+        await SeedReadingsAsync(hostId, 3);
+        using var scope = Fixture.Services.CreateScope();
+        await using var holder = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
+        using var admin = AdminClient();
+        Task<HttpResponseMessage> reset = null!;
+
+        await holder.HoldWhileAsync(DemoTenantService.ClinicLockClass, hostId, async _ =>
+        {
+            reset = admin.PostAsync("/api/v4/admin/demo/reset", null);
+            await using var conn = await OpenPostgresAsync();
+            await Eventually.UntilAsync("the reset to wait on the clinic lock", async () => await conn.ScalarAsync<long>(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = @c",
+                ("c", (long)DemoTenantService.ClinicLockClass)) > 0);
+            await conn.ExecuteAsync("UPDATE tenants SET is_demo = false WHERE id = @host", ("host", hostId));
+        }, default);
+
+        (await reset).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ReadingsOfAsync(hostId)).Should().Be(3);
+        (await DemoMemberIdAsync()).Should().Be(demoMemberId);
+        await using var check = await OpenPostgresAsync();
+        (await TenantRowAsync(check, hostId)).IsDemo.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The site stops being a demo once an earlier step has begun: as the site emptied first loses its reading, or as the
+    /// host's row is replaced.
+    /// </summary>
+    [Theory]
+    [InlineData("host", "sensor_glucose")]
+    [InlineData("person", "sensor_glucose")]
+    [InlineData("person", "tenants")]
+    public async Task A_site_that_stops_being_a_demo_during_the_reset_is_left_as_it_is(string site, string afterDeleteOf)
+    {
+        await ProvisionAsync();
+        var hostId = await TenantIdAsync(HostSlug);
+        var slug = site == "host" ? HostSlug : DemoClinic.SlugOf(HostSlug, DemoClinic.People[1]);
+        var siteId = await TenantIdAsync(slug);
+        var firstId = await TenantIdAsync(DemoClinic.SlugOf(HostSlug, DemoClinic.People[0]));
+        await SeedReadingsAsync(firstId, 1);
+        await SeedReadingsAsync(siteId, 3);
+        await using var conn = await OpenPostgresAsync();
+        await conn.ExecuteAsync("UPDATE tenants SET display_name = 'A real person', allow_public_docs = false WHERE id = @p", ("p", siteId));
+        var before = await SiteAccessAsync(conn, siteId);
+        var probe = afterDeleteOf == "tenants" ? $"OLD.id = '{hostId}'" : $"OLD.tenant_id = '{firstId}'";
+
+        await using (await InstallAsync(
+            $"""
+            CREATE FUNCTION demo_reset_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS
+            $$ BEGIN UPDATE tenants SET is_demo = false WHERE id = '{siteId}'; RETURN NULL; END $$;
+            CREATE TRIGGER demo_reset_probe AFTER DELETE ON {afterDeleteOf}
+                FOR EACH ROW WHEN ({probe}) EXECUTE FUNCTION demo_reset_probe();
+            """,
+            "DROP FUNCTION demo_reset_probe() CASCADE"))
+        {
+            using var admin = AdminClient();
+            (await admin.PostAsync("/api/v4/admin/demo/reset", null)).StatusCode.Should().Be(
+                site == "host" ? HttpStatusCode.NotFound : HttpStatusCode.OK);
+        }
+
+        (await TenantRowAsync(conn, siteId)).Should().Be((slug, "A real person", false, true));
+        (await conn.ScalarAsync<bool>("SELECT allow_public_docs FROM tenants WHERE id = @p", ("p", siteId))).Should().BeFalse();
+        (await RoleIdsAsync(conn, siteId)).Should().NotBeEmpty();
+        if (afterDeleteOf == "tenants")
+            return; // Emptied, and its owner retired, while it was still a demo.
+
+        (await ReadingsOfAsync(siteId)).Should().Be(3);
+        (await SiteAccessAsync(conn, siteId)).Should().BeEquivalentTo(before);
+    }
+
     [Fact]
     public async Task A_world_reset_removes_the_clinic_team_whoever_else_has_joined_it()
     {
@@ -966,6 +1180,90 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         return await conn.ScalarAsync<Guid>(
             "SELECT m.subject_id FROM tenant_members m JOIN tenants t ON t.id = m.tenant_id WHERE t.slug = @host AND m.username = 'demo'",
             ("host", HostSlug));
+    }
+
+    private async Task<Guid> TenantIdAsync(string slug)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.ScalarAsync<Guid>("SELECT id FROM tenants WHERE slug = @s", ("s", slug));
+    }
+
+    private async Task SeedReadingsAsync(Guid tenantId, int count)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(tenantId);
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO sensor_glucose (id, tenant_id, timestamp, mgdl, sys_created_at, sys_updated_at)
+            SELECT gen_random_uuid(), @tenant, now() - n * interval '5 minutes', 100, now(), now()
+            FROM generate_series(1, @count) n
+            """,
+            ("tenant", tenantId), ("count", count));
+    }
+
+    private async Task<long> ReadingsOfAsync(Guid tenantId)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(tenantId);
+        return await conn.ScalarAsync<long>("SELECT count(*) FROM sensor_glucose WHERE tenant_id = @t", ("t", tenantId));
+    }
+
+    /// <summary>The roles of the site and its members, the clinic's persona aside: the clinic leaves with its team.</summary>
+    private static Task<List<string>> SiteAccessAsync(NpgsqlConnection conn, Guid tenantId) =>
+        conn.QueryAsync(
+            """
+            SELECT 'role ' || id FROM tenant_roles WHERE tenant_id = @t
+            UNION ALL
+            SELECT 'member ' || m.id || ' ' || m.subject_id FROM tenant_members m JOIN subjects s ON s.id = m.subject_id
+            WHERE m.tenant_id = @t AND s.name <> @persona
+            """,
+            r => r.GetString(0),
+            ("t", tenantId), ("persona", DemoClinic.PersonaName));
+
+    private static Task<List<Guid>> RoleIdsAsync(NpgsqlConnection conn, Guid tenantId) =>
+        conn.QueryAsync("SELECT id FROM tenant_roles WHERE tenant_id = @t", r => r.GetGuid(0), ("t", tenantId));
+
+    /// <summary>An account that is no demo subject, with the membership a person's demo owner holds.</summary>
+    private async Task<Guid> AddPersonOwnerAsync(Guid tenantId)
+    {
+        var subjectId = Guid.CreateVersion7();
+        using var scope = Fixture.Services.CreateScope();
+        await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
+        db.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "A Real Owner", IsActive = true });
+        db.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
+            Username = DemoTenantService.PersonOwnerUsername,
+        });
+        await db.SaveChangesAsync();
+        return subjectId;
+    }
+
+    private async Task<long> MembershipsAsync(Guid subjectId)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.ScalarAsync<long>(
+            "SELECT count(*) FROM tenant_members m JOIN subjects s ON s.id = m.subject_id WHERE s.id = @s", ("s", subjectId));
+    }
+
+    /// <summary>Runs <paramref name="create"/>, and <paramref name="drop"/> when the result is disposed.</summary>
+    private async Task<IAsyncDisposable> InstallAsync(string create, string drop)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.ExecuteAsync("DROP FUNCTION IF EXISTS demo_reset_probe() CASCADE; DROP TABLE IF EXISTS demo_reset_steps");
+        await conn.ExecuteAsync(create);
+        return new Installed(async () =>
+        {
+            await using var later = await OpenPostgresAsync();
+            await later.ExecuteAsync(drop);
+        });
+    }
+
+    private sealed class Installed(Func<Task> drop) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await drop();
     }
 
     private async Task<Guid> ClinicTeamIdAsync()
