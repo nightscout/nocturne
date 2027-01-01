@@ -18,7 +18,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// </param>
 /// <param name="ActorName">
 /// The member's name (from their subject, or as it was then when the subject is gone), the guest
-/// link's or app's grant label (an app's client name when the grant has none), the clock face's name
+/// link's or app's grant label (an app's client name when the grant has none), the clock face's or alert screen's name
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
@@ -197,6 +197,8 @@ public static class AlertExcursionEventLog
         string? NameOf(AlertExcursionEventEntity e) => (e.ActorKind, e.ActorId) switch
         {
             (AlertActorKind.Member, { } subject) when memberNames.TryGetValue(subject, out var name) => name,
+            // Only an alert screen's event stores a label with an app: the screen's own name, as it was then.
+            (AlertActorKind.App, { }) when e.ActorLabel is { } screen => screen,
             (AlertActorKind.Guest or AlertActorKind.App, { } grant) => grantNames.GetValueOrDefault(grant),
             (AlertActorKind.Guest or AlertActorKind.App or AlertActorKind.PublicLink
                 or AlertActorKind.NightscoutClient or AlertActorKind.System, _) => null,

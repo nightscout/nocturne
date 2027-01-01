@@ -12,7 +12,6 @@ function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProvi
     clientId: "client-123",
     hasSecret: true,
     scopes: ["openid", "profile", "email"],
-    defaultRoles: ["readable"],
     isEnabled: true,
     displayOrder: 0,
     icon: undefined,

@@ -13,11 +13,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Globe from "@lucide/svelte/icons/globe";
   import { OidcProviderType } from "#lib/api/index.js";
-  import type {
-    OidcProviderResponse,
-    OidcProviderTestResult,
-    TenantRoleDto,
-  } from "#lib/api/index.js";
+  import type { OidcProviderResponse, OidcProviderTestResult } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { APPLE_PRESET } from "./oidc-provider-presets.js";
   import { providerErrorCodes } from "./provider-action.svelte";
@@ -50,7 +46,6 @@
   interface Props {
     open: boolean;
     editingProvider: OidcProviderResponse | null;
-    roles: TenantRoleDto[];
     onSave: (providerData: Record<string, unknown>) => Promise<boolean>;
     onCancel: () => void;
   }
@@ -58,13 +53,9 @@
   let {
     open = $bindable(false),
     editingProvider = $bindable<OidcProviderResponse | null>(null),
-    roles = $bindable<TenantRoleDto[]>([]),
     onSave,
     onCancel,
   }: Props = $props();
-
-  // `roles` is accepted for callers but read only through the binding.
-  void roles;
 
   // Form field state
   let providerName = $state("");
@@ -73,7 +64,6 @@
   let providerClientId = $state("");
   let providerClientSecret = $state("");
   let providerScopes = $state("openid profile email");
-  let providerDefaultRoles = $state("readable");
 
   // OAuth2-only endpoint configuration (ignored for OIDC providers).
   let oauth2AuthEndpoint = $state("");
@@ -135,7 +125,6 @@
     providerClientId = "";
     providerClientSecret = "";
     providerScopes = OIDC_SCOPES;
-    providerDefaultRoles = "readable";
     providerIcon = "";
     providerButtonColor = "";
     providerDisplayOrder = 0;
@@ -260,7 +249,6 @@
     providerDialogError = null;
     try {
       const scopes = parseList(providerScopes);
-      const defaultRoles = parseList(providerDefaultRoles);
       const providerData = {
         name: providerName,
         providerType,
@@ -268,7 +256,6 @@
         clientId: providerClientId,
         clientSecret: providerClientSecret || undefined,
         scopes: scopes.length > 0 ? scopes : undefined,
-        defaultRoles: defaultRoles.length > 0 ? defaultRoles : undefined,
         icon: providerIcon || undefined,
         buttonColor: providerButtonColor || undefined,
         displayOrder: providerDisplayOrder,
@@ -324,7 +311,6 @@
       providerClientId = editingProvider.clientId ?? "";
       providerClientSecret = "";
       providerScopes = (editingProvider.scopes ?? ["openid", "profile", "email"]).join(", ");
-      providerDefaultRoles = (editingProvider.defaultRoles ?? ["readable"]).join(", ");
       providerIcon = editingProvider.icon ?? "";
       providerButtonColor = editingProvider.buttonColor ?? "";
       providerDisplayOrder = editingProvider.displayOrder ?? 0;
@@ -558,14 +544,6 @@
           placeholder="openid profile email"
         />
         <p class="text-xs text-muted-foreground">Comma or space separated</p>
-      </div>
-
-      <div class="space-y-2">
-        <Label for="provider-roles">Default roles</Label>
-        <Input id="provider-roles" bind:value={providerDefaultRoles} placeholder="readable" />
-        <p class="text-xs text-muted-foreground">
-          Comma-separated roles assigned to new users from this provider
-        </p>
       </div>
 
       <div class="space-y-2">

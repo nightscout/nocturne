@@ -56,7 +56,6 @@ public class OidcProviderClaimMappingsIntegrationTests : ApiIntegrationTestBase
         ["clientId"] = $"client-{name}",
         ["scopes"] = new JsonArray("read:user"),
         ["claimMappings"] = new JsonObject { ["name"] = "display_name" },
-        ["defaultRoles"] = new JsonArray("denied"),
         ["isEnabled"] = false,
         ["displayOrder"] = 7,
         ["providerType"] = "OAuth2",
@@ -76,7 +75,6 @@ public class OidcProviderClaimMappingsIntegrationTests : ApiIntegrationTestBase
         provider.GetProperty("issuerUrl").GetString().Should().Be(_issuer);
         provider.GetProperty("clientId").GetString().Should().Be($"client-{name}");
         provider.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("read:user");
-        provider.GetProperty("defaultRoles").EnumerateArray().Select(r => r.GetString()).Should().Equal("denied");
         provider.GetProperty("isEnabled").GetBoolean().Should().BeFalse();
         provider.GetProperty("displayOrder").GetInt32().Should().Be(7);
         provider.GetProperty("oAuth2").GetProperty("claimMappings").EnumerateObject()

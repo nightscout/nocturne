@@ -12,11 +12,14 @@
 
   const { data }: { data: PageData } = $props();
 
+  const tenantless = $derived(page.data.tenantless === true);
+
   const groups = $derived(
     visibleSettingsGroups({
       grantedScopes: page.data.effectivePermissions ?? [],
       isPlatformAdmin: data.isPlatformAdmin ?? false,
       canReadTeams: demoSubjectAccess(page.data).canReadTeams,
+      tenantless,
     })
   );
 </script>
@@ -58,7 +61,11 @@
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Settings</h1>
       <p class="text-muted-foreground">
-        Manage your account, this site, and how Nocturne works for you.
+        {#if tenantless}
+          Manage your account and how Nocturne works for you.
+        {:else}
+          Manage your account, this site, and how Nocturne works for you.
+        {/if}
       </p>
     </div>
   </div>
@@ -73,8 +80,10 @@
     </section>
   {/each}
 
-  <section class="space-y-2" aria-labelledby="settings-group-help">
-    <h2 id="settings-group-help" class="text-lg font-semibold">Help</h2>
-    {@render linkList(helpLinks())}
-  </section>
+  {#if !tenantless}
+    <section class="space-y-2" aria-labelledby="settings-group-help">
+      <h2 id="settings-group-help" class="text-lg font-semibold">Help</h2>
+      {@render linkList(helpLinks())}
+    </section>
+  {/if}
 </div>

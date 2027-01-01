@@ -22,6 +22,8 @@ public class FollowerRoleWriteTests
         "AlertReplayController.Replay", "AlertReplayController.ReplayDryRun", "AlertReplayController.FindFirings",
         // For the caller alone: seen, or stopped for them.
         "AlertsController.MarkSeen", "AlertsController.AcknowledgeExcursion", "NotificationsController.ExecuteAction",
+        // What the caller's own TV showed, for the history of the alert.
+        "ClientDevicesController.ReportShown", "ClientDevicesController.ReportSeen",
         // The caller's own phones.
         "ClientDevicesController.Register", "ClientDevicesController.Rename", "ClientDevicesController.Revoke",
         "AppPushTokensController.RegisterAppPushToken", "AppPushTokensController.UpdateAppPushToken",

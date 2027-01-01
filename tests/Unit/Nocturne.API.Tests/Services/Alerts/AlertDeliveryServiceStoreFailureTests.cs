@@ -7,10 +7,12 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -37,7 +39,8 @@ public class AlertDeliveryServiceStoreFailureTests
     private static readonly AlertRuleChannelSnapshot Webhook =
         new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.Webhook, WebhookTestHarness.Url, null, 0);
     private static readonly AlertRuleChannelSnapshot Device =
-        new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.DeviceAction, "prelude", null, 1);
+        new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.DeviceAction, DeviceKinds.Prelude, null, 1,
+            """{"capabilities":["notify"]}""");
     private static readonly AlertRuleChannelSnapshot InApp =
         new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.InApp, Guid.NewGuid().ToString(), null, 2);
     private static readonly AlertRuleChannelSnapshot DirectMessage =
@@ -46,6 +49,7 @@ public class AlertDeliveryServiceStoreFailureTests
 
     private AlertDeliveryService Service()
     {
+        DeviceActionProviders.Register(_factory, Tenant, DeviceKinds.Prelude);
         var members = new Mock<ITenantMembershipRepository>();
         members.Setup(m => m.ListLivePeopleAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("The connection pool has been exhausted"));
@@ -53,9 +57,7 @@ public class AlertDeliveryServiceStoreFailureTests
         var services = new ServiceCollection()
             .AddSingleton(new WebhookProvider(
                 WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
-            .AddSingleton(new DeviceActionProvider(
-                Mock.Of<ISignalRBroadcastService>(), new MemoryCache(new MemoryCacheOptions()),
-                NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
+            .AddSingleton(DeviceActionProviders.Build(_factory.AsNocturneFactory(), Mock.Of<ISignalRBroadcastService>()))
             .BuildServiceProvider();
 
         return DeliveryServices.Build(

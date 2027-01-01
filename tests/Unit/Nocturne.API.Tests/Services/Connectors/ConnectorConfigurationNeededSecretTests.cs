@@ -87,6 +87,16 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
     }
 
     [Fact]
+    public async Task TheNightscoutSchema_SaysThatWriteBackSendsRecords()
+    {
+        using var schema = await _service.GetSchemaAsync("nightscout");
+
+        schema.RootElement.GetProperty("properties").EnumerateObject()
+            .Where(property => property.Value.TryGetProperty("x-sendsRecords", out _)).Select(property => property.Name)
+            .Should().Equal("writeBackEnabled");
+    }
+
+    [Fact]
     public async Task TheLibreLinkUpSchema_OffersTheListOfPeopleOnThePatientId()
     {
         using var schema = await _service.GetSchemaAsync("librelinkup");

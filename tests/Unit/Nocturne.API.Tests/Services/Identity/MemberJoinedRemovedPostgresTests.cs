@@ -183,7 +183,9 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     public async Task ApprovingAnAccessRequestIsAJoinByRequestNamingTheApprover()
     {
         var s = await SeedAsync("access");
-        var pending = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(
+        var subjects = new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System);
+        await subjects.UpdateAsync(s.Manager, new SubjectEdit(IsPlatformAdmin: true), Ct);
+        var pending = await subjects.CreateAsync(
             new NewSubject("access-pending", IsActive: false, ApprovalStatus: "Pending", AccessRequestTenantId: s.Tenant), Ct);
         var contexts = Contexts(s.Tenant, s.Manager);
         var service = new AccessRequestService(

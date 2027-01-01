@@ -32,7 +32,7 @@
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(serverTime(realtimeStore.now));
 
-  const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
+  const isLoading = $derived(glucose.value === null && realtimeStore.awaitsFirstRead("glucose"));
   const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const trendShown = $derived(shownTrend(glucose, isStale));

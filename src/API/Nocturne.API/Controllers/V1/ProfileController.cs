@@ -435,7 +435,7 @@ public class ProfileController : ControllerBase
     {
         _logger.LogDebug(
             "Profile spec endpoint requested with spec: {Spec} from {RemoteIpAddress}",
-            spec,
+            LogText.Sanitize(spec),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -456,23 +456,23 @@ public class ProfileController : ControllerBase
 
             if (profile == null)
             {
-                _logger.LogDebug("Profile with ID {ProfileId} not found", spec);
+                _logger.LogDebug("Profile with ID {ProfileId} not found", LogText.Sanitize(spec));
                 return Ok(Array.Empty<Profile>());
             }
 
             if (await NotModifiedAsync(profile, cancellationToken) is { } notModified)
             {
-                _logger.LogDebug("Returning 304 Not Modified for profile ID {ProfileId}", spec);
+                _logger.LogDebug("Returning 304 Not Modified for profile ID {ProfileId}", LogText.Sanitize(spec));
                 return notModified;
             }
 
-            _logger.LogDebug("Returning profile with ID: {ProfileId}", spec);
+            _logger.LogDebug("Returning profile with ID: {ProfileId}", LogText.Sanitize(spec));
             return Ok(new[] { PushTargetReadGuard.Redact(profile, HttpContext!) });
         }
         else
         {
             // For non-ObjectId specs, return empty array (consistent with Nightscout behavior)
-            _logger.LogDebug("Spec {Spec} is not a valid MongoDB ObjectId", spec);
+            _logger.LogDebug("Spec {Spec} is not a valid MongoDB ObjectId", LogText.Sanitize(spec));
             return Ok(Array.Empty<Profile>());
         }
     }

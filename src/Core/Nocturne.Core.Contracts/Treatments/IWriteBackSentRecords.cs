@@ -163,6 +163,13 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="rowIds"/> of which upstream accepted a send from here, or of another live copy of the
+    /// same record. One that only the Nightscout connector pulled is not among them
+    /// (<see cref="GetHeldCopyKeyAsync"/>).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetRowsWithASentCopyAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The live copies of each record under <paramref name="keys"/> that was taken back, but for those under a key
     /// themselves and those beside a copy that the Nightscout connector pulled. The document of the key, if it had one, had
     /// stayed for them, also for one that left the duplicate group since. It answers for copies a caller's history clamp
@@ -177,6 +184,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// document stayed. Null when there is none.
     /// </summary>
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
+
+    /// <summary>The legacy id of the live treatment row <paramref name="rowId"/>, or null when it has none.</summary>
+    Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default);
+
+    /// <summary>The live treatment rows with <paramref name="key"/> as their legacy id, each with its kind of record.</summary>
+    Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default);
 
     /// <summary>
     /// Whether a live record under <paramref name="key"/>, its legacy id or else its uuid, says that a send of Nocturne's under

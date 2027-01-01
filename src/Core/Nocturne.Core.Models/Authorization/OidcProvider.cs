@@ -72,10 +72,8 @@ public class OidcProvider
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Default roles to assign to new users from this provider
+    /// Whether this provider is enabled and available for authentication
     /// </summary>
-    public List<string> DefaultRoles { get; set; } = new() { "readable" };
-
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>

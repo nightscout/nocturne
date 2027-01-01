@@ -115,7 +115,7 @@ public class PebbleController : ControllerBase
 
         _logger.LogDebug(
             "Pebble endpoint requested with units: {Units}, count: {Count} from {RemoteIpAddress}",
-            units,
+            LogText.Sanitize(units),
             readings,
             HttpContext?.GetClientAddress() ?? "unknown"
         );

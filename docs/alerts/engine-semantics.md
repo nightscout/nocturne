@@ -1232,8 +1232,9 @@ in §3 plus:
   force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
   open excursion, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
-  Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
-  recorded as delivered with no device connected. A delivery still pending, or one the platform
+  Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which
+  can show on a connected computer that nobody sits at, or be left to an app that alerts by itself and
+  does not report back. A delivery still pending, or one the platform
   later reports as failed, does not count, so a rule may open in the seconds before the platform
   answers. An acknowledgement that a long gap ended (§6.5.8) no longer counts, so a
   rule that waited on it alone can open. A host that sends no `DeliveredAt` reads `delivered` as
@@ -2375,7 +2376,9 @@ That check holds only at the save, since a channel stops sending later (its memb
 its stop passes). So a send at level L with no channel at or below L that sends goes to the channels
 at or below the lowest level above L with one that does, and the payload keeps level L. A channel
 that goes to a member, sent while the members cannot be read, is not known to have stopped, so the
-send does not pass it; a mute is one member's, and does not send the alert higher. The no-channel
+send does not pass it; a mute is one member's, and does not send the alert higher. An alert screen
+(a `device_action` to a TV) gets the alert at its own level but does not count as a channel that sends,
+since it can be off or in an empty room. The no-channel
 row of a send is left only when no channel at any level sends. The payload
 carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`, `gap`),
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice

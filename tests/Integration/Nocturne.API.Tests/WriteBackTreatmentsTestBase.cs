@@ -41,6 +41,19 @@ public abstract class WriteBackTreatmentsTestBase<TNightscout>(
             d["isValid"] = isValid;
     });
 
+    /// <summary>A Combo Bolus of 1.5 U over 90 minutes, with <paramref name="insulin"/> given at once.</summary>
+    private protected JsonObject Combo(double insulin, bool? isValid = null) => And(Uploaded(insulin, isValid: isValid), d =>
+    {
+        d["eventType"] = "Combo Bolus";
+        if (insulin == 0)
+            d.Remove("insulin");
+        d["enteredinsulin"] = insulin + 1.5;
+        d["splitNow"] = 100 * insulin / (insulin + 1.5);
+        d["splitExt"] = 150 / (insulin + 1.5);
+        d["relative"] = 1;
+        d["duration"] = 90;
+    });
+
     /// <summary>Uploads over v1's POST or PUT, or v3's POST.</summary>
     private protected Task UploadAsync(string over, JsonObject document) => over switch
     {

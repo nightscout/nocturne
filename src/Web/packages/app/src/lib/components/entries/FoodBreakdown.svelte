@@ -162,21 +162,29 @@
       {:else}
         <div class="space-y-2">
           {#each breakdown.foods as entry (entry.id)}
+            {@const name = entry.foodName ?? entry.note ?? "Other"}
             <div class="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border p-3">
               <div class="min-w-0 grow basis-40 space-y-1">
                 <div class="font-medium">
-                  {entry.foodName ?? entry.note ?? "Other"}
+                  {name}
                 </div>
                 <FoodEntryDetails food={entry} class="text-xs text-muted-foreground" />
               </div>
               <div class="ml-auto flex items-center gap-1">
-                <Button type="button" variant="ghost" size="icon" onclick={() => openEdit(entry)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Edit {name}"
+                  onclick={() => openEdit(entry)}
+                >
                   <Pencil class="h-4 w-4" />
                 </Button>
                 <Button
                   type="button"
                   variant="ghost-destructive"
                   size="icon"
+                  aria-label="Delete {name}"
                   onclick={() => handleDelete(entry)}
                 >
                   <Trash2 class="h-4 w-4" />

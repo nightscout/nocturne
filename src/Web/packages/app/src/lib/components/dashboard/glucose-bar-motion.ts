@@ -57,10 +57,13 @@ const between = (from: number, to: number, share: number) => from + (to - from) 
 export const grownShare = ({ height, barHeight }: FieldShape, hidden: number) =>
   clamp((hidden / (height - barHeight) - 0.55) / 0.3);
 
-/** A control stays in its corner, for it has to be in reach at every step. */
-export const atTop = (hidden: number): PartMove => ({
+/**
+ * A control stays in its corner, for it has to be in reach at every step, and goes no lower than
+ * the field: the bar can be less high than the corner and the control.
+ */
+export const inCorner = ({ height, full: { leading } }: FieldShape, hidden: number): PartMove => ({
   x: 0,
-  y: hidden,
+  y: leading ? Math.min(hidden, height - leading.y - leading.height) : hidden,
   scale: 1,
   opacity: 1,
 });
@@ -85,7 +88,7 @@ export function movingParts(shape: FieldShape, hidden: number): PartMoves {
     moves[part] = { x: x - from.x, y: hidden + y - from.y, scale, opacity: 1 };
   };
   const shrink = ease(share / 0.92);
-  if (full.leading) moves.leading = atTop(hidden);
+  if (full.leading) moves.leading = inCorner(shape, hidden);
 
   for (const part of ["title", "status", "detail"] as const)
     if (full[part]) moves[part] = { x: 0, y: 0, scale: 1, opacity: clamp(1 - share * 5) };
@@ -186,9 +189,10 @@ export function switchedParts({ height, barHeight, full }: FieldShape, hidden: n
 }
 
 /** The value with its unit and arrow in the bar, above the word and the age that are not yet. */
-export function valueInBar({ full, bar, grow }: FieldShape, hidden: number): PartMoves {
+export function valueInBar(shape: FieldShape, hidden: number): PartMoves {
+  const { full, bar, grow } = shape;
   const moves: PartMoves = {};
-  if (full.leading) moves.leading = atTop(hidden);
+  if (full.leading) moves.leading = inCorner(shape, hidden);
   for (const part of ["value", "unit", "arrow"] as const) {
     const from = full[part];
     const to = bar[part];

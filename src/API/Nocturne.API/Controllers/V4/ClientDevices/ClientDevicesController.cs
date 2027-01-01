@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -135,13 +136,17 @@ public class ClientDevicesController : ControllerBase
         return updated is null ? NotFound() : Ok(updated);
     }
 
-    /// <summary>Revoke (remove) a device you own. Its future registrations start fresh.</summary>
+    /// <summary>
+    /// Revoke (remove) a device you own. Its future registrations start fresh. Removing an alert screen, such as
+    /// a TV, also ends its access. Only you, signed in, or the screen itself can do that: any other app gets 403.
+    /// </summary>
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetDevices", "Services_GetConnections"])]
     [Authorize]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Revoke(Guid id, CancellationToken cancellationToken)
     {
@@ -151,8 +156,21 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        var removed = await _deviceService.DeleteAsync(id, subjectId.Value, cancellationToken);
-        return removed ? NoContent() : NotFound();
+        var removal = await _deviceService.DeleteAsync(
+            id,
+            subjectId.Value,
+            HttpContext.GetGrantId(),
+            isAccountHolder: !RequireInteractiveSessionAttribute.Refuses(HttpContext),
+            cancellationToken);
+
+        return removal switch
+        {
+            DeviceRemoval.Removed => NoContent(),
+            DeviceRemoval.NotFound => NotFound(),
+            _ when RequireInteractiveSessionAttribute.IsHandedOff(HttpContext) =>
+                RequireInteractiveSessionAttribute.SignInRequired(HttpContext),
+            _ => Forbid(),
+        };
     }
 
     /// <summary>
@@ -160,13 +178,15 @@ public class ClientDevicesController : ControllerBase
     /// device reads on (re)connect to start anything still active and drop anything resolved. Empty
     /// for a local-engine device or one the caller does not own. Each intent carries
     /// <see cref="DeviceActionIntent.AcknowledgesForEveryone"/> so the device labels its acknowledge
-    /// action as the acknowledge endpoint will treat it.
+    /// action as the acknowledge endpoint will treat it. Returns 403 to an alert screen, such as a TV, that may
+    /// not read alerts, which would otherwise stay quiet as if all were well.
     /// </summary>
     [HttpGet("{id:guid}/active-intents")]
     [Authorize]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(typeof(List<DeviceActionIntent>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<List<DeviceActionIntent>>> GetActiveIntents(
         Guid id,
         CancellationToken cancellationToken)
@@ -177,7 +197,12 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        var intents = (await _deviceService.GetActiveIntentsAsync(id, subjectId.Value, cancellationToken)).ToList();
+        var active = await _deviceService.GetActiveIntentsAsync(
+            id, subjectId.Value, HttpContext.HasScope(Scope.AlertsRead), cancellationToken);
+        if (active is null)
+            return this.ForbiddenForScope(Scope.AlertsRead);
+
+        var intents = active.ToList();
         if (intents.Count > 0)
         {
             var forEveryone = await _acknowledgementService.AcknowledgesForEveryoneAsync(
@@ -190,4 +215,51 @@ public class ClientDevicesController : ControllerBase
 
         return Ok(intents);
     }
+
+    /// <summary>
+    /// Report that this device drew an alert on its screen, for a device that is an alert screen, such as a
+    /// TV. Send it again when the device plays a sound for an alert it first showed without one. The alert's
+    /// history shows it. It changes nothing about the alert.
+    /// </summary>
+    [HttpPost("{id:guid}/alerts/{excursionId:guid}/shown")]
+    [Authorize]
+    [RequireScope(Scope.DeviceNotify)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ReportShown(
+        Guid id,
+        Guid excursionId,
+        [FromBody] AlertShownRequest request,
+        [FromServices] AlertShowingService showings,
+        CancellationToken cancellationToken) =>
+        HttpContext.GetSubjectId() is not { } subjectId ? Unauthorized()
+        : await showings.RecordShownAsync(id, subjectId, excursionId, request.SoundPlayed, cancellationToken) ? NoContent()
+        : NotFound();
+
+    /// <summary>
+    /// Report that someone hid an alert on this device, for a device that is an alert screen. Members see
+    /// that the alert was seen at the device, with no person named. It does not acknowledge the alert.
+    /// </summary>
+    [HttpPost("{id:guid}/alerts/{excursionId:guid}/seen")]
+    [Authorize]
+    [RequireScope(Scope.DeviceNotify)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ReportSeen(
+        Guid id,
+        Guid excursionId,
+        [FromServices] AlertShowingService showings,
+        CancellationToken cancellationToken) =>
+        HttpContext.GetSubjectId() is not { } subjectId ? Unauthorized()
+        : await showings.RecordSeenAsync(id, subjectId, excursionId, cancellationToken) ? NoContent()
+        : NotFound();
+}
+
+/// <summary>What an alert screen reports after it draws an alert.</summary>
+public class AlertShownRequest
+{
+    /// <summary>Whether the device played a sound for the alert.</summary>
+    public bool SoundPlayed { get; set; }
 }

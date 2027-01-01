@@ -194,6 +194,35 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
     }
 
     /// <summary>
+    /// The document keeps the carbs, so it is written again without the insulin. A pull before that reads the insulin.
+    /// </summary>
+    [Theory]
+    [InlineData(TreatmentTypes.Exercise, "bolus")]
+    [InlineData(TreatmentTypes.Exercise, "upload")]
+    [InlineData(TempBasal, "upload")]
+    public async Task ABolusDeletedFromAnUpload_WhileNightscoutIsSlow_LeavesItsDocument(string eventType, string held)
+    {
+        await WriteUpstreamAsync(Treatments, held == "upload"
+            ? Without(SentWithDose(eventType, 2, 24), "_id")
+            : And(Dated(_at), d => (d["eventType"], d["insulin"]) = (TreatmentTypes.CorrectionBolus, 2)));
+        await SyncAsync();
+        await UploadWithDoseAsync(eventType, 2, 24);
+
+        await HoldingTheSendAsync(
+            () => ChangeUploadWithDoseAsync(eventType, "bolus deleted"),
+            async () =>
+            {
+                await SyncAsync();
+                (await HeldAsync()).Should().Equal((2, 24));
+            });
+
+        (await HeldAsync()).Should().Equal((0, 24));
+        await SyncAsync();
+        (await HeldAsync()).Should().Equal((0, 24));
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Insulin).Should().Be(0);
+    }
+
+    /// <summary>
     /// The document of a dose the app took back stayed for the pump's report, which the pump corrected. The upload holds
     /// that dose, and its document takes the place of the one that stayed.
     /// </summary>

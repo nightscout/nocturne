@@ -65,15 +65,16 @@ async fn post_step<T: DeserializeOwned>(
     };
     body["state"] = flow_state.into();
 
-    let response = http_client()?
-        .post(format!(
-            "{server_url}/api/v4/connectors/carelink/connect/{step}"
-        ))
-        .bearer_auth(&token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
+    let response = crate::http::send(
+        http_client()?
+            .post(format!(
+                "{server_url}/api/v4/connectors/carelink/connect/{step}"
+            ))
+            .bearer_auth(&token)
+            .json(&body),
+    )
+    .await
+    .map_err(|e| CommandError::new(format!("Could not reach {server_url}: {e}")))?;
 
     let status = response.status().as_u16();
     if !response.status().is_success() {
