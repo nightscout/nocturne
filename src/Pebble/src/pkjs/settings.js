@@ -31,6 +31,17 @@ function read(store) {
   };
 }
 
+// Which setting turns on which nocturne.js `Feature`.
+var FEATURE_SETTINGS = Object.freeze({});
+
+// The features that the person turned on.
+function features(store) {
+  var values = store.get(CLAY_KEY) || {};
+  return Object.keys(FEATURE_SETTINGS)
+    .filter(function (key) { return values[key] === true; })
+    .map(function (key) { return FEATURE_SETTINGS[key]; });
+}
+
 // Sign-out is an action, not a state: clear it once it is done.
 function clearSignOut(store) {
   var values = store.get(CLAY_KEY) || {};
@@ -48,7 +59,9 @@ module.exports = {
   SettingKey: SettingKey,
   ItemId: ItemId,
   UnitsSetting: UnitsSetting,
+  FEATURE_SETTINGS: FEATURE_SETTINGS,
   read: read,
+  features: features,
   saveServerUrl: saveServerUrl,
   clearSignOut: clearSignOut
 };

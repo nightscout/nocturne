@@ -1,7 +1,8 @@
 // What the open settings page asks the feeder, over the Pebble app's page-to-PebbleKit JS messages.
 
 var MessageType = Object.freeze({
-  // Sign in to `serverUrl`, the address in the page's field.
+  // Sign in to `serverUrl`, the address in the page's field, and allow `features`, the ones that are
+  // turned on in the page.
   SignIn: 'SignIn',
   Status: 'Status'
 });
@@ -11,7 +12,7 @@ var MessageType = Object.freeze({
 function answer(feeder, message) {
   switch (message && message.type) {
     case MessageType.SignIn:
-      feeder.signIn(message.serverUrl);
+      feeder.signIn(message.serverUrl, message.features);
       return feeder.signInStatus();
     case MessageType.Status:
       feeder.retrySignIn();

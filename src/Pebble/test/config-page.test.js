@@ -1,13 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const configPage = require('../src/pkjs/config-page');
+const { Feature } = require('../src/pkjs/nocturne');
 const config = require('../src/pkjs/config');
 const { MessageType, answer } = require('../src/pkjs/config-messages');
 const { Phase } = require('../src/pkjs/feeder');
 const { SettingKey, ItemId } = require('../src/pkjs/settings');
 const { settle } = require('./fakes');
 
-const base = { phase: Phase.NoServer, server: '', code: '', link: '', address: '', problem: '', mayNeedPermission: false };
+const base = {
+  phase: Phase.NoServer, server: '', code: '', link: '', address: '', problem: '', mayNeedPermission: false,
+  allowed: [], allowing: false, allowRefused: false
+};
 const connecting = Object.assign({}, base, { phase: Phase.SigningIn, server: 'you.nocturne.run' });
 const waiting = Object.assign({}, connecting, {
   code: 'ABCD-EFGH', link: 'https://you.nocturne.run/oauth/device?user_code=ABCD-EFGH', address: 'you.nocturne.run/oauth/device'
@@ -22,7 +26,7 @@ function item(value) {
     hidden: false,
     $manipulatorTarget: [element],
     get: () => value,
-    type(next) { value = next; handlers.input(); },
+    type(next, event) { value = next; handlers[event || 'input'](); },
     on(event, handler) { handlers[event] = handler; },
     click: () => handlers.click(),
     show() { this.hidden = false; },
@@ -31,11 +35,12 @@ function item(value) {
 }
 
 // Runs the page's script, rebuilt from its text as Clay sends it, against a page with `bridge`.
-function open(status, bridge, address) {
+function open(status, bridge, address, toggle) {
   const items = {
     [SettingKey.ServerUrl]: item(address || ''),
     [ItemId.SignInButton]: item(),
-    [ItemId.SignInStatus]: item()
+    [ItemId.SignInStatus]: item(),
+    steps: item(toggle)
   };
   let build;
   let poll;
@@ -44,6 +49,7 @@ function open(status, bridge, address) {
     meta: {
       userData: {
         Phase, MessageType, status,
+        features: [{ key: 'steps', feature: Feature.Health, name: 'send your steps' }],
         serverKey: SettingKey.ServerUrl, buttonId: ItemId.SignInButton, statusId: ItemId.SignInStatus
       }
     },
@@ -60,6 +66,7 @@ function open(status, bridge, address) {
   return {
     server: items[SettingKey.ServerUrl],
     button: items[ItemId.SignInButton],
+    toggle: { set(value) { items.steps.type(value, 'change'); } },
     text: () => items[ItemId.SignInStatus].element.textContent,
     poll: async () => { poll(); await settle(); }
   };
@@ -87,7 +94,7 @@ test('one tap signs in: the browser opens once, and the page then says so', asyn
   const page = open(base, app, 'you.nocturne.run');
   page.button.click();
   await settle();
-  assert.deepEqual(app.sent, [{ target: 'pkjs', type: MessageType.SignIn, serverUrl: 'you.nocturne.run' }]);
+  assert.deepEqual(app.sent, [{ target: 'pkjs', type: MessageType.SignIn, serverUrl: 'you.nocturne.run', features: [] }]);
   assert.deepEqual(app.opened, []);
   await page.poll();
   await page.poll();
@@ -134,7 +141,7 @@ test('a keyboard event after the tap does not cancel the sign-in', async () => {
 });
 
 test('the server field takes an address without its scheme', () => {
-  const field = config.flatMap((entry) => entry.items || []).find((entry) => entry.messageKey === SettingKey.ServerUrl);
+  const field = config.items.flatMap((entry) => entry.items || []).find((entry) => entry.messageKey === SettingKey.ServerUrl);
   assert.notEqual(field.attributes.type, 'url');
 });
 
@@ -188,4 +195,35 @@ test('the feeder answers only the messages it knows', () => {
   assert.deepEqual(calls, ['retry', 'x']);
   assert.ok(answer(feeder, { type: 'Other' }).error);
   assert.ok(answer(feeder, null).error);
+});
+
+test('a part that is turned on asks for its permission, and the page stays signed in', async () => {
+  const allowing = { ...signedIn, allowing: true };
+  const waitingToAllow = { ...allowing, code: waiting.code, link: waiting.link, address: waiting.address };
+  const allowed = { ...signedIn, allowed: [Feature.Health] };
+  const app = pebble([allowing, waitingToAllow, allowed]);
+  const page = open(signedIn, app, 'you.nocturne.run', false);
+  assert.equal(page.button.hidden, true);
+
+  page.toggle.set(true);
+  assert.equal(page.button.hidden, false);
+  assert.equal(page.button.element.textContent, 'Allow in Nocturne');
+  assert.equal(page.text(), 'Signed in to you.nocturne.run. To send your steps, allow it in Nocturne.');
+
+  page.button.click();
+  await settle();
+  assert.deepEqual(app.sent[0].features, [Feature.Health]);
+  await page.poll();
+  assert.deepEqual(app.opened, [waiting.link]);
+  assert.match(page.text(), /^Signed in to you\.nocturne\.run\. Code: ABCD-EFGH/);
+  await page.poll();
+  assert.equal(page.text(), 'Signed in to you.nocturne.run.');
+  assert.equal(page.button.hidden, true);
+});
+
+test('the page says when the permission was refused or could not be asked for', () => {
+  const refused = open({ ...signedIn, allowRefused: true }, pebble([signedIn]), 'you.nocturne.run', true);
+  assert.match(refused.text(), /You did not allow it in Nocturne/);
+  const failed = open({ ...signedIn, problem: 'Cannot connect to Nocturne' }, pebble([signedIn]), 'you.nocturne.run', true);
+  assert.match(failed.text(), /Cannot connect to Nocturne\. Try again/);
 });

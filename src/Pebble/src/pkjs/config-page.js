@@ -23,6 +23,9 @@ module.exports = function () {
     var server = clay.getItemByMessageKey(data.serverKey);
     var button = clay.getItemById(data.buttonId);
     var text = clay.getItemById(data.statusId);
+    var toggles = data.features.map(function (feature) {
+      return { item: clay.getItemByMessageKey(feature.key), feature: feature.feature, name: feature.name };
+    });
     var status = data.status;
     // The address `status` is about. A phone keyboard can send an input event after the tap on
     // Sign in, with the text unchanged: that is not an edit.
@@ -39,20 +42,56 @@ module.exports = function () {
 
     // As text: the server's words never become markup.
     function say(words) {
-      text.$manipulatorTarget[0].textContent = words;
+      text.$manipulatorTarget[0].textContent = words.trim();
     }
 
     function label(words) {
       button.$manipulatorTarget[0].textContent = words;
     }
 
+    function turnedOn() {
+      return toggles.filter(function (toggle) { return toggle.item.get(); });
+    }
+
+    // What is turned on here and not yet allowed in Nocturne.
+    function toAllow() {
+      return turnedOn().filter(function (toggle) { return status.allowed.indexOf(toggle.feature) < 0; });
+    }
+
+    function mustAllow() {
+      return !edited && status.phase === Phase.Reading && toAllow().length > 0;
+    }
+
     function hasLink() {
-      return !edited && status.phase === Phase.SigningIn && !!status.link;
+      return !edited && !!status.link && (status.phase === Phase.SigningIn || mustAllow());
+    }
+
+    function approval() {
+      return 'Code: ' + status.code + '. ' + (canOpen
+        ? 'Make sure that the sign-in page shows this code. Approve the sign-in, then come back here.'
+        : 'In your browser, go to ' + status.address + ' and enter the code.');
+    }
+
+    function allowText() {
+      if (status.link) {
+        return approval();
+      }
+      var names = toAllow().map(function (toggle) { return toggle.name; }).join(' and ');
+      if (!canAsk) {
+        return 'To ' + names + ', turn on "Sign out when I save" and save. Then sign in again.';
+      }
+      if (status.allowRefused) {
+        return 'You did not allow it in Nocturne. To ' + names + ', allow it there.';
+      }
+      if (status.problem) {
+        return status.problem + '. ' + (status.mayNeedPermission ? ALLOW : 'Try again.');
+      }
+      return 'To ' + names + ', allow it in Nocturne.';
     }
 
     function render() {
-      label(hasLink() && canOpen ? 'Open the sign-in page' : 'Sign in');
-      if (canAsk && (edited || status.phase !== Phase.Reading)) {
+      label(hasLink() && canOpen ? 'Open the sign-in page' : mustAllow() ? 'Allow in Nocturne' : 'Sign in');
+      if (canAsk && (edited || status.phase !== Phase.Reading || mustAllow())) {
         button.show();
       } else {
         button.hide();
@@ -60,13 +99,12 @@ module.exports = function () {
       if (edited || status.phase === Phase.NoServer) {
         say(canAsk ? '' : 'Save, then open this page again to see the sign-in code.');
       } else if (status.phase === Phase.Reading) {
-        say('Signed in to ' + status.server + '.' + (status.problem ? ' ' + status.problem + '.' : ''));
+        say('Signed in to ' + status.server + '. ' +
+          (mustAllow() ? allowText() : status.problem ? status.problem + '.' : ''));
       } else if (status.phase === Phase.Refused) {
         say('Sign-in refused.');
       } else if (status.link) {
-        say('Code: ' + status.code + '. ' + (canOpen
-          ? 'Make sure that the sign-in page shows this code. Approve the sign-in, then come back here.'
-          : 'In your browser, go to ' + status.address + ' and enter the code.'));
+        say(approval());
       } else if (status.problem) {
         say(status.problem + '. ' + (status.mayNeedPermission ? ALLOW : 'This page tries again.'));
       } else {
@@ -128,11 +166,17 @@ module.exports = function () {
       edited = false;
       openWhenReady = true;
       say('Connecting to your server.');
-      ask({ type: MessageType.SignIn, serverUrl: address });
+      ask({
+        type: MessageType.SignIn,
+        serverUrl: address,
+        features: turnedOn().map(function (toggle) { return toggle.feature; })
+      });
     });
 
+    toggles.forEach(function (toggle) { toggle.item.on('change', render); });
+
     function poll() {
-      if (!asking && !edited && status.phase === Phase.SigningIn) {
+      if (!asking && !edited && (status.phase === Phase.SigningIn || status.allowing)) {
         ask({ type: MessageType.Status });
       }
     }
