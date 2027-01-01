@@ -966,7 +966,7 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 var upload = !guarded && !NightscoutPull.IsUnderWay;
-                var folded = !keyed && MakesOneCategory(stateSpan);
+                var folded = !keyed && IsFolded(stateSpan);
                 var judged = upload || (!NightscoutPull.IsUnderWay && hidden.Contains(governing));
                 var moved = movedFromASync.Contains(governing.Id) || (folded && IsAnotherKind(CategoryOf(governing), stateSpan));
                 if (moved && !upload)
@@ -1395,7 +1395,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// category there is one a person gave: an override of a device status, a pump mode, and every other span of a fold.
     /// </summary>
     private static bool MakesOneCategory(StateSpan span) =>
-        span.Category == StateSpanCategory.PumpMode || span.Metadata.IsFromDeviceStatus() || PumpModeSpanKeys.IsOfAFold(span.OriginalId);
+        span.Category == StateSpanCategory.PumpMode || IsFolded(span);
+
+    /// <summary>
+    /// Whether Nocturne made <paramref name="span"/> of a device status or of pump records, so that the category alone
+    /// tells that a person moved it. A source can report any other record again as another kind.
+    /// </summary>
+    private static bool IsFolded(StateSpan span) =>
+        span.Metadata.IsFromDeviceStatus() || PumpModeSpanKeys.IsOfAFold(span.OriginalId);
 
     /// <summary>
     /// Whether a Nightscout pull writing over <paramref name="row"/> applies an edit made upstream to a record
