@@ -1,0 +1,78 @@
+// Answers a watchface that reads Nocturne's values.
+//
+// The Pebble app hands `validUntilMs` on and removes nothing itself, and after an error a watchface
+// keeps what it has. So a read that fails is no error here: while the last answer of the server still
+// holds it is given again, and after that the answer comes without the values, which clears them.
+
+var nocturne = require('../pkjs/nocturne');
+var settings = require('../pkjs/settings');
+var units = require('../pkjs/units');
+var values = require('../pkjs/values');
+
+var CACHE_KEY = 'nocturne.plugin';
+var SUMMARY_HOURS = 3;
+// More than one watchface, or a page that lists plugins, can ask at the same time.
+var FRESH_MS = 30 * 1000;
+// How long an answer without an end is good for.
+var NO_END_MS = 5 * 60 * 1000;
+var INSTANCE = 'current';
+
+// `deps`: { client, store, now }.
+function Source(deps) {
+  this._deps = deps;
+}
+
+// The summary and unit to show: { server, at, ahead, unit, summary }, `ahead` being how far the
+// server's clock is ahead of the phone's. Null when the person is not signed in.
+Source.prototype._latest = function () {
+  var deps = this._deps;
+  var server = nocturne.normalizeServer(settings.read(deps.store).serverUrl);
+  if (!server || !deps.client.isSignedIn(server)) {
+    deps.store.remove(CACHE_KEY);
+    return Promise.resolve(null);
+  }
+  var cached = deps.store.get(CACHE_KEY);
+  if (cached && cached.server !== server) {
+    cached = null;
+  }
+  if (cached && Math.abs(deps.now() - cached.at) < FRESH_MS) {
+    return Promise.resolve(cached);
+  }
+  return Promise.all([deps.client.summary(server, SUMMARY_HOURS), units.read(deps, server)]).then(function (results) {
+    var at = deps.now();
+    var answer = {
+      server: server, at: at, unit: results[1], summary: results[0],
+      ahead: results[0] && results[0].serverMills ? results[0].serverMills - at : 0
+    };
+    deps.store.set(CACHE_KEY, answer);
+    return answer;
+  }, function (error) {
+    if (error instanceof nocturne.SignedOutError) {
+      deps.store.remove(CACHE_KEY);
+      return null;
+    }
+    return cached;
+  });
+};
+
+Source.prototype.answer = function () {
+  var deps = this._deps;
+  return this._latest().then(function (latest) {
+    var now = deps.now();
+    var ahead = latest ? latest.ahead : 0;
+    var current = latest ? values.read(latest.summary, latest.unit, now + ahead) : { properties: {}, holdsUntil: null };
+    var properties = { name: { shortText: { text: 'Glucose' }, longText: { text: 'Nocturne' } } };
+    Object.keys(current.properties).forEach(function (name) { properties[name] = current.properties[name]; });
+    return {
+      validUntilMs: current.holdsUntil === null ? now + NO_END_MS : current.holdsUntil - ahead,
+      instances: [{ instanceId: INSTANCE, properties: properties }]
+    };
+  });
+};
+
+// A sign-out or another server: the values are another person's now.
+Source.forget = function (store) {
+  store.remove(CACHE_KEY);
+};
+
+module.exports = Source;

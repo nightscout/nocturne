@@ -87,6 +87,92 @@
         "required": false
       }
     ],
+    "plugin": {
+      "description": "Glucose, its trend, insulin and carbs on board from your Nocturne server, in your units. A value that is too old is left out.",
+      "script": "plugin.js",
+      "definesPermissions": [
+        {
+          "name": "ReadGlucose",
+          "label": "Read your glucose, insulin and carbs",
+          "kind": "write"
+        }
+      ],
+      "sources": [
+        {
+          "category": "glucose",
+          "items": [
+            "reading"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "glucose": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "glucose_change": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "glucose_trend": [
+              "shortText",
+              "longText"
+            ],
+            "glucose_range": [
+              "shortText",
+              "longText"
+            ],
+            "glucose_history": [
+              "series.numericValue"
+            ],
+            "reading_time": [
+              "timestamp"
+            ],
+            "target_low": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "target_high": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "insulin_on_board": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "carbs_on_board": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "basal_rate": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "long_acting_dose": [
+              "shortText",
+              "longText",
+              "numericValue"
+            ],
+            "long_acting_time": [
+              "timestamp"
+            ]
+          },
+          "callerPermissions": [
+            "ReadGlucose"
+          ],
+          "suggestedRefreshIntervalSec": 60
+        }
+      ]
+    },
     "companionApp": {
       "android": {
         "url": "https://github.com/nightscout/prelude",

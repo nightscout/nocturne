@@ -256,6 +256,12 @@ NocturneClient.prototype._rotate = function (server) {
       return body.access_token;
     }
     if (response.status === 400 || response.status === 401) {
+      // The watchface and the plugin share the session. The other one has used this token already, and
+      // stored what came for it.
+      var stored = self._session(server);
+      if (stored.accessToken && stored.refreshToken !== session.refreshToken) {
+        return stored.accessToken;
+      }
       // The grant was revoked or the refresh token expired: the person has to sign in again.
       self._save({ server: server, clientId: session.clientId });
       throw new SignedOutError(body.error || 'refresh refused');

@@ -1,6 +1,6 @@
 """Takes the store screenshots of one platform in the SDK emulator, from made-up readings.
 
-Run it in the SDK image, from src/Pebble, after `pebble build`:
+Run it in the SDK image, from src/Pebble, after `./build.sh`:
 
     xvfb-run -a python3 store/screenshots.py emery
 """

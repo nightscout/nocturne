@@ -1,0 +1,94 @@
+---
+title: Nocturne values for watchface authors
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Nocturne values for watchface authors
+
+The Nocturne watchface has a [Pebble plugin](https://developer.repebble.com/guides/plugins/preview/).
+Your watchface can read a person's glucose from it, without an account, a key or a request of your own.
+
+<Callout type="warning" title="An old glucose value can cause harm">
+
+  A person can make a decision from what your watchface shows. Remove a value when `validUntilMs` is
+  over, also when no new data arrives and when the watch has no connection to the phone.
+
+</Callout>
+
+## Read the values
+
+Declare the permission in `package.json`. The Pebble app then shows the person your reason:
+
+```json
+"usesPermissions": [
+  {
+    "name": "ReadGlucose",
+    "plugin": "c5fbc65a-3b95-4314-9b5c-65f8aac00b65",
+    "reason": "To show your glucose on the watchface",
+    "required": false
+  }
+]
+```
+
+Subscribe in your PebbleKit JS:
+
+```js
+Pebble.subscribeToSource({
+  category: "glucose",
+  item: "reading",
+  onData: function (update) {
+    var reading = update.instances[0];
+    var glucose = reading && reading.properties.glucose;
+    send({
+      // No glucose now: clear what the watch shows.
+      text: glucose ? glucose.shortText.text : "--",
+      validUntil: glucose ? Math.floor(update.validUntilMs / 1000) : 0,
+    });
+  },
+  onError: function (error) {
+    // The next update can succeed. Do not show the last value past its validUntil.
+  },
+});
+```
+
+Send `validUntil` to the watch with the value, and compare it with the clock of the watch each minute.
+Your script does not run when the watch has no connection to the phone.
+
+## The values
+
+There is one instance, `current`. A value that is not known is missing. It is never 0 in its place.
+
+| Property | Shapes | Value |
+| --- | --- | --- |
+| `name` | `shortText`, `longText` | "Glucose" and "Nocturne" |
+| `glucose` | `shortText`, `longText`, `numericValue` | The current glucose. "LOW" or "HIGH" without a number when it is past the range of the sensor |
+| `glucose_change` | `shortText`, `longText`, `numericValue` | The change over 5 minutes, with its sign |
+| `glucose_trend` | `shortText`, `longText` | "Up fast", "Up", "Up slow", "Steady", "Dn slow", "Down" or "Dn fast", and the same in full, such as "Rising slowly" |
+| `glucose_range` | `shortText`, `longText` | "LOW!", "Low", "Target", "High" or "HIGH!", against the limits of the person. In full: "Urgent low" to "Urgent high" |
+| `glucose_history` | `series.numericValue` | The last 3 hours, one value for each 5 minutes (`stepSec` 300). `null` is no reading |
+| `reading_time` | `timestamp` | The time of the last reading. Stays when the reading is too old |
+| `target_low`, `target_high` | `shortText`, `longText`, `numericValue` | The limits of the person's range |
+| `insulin_on_board` | `shortText`, `longText`, `numericValue` | In units, `U` |
+| `carbs_on_board` | `shortText`, `longText`, `numericValue` | In grams, `g` |
+| `basal_rate` | `shortText`, `longText`, `numericValue` | The basal rate now, `U/h` |
+| `long_acting_dose`, `long_acting_time` | `shortText`, `longText`, `numericValue`; `timestamp` | The last long-acting dose, for a person who uses injections |
+
+## Units
+
+Glucose is in the unit of the person, and `unit` is `mg/dL` or `mmol/L`. Do not convert it and do not
+guess the unit from the number. A `shortText` has at most 7 characters. When a number does not fit, it
+gets fewer decimal places or has no `shortText`. It is never cut.
+
+## When a value gets old
+
+- **Each value has an end.** For the glucose it is the time of the reading plus the limit that the
+  person's site sets, usually 12 minutes. Insulin, carbs and basal rate have ends of their own.
+- **`validUntilMs` is the first of these ends.** The Pebble app does not remove a value for you.
+- **After its end, a value is missing** from the next update. `instances` still has its one entry, so
+  clear the values that it does not have.
+- The plugin sends an update about each minute while your watchface subscribes. When it cannot read the
+  site, it sends the last reading again with the same end, and no error.
+- Show the age of the reading from `reading_time` if you have the space.

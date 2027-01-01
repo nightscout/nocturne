@@ -6,11 +6,13 @@ var alerts = require('./alerts');
 var health = require('./health');
 var nocturne = require('./nocturne');
 var notices = require('./notices');
+var PluginSource = require('../plugin/source');
 var Reading = require('./reading');
 var settings = require('./settings');
 var signIn = require('./sign-in');
 var summary = require('./summary');
 var timers = require('./timers');
+var units = require('./units');
 var wire = require('./wire');
 
 var Key = wire.Key;
@@ -264,6 +266,7 @@ Feeder.prototype.settingsSaved = function (previousServer, features) {
   this._stop();
   if (moved || signOut) {
     settings.stopSendingHealth(this._store);
+    PluginSource.forget(this._store);
     this._health.forget();
     var message = {};
     message[Key.Forget] = wire.Source.Nocturne;
@@ -274,7 +277,7 @@ Feeder.prototype.settingsSaved = function (previousServer, features) {
   }
   if (signOut) {
     settings.clearSignOut(this._store);
-    this._reading.forgetUnit();
+    units.forget(this._store);
     if (server) {
       signOuts.push(this._client.signOut(server));
     }

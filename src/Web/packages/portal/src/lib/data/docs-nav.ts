@@ -706,6 +706,13 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         description:
           "See your current glucose on a Pebble watch, with its trend arrow, a 3-hour graph, and insulin and carbs on board. Connect the watchface to your Nocturne site.",
       },
+      {
+        href: "/docs/pebble-authors",
+        label: "For watchface authors",
+        title: "Nocturne values for watchface authors",
+        description:
+          "Show glucose, trend, insulin and carbs on board from Nocturne on your own Pebble watchface: the names, shapes and units of the plugin, and how old values behave.",
+      },
     ],
   },
   {
