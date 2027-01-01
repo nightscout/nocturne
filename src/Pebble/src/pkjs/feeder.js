@@ -74,6 +74,7 @@ function Feeder(deps) {
   // and only the settings page shows the code.
   this._allowing = new signIn.SignIn(shared({
     once: true,
+    isApproved: function (server, features) { return self._client.isGranted(server, features); },
     onCode: function () {},
     onDone: function () { self._reading.now(); },
     onRefused: function () { self._allowRefused = true; },

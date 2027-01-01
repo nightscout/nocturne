@@ -444,3 +444,37 @@ test('what is allowed already is not asked for again', async () => {
   await settle();
   assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 0);
 });
+
+test('a lost answer to the approval never sends the used code again', async () => {
+  const granted = { status: 200, json: { access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600, scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` } };
+  const s = setup({
+    settings: configured, store: signedIn,
+    routes: approvedMore([new NetworkError('timeout'), new NetworkError('network'), granted])
+  });
+  s.feeder.start();
+  await settle();
+  await s.feeder.signIn('you.nocturne.run', [Feature.Health]);
+  await settle();
+  await s.timers.runAll(); // the code: its answer is lost, and so is the first question about the grant
+  await s.timers.runAll();
+  const exchanges = s.server.requests.filter((r) => r.route === 'POST /api/oauth/token').map((r) => r.form.grant_type);
+  assert.deepEqual(exchanges, ['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token', 'refresh_token']);
+  assert.deepEqual(s.feeder.signInStatus().allowed, [Feature.Health]);
+  assert.equal(s.feeder.signInStatus().allowing, false);
+});
+
+test('a lost answer before the approval goes on waiting for it', async () => {
+  const same = { status: 200, json: { access_token: 'at-2', refresh_token: 'rt-2', expires_in: 3600, scope: SCOPES } };
+  const granted = { status: 200, json: { access_token: 'at-3', refresh_token: 'rt-3', expires_in: 3600, scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` } };
+  const s = setup({
+    settings: configured, store: signedIn, routes: approvedMore([new NetworkError('network'), same, granted])
+  });
+  s.feeder.start();
+  await settle();
+  await s.feeder.signIn('you.nocturne.run', [Feature.Health]);
+  await settle();
+  await s.timers.runAll();
+  assert.equal(s.feeder.signInStatus().code, 'ABCD-EFGH');
+  await s.timers.runAll();
+  assert.deepEqual(s.feeder.signInStatus().allowed, [Feature.Health]);
+});

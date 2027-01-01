@@ -101,6 +101,15 @@ NocturneClient.prototype.allows = function (server, feature) {
   return FEATURE_SCOPES[feature].every(function (scope) { return granted.indexOf(scope) >= 0; });
 };
 
+// Whether the grant has what `features` need, as the server says now: a refresh answers with the
+// scopes of the grant.
+NocturneClient.prototype.isGranted = function (server, features) {
+  var self = this;
+  return this._refresh(server).then(function () {
+    return features.every(function (feature) { return self.allows(server, feature); });
+  });
+};
+
 // Forgets the tokens and tells the server to revoke the grant. The client registration is kept.
 NocturneClient.prototype.signOut = function (server) {
   var session = this._session(server);

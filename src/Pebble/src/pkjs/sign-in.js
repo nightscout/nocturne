@@ -30,7 +30,8 @@ function signInLink(grant) {
 }
 
 // `deps`: { client, schedule, cancel, now, once } and what it reports: `onCode(code, address)` for the
-// watch, `onFailure(error)`, `onDone()` and `onRefused()`.
+// watch, `onFailure(error)`, `onDone()` and `onRefused()`. `isApproved(server)` is for a
+// person who is signed in: see `_askGrant`.
 function SignIn(deps) {
   this._deps = deps;
   this._run = new timers.Run(deps);
@@ -125,7 +126,30 @@ SignIn.prototype._ask = function (deviceCode, interval, expiresAt) {
         self._deps.onRefused();
         break;
     }
-  }), this._run.only(function () { again(interval); }));
+  }), this._run.only(function () {
+    if (self._deps.isApproved) {
+      self._askGrant(function () { again(interval); });
+    } else {
+      again(interval);
+    }
+  }));
+};
+
+// An answer that got lost may have been the tokens. The server revokes the whole grant when a used
+// code comes again, and with it the sign-in that the person has. So ask about the grant instead,
+// until the server answers, and use the code again only when it is not approved yet.
+SignIn.prototype._askGrant = function (notApproved) {
+  var self = this;
+  this._deps.isApproved(this._server, this._features).then(this._run.only(function (approved) {
+    if (approved) {
+      self.stop();
+      self._deps.onDone();
+    } else {
+      notApproved();
+    }
+  }), this._run.only(function () {
+    self._run.later(RETRY_MS, function () { self._askGrant(notApproved); });
+  }));
 };
 
 // The person may have a code for this server open in a browser.
