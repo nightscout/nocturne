@@ -30,6 +30,8 @@ public sealed record Theme
 
     private static readonly AlarmColors NocturneAlarms = new AlarmColors(new Oklch(0.577, 0.245, 27.325), new Oklch(0.646, 0.222, 41.116), new Oklch(0.769, 0.188, 70.08), new Oklch(0.6, 0.118, 184.704));
 
+    private static readonly Oklch ForecastMain = new(0.714, 0.203, 305.504);
+
     /// <summary>The web app's own theme, which also shows while nobody is connected.</summary>
     public static readonly Theme Nocturne = new()
     {
@@ -41,6 +43,7 @@ public sealed record Theme
         {
             Bolus = new(new Rgb(30, 150, 252)), Basal = new(new Oklch(0.75, 0.134, 248.6).Rgb, 0.35), TemporaryBasal = new(new Oklch(0.75, 0.134, 248.6).Rgb, 0.9),
             Iob = new(new Rgb(60, 160, 255), 0.8), Carbs = new Oklch(0.769, 0.188, 70.08), Profile = new Oklch(0.62, 0.198, 39.159), Override = new Oklch(0.66, 0.117, 184.521),
+            Forecast = new(ForecastMain, new Oklch(0.6, 0.18, 258), new Oklch(0.75, 0.15, 195), new Oklch(0.75, 0.12, 85), new Oklch(0.7, 0.18, 50)),
             Modes = NocturneModes,
             Alarms = NocturneAlarms,
         },
@@ -56,6 +59,7 @@ public sealed record Theme
         {
             Bolus = new(new Rgb(30, 150, 252)), Basal = new(new Rgb(30, 150, 252), 0.5), TemporaryBasal = new(new Rgb(30, 150, 252)),
             Iob = new(new Rgb(30, 150, 252), 0.5), Carbs = new(new Rgb(255, 240, 23)), Profile = new(new Rgb(30, 150, 252)), Override = new(new Rgb(111, 207, 151)),
+            Forecast = new(ForecastMain, new(new Rgb(30, 150, 252)), new(new Rgb(113, 97, 239)), new(new Rgb(255, 132, 69)), new(new Rgb(255, 240, 23))),
             Modes = NocturneModes,
             Alarms = NocturneAlarms,
         },
@@ -71,6 +75,7 @@ public sealed record Theme
         {
             Bolus = new(new Rgb(51, 120, 197)), Basal = new(new Rgb(150, 202, 242), 0.4), TemporaryBasal = new(new Rgb(23, 222, 202), 0.5),
             Iob = new(new Rgb(150, 202, 242), 0.6), Carbs = new Oklch(0.75, 0.17, 60), Profile = new(new Rgb(150, 202, 242)), Override = new(new Rgb(23, 222, 202)),
+            Forecast = new(ForecastMain, new(new Rgb(51, 120, 197)), new(new Rgb(64, 187, 170)), new(new Rgb(201, 189, 96)), new(new Rgb(251, 140, 0))),
             Modes = new PumpModeColors(
                 Automatic: new Oklch(0.75, 0.3, 142), Limited: new Oklch(0.6, 0.12, 240), Manual: new Oklch(0.55, 0.02, 240), Boost: new Oklch(0.7, 0.18, 60),
                 EaseOff: new Oklch(0.72, 0.15, 100), Sleep: new Oklch(0.45, 0.12, 290), Exercise: new Oklch(0.6, 0.14, 175), Suspended: new Oklch(0.55, 0.25, 29),
@@ -89,6 +94,7 @@ public sealed record Theme
         {
             Bolus = new(new Rgb(0, 153, 255)), Basal = new(new Rgb(0, 153, 255), 0.4), TemporaryBasal = new(new Rgb(0, 153, 255), 0.3),
             Iob = new(new Rgb(0, 153, 255), 0.6), Carbs = new Oklch(0.75, 0.17, 60), Profile = new(new Rgb(0, 153, 255)), Override = new Oklch(0.8, 0.35, 142),
+            Forecast = new(ForecastMain, new(new Rgb(30, 136, 229)), new(new Rgb(0, 210, 210)), new(new Rgb(201, 189, 96)), new(new Rgb(251, 140, 0))),
             Modes = new PumpModeColors(
                 Automatic: new Oklch(0.8, 0.35, 142), Limited: new Oklch(0.6, 0.15, 240), Manual: new Oklch(0.55, 0.01, 250), Boost: new Oklch(0.7, 0.18, 60),
                 EaseOff: new Oklch(0.75, 0.15, 105), Sleep: new Oklch(0.5, 0.12, 290), Exercise: new Oklch(0.6, 0.15, 195), Suspended: new Oklch(0.55, 0.25, 29),
@@ -108,6 +114,7 @@ public sealed record Theme
         {
             Bolus = new(new Rgb(0, 153, 255)), Basal = new(new Rgb(0, 153, 255), 0.1), TemporaryBasal = new(new Rgb(0, 153, 255), 0.2),
             Iob = new(new Rgb(0, 153, 255), 0.6), Carbs = new(new Rgb(255, 255, 255)), Profile = new(new Rgb(0, 153, 255)), Override = new(new Rgb(76, 255, 0)),
+            Forecast = new(new(new Rgb(255, 0, 255)), new(new Rgb(30, 136, 229)), new(new Rgb(0, 210, 210)), new(new Rgb(201, 189, 96)), new(new Rgb(251, 140, 0))),
             Modes = new PumpModeColors(
                 Automatic: new(new Rgb(76, 255, 0)), Limited: new(new Rgb(33, 150, 243)), Manual: new(new Rgb(128, 128, 128)), Boost: new(new Rgb(251, 140, 0)),
                 EaseOff: new(new Rgb(201, 189, 96)), Sleep: new(new Rgb(142, 68, 173)), Exercise: new(new Rgb(238, 130, 238)), Suspended: new(new Rgb(255, 0, 0)),
