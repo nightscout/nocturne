@@ -91,7 +91,10 @@
     {#each rows as row (row.label)}
       <div class="space-y-1.5">
         <div class="flex items-center gap-2 text-sm">
-          <span class="size-2.5 shrink-0 rounded-full bg-lane" data-lane={row.lane}></span>
+          <span
+            class="size-2.5 shrink-0 rounded-full bg-lane color-key"
+            data-lane={row.lane}
+          ></span>
           <span class="font-medium">{row.label}</span>
           <span class="ml-auto tabular-nums text-muted-foreground">
             {formatMinutesDuration(row.minutes)}

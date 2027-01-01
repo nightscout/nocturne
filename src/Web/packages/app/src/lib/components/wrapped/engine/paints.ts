@@ -36,8 +36,11 @@ export const PAINT_SOURCES: Record<Paint, string | Rgb> = {
  * The theme's colour for each paint, read from `host`'s computed style through a 1x1 canvas, so any
  * CSS colour syntax a token uses comes back as RGB. The dot field and the share cards both read
  * their paints here, so a card's dots match the story's.
+ *
+ * `white` is what the white dots are drawn in, a CSS colour: the dot field gives its text colour,
+ * since forced colors take the story's sky away. A card keeps its sky, and its white.
  */
-export function readPaints(host: Element): Record<Paint, Rgb> {
+export function readPaints(host: Element, white?: string): Record<Paint, Rgb> {
   const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const style = getComputedStyle(host);
   const read = (css: string): Rgb => {
@@ -62,7 +65,7 @@ export function readPaints(host: Element): Record<Paint, Rgb> {
     carbs: paint(s.carbs),
     basal: paint(s.basal),
     accent: paint(s.accent),
-    white: paint(s.white),
+    white: white === undefined ? paint(s.white) : read(white),
     gold: paint(s.gold),
   };
 }

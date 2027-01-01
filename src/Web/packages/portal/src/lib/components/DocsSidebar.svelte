@@ -14,6 +14,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Puzzle from "@lucide/svelte/icons/puzzle";
+  import Tv from "@lucide/svelte/icons/tv";
   import Watch from "@lucide/svelte/icons/watch";
   import Package from "@lucide/svelte/icons/package";
   import Sparkles from "@lucide/svelte/icons/sparkles";
@@ -44,6 +45,7 @@
     "windows-widget": LayoutGrid,
     "browser-extension": Puzzle,
     pebble: Watch,
+    "samsung-tv": Tv,
     "connecting-apps": KeyRound,
     sdks: Package,
     "ai-skills": Sparkles,

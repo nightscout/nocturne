@@ -2415,6 +2415,7 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
 
+        public Task<int> ReturnFoodsAsync(string source, bool complete, CancellationToken ct = default) => Task.FromResult(0);
         public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(new Dictionary<string, CarbIntake>());
 

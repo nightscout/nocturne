@@ -1,5 +1,4 @@
 using Nocturne.API.Authorization;
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Middleware;
@@ -166,21 +165,19 @@ public class TenantSetupMiddleware
             _logger.LogWarning(
                 "Tenant {TenantId} setup check failed, returning 503 setup_required. " +
                 "Path={Path}, MemberCount={MemberCount}",
-                tenantId, LogText.Sanitize(path), memberCount);
+                tenantId, path, memberCount);
 
             return SetupGate.SetupRequired;
         }
 
         if (gate.RecoveryMode)
         {
-            var orphanedSubjects = (await members.ListOrphanedMembersAsync(tenantId, ct))
-                .Select(s => new { Id = s.SubjectId, s.Name, s.Username })
-                .ToList();
+            var orphaned = await members.ListOrphanedMembersAsync(tenantId, ct);
 
             _logger.LogWarning(
                 "Tenant {TenantId} has orphaned subjects, returning 503 recovery_mode. " +
-                "Path={Path}, OrphanedSubjects={@OrphanedSubjects}",
-                tenantId, LogText.Sanitize(path), orphanedSubjects);
+                "Path={Path}, OrphanedSubjects={OrphanedSubjects}",
+                tenantId, path, string.Join(", ", orphaned.Select(s => s.SubjectId)));
 
             return SetupGate.RecoveryMode;
         }

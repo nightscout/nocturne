@@ -28,6 +28,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -296,7 +297,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         Add("glucose", await db.SensorGlucose.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("reservoir", await db.DeviceEvents.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("alarm", (await db.SystemEvents.Where(row => row.DeletedAt == null).Select(row => row.Mills).ToListAsync()).Select(at => at.ToUtcDateTime()));
-        Add("food", (await db.ConnectorFoodEntries.Select(row => row.ConsumedAt).ToListAsync()).Select(at => at.UtcDateTime));
+        Add("food", (await db.ConnectorFoodEntries.Where(row => row.Status != ConnectorFoodEntryStatus.Deleted).Select(row => row.ConsumedAt).ToListAsync()).Select(at => at.UtcDateTime));
         Add("food of meal", await db.TreatmentFoods
             .Join(db.CarbIntakes.Where(row => row.DeletedAt == null), food => food.CarbIntakeId, row => row.Id, (_, row) => row.Timestamp)
             .ToListAsync());
@@ -931,6 +932,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         {
             OnlyTurnedOn = true,
             StoredTwice = doubled,
+            MealsWithFood = 0,
             TurnedOn = new[] { SyncDataType.CarbIntake },
             DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food },
         });
@@ -938,6 +940,291 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await SyncAsync();
 
         (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["meal recent", "food recent", "food of meal recent"]);
+    }
+
+    private Task<JsonNode?> StateAsync() => InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationRepository>()
+        .GetVendorStateAsync(Connector, ConnectorVendorStateKeys.ReadMode, CancellationToken.None));
+
+    /// <summary>Leaves the carbs of V3 in the granular mode, with the carbs turned on since and their import stopped.</summary>
+    private async Task StopTheImportOfCarbsAsync()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => (settings["syncCarbIntake"], settings["syncManualBG"]) = (false, false));
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncManualBG"] = false);
+        await AddFoodsAsync();
+
+        _purges = [new FailingPurge()];
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.DeleteFailed);
+        _purges = null;
+    }
+
+    /// <summary>A state from before the types of a stopped change were stored does not say what the change was about.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stopped_import_of_a_turned_on_type_is_offered_again_and_nothing_else(bool storedBefore)
+    {
+        await StopTheImportOfCarbsAsync();
+        if (storedBefore)
+        {
+            var state = (await StateAsync())!.AsObject();
+            state.Remove("StoppedKinds");
+            await StateAsync(GlookoReadState.Read(state)!);
+        }
+
+        await SyncAsync();
+        var doses = await LiveIdsAsync();
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            NeedsConfirmation = true,
+            DeleteStopped = true,
+            OnlyTurnedOn = true,
+            MealsWithFood = 1,
+            DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food },
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await LiveIdsAsync()).Should().BeEquivalentTo(doses);
+        await SyncAsync();
+
+        (await LiveAsync("meal recent")).Should().Be(1);
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, DeleteStopped = false });
+    }
+
+    [Fact]
+    public async Task A_type_turned_on_after_an_import_stopped_waits_for_a_question_of_its_own()
+    {
+        await StopTheImportOfCarbsAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+
+        (await DescribeAsync()).DeletesTypes.Should().Equal(SyncDataType.CarbIntake, SyncDataType.Food);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { NeedsConfirmation = true, DeleteStopped = false, DeletesTypes = new[] { SyncDataType.ManualBG } });
+    }
+
+    [Fact]
+    public async Task A_stopped_import_of_a_type_that_is_off_again_waits_until_it_is_on()
+    {
+        await StopTheImportOfCarbsAsync();
+
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => (settings["syncCarbIntake"], settings["syncManualBG"]) = (false, false));
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { NeedsConfirmation = false, DeleteStopped = true, DeletesTypes = Array.Empty<SyncDataType>() },
+            "the records are missing until the type is on again");
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncManualBG"] = false);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { DeleteStopped = true, DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food } });
+    }
+
+    /// <summary>The import of another type does not bring back what is missing.</summary>
+    [Fact]
+    public async Task A_stopped_import_is_still_stopped_after_the_import_of_another_type()
+    {
+        await StopTheImportOfCarbsAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncCarbIntake"] = false);
+
+        (await DescribeAsync()).DeletesTypes.Should().Equal(SyncDataType.ManualBG);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, DeleteStopped = true });
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { DeleteStopped = true, DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food } });
+    }
+
+    [Fact]
+    public async Task A_stopped_import_of_a_type_that_is_off_is_still_stopped_after_a_change_of_the_mode()
+    {
+        await StopTheImportOfCarbsAsync();
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["syncCarbIntake"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, DeleteStopped = true });
+
+        await ConfigureAsync(GlookoReadMode.V3);
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { DeleteStopped = true, DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food } });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await LiveAsync("meal recent")).Should().Be(1);
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+        (await DescribeAsync()).DeleteStopped.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_stopped_import_does_not_say_that_it_repairs_another_type_that_is_stored_twice()
+    {
+        await StopTheImportOfCarbsAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var check = await db.BGChecks.AsNoTracking().FirstAsync(row => row.DeletedAt == null && row.Timestamp >= Recent);
+            (check.Id, check.LegacyId) = (Guid.CreateVersion7(), "glooko_meter_other");
+            db.BGChecks.Add(check);
+            await db.SaveChangesAsync();
+        }
+
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            OnlyTurnedOn = true,
+            StoredTwice = true,
+            RepairsStoredTwice = false,
+            DeletesTypes = new[] { SyncDataType.CarbIntake, SyncDataType.Food },
+        });
+    }
+
+    /// <summary>A type that is turned on does not make an import of a stopped change of every type.</summary>
+    [Fact]
+    public async Task A_stopped_change_of_every_type_is_offered_again_as_a_whole_when_the_mode_is_set_back()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncCarbIntake"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.V3);
+        _purges = [new FailingPurge()];
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.DeleteFailed);
+        _purges = null;
+
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+
+        var question = await DescribeAsync();
+        question.Should().BeEquivalentTo(new { OnlyTurnedOn = false, DeleteStopped = true, TurnedOn = new[] { SyncDataType.CarbIntake } });
+        question.DeletesTypes.Should().Contain([SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.Glucose]);
+    }
+
+    [Fact]
+    public async Task A_stopped_import_is_part_of_a_change_to_another_mode()
+    {
+        await StopTheImportOfCarbsAsync();
+        await ConfigureAsync(GlookoReadMode.V3);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new { OnlyTurnedOn = false, DeleteStopped = true });
+        (await DescribeAsync()).DeletesTypes.Should().Contain([SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.Glucose]);
+    }
+
+    /// <summary>Adds to the meal of the recent day a food that a person logged and one of another food log.</summary>
+    private async Task AddFoodsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var meal = await db.CarbIntakes.SingleAsync(row => row.Carbs == 60 && row.DeletedAt == null && row.Timestamp >= Recent);
+        db.TreatmentFoods.Add(new TreatmentFoodEntity
+        { Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CarbIntakeId = meal.Id, Note = "by hand", Carbs = 10, Portions = 1 });
+        var entry = Guid.CreateVersion7();
+        db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = entry,
+            TenantId = Fixture.TenantId,
+            ConnectorSource = "myfitnesspal-connector",
+            ExternalEntryId = "other",
+            ConsumedAt = Recent.AddHours(12),
+            Carbs = 20,
+            Status = ConnectorFoodEntryStatus.Matched,
+            MatchedCarbIntakeId = meal.Id,
+        });
+        db.TreatmentFoods.Add(new TreatmentFoodEntity
+        { Id = entry, TenantId = Fixture.TenantId, CarbIntakeId = meal.Id, Note = "other log", Carbs = 20, Portions = 1 });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>What the food lines of the meal of the recent day hold, and the entries that are matched to a deleted meal.</summary>
+    private async Task<(List<decimal> Carbs, int Stranded)> FoodsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return (
+            await db.TreatmentFoods
+                .Where(line => db.CarbIntakes.Any(row => row.Id == line.CarbIntakeId && row.Carbs == 60 && row.Timestamp >= Recent))
+                .Select(line => line.Carbs).OrderBy(carbs => carbs).ToListAsync(),
+            await db.ConnectorFoodEntries.CountAsync(entry => entry.Status == ConnectorFoodEntryStatus.Matched
+                && !db.CarbIntakes.Any(row => row.Id == entry.MatchedCarbIntakeId)));
+    }
+
+    /// <summary>Only the food of Glooko is read again, and only when it is on. Any other food is the person's.</summary>
+    [Theory]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.V2, false)]
+    [InlineData(GlookoReadMode.V2, GlookoReadMode.V3, false)]
+    [InlineData(GlookoReadMode.V2, GlookoReadMode.Ssv2, false)]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.V2, true)]
+    [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3, true)]
+    public async Task A_meal_that_is_read_again_keeps_its_food(GlookoReadMode before, GlookoReadMode after, bool readsFood)
+    {
+        await ConfigureAsync(before);
+        await SyncAsync();
+        await AddFoodsAsync();
+        await ConfigureAsync(after, settings => settings["syncFood"] = readsFood);
+        (await DescribeAsync()).MealsWithFood.Should().Be(1);
+
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+        await SyncAsync();
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+    }
+
+    /// <summary>The line of a food entry did not always have the id of the entry.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_with_older_food_lines_has_each_food_once(bool readsFood)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await AddFoodsAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            foreach (var line in await db.TreatmentFoods.AsNoTracking().Where(line => line.Carbs >= 20).ToListAsync())
+                await db.TreatmentFoods.Where(row => row.Id == line.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(row => row.Id, Guid.CreateVersion7()));
+        await ConfigureAsync(GlookoReadMode.V2, settings => settings["syncFood"] = readsFood);
+
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+    }
+
+    [Fact]
+    public async Task A_meal_keeps_its_food_when_the_delete_of_it_stopped()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await AddFoodsAsync();
+        await ConfigureAsync(GlookoReadMode.V2);
+        _purges = [new FailingPurge()];
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.DeleteFailed);
+        _purges = null;
+
+        await SyncAsync();
+
+        (await FoodsAsync()).Should().BeEquivalentTo((new[] { 10m, 20m, 60m }, 0));
+    }
+
+    /// <summary>The entries of a meal that does not come back wait for a match, as they do before they have a meal.</summary>
+    [Fact]
+    public async Task The_food_of_a_meal_that_Glooko_no_longer_has_is_matched_to_no_meal()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await AddFoodsAsync();
+        await ConfigureAsync(GlookoReadMode.V2, settings => settings["syncFood"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        _days.Clear();
+
+        await SyncAsync();
+
+        (await FoodsAsync()).Should().BeEquivalentTo((Array.Empty<decimal>(), 0));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.ConnectorFoodEntries.Select(entry => entry.Status).ToListAsync())
+            .Should().Equal(ConnectorFoodEntryStatus.Pending, ConnectorFoodEntryStatus.Pending);
     }
 
     /// <summary>A type that is on and doubled too needs the whole repair, also beside one that was turned on.</summary>

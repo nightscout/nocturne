@@ -4,6 +4,8 @@ import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
+import { dragOver, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 
@@ -585,5 +587,15 @@ describe("clock builder page keeping the edits", () => {
     await expect.element(preview).toMatchTextContent(/120/);
     expect(mocks.gotos).toEqual([]);
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("marks the row a dragged element lands on, with forced colors", async () => {
+    await renderLoaded();
+    const row = browserPage.getByRole("group", { name: "Row 1" });
+    await expect.element(row).toBeVisible();
+    const element = canvas()!.querySelector("[draggable=true]")!;
+
+    await startDrag(element);
+    expect(await markedBy(row.element(), () => dragOver(row.element()))).toBeGreaterThan(1);
   });
 });

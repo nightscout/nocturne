@@ -86,6 +86,8 @@ public static class Extensions
         var development = builder.Environment.IsDevelopment();
 
         builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(sp => new LogRecordCleaner(sp.GetService<IRequestPathRedactor>()));
+        builder.Services.AddSingleton<IExternalScopeProvider, CleaningScopeProvider>();
         if (development || otlpConfigured)
         {
             builder.Logging.AddOpenTelemetry(logging =>
@@ -93,7 +95,7 @@ public static class Extensions
                 logging.IncludeFormattedMessage = true;
                 logging.IncludeScopes = true;
                 logging.AddProcessor(sp =>
-                    new RequestPathRedactingLogProcessor(sp.GetService<IRequestPathRedactor>())
+                    new CleaningLogProcessor(sp.GetRequiredService<LogRecordCleaner>())
                 );
                 if (development)
                 {
@@ -136,7 +138,7 @@ public static class Extensions
     }
 
     // One line per record, with no scopes, for the self-hosted logs that docker and the Home Assistant
-    // log page show. The wrapper redacts each record before any formatter, simple or JSON, sees it.
+    // log page show.
     private static void AddLineConsoleLogging(this IHostApplicationBuilder builder)
     {
         builder.Logging.AddConsole();
@@ -155,9 +157,9 @@ public static class Extensions
         builder.Services.Remove(console);
         builder.Services.AddSingleton<ConsoleLoggerProvider>();
         builder.Services.AddSingleton<ILoggerProvider>(sp =>
-            new RequestPathRedactingLoggerProvider(
+            new CleaningLoggerProvider(
                 sp.GetRequiredService<ConsoleLoggerProvider>(),
-                sp.GetService<IRequestPathRedactor>()
+                sp.GetRequiredService<LogRecordCleaner>()
             )
         );
     }

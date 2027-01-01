@@ -5,7 +5,6 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -257,7 +256,7 @@ public class NotificationsController : ControllerBase
         _logger.LogDebug(
             "User {UserId} executing action {ActionId} on notification {NotificationId}",
             userId,
-            LogText.Sanitize(actionId),
+            actionId,
             id
         );
 

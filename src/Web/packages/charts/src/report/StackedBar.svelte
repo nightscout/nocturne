@@ -207,7 +207,7 @@
         <TextureSwatch texture={row.pattern} />
       {:else}
         <span
-          class="inline-block size-2.5 rounded-sm bg-(--swatch)"
+          class="inline-block size-2.5 rounded-sm bg-(--swatch) color-key"
           style:--swatch={row.color}
         ></span>
       {/if}

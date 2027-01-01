@@ -223,7 +223,7 @@
               {#if d.bgPoint}
                 <div class="flex items-center gap-1.5">
                   <div
-                    class="size-2 rounded-full bg-(--dot)"
+                    class="size-2 rounded-full bg-(--dot) color-key"
                     style:--dot={d.bgPoint.point.color}
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>

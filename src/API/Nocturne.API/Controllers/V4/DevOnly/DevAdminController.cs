@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
-using Nocturne.API.Helpers;
 using Nocturne.API.Models.DevOnly;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -1065,7 +1064,7 @@ public class DevAdminController : ControllerBase
     {
         await using var db = await _contexts.CreateAsync(ct);
         var slug = request.Slug ?? string.Empty;
-        _logger.LogInformation("Dev seed-tenant: slug={Slug}", LogText.Sanitize(slug));
+        _logger.LogInformation("Dev seed-tenant: slug={Slug}", slug);
 
         // `dev` (the AppHost's auto-seeded tenant) and `test` are reserved for production subdomains.
         var validation = await _tenantService.ValidateSlugAsync(slug, allowReserved: true, ct);

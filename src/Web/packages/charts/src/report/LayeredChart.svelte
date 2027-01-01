@@ -321,7 +321,7 @@
       >
         {#each section.entries as entry (entry.key)}
           <span
-            class="size-2 self-center rounded-full bg-(--swatch)"
+            class="size-2 self-center rounded-full bg-(--swatch) color-key"
             style:--swatch={entry.color ?? "transparent"}
           ></span>
           <span class="text-muted-foreground">{entry.label}</span>
@@ -445,14 +445,17 @@
           {:else if entry.color && entry.texture}
             {@const hatch = textureBackground(entry.texture)}
             <span
-              class="inline-block size-3 rounded-xs bg-(--swatch) bg-(image:--hatch) bg-size-(--hatch-size)"
+              class="inline-block size-3 rounded-xs bg-(--swatch) color-key bg-(image:--hatch) bg-size-(--hatch-size)"
               style:--swatch={entry.color}
               style:--hatch={hatch?.image ?? "none"}
               style:--hatch-size={hatch?.size ?? "auto"}
               data-texture={entry.texture}
             ></span>
           {:else if entry.color}
-            <span class="inline-block h-0.5 w-3 bg-(--swatch)" style:--swatch={entry.color}></span>
+            <span
+              class="inline-block h-0.5 w-3 bg-(--swatch) color-key"
+              style:--swatch={entry.color}
+            ></span>
           {/if}
           {entry.title}{entry.unit ? ` (${entry.unit})` : ""}
           {#if entry.group}
@@ -472,20 +475,20 @@
               {#if part.shape === "fill"}
                 {@const hatch = entry.texture ? textureBackground(entry.texture) : null}
                 <span
-                  class="inline-block size-3 rounded-xs bg-(--swatch) bg-(image:--hatch) bg-size-(--hatch-size)"
+                  class="inline-block size-3 rounded-xs bg-(--swatch) color-key bg-(image:--hatch) bg-size-(--hatch-size)"
                   style:--swatch={part.color ?? "transparent"}
                   style:--hatch={hatch?.image ?? "none"}
                   style:--hatch-size={hatch?.size ?? "auto"}
                 ></span>
               {:else if part.color}
                 <span
-                  class="inline-block h-0.5 w-3 bg-(--swatch)"
+                  class="inline-block h-0.5 w-3 bg-(--swatch) color-key"
                   style:--swatch={part.color}
                 ></span>
               {:else}
                 <!-- A middle line coloured by glucose: its swatch runs through the glucose colours. -->
                 <span
-                  class="inline-block h-0.5 w-3 bg-linear-to-r from-glucose-low via-glucose-in-range to-glucose-high"
+                  class="inline-block h-0.5 w-3 bg-linear-to-r from-glucose-low via-glucose-in-range to-glucose-high color-key"
                   data-testid="report-legend-glucose-swatch"
                 ></span>
               {/if}

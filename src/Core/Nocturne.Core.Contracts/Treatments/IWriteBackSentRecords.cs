@@ -188,6 +188,9 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// <summary>The legacy id of the live treatment row <paramref name="rowId"/>, or null when it has none.</summary>
     Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default);
 
+    /// <summary>The live carb intakes in the meal of the bolus <paramref name="bolusId"/>.</summary>
+    Task<IReadOnlySet<Guid>> GetCarbsOfMealAsync(Guid bolusId, CancellationToken ct = default);
+
     /// <summary>The live treatment rows with <paramref name="key"/> as their legacy id, each with its kind of record.</summary>
     Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default);
 

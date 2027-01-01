@@ -73,6 +73,18 @@ public interface ISourceOwnedDataReader
     /// </remarks>
     Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct);
 
+    /// <summary>
+    /// How many carb intakes that the part <paramref name="part"/> of <paramref name="source"/> holds have food that is
+    /// not in the part itself: of its food log entries only when it holds those.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="part">The part.</param>
+    /// <param name="withDeleted">
+    /// Whether to count the intakes of the part that are deleted already and not by a person, for a delete that stopped.
+    /// </param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<int> MealsWithOtherFoodAsync(string source, SourcePart part, bool withDeleted, CancellationToken ct);
+
     /// <summary>Whether <paramref name="selector"/> names any live record of <paramref name="model"/>.</summary>
     Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct);
 

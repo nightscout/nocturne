@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -128,7 +127,7 @@ public class SessionsController : ControllerBase
 
         _logger.LogInformation(
             "Session revoked: session_id={SessionId} subject_id={SubjectId} tokens={Count}",
-            LogText.Sanitize(sessionId), subjectId, revoked);
+            sessionId, subjectId, revoked);
 
         return NoContent();
     }

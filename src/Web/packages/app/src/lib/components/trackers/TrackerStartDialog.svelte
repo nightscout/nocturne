@@ -299,7 +299,10 @@
               <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center gap-2">
                   <div
-                    class={cn("w-2 h-2 rounded-full", severityStyle(preview.urgency).fill)}
+                    class={cn(
+                      "w-2 h-2 rounded-full color-key",
+                      severityStyle(preview.urgency).fill
+                    )}
                   ></div>
                   <span>{preview.hours}h</span>
                 </div>

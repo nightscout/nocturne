@@ -23,6 +23,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -282,18 +283,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     {
         using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
         using var response = await client.SendAsync(request);
-        await BodyOfSuccessAsync(response);
-    }
-
-    /// <remarks>
-    /// Not with FluentAssertions: two requests at once then share the state that a <c>ContainSingle().Subject</c> before
-    /// them left in their flow, and one can fail for an answer that succeeded.
-    /// </remarks>
-    private static async Task<string> BodyOfSuccessAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.IsSuccessStatusCode, $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri} answered {(int)response.StatusCode} {body}");
-        return body;
+        await response.ShouldSucceedAsync();
     }
 
     /// <summary>Another app writes a document at Nightscout, past Nocturne.</summary>
@@ -412,7 +402,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     private protected async Task DeleteAsync(string path)
     {
         using var response = await AuthenticatedClient.DeleteAsync(path);
-        await BodyOfSuccessAsync(response);
+        await response.ShouldSucceedAsync();
     }
 
     private protected Task<List<JsonObject>> TreatmentsUpstreamAsync() => UpstreamAsync(Treatments);
@@ -423,7 +413,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
     {
         using var request = new HttpRequestMessage(method, $"/api/v4/{route}") { Content = JsonContent.Create(body) };
         using var response = await AuthenticatedClient.SendAsync(request);
-        var text = await BodyOfSuccessAsync(response);
+        var text = await response.ShouldSucceedAsync();
         return text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject ?? [];
     }
 

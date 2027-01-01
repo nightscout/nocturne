@@ -229,7 +229,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             using var publish = UpstreamFingerprintScope.Open(fingerprints);
             using var telling = TellAsASync();
-            var written = await _deviceStatuses.CreateDeviceStatusesAsync(list, source, origin, cancellationToken);
+            var written = await ChangingSpansAsync(
+                () => _deviceStatuses.CreateDeviceStatusesAsync(list, source, origin, cancellationToken));
 
             Logger.LogSkippedDeleted(nameof(DeviceStatus), written.SkippedDeleted);
             RecordSkippedDeleted(written.SkippedDeleted);
@@ -336,7 +337,11 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 {
                     try
                     {
-                        await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                        await ChangingSpansAsync(async () =>
+                        {
+                            await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                            return true;
+                        });
                     }
                     catch (InputRefusedException)
                     {
@@ -409,17 +414,17 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
     {
         var stored = (await _statusKeys.GetFingerprintsFromSourceAsync(source, ids, cancellationToken)).Keys;
-        var deleted = 0;
-        using (PushSystemAudit())
+        return await DeletingAsync(async () =>
         {
+            var deleted = 0;
             foreach (var id in stored)
             {
                 if (await _deviceStatuses.DeleteDeviceStatusHereAsync(id, cancellationToken))
                     deleted++;
             }
-        }
 
-        return deleted;
+            return deleted;
+        });
     }
 
     /// <inheritdoc />

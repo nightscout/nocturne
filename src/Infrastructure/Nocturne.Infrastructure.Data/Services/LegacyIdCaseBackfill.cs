@@ -1,5 +1,7 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -24,15 +26,16 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// does not change with the case of its legacy id.
 /// </para>
 /// <para>
-/// A live row retired because another holds its id in another case goes through
-/// <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> as the system's delete: re-creatable,
-/// stamped for v3 history, and its duplicate group moved onto a live copy. Each such delete writes its
-/// one summary row, as every system soft delete does.
+/// Which row of a record held in two cases stays, and what it takes from the others, <see cref="LegacyIdCaseCopies"/>
+/// says. The others go through <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> as the system's
+/// delete: re-creatable, stamped for v3 history, and their duplicate group moved onto a live copy. Each such delete writes its
+/// one summary row, as every system soft delete does, and a line in the log for each row.
 /// </para>
 /// <para>
 /// A profile table's key is <c>"{documentId}:{store}"</c>, and only its document id is lower-cased. Two live
 /// documents of one id in two cases are decided whole: the one with the row written newest stays, and every live row
-/// of the other, in all five tables, is soft-deleted as above, so no document is ever made of rows of two.
+/// of the other, in all five tables, is soft-deleted as above, so no document is ever made of rows of two. Two documents of
+/// different sources both stay as they are.
 /// </para>
 /// <para>
 /// Two recreation blocks of one key in two cases become one, which keeps the source, device and writer of
@@ -49,24 +52,29 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     private static readonly MethodInfo RetireMethod =
         typeof(LegacyIdCaseBackfill).GetMethod(nameof(RetireAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
+    private static readonly MethodInfo SettleMethod = typeof(LegacyIdCaseCopies).GetMethod(nameof(LegacyIdCaseCopies.SettleAsync))!;
+
     private readonly INocturneDbContextFactory contexts;
 
     private readonly int rowsPerStep;
 
-    public LegacyIdCaseBackfill(INocturneDbContextFactory contexts)
-        : this(contexts, DefaultRowsPerStep)
+    private readonly ILogger<LegacyIdCaseBackfill> logger;
+
+    public LegacyIdCaseBackfill(INocturneDbContextFactory contexts, ILogger<LegacyIdCaseBackfill> logger)
+        : this(contexts, DefaultRowsPerStep, logger)
     {
     }
 
-    internal LegacyIdCaseBackfill(INocturneDbContextFactory contexts, int rowsPerStep)
+    internal LegacyIdCaseBackfill(INocturneDbContextFactory contexts, int rowsPerStep, ILogger<LegacyIdCaseBackfill>? logger = null)
     {
         this.contexts = contexts;
         this.rowsPerStep = rowsPerStep;
+        this.logger = logger ?? NullLogger<LegacyIdCaseBackfill>.Instance;
     }
 
     /// <inheritdoc />
     public async Task<LegacyIdCaseBackfillStep> RunAsync(
-        LegacyIdCaseScope scope, LegacyIdCaseBackfillPosition position, CancellationToken ct = default)
+        LegacyIdCaseScope scope, TableWalkPosition position, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         var tables = Tables(db);
@@ -82,10 +90,11 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     /// <summary>
     /// <paramref name="position"/> as the walk of <paramref name="table"/> takes it: the keyset a position saved belongs to
-    /// the table it names, so any other table starts at its first row.
+    /// the table it names, so any other table starts at its first row. A position that names no row is a time, which holds
+    /// for each table.
     /// </summary>
-    internal static LegacyIdCaseBackfillPosition ResumeAt(LegacyIdCaseBackfillPosition position, int table) =>
-        table == position.Table ? position : LegacyIdCaseBackfillPosition.Start with { Table = table };
+    internal static TableWalkPosition ResumeAt(TableWalkPosition position, int table) =>
+        table == position.Table || position.After == Guid.Empty ? position with { Table = table } : TableWalkPosition.Start with { Table = table };
 
     /// <summary>
     /// The index, from <paramref name="from"/> on, of the first of <paramref name="tables"/> that <paramref name="scope"/>
@@ -102,10 +111,10 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     }
 
     /// <summary>
-    /// One table the backfill lower-cases: its legacy id column, its arrival column, and the keys it lower-cases.
+    /// One table the backfill lower-cases: its legacy id column and the keys it lower-cases.
     /// A <paramref name="Documents"/> table keys its rows <c>"{documentId}:{store}"</c>.
     /// </summary>
-    internal sealed record Table(Type Entity, string Name, string Column, string Arrival, string Pattern, bool Documents);
+    internal sealed record Table(Type Entity, string Name, string Column, string Pattern, bool Documents);
 
     internal static List<Table> Tables(NocturneDbContext db, LegacyIdCaseScope scope) =>
         [.. Tables(db).Where(t => t.Documents == (scope == LegacyIdCaseScope.ProfileDocuments))];
@@ -128,7 +137,6 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 entity.ClrType,
                 entity.GetTableName()!,
                 entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(),
-                entity.FindProperty(nameof(ISystemCreated.SysCreatedAt))!.GetColumnName(),
                 entity.ClrType == typeof(StateSpanEntity)
                     ? LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.DeviceEventPrefix)
                     : LegacyKeyCase.IsProfileTable(entity.ClrType)
@@ -139,9 +147,9 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     ];
 
     private async Task<LegacyIdCaseBackfillStep> LowerRowsAsync(
-        NocturneDbContext db, LegacyIdCaseBackfillPosition position, Table table, CancellationToken ct)
+        NocturneDbContext db, TableWalkPosition position, Table table, CancellationToken ct)
     {
-        var (_, name, column, arrival, pattern, documents) = table;
+        var (_, name, column, pattern, documents) = table;
         var tenant = db.TenantId;
         var through = await db.Database.SqlQueryRaw<KeysetRow>(
                 "SELECT sys_updated_at AS \"At\", id AS \"Id\" FROM (SELECT sys_updated_at, id FROM " + name
@@ -150,7 +158,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 tenant, position.At, position.After, rowsPerStep)
             .SingleOrDefaultAsync(ct);
         if (through is null)
-            return new LegacyIdCaseBackfillStep(LegacyIdCaseBackfillPosition.Start with { Table = position.Table + 1 }, 0, 0, 0);
+            return new LegacyIdCaseBackfillStep(TableWalkPosition.Start with { Table = position.Table + 1 }, 0, 0, 0, []);
 
         // Stryker disable once String : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
         var window = " tenant_id = {0} AND " + TenantHistoryKeyset.After(1, 2) + " AND " + TenantHistoryKeyset.Through(3, 4)
@@ -162,43 +170,61 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
             {
                 // Stryker disable once Boolean,Conditional,Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 if (documents)
-                {
-                    var ids = await db.Database.SqlQueryRaw<string>(
-                            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                            "SELECT DISTINCT split_part(" + column + ", ':', 1) AS \"Value\" FROM " + name + " WHERE" + window, arguments)
-                        .ToListAsync(token);
-                    // Stryker disable once Statement : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                    await db.PlanForEachArrayAsync(ids.Count, token);
-                    object[] withIds = [.. arguments, ids.ToArray()];
-                    return (await RetireLosingDocumentsAsync(db, withIds, token), await LowerDocumentsAsync(db, withIds, token));
-                }
+                    return await LowerProfilesAsync(db, table, window, arguments, token);
 
-                var losers = await db.Database.SqlQueryRaw<Guid>(
+                var contested = await db.Database.SqlQueryRaw<ContestedRow>(
                         LiveRows.Expand(
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                             "WITH page AS (SELECT " + column + " AS legacy_id FROM " + name + " WHERE" + window + ") "
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                            + "SELECT id AS \"Value\" FROM ("
+                            + "SELECT id AS \"Id\", held AS \"Held\", stored AS \"Stored\" FROM ("
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                            + "SELECT r.id, row_number() OVER (PARTITION BY lower(r." + column + ") ORDER BY r." + arrival + ", r.id) AS rank "
+                            + "SELECT r.id, r." + column + " AS held, lower(r." + column + ") AS stored, count(*) OVER (PARTITION BY lower(r." + column + ")) AS copies "
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                             + "FROM " + name + " r WHERE LIVE_ROWS(r) AND r." + column
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                            + " IN (SELECT legacy_id FROM page UNION SELECT lower(legacy_id) FROM page)) ranked WHERE ranked.rank > 1",
+                            + " IN (SELECT legacy_id FROM page UNION SELECT lower(legacy_id) FROM page)) live WHERE copies > 1",
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                             "{0}",
                             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                             "r"),
                         arguments)
                     .ToListAsync(token);
-                var retiredRows = losers.Count == 0
-                    ? 0
-                    : await (Task<int>)RetireMethod.MakeGenericMethod(table.Entity).Invoke(null, [db, losers, token])!;
-                return (retiredRows, await db.Database.ExecuteSqlRawAsync(
-                    "UPDATE " + name + " SET " + column + " = lower(" + column + ") WHERE" + window, arguments, token));
+                var settled = contested.Count == 0
+                    ? new SettledCopies([], [])
+                    : await (Task<SettledCopies>)SettleMethod.MakeGenericMethod(table.Entity).Invoke(null, [db, contested, RetiredScope, logger, token])!;
+                return (settled.Retired, await db.Database.ExecuteSqlRawAsync(
+                    "UPDATE " + name + " SET " + column + " = lower(" + column + ") WHERE" + window + " AND NOT (id = ANY({6}))",
+                    [.. arguments, settled.Left.ToArray()], token));
             },
             ct: ct);
-        return new LegacyIdCaseBackfillStep(position with { At = through.At, After = through.Id }, lowered, retired, 0);
+        foreach (var (of, copy, kept) in retired)
+            logger.LogInformation(
+                "Soft-deleted row {Copy} of {Table}, whose id row {Kept} holds in another case, for tenant {TenantId}", copy, of, kept, tenant);
+        return new LegacyIdCaseBackfillStep(
+            position with { At = through.At, After = through.Id }, lowered, retired.Count, 0, retired.Count == 0 ? [] : ModelsOf(db, table));
+    }
+
+    /// <summary>The models a window of <paramref name="table"/> can delete rows of: a document has rows in every profile table.</summary>
+    private static IReadOnlyList<Type> ModelsOf(NocturneDbContext db, Table table)
+    {
+        var entities = (table.Documents ? Tables(db, LegacyIdCaseScope.ProfileDocuments) : [table]).Select(t => t.Entity).ToList();
+        return [.. V4RecordTables.All.Where(t => entities.Contains(t.Entity)).Select(t => t.Model)];
+    }
+
+    /// <summary>The window of a profile table, in the transaction of the caller.</summary>
+    // Stryker disable once Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
+    private async Task<(IReadOnlyList<RetiredCopy> Retired, int Lowered)> LowerProfilesAsync(
+        NocturneDbContext db, Table table, string window, object[] arguments, CancellationToken ct)
+    {
+        var ids = await db.Database.SqlQueryRaw<string>(
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "SELECT DISTINCT split_part(" + table.Column + ", ':', 1) AS \"Value\" FROM " + table.Name + " WHERE" + window, arguments)
+            .ToListAsync(ct);
+        // Stryker disable once Statement : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
+        await db.PlanForEachArrayAsync(ids.Count, ct);
+        var (retired, left) = await RetireLosingDocumentsAsync(db, ids, ct);
+        return (retired, await LowerDocumentsAsync(db, [.. arguments, ids.Except(left).ToArray()], ct));
     }
 
     /// <summary>
@@ -229,46 +255,49 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     /// <summary>
     /// Soft-deletes every live row, in all five profile tables, of the documents that lose to another document of the
-    /// same id in another case, among the documents <c>{6}</c> names. A document is as new as its newest live row
-    /// (<c>sys_updated_at</c>, then id), and the newest stays.
+    /// same id in another case and of the same source, among the documents <paramref name="ids"/> names. A document is as
+    /// new as its newest live row (<c>sys_updated_at</c>, then id), and the newest stays.
     /// </summary>
+    /// <returns>The rows deleted, each with the newest row of the document that stays, and the ids of the documents that another source holds in another case.</returns>
     // Stryker disable once Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-    private async Task<int> RetireLosingDocumentsAsync(NocturneDbContext db, object[] arguments, CancellationToken ct)
+    private static async Task<(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<string> Left)> RetireLosingDocumentsAsync(
+        NocturneDbContext db, IReadOnlyList<string> ids, CancellationToken ct)
     {
         var profileTables = Tables(db, LegacyIdCaseScope.ProfileDocuments);
         // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-        var live = string.Join(" UNION ALL ", profileTables.Select(t =>
-            "SELECT split_part(r." + t.Column + ", ':', 1) AS doc, r.sys_updated_at AS written, r.id FROM " + t.Name
-            + " r WHERE LIVE_ROWS(r) AND split_part(r." + t.Column + ", ':', 1) IN (SELECT doc FROM forms)"));
-        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-        var newest = "WITH page AS (SELECT unnest({6}::text[]) AS doc), "
-            + "forms AS (SELECT doc FROM page UNION SELECT lower(doc) FROM page), live AS (" + live + "), "
-            + "newest AS (SELECT DISTINCT ON (lower(doc)) lower(doc) AS stored, doc FROM live ORDER BY lower(doc), written DESC, id DESC) ";
-        var retired = 0;
-        // Stryker disable once Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-        foreach (var table in profileTables)
+        var live = string.Join(" UNION ALL ", profileTables.Select((t, index) =>
+            "SELECT " + index + " AS \"Table\", r.id AS \"Id\", split_part(r." + t.Column + ", ':', 1) AS \"Document\", "
+            + "r.sys_updated_at AS \"Written\", coalesce(nullif(r.data_source, ''), concat('|', r.device, '|', r.app)) AS \"Source\" FROM " + t.Name
+            + " r WHERE LIVE_ROWS(r) AND split_part(r." + t.Column + ", ':', 1) = ANY({1})"));
+        var rows = await db.Database.SqlQueryRaw<ProfileRow>(
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                LiveRows.Expand(live, "{0}", "r"), db.TenantId, ids.Concat(ids.Select(id => id.ToLowerInvariant())).Distinct().ToArray())
+            .ToListAsync(ct);
+        var retired = new List<(int Table, RetiredCopy Row)>();
+        var left = new List<string>();
+        foreach (var stored in rows.GroupBy(r => r.Document.ToLowerInvariant(), StringComparer.Ordinal))
         {
-            var losers = await db.Database.SqlQueryRaw<Guid>(
-                    LiveRows.Expand(
-                        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                        newest + "SELECT r.id AS \"Value\" FROM " + table.Name + " r JOIN newest n ON n.stored = lower(split_part(r." + table.Column
-                        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                        + ", ':', 1)) WHERE LIVE_ROWS(r) AND split_part(r." + table.Column + ", ':', 1) IN (SELECT doc FROM forms) "
-                        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                        + "AND split_part(r." + table.Column + ", ':', 1) <> n.doc",
-                        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                        "{0}",
-                        // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                        "r"),
-                    arguments)
-                .ToListAsync(ct);
-            // Stryker disable once Equality,Boolean,Conditional : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            if (losers.Count > 0)
-                // Stryker disable once Assignment : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-                retired += await (Task<int>)RetireMethod.MakeGenericMethod(table.Entity).Invoke(null, [db, losers, ct])!;
+            var kept = new List<string>();
+            foreach (var record in stored.GroupBy(r => r.Document, StringComparer.Ordinal)
+                .Select(d => (Name: d.Key, Rows: d.ToList(), Newest: d.OrderByDescending(r => r.Written).ThenByDescending(r => r.Id).First()))
+                .GroupBy(d => d.Newest.Source, StringComparer.Ordinal))
+            {
+                var ranked = record.OrderByDescending(d => d.Newest.Written).ThenByDescending(d => d.Newest.Id).ToList();
+                kept.Add(ranked[0].Name);
+                retired.AddRange(ranked.Skip(1).SelectMany(d => d.Rows).Select(r => (r.Table, new RetiredCopy(profileTables[r.Table].Name, r.Id, ranked[0].Newest.Id))));
+            }
+
+            if (kept.Count > 1)
+                left.AddRange(kept);
         }
 
-        return retired;
+        foreach (var ofTable in retired.GroupBy(r => r.Table))
+        {
+            await (Task<int>)RetireMethod.MakeGenericMethod(profileTables[ofTable.Key].Entity)
+                .Invoke(null, [db, ofTable.Select(r => r.Row.Copy).ToList(), ct])!;
+        }
+
+        return ([.. retired.Select(r => r.Row)], left);
     }
 
     private static Task<int> RetireAsync<TEntity>(NocturneDbContext db, List<Guid> ids, CancellationToken ct)
@@ -276,7 +305,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
         db.AuditedSoftDeleteAsync(db.Set<TEntity>().Where(e => ids.Contains(e.Id)), auditContext: null, RetiredScope, ct: ct);
 
     private async Task<LegacyIdCaseBackfillStep> LowerBlocksAsync(
-        NocturneDbContext db, LegacyIdCaseScope scope, LegacyIdCaseBackfillPosition position, CancellationToken ct)
+        NocturneDbContext db, LegacyIdCaseScope scope, TableWalkPosition position, CancellationToken ct)
     {
         var tenant = db.TenantId;
         // Stryker disable once Equality : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
@@ -296,7 +325,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 rowsPerStep, profileTables)
             .ToListAsync(ct);
         if (groups.Count == 0)
-            return new LegacyIdCaseBackfillStep(null, 0, 0, 0);
+            return new LegacyIdCaseBackfillStep(null, 0, 0, 0, []);
 
         object[] arguments =
         [
@@ -325,8 +354,10 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                         arguments, token));
             },
             ct: ct);
-        return new LegacyIdCaseBackfillStep(position, changed, 0, merged);
+        return new LegacyIdCaseBackfillStep(position, changed, 0, merged, []);
     }
+
+    private sealed record ProfileRow(int Table, Guid Id, string Document, DateTime Written, string Source);
 
     private sealed record KeysetRow(DateTime At, Guid Id);
 

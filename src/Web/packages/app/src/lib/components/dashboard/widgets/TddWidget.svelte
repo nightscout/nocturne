@@ -63,21 +63,21 @@
             {/if}
             <dl class="mt-1 grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs tabular-nums">
               <dt class="flex items-center gap-1.5 text-muted-foreground">
-                <span class="size-2 rounded-full bg-iob-bolus"></span>Bolus
+                <span class="size-2 rounded-full bg-iob-bolus color-key"></span>Bolus
               </dt>
               <dd class="m-0 text-right">{bolus.toFixed(1)} U</dd>
               {#if auto > 0}
                 <dt class="flex items-center gap-1.5 text-muted-foreground">
-                  <span class="size-2 rounded-full bg-iob-temporary"></span>Auto
+                  <span class="size-2 rounded-full bg-iob-temporary color-key"></span>Auto
                 </dt>
                 <dd class="m-0 text-right">{auto.toFixed(1)} U</dd>
               {/if}
               <dt class="flex items-center gap-1.5 text-muted-foreground">
-                <span class="size-2 rounded-full bg-basal"></span>Basal
+                <span class="size-2 rounded-full bg-basal color-key"></span>Basal
               </dt>
               <dd class="m-0 text-right">{basal.toFixed(1)} U</dd>
               <dt class="flex items-center gap-1.5 text-muted-foreground">
-                <span class="size-2 rounded-full bg-carbs"></span>Carbs
+                <span class="size-2 rounded-full bg-carbs color-key"></span>Carbs
               </dt>
               <dd class="m-0 text-right">{carbs.toFixed(0)} g</dd>
               <!-- Holds the Auto row's height for accounts without automatic boluses, so the widget is as tall as the skeleton. -->

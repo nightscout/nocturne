@@ -7,6 +7,7 @@ import type { SlideEntry, StorySlide } from "./story.js";
 import { CHAPTERS } from "./chapters.js";
 import StoryPlayer from "./StoryPlayer.svelte";
 import { plot, registry } from "./dot-field.svelte.js";
+import { forceColors, painted, still } from "#lib/test-utils/forced-colors.js";
 
 interface TestSlide {
   kind: string;
@@ -265,6 +266,41 @@ describe("StoryPlayer", () => {
       }
       expect(faded).toBeGreaterThan(2);
       expect(accent(slides()[0]!)).toBe(CHAPTERS[to].accent);
+    }
+  );
+
+  it.each(["light", "dark"] as const)(
+    "draws white dots and their key in the text color of a %s palette",
+    async (palette) => {
+      const plotted: typeof slide_snippet = createRawSnippet(
+        (entry: () => SlideEntry<StorySlide>) => ({
+          render: () => `<div style="position:fixed;inset:0">
+            <i class="color-key" style="position:absolute;left:100px;top:300px;width:20px;height:20px;background:var(--story-ink)"></i>
+            </div>`,
+          setup: (el) =>
+            plot(el as HTMLElement, {
+              slide: entry(),
+              build: ({ dots }) => dots.map(() => ({ x: 220, y: 310, r: 8, c: "white", a: 1 })),
+            }).destroy,
+        })
+      );
+      document.head.append(still);
+      await forceColors(palette);
+      try {
+        await player({ index: 2, slide: plotted });
+        await expect
+          .poll(
+            async () => {
+              const image = await painted();
+              return [110, 220].map((x) => image.data[(310 * image.width + x) * 4]);
+            },
+            { timeout: 6_000 }
+          )
+          .toEqual(palette === "light" ? [0, 0] : [255, 255]);
+      } finally {
+        still.remove();
+        await forceColors(false);
+      }
     }
   );
 

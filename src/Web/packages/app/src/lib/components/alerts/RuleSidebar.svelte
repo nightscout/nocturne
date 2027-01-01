@@ -216,7 +216,7 @@
             <span
               data-testid="rule-status-pip"
               data-truth={truth ? "true" : "false"}
-              class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) {truth
+              class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) color-key {truth
                 ? 'bg-(--severity)'
                 : ''}"
               class:opacity-50={disabled}
@@ -266,7 +266,7 @@
                   style:--indent="{row.depth}rem"
                 >
                   <span
-                    class="inline-block h-2 w-2 shrink-0 rounded-full"
+                    class="inline-block h-2 w-2 shrink-0 rounded-full color-key"
                     class:bg-status-normal={met}
                     class:bg-muted-foreground={!met}
                     class:opacity-30={!met}

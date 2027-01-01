@@ -13,23 +13,6 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
 {
     private const string BgChecks = "observations/bg-checks";
 
-    private JsonObject SentWithDose(string eventType, double insulin, double? carbs) => And(Dated(_at), d =>
-    {
-        d["_id"] = "6a1f0000000000000000d002";
-        d["eventType"] = eventType;
-        d["insulin"] = insulin;
-        d["carbs"] = carbs;
-        d["notes"] = "synthetic text";
-        d["duration"] = 30;
-        if (eventType == TempBasal)
-            (d["absolute"], d["rate"], d["temp"]) = (1.2, 1.2, "absolute");
-        if (eventType == TreatmentTypes.BgCheck)
-            (d["glucose"], d["glucoseType"], d["units"]) = (120, "Finger", "mg/dl");
-    });
-
-    private Task UploadWithDoseAsync(string eventType, double insulin, double? carbs) => SendAsync(
-        AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentWithDose(eventType, insulin, carbs)));
-
     /// <summary>What an app or a person changes of the upload, and the event type and doses that are left of it.</summary>
     public static TheoryData<string, string, string?, double, double> ChangesOfAnUploadWithADose() => new()
     {

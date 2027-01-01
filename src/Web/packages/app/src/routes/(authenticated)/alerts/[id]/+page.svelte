@@ -901,7 +901,10 @@
                       title="Replay this day"
                     >
                       <span
-                        class="h-1.5 w-1.5 shrink-0 rounded-full {severity(h.severity, 'dot')}"
+                        class="h-1.5 w-1.5 shrink-0 rounded-full color-key {severity(
+                          h.severity,
+                          'dot'
+                        )}"
                         aria-hidden="true"
                       ></span>
                       <span class="min-w-0 flex-1 truncate tabular-nums">

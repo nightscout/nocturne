@@ -14,6 +14,7 @@ import {
   SENSOR_ACCOUNT,
   SYSTEM_PRODUCTS,
   UNLISTED_SYSTEMS,
+  onlyPhone,
   product,
 } from "./products.js";
 
@@ -53,10 +54,16 @@ describe("the ids", () => {
 
   it("name each AID uploader as a system of the matrix or as one it does not list", () => {
     const aid = UPLOADER_SOURCES.filter(({ category }) => category === "AidSystem");
-    expect([...Object.values(SYSTEM_PRODUCTS), ...UNLISTED_SYSTEMS].sort()).toEqual(
+    expect([...Object.values(SYSTEM_PRODUCTS), ...Object.keys(UNLISTED_SYSTEMS)].sort()).toEqual(
       aid.map(({ id }) => id).sort()
     );
   });
+});
+
+it("has the phone of each app that is only for one kind", () => {
+  expect(onlyPhone("loopfollow")).toBe("iphone");
+  expect(onlyPhone("nightwatch")).toBe("android");
+  expect(onlyPhone("rockit")).toBeUndefined();
 });
 
 describe("the website's list of connectors", () => {

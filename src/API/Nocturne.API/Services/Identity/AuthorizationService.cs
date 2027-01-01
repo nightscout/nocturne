@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
 using Nocturne.API.Authorization;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Auth;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
@@ -516,11 +515,11 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     {
         try
         {
-            _logger.LogDebug("Deleting subject: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Deleting subject: {Id}", id);
 
             if (!Guid.TryParse(id, out var guid))
             {
-                _logger.LogDebug("Invalid subject ID format: {Id}", LogText.Sanitize(id));
+                _logger.LogDebug("Invalid subject ID format: {Id}", id);
                 return false;
             }
 
@@ -530,7 +529,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting subject: {Id}", LogText.Sanitize(id));
+            _logger.LogError(ex, "Error deleting subject: {Id}", id);
             throw;
         }
     }
@@ -745,11 +744,11 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     {
         try
         {
-            _logger.LogDebug("Deleting role: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Deleting role: {Id}", id);
 
             if (!Guid.TryParse(id, out var guid))
             {
-                _logger.LogDebug("Invalid role ID format: {Id}", LogText.Sanitize(id));
+                _logger.LogDebug("Invalid role ID format: {Id}", id);
                 return false;
             }
 
@@ -757,7 +756,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting role: {Id}", LogText.Sanitize(id));
+            _logger.LogError(ex, "Error deleting role: {Id}", id);
             throw;
         }
     }

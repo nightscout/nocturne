@@ -61,10 +61,10 @@ public class NotificationV1ServiceTests
     }
 
     [Fact]
-    public async Task AckNotificationAsync_WritesNoLineBreakOfAGroupToTheLog_AndAnswersWithTheGroupAsSent()
+    public async Task AckNotificationAsync_LogsAGroupAsAValue_NotAsATemplate()
     {
         var logger = new ListLogger<NotificationV1Service>();
-        var request = new NotificationAckRequest { Level = 1, Group = "a\nb {c}", Time = 1800000 };
+        var request = new NotificationAckRequest { Level = 1, Group = "a {c}", Time = 1800000 };
         var service = CreateService(TenantA, logger: logger);
 
         await service.AckNotificationAsync(request, CancellationToken.None);
@@ -75,10 +75,10 @@ public class NotificationV1ServiceTests
         await CreateService(TenantB, logger: logger).AckNotificationAsync(
             new NotificationAckRequest { Level = 1, Group = request.Group, Clear = AlarmClearReach.WebOverlay }, CancellationToken.None);
 
-        Assert.Contains("a\nb {c}", second.Message);
+        Assert.Contains("a {c}", second.Message);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error);
-        Assert.All(logger.Messages, message => Assert.Contains("a b {c}", message));
+        Assert.All(logger.Messages, message => Assert.Contains("a {c}", message));
     }
 
     [Fact]
