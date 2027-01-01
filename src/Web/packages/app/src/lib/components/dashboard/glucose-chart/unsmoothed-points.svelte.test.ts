@@ -81,7 +81,9 @@ async function chart(
     padding: { left: 0, right: 0, top: 8, bottom: 30 },
   });
   await vi.waitFor(() =>
-    expect(page.getByTestId("glucose-plot").element().querySelector("circle, path.stroke-2")).not.toBeNull()
+    expect(
+      page.getByTestId("glucose-plot").element().querySelector("circle, path.stroke-2")
+    ).not.toBeNull()
   );
   return legend;
 }

@@ -109,8 +109,8 @@
   }: Props = $props();
 
   /**
-   * The radius of an unsmoothed point as a part of a shown one's: half the pixels that each of `count`
-   * readings has, so that many stay points and do not close into a band.
+   * The radius of an unsmoothed point as a part of a shown one's: half the pixels that each of
+   * `count` readings has, so that many stay points and do not close into a band.
    */
   const unsmoothedShare = (count: number, width: number): number =>
     Math.min(0.8, Math.max(0.3, width / Math.max(count, 1) / 2));
