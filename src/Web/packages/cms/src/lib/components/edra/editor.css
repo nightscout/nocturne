@@ -660,4 +660,11 @@ ul[data-type='taskList'] li[data-checked='true'] div {
 	.ProseMirror table .column-resize-handle {
 		background-color: CanvasText !important;
 	}
+
+	.ProseMirror table .selectedCell,
+	.ProseMirror table .grip-column.selected,
+	.ProseMirror table .grip-row.selected {
+		outline: 3px solid CanvasText;
+		outline-offset: -3px;
+	}
 }

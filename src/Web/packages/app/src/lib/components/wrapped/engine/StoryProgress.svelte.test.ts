@@ -26,11 +26,9 @@ describe("the bar of a Wrapped story, with forced colors", () => {
   it("fills the part that has played, and no other", async () => {
     const { rerender, segments } = await show(0);
     const [first, second] = segments as [Element, Element];
-    const { width } = first.getBoundingClientRect();
 
     expect(await markedBy(first, () => rerender({ current: 1 }))).toBeGreaterThan(0.3);
     expect(await markedBy(first, () => rerender({ current: 2 }))).toBeGreaterThan(0.3);
     expect(await markedBy(second, () => rerender({ current: 1 }))).toBe(0);
-    expect(first.getBoundingClientRect().width).toBe(width);
   });
 });

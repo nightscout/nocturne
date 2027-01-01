@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createEditor } from "@nocturne/web-test-sources/content-editor";
+import { render } from "vitest-browser-svelte";
+import { createRawSnippet } from "svelte";
+import { userEvent } from "vitest/browser";
+import {
+  createEditor,
+  MediaExtended,
+  SlashCommandList,
+} from "@nocturne/web-test-sources/content-editor";
 import "@nocturne/web-test-sources/content-editor.css";
-import { forceColors, markAround, painted, still } from "#lib/test-utils/forced-colors.js";
+import {
+  forceColors,
+  markAround,
+  markedBy,
+  painted,
+  still,
+} from "#lib/test-utils/forced-colors.js";
 
 /* The editor of the site's content, whose own tests have no browser. */
 describe("the editor of site content", () => {
@@ -78,7 +91,7 @@ describe("the editor of site content", () => {
   it("shows the edge of a table column that is resized", async () => {
     await forceColors("light");
     // The editor makes the edge only under a pointer that stays there.
-    holder.innerHTML = `<div class="ProseMirror"><table><tbody><tr><td style="position: relative">
+    holder.innerHTML = `<div class="ProseMirror"><table><tbody><tr><td>
       <p>One</p></td><td><p>Two</p></td></tr></tbody></table></div>`;
     const edge = Object.assign(document.createElement("div"), {
       className: "column-resize-handle",
@@ -87,5 +100,52 @@ describe("the editor of site content", () => {
     holder.querySelector("td")!.append(edge);
 
     expect(markAround(edge, without, await painted(), { reach: 0 })).toBeGreaterThan(0.4);
+  });
+
+  it.each([
+    ["cell", "td", "selectedCell"],
+    ["column grip", ".grip-column", "selected"],
+    ["row grip", ".grip-row", "selected"],
+  ])("marks a selected table %s", async (_, selector, chosen) => {
+    holder.innerHTML = `<div class="ProseMirror"><div class="tableWrapper"><table><tbody><tr><td>
+      <p>One</p><a class="grip-column" style="opacity: 1"></a><a class="grip-row" style="opacity: 1"></a>
+      </td></tr></tbody></table></div></div>`;
+    const part = holder.querySelector(selector)!;
+
+    expect(await markedBy(part, () => part.classList.add(chosen))).toBeGreaterThan(1.5);
+  });
+
+  it("marks the command of the slash menu that Enter runs", async () => {
+    const commands = ["Heading", "Table"].map((tooltip) => ({
+      tooltip,
+      icon: createRawSnippet(() => ({ render: () => "<i></i>" })),
+    }));
+    const { container } = await render(SlashCommandList, {
+      props: { props: { items: [{ title: "Blocks", commands }], command: () => {} } },
+    });
+    const table = container.querySelectorAll("button")[1]!;
+
+    expect(await markedBy(table, () => userEvent.keyboard("{ArrowDown}"))).toBeGreaterThan(1.5);
+  });
+
+  it("marks a selected picture", async () => {
+    const node = { attrs: { width: "50%", align: "left", title: null } };
+    const { container, rerender } = await render(MediaExtended, {
+      props: {
+        node,
+        selected: false,
+        editor: { isEditable: false },
+        children: createRawSnippet(() => ({ render: () => `<div style="height: 60px"></div>` })),
+      },
+      context: new Map([["TipTapNodeView", {}]]),
+    });
+    container.style.padding = "20px";
+    const picture = container.querySelector("[data-node-view-wrapper]")!;
+    document.head.append(still);
+    await forceColors("light");
+    const before = await painted();
+    await rerender({ selected: true });
+
+    expect(markAround(picture, before, await painted())).toBeGreaterThan(1.5);
   });
 });
