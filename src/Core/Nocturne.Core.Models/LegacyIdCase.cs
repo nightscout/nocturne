@@ -54,7 +54,7 @@ public static class LegacyIdCase
     /// <summary>The values a query matches the legacy id column against for <paramref name="id"/>.</summary>
     /// <remarks>
     /// The upper-case form finds the rows the legacy id backfill job has not lower-cased: those that a version which stores
-    /// an id as sent wrote, until the next run of the job, and a row whose id a row of another source holds in lower case.
+    /// an id as sent wrote, until the next run of the job, and a row in upper case whose id a row of another source holds in lower case.
     /// It can go, and this return <see cref="Stored"/> alone, once an instance can have neither.
     /// </remarks>
     public static IReadOnlyList<string> LookupForms(string id) =>

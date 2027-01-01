@@ -2,11 +2,13 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
@@ -54,21 +56,27 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     private static readonly MethodInfo SettleMethod = typeof(LegacyIdCaseCopies).GetMethod(nameof(LegacyIdCaseCopies.SettleAsync))!;
 
+    private static readonly MethodInfo LinkMethod = typeof(LegacyIdCaseCopies).GetMethod(nameof(LegacyIdCaseCopies.LinkAsync))!;
+
     private readonly INocturneDbContextFactory contexts;
 
     private readonly int rowsPerStep;
 
     private readonly ILogger<LegacyIdCaseBackfill> logger;
 
-    public LegacyIdCaseBackfill(INocturneDbContextFactory contexts, ILogger<LegacyIdCaseBackfill> logger)
-        : this(contexts, DefaultRowsPerStep, logger)
+    private readonly IDuplicateLinker linker;
+
+    public LegacyIdCaseBackfill(INocturneDbContextFactory contexts, IDuplicateLinker linker, ILogger<LegacyIdCaseBackfill> logger)
+        : this(contexts, DefaultRowsPerStep, linker, logger)
     {
     }
 
-    internal LegacyIdCaseBackfill(INocturneDbContextFactory contexts, int rowsPerStep, ILogger<LegacyIdCaseBackfill>? logger = null)
+    internal LegacyIdCaseBackfill(
+        INocturneDbContextFactory contexts, int rowsPerStep, IDuplicateLinker? linker = null, ILogger<LegacyIdCaseBackfill>? logger = null)
     {
         this.contexts = contexts;
         this.rowsPerStep = rowsPerStep;
+        this.linker = linker ?? new DuplicateLinker(contexts, NullLogger<DuplicateLinker>.Instance);
         this.logger = logger ?? NullLogger<LegacyIdCaseBackfill>.Instance;
     }
 
@@ -165,7 +173,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
             // Stryker disable once String : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
             + " AND " + column + " ~ {5} AND " + column + " <> " + LoweredIn(table);
         object[] arguments = [tenant, position.At, position.After, through.At, through.Id, pattern];
-        var (retired, lowered) = await db.ExecuteInTransactionAsync(
+        var (retired, unlinked, lowered) = await db.ExecuteInTransactionAsync(
             async token =>
             {
                 // Stryker disable once Boolean,Conditional,Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
@@ -191,16 +199,18 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                         arguments)
                     .ToListAsync(token);
                 var settled = contested.Count == 0
-                    ? new SettledCopies([], [])
+                    ? SettledCopies.None
                     : await (Task<SettledCopies>)SettleMethod.MakeGenericMethod(table.Entity).Invoke(null, [db, contested, RetiredScope, token])!;
-                return (settled.Retired, await db.Database.ExecuteSqlRawAsync(
+                return (settled.Retired, settled.Unlinked, await db.Database.ExecuteSqlRawAsync(
                     "UPDATE " + name + " SET " + column + " = lower(" + column + ") WHERE" + window + " AND NOT (id = ANY({6}))",
                     [.. arguments, settled.Left.ToArray()], token));
             },
             ct: ct);
-        foreach (var (copy, kept) in retired)
+        foreach (var (of, copy, kept) in retired)
             logger.LogInformation(
-                "Soft-deleted row {Copy} of {Table}, whose id row {Kept} holds in another case, for tenant {TenantId}", copy, name, kept, tenant);
+                "Soft-deleted row {Copy} of {Table}, whose id row {Kept} holds in another case, for tenant {TenantId}", copy, of, kept, tenant);
+        if (unlinked.Count > 0)
+            await (Task)LinkMethod.MakeGenericMethod(table.Entity).Invoke(null, [contexts, linker, unlinked, ct])!;
         return new LegacyIdCaseBackfillStep(
             position with { At = through.At, After = through.Id }, lowered, retired.Count, 0, retired.Count == 0 ? [] : ModelsOf(db, table));
     }
@@ -214,7 +224,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     /// <summary>The window of a profile table, in the transaction of the caller.</summary>
     // Stryker disable once Block : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
-    private async Task<(IReadOnlyList<RetiredCopy> Retired, int Lowered)> LowerProfilesAsync(
+    private async Task<(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<Guid> Unlinked, int Lowered)> LowerProfilesAsync(
         NocturneDbContext db, Table table, string window, object[] arguments, CancellationToken ct)
     {
         var ids = await db.Database.SqlQueryRaw<string>(
@@ -224,7 +234,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
         // Stryker disable once Statement : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
         await db.PlanForEachArrayAsync(ids.Count, ct);
         var (retired, left) = await RetireLosingDocumentsAsync(db, ids, ct);
-        return (retired, await LowerDocumentsAsync(db, [.. arguments, ids.Except(left).ToArray()], ct));
+        return (retired, [], await LowerDocumentsAsync(db, [.. arguments, ids.Except(left).ToArray()], ct));
     }
 
     /// <summary>
@@ -284,7 +294,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
             {
                 var ranked = record.OrderByDescending(d => d.Newest.Written).ThenByDescending(d => d.Newest.Id).ToList();
                 kept.Add(ranked[0].Name);
-                retired.AddRange(ranked.Skip(1).SelectMany(d => d.Rows).Select(r => (r.Table, new RetiredCopy(r.Id, ranked[0].Newest.Id))));
+                retired.AddRange(ranked.Skip(1).SelectMany(d => d.Rows).Select(r => (r.Table, new RetiredCopy(profileTables[r.Table].Name, r.Id, ranked[0].Newest.Id))));
             }
 
             if (kept.Count > 1)

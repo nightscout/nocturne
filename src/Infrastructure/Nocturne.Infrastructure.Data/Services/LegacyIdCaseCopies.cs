@@ -2,20 +2,27 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>A live row that <see cref="LegacyIdCaseBackfill"/> soft-deleted, and the one that holds its id from then on.</summary>
-internal readonly record struct RetiredCopy(Guid Copy, Guid Kept);
+internal readonly record struct RetiredCopy(string Table, Guid Copy, Guid Kept);
 
 /// <param name="Retired">The rows soft-deleted.</param>
 /// <param name="Left">The live rows that keep their id as it is, since a row of another source holds it in another case.</param>
-internal sealed record SettledCopies(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<Guid> Left);
+/// <param name="Unlinked">The rows taken out of their duplicate group, to be linked anew once the transaction has committed.</param>
+internal sealed record SettledCopies(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<Guid> Left, IReadOnlyList<Guid> Unlinked)
+{
+    public static SettledCopies None { get; } = new([], [], []);
+}
 
 /// <summary>A live row whose id another live row of the table holds in another case.</summary>
 /// <param name="Id">The row's id.</param>
@@ -31,6 +38,10 @@ internal sealed record ContestedRow(Guid Id, string Held, string Stored);
 /// and otherwise the one written last, as if each upload had been written onto one row. What the row that stays has, it
 /// keeps. Where it has nothing it takes what the others hold (<see cref="Fill"/>), with their foods and their site, and what
 /// pointed at one of them points at it.
+/// <para>
+/// When a row was written is its <c>sys_updated_at</c>, which work of the system can move too. An edit that no mark names is
+/// seen as long as the audit log is kept.
+/// </para>
 /// </remarks>
 internal static class LegacyIdCaseCopies
 {
@@ -43,14 +54,22 @@ internal static class LegacyIdCaseCopies
         nameof(ILegacyIdentified.LegacyId), nameof(IWireHashedKey.LegacyIdHash), nameof(CarbIntakeEntity.SplitCarbsHash),
         nameof(ISoftDeletable.DeletedAt), nameof(IPersonEditedEntity.EditedFields), nameof(ISourcedEntity.DataSource),
         nameof(StateSpanEntity.Source), nameof(V4TimeSeriesEntityBase.WriterGrantId), "CreatedBySubjectId",
-        nameof(IUpstreamFingerprinted.UpstreamFingerprint), nameof(BolusEntity.StayedCopyIds),
+        nameof(IUpstreamFingerprinted.UpstreamFingerprint), nameof(IKeepsStayedCopies.StayedCopyIds),
         nameof(StateSpanEntity.SupersededById), nameof(StateSpanEntity.EndTimestamp),
         nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson), nameof(StateSpanEntity.MetadataJson),
     };
 
-    /// <summary>The parts of a bolus, which are parts of its own insulin and of no other amount.</summary>
+    /// <summary>How a bolus was given, which only means something together.</summary>
+    private static readonly string[] ShapeOfBolus =
+        [nameof(BolusEntity.BolusType), nameof(BolusEntity.Duration), nameof(BolusEntity.ImmediateInsulin)];
+
+    /// <summary>What belongs to the insulin it was sent with, and to no other amount.</summary>
     private static readonly string[] PartsOfInsulin =
-        [nameof(BolusEntity.Programmed), nameof(BolusEntity.Delivered), nameof(BolusEntity.ImmediateInsulin), nameof(BolusEntity.Unabsorbed)];
+        [.. ShapeOfBolus, nameof(BolusEntity.Programmed), nameof(BolusEntity.Delivered), nameof(BolusEntity.Unabsorbed)];
+
+    private static readonly Dictionary<Type, Type> Models = V4RecordTables.All.ToDictionary(t => t.Entity, t => t.Model);
+
+    private static readonly Type[] TreatmentEntities = [.. V4RecordTables.OfKind(V4RecordKind.Treatment).Select(t => t.Entity)];
 
     /// <summary>Uploaded fields that say how long the record lasts, which goes with the end the row has.</summary>
     private static readonly string[] UploadedLengths =
@@ -66,6 +85,15 @@ internal static class LegacyIdCaseCopies
     {
         var entity = db.Model.FindEntityType(typeof(T))!;
         Guid[] ids = [.. contested.Select(c => c.Id)];
+        await db.PlanForEachArrayAsync(ids.Length, ct);
+        if (DuplicateGroupPrimaries.RecordTypeOf<T>() is { } recordType)
+        {
+            // In the order GlucoseStreamFlags states, before any row is locked.
+            await LinkedRecordTypes.LockWritesAsync(db, ct);
+            if (recordType == RecordType.SensorGlucose)
+                await GlucoseStreamFlags.LockAsync(db, ct);
+        }
+
         await db.Database.ExecuteSqlRawAsync(
             "SELECT 1 FROM " + entity.GetTableName() + " WHERE tenant_id = {0} AND id = ANY({1}) ORDER BY id FOR UPDATE", [db.TenantId, ids], ct);
         var rows = await db.Set<T>().AsNoTracking().Where(e => ids.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
@@ -78,7 +106,7 @@ internal static class LegacyIdCaseCopies
             foreach (var record in one.GroupBy(c => SourceOf(db.Entry(rows[c.Id]))))
             {
                 var ranked = record.Select(c => rows[c.Id])
-                    .OrderByDescending(r => edited.Contains(r.Id)).ThenByDescending(r => r.SysUpdatedAt).ThenByDescending(r => r.Id).ToList();
+                    .OrderByDescending(r => edited.ContainsKey(r.Id)).ThenByDescending(r => r.SysUpdatedAt).ThenByDescending(r => r.Id).ToList();
                 kept.Add(ranked[0].Id);
                 retired.AddRange(ranked.Skip(1).Select(copy => (copy, ranked[0].Id)));
             }
@@ -87,9 +115,23 @@ internal static class LegacyIdCaseCopies
                 left.AddRange(one.Where(c => c.Held != c.Stored && kept.Contains(c.Id)).Select(c => c.Id));
         }
 
-        if (retired.Count > 0)
-            await RetireAsync(db, retired, scope, ct);
-        return new SettledCopies([.. retired.Select(r => new RetiredCopy(r.Copy.Id, r.Kept))], left);
+        var unlinked = retired.Count == 0 ? [] : await RetireAsync(db, retired, rows, edited, scope, ct);
+        return new SettledCopies([.. retired.Select(r => new RetiredCopy(entity.GetTableName()!, r.Copy.Id, r.Kept))], left, unlinked);
+    }
+
+    /// <summary>
+    /// Links <see cref="SettledCopies.Unlinked"/> as new records are. The linker lets a record written again into the group
+    /// its deleted copy is in, where another source's copy of the dose would else count beside it.
+    /// </summary>
+    public static async Task LinkAsync<T>(
+        INocturneDbContextFactory contexts, IDuplicateLinker linker, IReadOnlyList<Guid> unlinked, CancellationToken ct)
+        where T : class, ILegacyIdentified
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var rows = await db.LookUpPlannedForAsync(
+            unlinked.Count, token => db.Set<T>().AsNoTracking().Where(e => unlinked.Contains(e.Id)).ToListAsync(token), ct);
+        var recordType = DuplicateGroupPrimaries.RecordTypeOf<T>()!.Value;
+        await linker.DeduplicateBatchAsync(recordType, LinkedRecordTypes.InputsOf(recordType, rows), ct);
     }
 
     /// <summary>
@@ -106,41 +148,106 @@ internal static class LegacyIdCaseCopies
         string? Text(string property) => row.Metadata.FindProperty(property) is null ? null : (string?)row.Property(property).CurrentValue;
     }
 
-    private static async Task RetireAsync<T>(
-        NocturneDbContext db, List<(T Copy, Guid Kept)> retired, string scope, CancellationToken ct)
+    /// <returns>The rows that stay and left their duplicate group.</returns>
+    private static async Task<IReadOnlyList<Guid>> RetireAsync<T>(
+        NocturneDbContext db, List<(T Copy, Guid Kept)> retired, IReadOnlyDictionary<Guid, T> rows,
+        IReadOnlyDictionary<Guid, IReadOnlySet<string>> edited, string scope, CancellationToken ct)
         where T : class, ILegacyIdentified, ISystemTimestamped
     {
         Guid[] copies = [.. retired.Select(r => r.Copy.Id)];
         Guid[] kept = [.. retired.Select(r => r.Kept)];
         await TakeLinksAsync(db, typeof(T), copies, kept, ct);
+        await JoinTreatmentsAsync(db, retired.Select(r => (Copy: (object)r.Copy, Kept: (object)rows[r.Kept])).ToList(), ct);
+        var beside = await BesideOtherSourcesAsync<T>(db, copies, kept, ct);
         await db.AuditedSoftDeleteAsync(db.Set<T>().Where(e => copies.Contains(e.Id)), auditContext: null, scope, ct: ct);
 
         // Read after the delete, which can open a span that one of the copies had ended. A unique key of a copy is free by then.
         db.ChangeTracker.Clear();
         var staying = await db.Set<T>().AsTracking().Where(e => kept.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
         foreach (var (copy, row) in retired)
-            Fill(db.Entry(staying[row]), db.Entry(copy));
+            Fill(db.Entry(staying[row]), db.Entry(copy), edited.GetValueOrDefault(row) ?? new HashSet<string>());
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
+        if (beside.Length == 0)
+            return [];
+
+        var recordType = DuplicateGroupPrimaries.RecordTypeOf<T>()!.Value;
+        await DuplicateGroupPrimaries.LeaveGroupsAsync(db, recordType, beside, ct);
+        await DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, beside, ct);
+        return beside;
+    }
+
+    /// <summary>The rows of <paramref name="kept"/> whose copy is in a duplicate group with a live row of another source, and that are not in it.</summary>
+    private static async Task<Guid[]> BesideOtherSourcesAsync<T>(NocturneDbContext db, Guid[] copies, Guid[] kept, CancellationToken ct)
+        where T : class
+    {
+        if (DuplicateGroupPrimaries.RecordTypeOf<T>() is not { } recordType)
+            return [];
+
+        var groups = (await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, copies, ct))
+            .GroupBy(link => link.CanonicalId, link => link.RecordId).ToList();
+        var live = await DuplicateGroupPrimaries.LiveIdsAsync(
+            db, recordType, [.. groups.SelectMany(g => g).Except(copies).Distinct()], ct);
+        var keptOf = copies.Zip(kept).ToDictionary(p => p.First, p => p.Second);
+        return
+        [
+            .. groups.SelectMany(group => group.Where(keptOf.ContainsKey).Select(copy => keptOf[copy])
+                .Where(row => !group.Contains(row) && group.Any(live.Contains))).Distinct(),
+        ];
+    }
+
+    /// <summary>
+    /// Gives the rows of one upload one correlation id. Each table chooses its row by itself, so the bolus and the carbs of a
+    /// meal can be kept from two uploads, and only the correlation says that they are one meal.
+    /// </summary>
+    private static async Task JoinTreatmentsAsync(
+        NocturneDbContext db, IReadOnlyList<(object Copy, object Kept)> pairs, CancellationToken ct)
+    {
+        var moves = pairs
+            .Select(p => (p.Copy, p.Kept, Of: (p.Copy as IV4Entity)?.CorrelationId, With: (p.Kept as IV4Entity)?.CorrelationId))
+            .Where(p => TreatmentEntities.Contains(p.Kept.GetType()) && p.Of is not null && p.With is not null)
+            .GroupBy(p => ((ILegacyIdentified)p.Kept).Id)
+            .SelectMany(record =>
+            {
+                var ids = record.SelectMany(p => new[] { p.Of!.Value, p.With!.Value }).Distinct().OrderBy(id => id.ToString(), StringComparer.Ordinal).ToList();
+                var stored = LegacyIdCase.Stored(((ILegacyIdentified)record.First().Kept).LegacyId)!;
+                return ids.Skip(1).Select(id => (From: id, To: ids[0], Stored: stored));
+            })
+            .ToList();
+        if (moves.Count == 0)
+            return;
+
+        foreach (var table in TreatmentEntities.Select(t => db.Model.FindEntityType(t)!).Where(t => t.FindProperty(nameof(IV4Entity.CorrelationId)) is not null))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE " + table.GetTableName() + " t SET correlation_id = v.target "
+                + "FROM unnest({1}::uuid[], {2}::uuid[], {3}::text[]) AS v(origin, target, stored) "
+                + "WHERE t.tenant_id = {0} AND t.correlation_id = v.origin AND lower(t.legacy_id) = v.stored",
+                [db.TenantId, moves.Select(m => m.From).ToArray(), moves.Select(m => m.To).ToArray(), moves.Select(m => m.Stored).ToArray()], ct);
+        }
     }
 
     /// <summary>
     /// Gives <paramref name="kept"/> what <paramref name="copy"/> holds where it has nothing. Values that only mean something
-    /// together (<see cref="PersonEdits.EditableFields"/>) are taken together or not at all.
+    /// together (<see cref="PersonEdits.EditableFields"/>) are taken together or not at all. A property whose lack is a state,
+    /// and one in <paramref name="edited"/>, which a person can have cleared, stays without a value.
     /// </summary>
-    internal static void Fill(EntityEntry kept, EntityEntry copy)
+    private static void Fill(EntityEntry kept, EntityEntry copy, IReadOnlySet<string> edited)
     {
         var fields = PersonEdits.EditableFields(kept.Entity);
         var marks = ((copy.Entity as IPersonEditedEntity)?.EditedFields ?? []).ToHashSet(StringComparer.Ordinal);
         var sameInsulin = kept.Entity is not BolusEntity own || own.Insulin.Equals(((BolusEntity)copy.Entity).Insulin);
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in kept.Metadata.GetProperties().Where(p => p.IsNullable && !p.IsShadowProperty() && !OfTheRow.Contains(p.Name)))
+        var model = Models[kept.Metadata.ClrType];
+        IReadOnlyList<string>[] groups = [.. fields.Select(f => f.Properties).Where(p => p.Count > 1), ShapeOfBolus];
+        foreach (var property in kept.Metadata.GetProperties().Where(p => p.IsNullable && !p.IsShadowProperty()
+            && !OfTheRow.Contains(p.Name) && !edited.Contains(p.Name) && !DuplicateCopyFill.IsState(model, p.Name)))
         {
             if (!sameInsulin && PartsOfInsulin.Contains(property.Name))
                 continue;
 
-            var together = fields.Select(f => f.Properties).FirstOrDefault(p => p.Count > 1 && p.Contains(property.Name));
-            if (together?.Any(name => !taken.Contains(name) && kept.Property(name).CurrentValue is not null) == true)
+            var together = groups.FirstOrDefault(p => p.Contains(property.Name) && kept.Metadata.FindProperty(p[0]) is not null);
+            if (together?.Any(name => edited.Contains(name) || (!taken.Contains(name) && kept.Property(name).CurrentValue is not null)) == true)
                 continue;
 
             if (kept.Property(property.Name).CurrentValue is null && copy.Property(property.Name).CurrentValue is { } value)
@@ -150,10 +257,13 @@ internal static class LegacyIdCaseCopies
             }
         }
 
-        FillEnd(kept, copy, taken);
-        FillKeys(kept, copy, nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson));
+        if (kept.Entity is StateSpanEntity open && !edited.Contains(nameof(StateSpanEntity.EndTimestamp)))
+            FillEnd(open, (StateSpanEntity)copy.Entity, taken);
+        if (kept.Entity is IKeepsStayedCopies keeper && ((IKeepsStayedCopies)copy.Entity).StayedCopyIds is { Length: > 0 } stayed)
+            keeper.StayedCopyIds = [.. (keeper.StayedCopyIds ?? []).Union(stayed).Order()];
+        FillKeys(kept, copy, nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson), edited);
         if (kept.Entity is not StateSpanEntity span || span.Category == ((StateSpanEntity)copy.Entity).Category)
-            FillKeys(kept, copy, nameof(StateSpanEntity.MetadataJson));
+            FillKeys(kept, copy, nameof(StateSpanEntity.MetadataJson), edited);
         if (kept.Entity is IWriteBackTracked row && copy.Entity is IWriteBackTracked { WrittenLive: true })
             row.WrittenLive = true;
         if (kept.Entity is IPersonEditedEntity { } marked
@@ -161,25 +271,22 @@ internal static class LegacyIdCaseCopies
             marked.EditedFields = [.. (marked.EditedFields ?? []).Union(theirs).Order(StringComparer.Ordinal)];
     }
 
-    /// <summary>An open span or temp basal ends where the copy ended, when that is after its start.</summary>
-    private static void FillEnd(EntityEntry kept, EntityEntry copy, HashSet<string> taken)
+    /// <summary>
+    /// A span that nothing has ended yet ends where the copy did, when that is after its start. An older version stores a
+    /// span open that this one had ended at the start of the next, and it would then run on over all that followed.
+    /// </summary>
+    private static void FillEnd(StateSpanEntity kept, StateSpanEntity copy, HashSet<string> taken)
     {
-        if (kept.Metadata.FindProperty(nameof(StateSpanEntity.EndTimestamp)) is not { } end
-            || kept.Property(end.Name).CurrentValue is not null
-            || copy.Property(end.Name).CurrentValue is not DateTime endedAt)
+        if (kept.EndTimestamp is not null || copy.EndTimestamp is not { } endedAt || endedAt <= kept.StartTimestamp)
             return;
 
-        var start = kept.Metadata.FindProperty(nameof(StateSpanEntity.StartTimestamp))?.Name ?? nameof(IV4TimeSeriesEntity.Timestamp);
-        if (endedAt <= (DateTime)kept.Property(start).CurrentValue!)
-            return;
-
-        kept.Property(end.Name).CurrentValue = endedAt;
-        taken.Add(end.Name);
-        if (kept.Entity is StateSpanEntity span && ((StateSpanEntity)copy.Entity).SupersededById is { } by && by != span.Id)
-            span.SupersededById = by;
+        kept.EndTimestamp = endedAt;
+        taken.Add(nameof(StateSpanEntity.EndTimestamp));
+        if (copy.SupersededById is { } by && by != kept.Id)
+            kept.SupersededById = by;
     }
 
-    private static void FillKeys(EntityEntry kept, EntityEntry copy, string property)
+    private static void FillKeys(EntityEntry kept, EntityEntry copy, string property, IReadOnlySet<string> edited)
     {
         if (kept.Metadata.FindProperty(property) is null
             || ObjectIn(copy.Property(property).CurrentValue) is not { Count: > 0 } others)
@@ -189,7 +296,7 @@ internal static class LegacyIdCaseCopies
         var before = held.Count;
         foreach (var (key, value) in others)
         {
-            if (!UploadedLengths.Contains(key))
+            if (!UploadedLengths.Contains(key) && !edited.Contains($"{property}/{key}"))
                 held.TryAdd(key, value?.DeepClone());
         }
 
