@@ -554,8 +554,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 .ToLookup(line => line.CarbIntakeId);
             var entries = ctx.ConnectorFoodEntries.Where(entry => ids.Contains(entry.MatchedCarbIntakeId!.Value));
             var entryOf = (await ctx.EntryLinesAsync(entries, ct)).ToDictionary(food => food.LineId, food => food.EntryId);
-            foreach (var from in left)
-            foreach (var line in lines[from.Id])
+            foreach (var (from, line) in left.SelectMany(from => lines[from.Id].Select(line => (from, line))))
             {
                 if (Take(from, (double)line.Carbs) is { } to)
                     Give(from, to, [new MealFood(line.Id, entryOf.GetValueOrDefault(line.Id))]);
