@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Nocturne.Core.Contracts.Infrastructure;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -18,11 +18,7 @@ internal readonly record struct RetiredCopy(string Table, Guid Copy, Guid Kept);
 
 /// <param name="Retired">The rows soft-deleted.</param>
 /// <param name="Left">The live rows that keep their id as it is, since a row of another source holds it in another case.</param>
-/// <param name="Unlinked">The rows taken out of their duplicate group, to be linked anew once the transaction has committed.</param>
-internal sealed record SettledCopies(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<Guid> Left, IReadOnlyList<Guid> Unlinked)
-{
-    public static SettledCopies None { get; } = new([], [], []);
-}
+internal sealed record SettledCopies(IReadOnlyList<RetiredCopy> Retired, IReadOnlyList<Guid> Left);
 
 /// <summary>A live row whose id another live row of the table holds in another case.</summary>
 /// <param name="Id">The row's id.</param>
@@ -80,7 +76,7 @@ internal static class LegacyIdCaseCopies
     /// so nobody edits one between the choice and the delete.
     /// </summary>
     public static async Task<SettledCopies> SettleAsync<T>(
-        NocturneDbContext db, IReadOnlyCollection<ContestedRow> contested, string scope, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<ContestedRow> contested, string scope, ILogger logger, CancellationToken ct)
         where T : class, ILegacyIdentified, ISystemTimestamped
     {
         var entity = db.Model.FindEntityType(typeof(T))!;
@@ -115,23 +111,9 @@ internal static class LegacyIdCaseCopies
                 left.AddRange(one.Where(c => c.Held != c.Stored && kept.Contains(c.Id)).Select(c => c.Id));
         }
 
-        var unlinked = retired.Count == 0 ? [] : await RetireAsync(db, retired, rows, edited, scope, ct);
-        return new SettledCopies([.. retired.Select(r => new RetiredCopy(entity.GetTableName()!, r.Copy.Id, r.Kept))], left, unlinked);
-    }
-
-    /// <summary>
-    /// Links <see cref="SettledCopies.Unlinked"/> as new records are. The linker lets a record written again into the group
-    /// its deleted copy is in, where another source's copy of the dose would else count beside it.
-    /// </summary>
-    public static async Task LinkAsync<T>(
-        INocturneDbContextFactory contexts, IDuplicateLinker linker, IReadOnlyList<Guid> unlinked, CancellationToken ct)
-        where T : class, ILegacyIdentified
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        var rows = await db.LookUpPlannedForAsync(
-            unlinked.Count, token => db.Set<T>().AsNoTracking().Where(e => unlinked.Contains(e.Id)).ToListAsync(token), ct);
-        var recordType = DuplicateGroupPrimaries.RecordTypeOf<T>()!.Value;
-        await linker.DeduplicateBatchAsync(recordType, LinkedRecordTypes.InputsOf(recordType, rows), ct);
+        if (retired.Count > 0)
+            await RetireAsync(db, retired, rows, edited, scope, logger, ct);
+        return new SettledCopies([.. retired.Select(r => new RetiredCopy(entity.GetTableName()!, r.Copy.Id, r.Kept))], left);
     }
 
     /// <summary>
@@ -148,10 +130,9 @@ internal static class LegacyIdCaseCopies
         string? Text(string property) => row.Metadata.FindProperty(property) is null ? null : (string?)row.Property(property).CurrentValue;
     }
 
-    /// <returns>The rows that stay and left their duplicate group.</returns>
-    private static async Task<IReadOnlyList<Guid>> RetireAsync<T>(
+    private static async Task RetireAsync<T>(
         NocturneDbContext db, List<(T Copy, Guid Kept)> retired, IReadOnlyDictionary<Guid, T> rows,
-        IReadOnlyDictionary<Guid, IReadOnlySet<string>> edited, string scope, CancellationToken ct)
+        IReadOnlyDictionary<Guid, IReadOnlySet<string>> edited, string scope, ILogger logger, CancellationToken ct)
         where T : class, ILegacyIdentified, ISystemTimestamped
     {
         Guid[] copies = [.. retired.Select(r => r.Copy.Id)];
@@ -169,12 +150,15 @@ internal static class LegacyIdCaseCopies
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
         if (beside.Length == 0)
-            return [];
+            return;
 
+        // The linker lets a record written again into the group its deleted copy is in, where another source's copy of the
+        // dose would else count beside it.
         var recordType = DuplicateGroupPrimaries.RecordTypeOf<T>()!.Value;
         await DuplicateGroupPrimaries.LeaveGroupsAsync(db, recordType, beside, ct);
         await DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, beside, ct);
-        return beside;
+        var linked = await db.Set<T>().AsNoTracking().Where(e => beside.Contains(e.Id)).ToListAsync(ct);
+        await DuplicateLinker.LinkInTransactionAsync(db, recordType, LinkedRecordTypes.InputsOf(recordType, linked), logger, ct);
     }
 
     /// <summary>The rows of <paramref name="kept"/> whose copy is in a duplicate group with a live row of another source, and that are not in it.</summary>

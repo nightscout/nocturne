@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -235,6 +237,41 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
         live.Count(b => !b.IsDuplicate).Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_copy_is_not_deleted_when_the_dose_that_stays_cannot_be_linked()
+    {
+        var tenant = await TenantAsync();
+        var (older, later) = (Bolus(tenant, 3), Bolus(tenant, 3));
+        var other = Bolus(tenant, 3);
+        other.DataSource = "another";
+        await StoreAsync(tenant, (older, later), (20, 1), other);
+        await LinkAsync(tenant, older.Id, other.Id);
+        await LinkAsync(tenant, later.Id);
+
+        await FluentActions.Awaiting(() => RunAsync(tenant, new LinkRefusal())).Should().ThrowAsync<Exception>();
+
+        await using var db = Context(tenant);
+        (await db.Boluses.AsNoTracking().CountAsync()).Should().Be(3);
+        _log.Messages.Should().NotContain(m => m.StartsWith("Soft-deleted", StringComparison.Ordinal));
+
+        await RunAsync(tenant);
+
+        (await db.Boluses.AsNoTracking().CountAsync(b => !b.IsDuplicate)).Should().Be(1);
+    }
+
+    private sealed class LinkRefusal : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains("INSERT INTO linked_records", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("No link today.") : ValueTask.FromResult(result);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains("INSERT INTO linked_records", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("No link today.") : ValueTask.FromResult(result);
+    }
+
     /// <summary>A person edited the carbs of the first upload, and the bolus is the one of the second.</summary>
     [Fact]
     public async Task The_parts_of_a_meal_kept_from_two_uploads_stay_one_meal()
@@ -390,10 +427,14 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
         await db.SaveChangesAsync();
     }
 
-    private async Task RunAsync(Guid tenant)
+    private async Task RunAsync(Guid tenant, params IInterceptor[] interceptors)
     {
-        await using var db = Context(tenant);
-        var backfill = new LegacyIdCaseBackfill(db.AsFactory(), 5_000, logger: _log);
+        await using var db = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>(TestContexts.Options(database.AppConnectionString)).AddInterceptors(interceptors).Options)
+        {
+            TenantId = tenant,
+        };
+        var backfill = new LegacyIdCaseBackfill(db.AsFactory(), 5_000, _log);
         for (TableWalkPosition? position = TableWalkPosition.Start; position is not null;)
             position = (await backfill.RunAsync(LegacyIdCaseScope.Records, position)).Next;
     }
