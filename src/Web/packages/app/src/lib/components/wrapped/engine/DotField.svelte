@@ -98,7 +98,10 @@
   function retarget() {
     if (!canvas) return;
     const host = canvas.parentElement ?? document.documentElement;
-    paints = readPaints(host, getComputedStyle(host).color);
+    paints = readPaints(
+      host,
+      matchMedia("(forced-colors: active)").matches ? getComputedStyle(host).color : undefined
+    );
     const reg = current;
     const box = reg?.el.getBoundingClientRect();
     let targets: (Target | null)[] = [];

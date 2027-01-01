@@ -37,10 +37,11 @@ export const PAINT_SOURCES: Record<Paint, string | Rgb> = {
  * CSS colour syntax a token uses comes back as RGB. The dot field and the share cards both read
  * their paints here, so a card's dots match the story's.
  *
- * `white` is what the white dots are drawn in, a CSS colour: the dot field gives its text colour,
- * since forced colors take the story's sky away. A card keeps its sky, and its white.
+ * `ink` is the text colour of a field that forced colors took its sky from. White is drawn in it,
+ * and the colours made for a dark sky lie half way to it, as the key of `Meals.svelte` does. A card
+ * keeps its sky, and its colours.
  */
-export function readPaints(host: Element, white?: string): Record<Paint, Rgb> {
+export function readPaints(host: Element, ink?: string): Record<Paint, Rgb> {
   const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const style = getComputedStyle(host);
   const read = (css: string): Rgb => {
@@ -55,6 +56,11 @@ export function readPaints(host: Element, white?: string): Record<Paint, Rgb> {
   const paint = (source: string | Rgb): Rgb =>
     typeof source === "string" ? read(style.getPropertyValue(source)) : source;
   const s = PAINT_SOURCES;
+  const text = ink === undefined ? undefined : read(ink);
+  const offSky = (source: string | Rgb): Rgb => {
+    const [r, g, b] = paint(source);
+    return text ? [(r + text[0]) / 2, (g + text[1]) / 2, (b + text[2]) / 2] : [r, g, b];
+  };
   return {
     vlow: paint(s.vlow),
     low: paint(s.low),
@@ -64,8 +70,8 @@ export function readPaints(host: Element, white?: string): Record<Paint, Rgb> {
     insulin: paint(s.insulin),
     carbs: paint(s.carbs),
     basal: paint(s.basal),
-    accent: paint(s.accent),
-    white: white === undefined ? paint(s.white) : read(white),
-    gold: paint(s.gold),
+    accent: offSky(s.accent),
+    white: text ?? paint(s.white),
+    gold: offSky(s.gold),
   };
 }

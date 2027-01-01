@@ -11,20 +11,23 @@ const SMALL = new RegExp(
   String.raw`\bsize-${SIZE}|\bh-${SIZE}[^"]*\bw-${SIZE}|\bw-${SIZE}[^"]*\bh-${SIZE}`
 );
 const DATA_COLOR =
-  /\b(?:bg|border-b)-(?:\((?:--|image:--)|(?:glucose|insulin|iob|basal|bolus|carbs|pump-mode|chart|severity|status|lane|(?:muted-)?foreground)\b)|style="background/;
+  /\b(?:bg|border-b)-(?:\((?:--|image:--)|(?:glucose|insulin|iob|basal|bolus|carbs|pump-mode|chart|severity|status|lane|success|info|warning|(?:muted-)?foreground)\b)|style="background/;
+/** A bar or a mark whose length or place is a value of the data. */
+const BAR = /\b(?:w|left)-\(--|\bw-\[calc\([^\]]*var\(--/;
 /** A color that the tag does not spell: from an expression, or from a style of the component. */
 const COLOR_FROM_ELSEWHERE = /\{|\bclass:bg-|\bswatch-/;
 
 /**
- * Whether `tag`, an element that holds nothing, is a small mark whose color says something and that
- * has no `color-key` of theme.css, so that forced colors leave it empty.
+ * Whether `tag`, an element that holds nothing, is a small mark or a bar whose color says something
+ * and that has no `color-key` of theme.css, so that forced colors leave it empty.
  */
 function losesItsColor(tag: string): boolean {
-  if (
-    !/^<(?:span|div|i)\b/.test(tag) ||
-    /\b(?:absolute|animate-pulse|color-key|bg-system-text)\b/.test(tag)
-  )
+  if (!/^<(?:span|div|i)\b/.test(tag) || /\b(?:animate-pulse|color-key|bg-system-text)\b/.test(tag))
     return false;
+  // A border of its own stays, in a system color.
+  if (BAR.test(tag) && !/\bborder border-/.test(tag))
+    return DATA_COLOR.test(tag) || /\.fill\b/.test(tag.replace(/\s+/g, ""));
+  if (/\babsolute\b/.test(tag)) return false;
   // Only Wrapped names its keys in a style of its own.
   if (/^<i class="key\b/.test(tag)) return true;
   const classes = tag.match(/class=(?:"[^"]*"|\{[^<]*?\}(?=[\s>]))/)?.[0] ?? "";
@@ -35,7 +38,7 @@ function losesItsColor(tag: string): boolean {
 
 const packages = fileURLToPath(new URL("../../../../", import.meta.url));
 
-describe("a small mark in a color of the data", () => {
+describe("a small mark or a bar in a color of the data", () => {
   it("keeps its color with forced colors", { timeout: TREE_SCAN_TIMEOUT_MS }, () => {
     const files = packageSourceFiles(packages, { extensions: [".svelte"] });
     const marks = files.flatMap((file) => {
@@ -67,12 +70,15 @@ describe("a small mark in a color of the data", () => {
       `<span class="h-2 w-2 rounded-full" class:bg-status-normal={met}></span>`,
       `<span class="swatch-low size-3"></span>`,
       `<i class="key walked"></i>`,
+      `<span class="h-full w-(--share) bg-(--band)"></span>`,
+      `<div class="absolute left-(--mean) h-2.5 w-0.5 bg-lane"></div>`,
+      `<span class="h-px {SEVERITY_STYLES[level].fill} w-[calc(100%*var(--progress))]"></span>`,
     ])
       expect(losesItsColor(lost), lost).toBe(true);
     for (const kept of [
       `<span class="size-2 rounded-full bg-(--dot) color-key"></span>`,
       `<span class="h-2 w-px bg-border"></span>`,
-      `<span class="h-full w-(--share) bg-(--band)"></span>`,
+      `<div class="h-full w-(--progress) bg-primary"></div>`,
       `<svg class="size-3 bg-(--swatch)"></svg>`,
     ])
       expect(losesItsColor(kept), kept).toBe(false);

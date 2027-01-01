@@ -674,7 +674,7 @@
       {/each}
       {#if readingAt !== null}
         <div
-          class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60"
+          class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60 forced-colors:bg-system-text"
           style:--hover-left="{fractionOf(readingAt, from, to) * 100}%"
         ></div>
       {/if}

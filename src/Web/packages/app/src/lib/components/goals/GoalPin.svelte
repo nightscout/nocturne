@@ -47,12 +47,12 @@
   data-head={head}
 >
   <span
-    class="absolute inset-x-0 top-1/2 block h-2 -translate-y-1/2 overflow-hidden rounded-full bg-muted
+    class="absolute inset-x-0 top-1/2 block h-2 -translate-y-1/2 overflow-hidden rounded-full bg-muted forced-colors:border
       {size === 'sm' ? 'mt-0.5' : 'mt-1'}"
   >
     {#if filled != null}
       <span
-        class="block h-full w-(--along) rounded-full bg-(image:--hatch) bg-size-(--hatch-size)
+        class="block h-full w-(--along) rounded-full color-key bg-(image:--hatch) bg-size-(--hatch-size)
           {fill ? 'bg-(--fill)' : 'bg-muted-foreground/45'}"
         style:--along="{filled}%"
         style:--fill={fill}

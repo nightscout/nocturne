@@ -166,6 +166,9 @@
     right: 8%;
     background: color-mix(in oklab, var(--glucose-in-range) 14%, transparent);
     border-radius: 2px;
+    @media (forced-colors: active) {
+      border-block: 1px dashed;
+    }
   }
   .bolus {
     height: 260px;
@@ -240,5 +243,8 @@
   }
   .key.walked {
     background: var(--chapter-accent);
+    @media (forced-colors: active) {
+      background: color-mix(in srgb, var(--chapter-accent), CanvasText);
+    }
   }
 </style>

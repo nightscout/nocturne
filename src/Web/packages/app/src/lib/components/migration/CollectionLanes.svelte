@@ -144,18 +144,18 @@
       />
 
       {#if !lane.skippedReason}
-        <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
+        <div class="h-1 w-full overflow-hidden rounded-full bg-muted forced-colors:h-2 forced-colors:border">
           {#if lane.isUncounted}
             {#if lane.isActive}
-              <div class="h-full w-full rounded-full bg-primary/40 animate-pulse"></div>
+              <div class="h-full w-full rounded-full bg-primary/40 color-key forced-colors:bg-system-text animate-pulse"></div>
             {/if}
           {:else}
             <div
-              class="h-full w-(--progress) rounded-full transition-all duration-500 ease-out {lane.failureReason
+              class="h-full w-(--progress) rounded-full color-key transition-all duration-500 ease-out {lane.failureReason
                 ? 'bg-warning'
                 : lane.isDone
                   ? 'bg-success'
-                  : 'bg-primary'}"
+                  : 'bg-primary forced-colors:bg-system-text'}"
               style:--progress="{lane.isDone ? 100 : lane.pct}%"
             ></div>
           {/if}

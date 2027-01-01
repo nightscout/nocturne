@@ -28,18 +28,18 @@
   <div class="text-sm tabular-nums text-muted-foreground @2xl:text-right">{aText}</div>
   <div class="text-sm font-semibold tabular-nums @2xl:text-right">{bText}</div>
   <div
-    class="relative order-last h-2 w-full overflow-hidden rounded-full bg-muted @2xl:order-none @2xl:w-auto"
+    class="relative order-last h-2 w-full overflow-hidden rounded-full bg-muted forced-colors:border @2xl:order-none @2xl:w-auto"
   >
-    <div class="absolute top-0 bottom-0 left-1/2 w-px bg-border"></div>
+    <div class="absolute top-0 bottom-0 left-1/2 w-px bg-border forced-colors:bg-system-text"></div>
     {#if bar !== "none"}
       <div
         class={[
-          "absolute top-0 bottom-0 rounded-full transition-all duration-200",
+          "absolute top-0 bottom-0 rounded-full color-key transition-all duration-200",
           verdict === "better"
             ? "bg-status-normal"
             : verdict === "worse"
               ? "bg-status-critical"
-              : "bg-foreground",
+              : "bg-foreground forced-colors:bg-system-text",
           bar === "flat"
             ? "left-[calc(50%-1px)] w-0.5"
             : bar === "up"

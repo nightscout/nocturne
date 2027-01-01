@@ -265,9 +265,9 @@
                         {onePlacePercent(stat?.timeAbove80Percent ?? 0)}
                       </span>
                     </div>
-                    <div class="h-2 bg-muted rounded-full overflow-hidden">
+                    <div class="h-2 bg-muted rounded-full overflow-hidden forced-colors:border">
                       <div
-                        class="h-full bg-success w-(--share)"
+                        class="h-full bg-success color-key w-(--share)"
                         style:--share="{stat?.timeAbove80Percent ?? 0}%"
                       ></div>
                     </div>
@@ -277,9 +277,9 @@
                         {onePlacePercent(stat?.timeBetween30And80Percent ?? 0)}
                       </span>
                     </div>
-                    <div class="h-2 bg-muted rounded-full overflow-hidden">
+                    <div class="h-2 bg-muted rounded-full overflow-hidden forced-colors:border">
                       <div
-                        class="h-full bg-info w-(--share)"
+                        class="h-full bg-info color-key w-(--share)"
                         style:--share="{stat?.timeBetween30And80Percent ?? 0}%"
                       ></div>
                     </div>
@@ -289,9 +289,9 @@
                         {onePlacePercent(stat?.timeBelow30Percent ?? 0)}
                       </span>
                     </div>
-                    <div class="h-2 bg-muted rounded-full overflow-hidden">
+                    <div class="h-2 bg-muted rounded-full overflow-hidden forced-colors:border">
                       <div
-                        class="h-full bg-warning w-(--share)"
+                        class="h-full bg-warning color-key w-(--share)"
                         style:--share="{stat?.timeBelow30Percent ?? 0}%"
                       ></div>
                     </div>
