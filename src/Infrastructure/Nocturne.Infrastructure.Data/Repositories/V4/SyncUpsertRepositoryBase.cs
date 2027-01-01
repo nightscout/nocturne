@@ -609,10 +609,16 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct) =>
         await WithoutRepeatsOfDeletedAsync(ctx, await SplitBySyncKeyAsync(ctx, entities, matchedByLegacyId, ct), ct);
 
-    /// <summary>The records of <paramref name="rows"/> that their source can hold several times (<see cref="MatchCriteria.RepeatableAt"/>).</summary>
-    private static List<(TEntity Row, MatchCriteria Criteria)> RepeatableAmong(IEnumerable<TEntity> rows)
+    /// <summary>
+    /// The records of <paramref name="rows"/> whose source holds one event several times under one time
+    /// (<see cref="MatchCriteriaMapper.RepeatsEvents"/>).
+    /// </summary>
+    private static List<(TEntity Row, MatchCriteria Criteria)> RepeatableAmong(IEnumerable<TEntity> rows) =>
+        WithRepeatable([.. rows.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource))]);
+
+    /// <summary>Those of <paramref name="candidates"/> that can be repeated (<see cref="MatchCriteria.RepeatableAt"/>).</summary>
+    private static List<(TEntity Row, MatchCriteria Criteria)> WithRepeatable(List<TEntity> candidates)
     {
-        var candidates = rows.Where(e => MatchCriteriaMapper.RepeatsEvents(e.DataSource)).ToList();
         return DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is { } recordType
             ? [.. candidates.Zip(LinkedRecordTypes.InputsOf(recordType, candidates), (row, input) => (row, input.Criteria))
                 .Where(e => e.Criteria.RepeatableAt is not null)]
@@ -675,18 +681,23 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// The records of a source that repeats events that were written after they were last judged: their time and amount
     /// say whether two of them are one event. The link's stamp says when that was, so one whose judging failed is judged
     /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
-    /// written again since it was stored is judged and linked.
+    /// written again since it was stored is judged and linked. A dose a pump gave
+    /// (<see cref="MatchCriteria.RepeatableWhileDelivered"/>) is judged only by the write that changed it: an old group can
+    /// hold two of them that no longer count as one, and reading the source again is no reason to split it.
     /// </summary>
     protected override async Task<IReadOnlyList<TEntity>> JudgedAgainAsync(
         NocturneDbContext ctx, IReadOnlyList<TEntity> read, IReadOnlyList<TEntity> changed, CancellationToken ct)
     {
+        var given = WithRepeatable([.. changed])
+            .Where(e => e.Criteria is { RepeatableWhileDelivered: true, RepeatableChanged: false }).Select(e => e.Row).ToList();
         var repeatable = RepeatableAmong(read).Where(e => !e.Criteria.RepeatableChanged).Select(e => e.Row).ToList();
         if (repeatable.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
-            return [];
+            return given;
 
         var judged = await LinkedRecordTypes.LinkedAtAsync(ctx, recordType, [.. repeatable.Select(e => e.Id)], ct);
         return
         [
+            .. given,
             .. repeatable.Where(e => judged.TryGetValue(e.Id, out var at)
                 ? at < e.SysUpdatedAt
                 : changed.Contains(e) || e.SysUpdatedAt - e.SysCreatedAt > TimeSpan.FromMinutes(1)),

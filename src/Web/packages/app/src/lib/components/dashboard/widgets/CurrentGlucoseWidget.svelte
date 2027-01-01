@@ -7,7 +7,7 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -30,11 +30,10 @@
   const unitLabel = $derived(getUnitLabel(units));
   const glucose = displayedGlucose(realtimeStore);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
   const now = $derived(serverTime(realtimeStore.now));
 
   const isLoading = $derived(glucose.value === null && realtimeStore.awaitsFirstRead("glucose"));
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const trendShown = $derived(shownTrend(glucose, isStale));
   const directionInfo = $derived(
@@ -97,7 +96,7 @@
     {:else}
       <p
         class="first-reading flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
-        title={time(lastUpdated)}
+        title={time(glucose.mills)}
       >
         {#if isStale}
           <History class="size-3.5" aria-hidden="true" />
@@ -105,7 +104,7 @@
         {:else}
           <Wifi class="size-3.5" aria-hidden="true" />
         {/if}
-        {relativeAge(lastUpdated, { now, fallback: "Unknown" })}
+        {relativeAge(glucose.mills, { now, fallback: "Unknown" })}
       </p>
     {/if}
   {/if}

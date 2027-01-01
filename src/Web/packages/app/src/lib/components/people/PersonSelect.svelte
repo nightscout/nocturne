@@ -37,7 +37,7 @@
   aria-current={selected ? "true" : undefined}
   data-testid="person-row"
   data-person={person.slug}
-  class="block outline-none before:absolute before:inset-0 focus-visible:before:ring-3 focus-visible:before:ring-inset focus-visible:before:ring-ring {className}"
+  class="block outline-none focus-visible:before:outline-hidden focus-visible:before:-outline-offset-2 before:absolute before:inset-0 focus-visible:before:ring-3 focus-visible:before:ring-inset focus-visible:before:ring-ring {className}"
   {onclick}
 >
   {@render children()}

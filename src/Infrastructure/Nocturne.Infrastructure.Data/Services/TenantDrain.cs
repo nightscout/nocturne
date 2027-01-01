@@ -7,14 +7,15 @@ using Nocturne.Infrastructure.Data.Extensions;
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
-/// Empties the tables of a tenant that is being deleted, each batch in a transaction of its own, so that the
+/// Empties the tables of a tenant whose row is about to be deleted, each batch in a transaction of its own, so that the
 /// cascade of the tenant's own row has almost nothing left to delete.
 /// </summary>
 /// <remarks>
 /// <para>
 /// What a batch deleted stays deleted when the caller gives up, and the next call goes on from there. The caller
-/// marks the tenant first (<see cref="TenantEntity.DeletionStartedAt"/>) and deletes its row afterwards, whose cascade
-/// takes the rows a write under way still added.
+/// deletes the tenant's row afterwards, whose cascade takes the rows a write under way still added. It marks the tenant
+/// first (<see cref="TenantEntity.DeletionStartedAt"/>), unless it puts the row back at once, as a demo reset does: that
+/// site stays open while it empties, and its live writes are few.
 /// </para>
 /// <para>
 /// Tables go children first, so no batch cascades into a large table. A batch locks only rows of this tenant and skips

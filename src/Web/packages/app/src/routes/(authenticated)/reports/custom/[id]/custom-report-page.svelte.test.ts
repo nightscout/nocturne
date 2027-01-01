@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   createQueryResource,
@@ -259,6 +259,23 @@ describe("saved custom report page", () => {
       Date.parse(run.spec.range.to!) - Date.parse(run.spec.range.from!)
     ).toBeGreaterThanOrEqual(3 * 23 * 3_600_000);
     expect(calls.updates).toEqual([]);
+  });
+
+  it("copies the address that is shown, without a parameter that the page dropped", async () => {
+    const before = pageState.url;
+    pageState.url = new URL("http://localhost/reports/custom/a1?coach=tour");
+    const url = new URL("http://localhost/reports/custom/a1");
+    pageState.shallow = { params: null, route: null, url };
+    onTestFinished(() => {
+      pageState.url = before;
+      pageState.shallow = null;
+    });
+    await render(CustomReportPage, {});
+
+    await page.getByTestId("report-actions").click();
+    await page.getByRole("menuitem", { name: "Copy link" }).click();
+
+    await vi.waitFor(() => expect(calls.copied).toEqual([url.href]));
   });
 
   it("renames, copies the link and deletes after the reader confirms", async () => {

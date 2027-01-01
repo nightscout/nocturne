@@ -129,7 +129,21 @@ public class DemoTenantServiceResetTests : IDisposable
         await FluentActions.Awaiting(() => _service.ResetAsync()).Should().ThrowAsync<IOException>();
 
         keys.Where(key => _rows.TryGetValue(key, out _)).Should().BeEmpty();
-        _tenantCache.Verify(c => c.RemoveTenantAsync(tenantId, CancellationToken.None), Times.Once);
+        _tenantCache.Verify(c => c.RemoveTenantAsync(tenantId, CancellationToken.None), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task ResetAsync_WhoseProvisionAfterAFailureFailsToo_ThrowsTheFirstFailureAndLogsTheOther()
+    {
+        SeedDemoTenant();
+        _tenantCache.Setup(c => c.RemoveTenantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("The wipe failed"));
+        _tenantService.Setup(t => t.SeedAfterResetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException("The provision failed"));
+
+        await FluentActions.Awaiting(() => _service.ResetAsync()).Should().ThrowAsync<IOException>();
+
+        VerifyLogged(LogLevel.Error, "after a failed reset", typeof(TimeoutException), Times.Once());
     }
 
     [Fact]
@@ -451,6 +465,24 @@ public class DemoTenantServiceResetTests : IDisposable
         config.NextVisitorResetAt.Should().Be(NextVisitorReset);
         config.BackfillDays.Should().Be(90);
         config.LastResetAt.Should().NotBeNull();
+        config.NextResetAt.Should().BeNull("the reset that was due is done, and the demo service records the next one after its seed");
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_LeavesATenantThatIsNotADemoAsItIs()
+    {
+        var tenantId = SeedDemoTenant();
+        await using (var db = _db.CreateContext())
+        {
+            await db.Tenants.ExecuteUpdateAsync(t => t.SetProperty(x => x.IsDemo, false).SetProperty(x => x.AllowPublicDocs, false));
+            await db.TenantMembers.Where(m => m.Username == DemoTenantService.DemoMemberUsername).ExecuteDeleteAsync();
+        }
+
+        await _service.ProvisionAsync(tenantId);
+
+        await using var after = _db.CreateContext();
+        (await after.Tenants.SingleAsync()).AllowPublicDocs.Should().BeFalse();
+        (await after.TenantMembers.AnyAsync(m => m.Username == DemoTenantService.DemoMemberUsername)).Should().BeFalse();
     }
 
     [Fact]
@@ -600,7 +632,9 @@ public class DemoTenantServiceResetTests : IDisposable
             db.TeamTenantAccess.Add(access);
             db.TeamTenantAccessRoles.Add(new TeamTenantAccessRoleEntity
             {
-                Id = Guid.CreateVersion7(), TeamTenantAccessId = access.Id, TenantRoleId = role.Id,
+                Id = Guid.CreateVersion7(),
+                TeamTenantAccessId = access.Id,
+                TenantRoleId = role.Id,
             });
             await db.SaveChangesAsync();
         }
@@ -831,12 +865,19 @@ public class DemoTenantServiceResetTests : IDisposable
             db.Add(new TenantEntity { Id = otherTenantId, Slug = "alice", DisplayName = "Alice", IsActive = true });
             db.TenantRoles.Add(new TenantRoleEntity
             {
-                Id = ownerRoleId, TenantId = otherTenantId, Name = "Owner", Slug = RoleSeeds.Owner, Permissions = [Scope.FullAccess], IsSystem = true,
+                Id = ownerRoleId,
+                TenantId = otherTenantId,
+                Name = "Owner",
+                Slug = RoleSeeds.Owner,
+                Permissions = [Scope.FullAccess],
+                IsSystem = true,
             });
             db.TenantMembers.Add(new TenantMemberEntity { Id = memberId, TenantId = otherTenantId, SubjectId = subjectId });
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
-                Id = Guid.CreateVersion7(), TenantMemberId = memberId, TenantRoleId = ownerRoleId,
+                Id = Guid.CreateVersion7(),
+                TenantMemberId = memberId,
+                TenantRoleId = ownerRoleId,
             });
             db.SaveChanges();
         }

@@ -10,8 +10,9 @@
   import { replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
 
-  const linkedCode = page.url.searchParams.get("code");
+  const linkedCode = shownAddress().searchParams.get("code");
 
   let status = $state<"checking" | "confirmed" | "refused" | "unanswered" | "missing">(
     linkedCode ? "checking" : "missing"

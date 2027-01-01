@@ -40,14 +40,6 @@ internal sealed class DataSourceMetadataEntityConfiguration : IEntityTypeConfigu
             .HasIndex(d => new { d.TenantId, d.DeviceId })
             .HasDatabaseName("ix_data_source_metadata_tenant_device")
             .IsUnique();
-
-        entity
-            .HasIndex(d => d.IsArchived)
-            .HasDatabaseName("ix_data_source_metadata_is_archived");
-
-        entity
-            .HasIndex(d => d.CreatedAt)
-            .HasDatabaseName("ix_data_source_metadata_created_at");
     }
 }
 

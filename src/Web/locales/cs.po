@@ -680,8 +680,9 @@ msgstr "Glykémie"
 msgid "Actogram with keyboard navigation"
 msgstr "Aktogram s navigací pomocí klávesnice"
 
-#~ msgid "Previous week"
-#~ msgstr "Předchozí týden"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Previous week"
+msgstr "Předchozí týden"
 
 #. 0: String(h).padStart(2, "0")
 #. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
@@ -700,8 +701,9 @@ msgstr "Aktogram s navigací pomocí klávesnice"
 msgid "{0}h"
 msgstr "{0} h"
 
-#~ msgid "Next week"
-#~ msgstr "Další týden"
+#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
+msgid "Next week"
+msgstr "Další týden"
 
 #~ msgid "Identity Providers"
 #~ msgstr "Poskytovatelé identity"
@@ -14496,6 +14498,7 @@ msgid "Resolved"
 msgstr "Vyřešeno"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Previous month"
 msgstr "Předchozí měsíc"
@@ -14505,6 +14508,7 @@ msgid "loading…"
 msgstr "načítání…"
 
 #: src/lib/components/alerts/GlucoseMonthGrid.svelte
+#: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 msgid "Next month"
 msgstr "Následující měsíc"
@@ -78847,4 +78851,28 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Member account for a school"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "First page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Previous page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Next page"
+msgstr ""
+
+#: src/lib/components/treatments/DataTablePagination.svelte
+msgid "Last page"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Previous day"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "Next day"
 msgstr ""

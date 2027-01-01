@@ -59,6 +59,21 @@ public record MatchCriteria
     /// </summary>
     public bool RepeatableChanged { get; init; }
 
+    /// <summary>The source of a record with <see cref="RepeatableAt"/>: only a record of the same one repeats it.</summary>
+    public string? RepeatableIn { get; init; }
+
+    /// <summary>
+    /// Whether a pump gave a dose with <see cref="RepeatableAt"/>, so that the same dose again before the pump could have
+    /// given this one is a copy.
+    /// </summary>
+    public bool RepeatableWhileDelivered { get; init; }
+
+    /// <summary>The sync identifier of a dose with <see cref="RepeatableWhileDelivered"/>.</summary>
+    public string? SyncIdentifier { get; init; }
+
+    /// <summary>The pump's own id of a dose with <see cref="RepeatableWhileDelivered"/>.</summary>
+    public string? PumpRecordId { get; init; }
+
     /// <summary>
     /// Carbs amount for meal/carb treatment matching
     /// </summary>

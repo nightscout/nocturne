@@ -677,7 +677,7 @@ public sealed class DuplicateReconciler(
         // The copies one source holds of an event first, by every member and not only the primaries: a person may have
         // edited the copy that leads a group, or another source's copy can lead it from outside the tight window.
         var copies = rootMembers is null ? [] : RepeatableMembers(rootMembers, info);
-        var reach = RepeatReachMillis(recordType);
+        var reach = copies.Count == 0 ? 0 : copies.Max(copy => RepeatReachMillis(recordType, copy.Given));
         for (int j = 1, first = 0; j < copies.Count; j++)
         {
             while (copies[j].Given.RepeatableAt - copies[first].Given.RepeatableAt > reach)
@@ -698,9 +698,11 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                // The pass above judged the copies that must agree exactly, and only among live records.
+                // The pass above judged the copies that must agree in amount, and only among live records. A dose that
+                // its source took back and wrote again is still that dose.
                 if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria)
-                    && !(reach == 0 && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)))
+                    && !(AgreesExactly(recordType) && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)
+                        && !(infoI.Criteria.RepeatableWhileDelivered && infoI.IsWrittenAgainAs(infoJ))))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }

@@ -217,15 +217,28 @@ internal static class DuplicateMatching
         TracksTightSources(recordType)
         && members is not null
         && HoldsSourceAgainst(members, record, info)
-        && !JoinsItsSource(recordType, members, record, info, asRepeat || RepeatReachMillis(recordType) == 0);
+        && !JoinsItsSource(recordType, members, record, info, asRepeat || AgreesExactly(recordType));
 
     /// <summary>
-    /// How far apart one source's records of one event of <paramref name="recordType"/> can lie. Zero says that they agree
-    /// exactly, in time and in amount: two boluses seconds apart are two. The same carbs twice in the matching window are
-    /// one entry, as they are for two sources.
+    /// The units the fastest supported pump gives in a second, a YpsoPump: 0.555 U/s by the technical data of its user
+    /// guide (Ypsomed, "mylife YpsoPump"). A slower limit would hide a dose that was given right after an equal one.
     /// </summary>
-    internal static long RepeatReachMillis(RecordType recordType) =>
-        recordType == RecordType.CarbIntake ? MatchingWindowMillis : 0;
+    private const double FastestDeliveryPerSecond = 0.555;
+
+    /// <summary>
+    /// How far apart one source's records of the event <paramref name="criteria"/> describes can lie. The same carbs twice
+    /// in the matching window are one entry, as they are for two sources. A dose can start again only once the pump has
+    /// given it (<see cref="MatchCriteria.RepeatableWhileDelivered"/>), so the same dose earlier than that is a copy; no
+    /// copy is looked for past the matching window. Any other dose agrees in time.
+    /// </summary>
+    internal static long RepeatReachMillis(RecordType recordType, MatchCriteria criteria) =>
+        recordType == RecordType.CarbIntake ? MatchingWindowMillis
+        : criteria is { RepeatableWhileDelivered: true, Insulin: > 0 and var insulin }
+            ? (long)Math.Min(MatchingWindowMillis, Math.Ceiling(insulin / FastestDeliveryPerSecond * 1000) - 1)
+        : 0;
+
+    /// <summary>Whether one source's records of one event of <paramref name="recordType"/> hold the same amount.</summary>
+    internal static bool AgreesExactly(RecordType recordType) => recordType != RecordType.CarbIntake;
 
     /// <summary>
     /// Whether two records are one event that their source holds twice (<see cref="MatchCriteria.RepeatableAt"/>), by
@@ -233,10 +246,15 @@ internal static class DuplicateMatching
     /// </summary>
     internal static bool IsRepeat(RecordType recordType, MatchCriteria a, MatchCriteria b, bool exact = false)
     {
-        var reach = exact ? 0 : RepeatReachMillis(recordType);
+        var reach = exact ? 0 : Math.Min(RepeatReachMillis(recordType, a), RepeatReachMillis(recordType, b));
         return a.RepeatableAt is { } at && b.RepeatableAt is { } other && Math.Abs(at - other) <= reach
+            && string.Equals(a.RepeatableIn, b.RepeatableIn, StringComparison.OrdinalIgnoreCase)
             && !a.RepeatableChanged && !b.RepeatableChanged
-            && CriteriaMatch(recordType, a, b, exact: reach == 0);
+            && !Differ(a.SyncIdentifier, b.SyncIdentifier) && !Differ(a.PumpRecordId, b.PumpRecordId)
+            && CriteriaMatch(recordType, a, b, exact: exact || AgreesExactly(recordType));
+
+        static bool Differ(string? id, string? other) =>
+            !string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(other) && !string.Equals(id, other, StringComparison.Ordinal);
     }
 
     /// <summary>
