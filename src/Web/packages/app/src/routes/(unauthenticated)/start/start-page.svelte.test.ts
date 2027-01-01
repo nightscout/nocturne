@@ -443,7 +443,7 @@ describe("invite start page", () => {
       await render(StartPage);
       const start = browserPage.getByRole("button", { name: "Start" });
       await expect.element(start).toBeVisible();
-      const second = document.querySelectorAll("ol > li")[1];
+      const second = document.querySelectorAll<HTMLElement>("ol > li")[1];
       await expect.element(second).not.toHaveAttribute("aria-current");
 
       const marked = await markedBy(second.querySelector("span")!, async () => {
