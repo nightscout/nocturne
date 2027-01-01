@@ -12,6 +12,7 @@ public enum ChartPart
     Cob,
     Bolus,
     Carbs,
+    Forecast,
     PumpModes,
     Alarms,
     Changes,
@@ -104,7 +105,7 @@ public sealed record TreatmentChart
     public static bool ShowsAtFirst(ChartPart part) => part is not (ChartPart.Overrides or ChartPart.Profiles or ChartPart.Activities);
 
     /// <summary>
-    /// The parts to name in the legend. The usual ones are always there, so that it does not change from hour to hour; the
+    /// The parts to name in the legend, without the forecast, which is not of the chart. The usual ones are always there, so that it does not change from hour to hour; the
     /// others only where there is something to show or hide.
     /// </summary>
     public IReadOnlyList<ChartPart> Parts => _parts ??=

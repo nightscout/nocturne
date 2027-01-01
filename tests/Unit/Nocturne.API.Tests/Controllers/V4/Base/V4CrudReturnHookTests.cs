@@ -28,7 +28,8 @@ public class MarkingCrudController(ITestRecordRepository repository) : TestCrudC
 
 /// <summary>
 /// Every action of the record base that returns records, except create, hands them to
-/// <c>OnBeforeReturnAsync</c> first, and only the carb intakes and the APS snapshots fill anything there.
+/// <c>OnBeforeReturnAsync</c> first, and only the controllers named here change a
+/// record there: three fill a field, and the temp basals take the scheduled rate off for a share link.
 /// </summary>
 [Trait("Category", "Unit")]
 public class V4CrudReturnHookTests
@@ -159,14 +160,15 @@ public class V4CrudReturnHookTests
     }
 
     [Fact]
-    public void OnlyCarbIntakesNotesAndApsSnapshots_FillAnythingBeforeReturning()
+    public void OnlyCarbIntakesNotesApsSnapshotsAndTempBasals_ChangeARecordBeforeReturning()
     {
         var overriding = typeof(CarbIntakeController).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && DerivesFromReadOnlyBase(t))
             .Where(t => t.GetMethod("OnBeforeReturnAsync", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) is not null)
             .ToList();
 
-        overriding.Should().BeEquivalentTo([typeof(CarbIntakeController), typeof(NoteController), typeof(ApsSnapshotController)]);
+        overriding.Should().BeEquivalentTo(
+            [typeof(CarbIntakeController), typeof(NoteController), typeof(ApsSnapshotController), typeof(TempBasalController)]);
     }
 
     private static bool DerivesFromReadOnlyBase(Type type)

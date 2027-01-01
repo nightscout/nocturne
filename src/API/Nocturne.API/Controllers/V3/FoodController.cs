@@ -220,7 +220,7 @@ public class FoodController : BaseV3Controller<Food>
     {
         _logger.LogDebug(
             "V3 food by ID endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -236,7 +236,7 @@ public class FoodController : BaseV3Controller<Food>
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)
             .FirstOrDefault();
 
-        _logger.LogDebug("Successfully returned food with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully returned food with ID {Id}", id);
 
         return CreateV3SuccessResponse(result!);
     }
@@ -391,7 +391,7 @@ public class FoodController : BaseV3Controller<Food>
     {
         _logger.LogDebug(
             "V3 food update endpoint requested for ID {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -410,7 +410,7 @@ public class FoodController : BaseV3Controller<Food>
         }
         catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Invalid JSON in V3 food update request for ID {Id}", LogText.Sanitize(id));
+            _logger.LogWarning(ex, "Invalid JSON in V3 food update request for ID {Id}", id);
             throw new V3InvalidRequestException("Invalid request data");
         }
 
@@ -451,7 +451,7 @@ public class FoodController : BaseV3Controller<Food>
             return V3Created(nameof(GetFoodById), created.First().Id);
         }
 
-        _logger.LogDebug("Successfully updated food with ID {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully updated food with ID {Id}", id);
 
         return V3Replaced();
     }

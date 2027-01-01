@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Options;
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -325,7 +324,7 @@ public class RefreshTokenService : IRefreshTokenService
 
         _logger.LogInformation(
             "Revoked {Count} refresh tokens for session {SessionId} of subject {SubjectId}. Reason: {Reason}",
-            count, LogText.Sanitize(sessionId), subjectId, reason);
+            count, sessionId, subjectId, reason);
 
         return count;
     }

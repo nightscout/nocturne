@@ -18,7 +18,6 @@ const reads = vi.hoisted(() => {
     >;
   return {
     overviews: named("getAvailableYears", "getEHbA1cTimeline", "getYearSummary"),
-    glucose: named("getAll"),
     labs: named("getAll"),
     lows: named("getSuggestions"),
     uploads: named("getRejectedUploads"),
@@ -55,7 +54,6 @@ const reads = vi.hoisted(() => {
       "getGlucoseGapsReport",
       "getHourlyDeliveryReport",
       "getInsulinDeliveryReport",
-      "getReadingCount",
       "getReportDays",
       "getReportRange",
       "getReportsToday",
@@ -74,7 +72,6 @@ vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => reads.up
 vi.mock("#lib/api/generated/sleepReports.generated.remote.js", () => reads.nights);
 vi.mock("#routes/(authenticated)/reports/day-in-review/data.remote.js", () => reads.day);
 vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => reads.labs);
-vi.mock("#lib/api/generated/sensorGlucoses.generated.remote.js", () => reads.glucose);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
 vi.mock("#lib/api/chart-data.remote.js", () => reads.chart);
 vi.mock("#lib/api/battery.remote.js", () => reads.battery);
@@ -135,11 +132,7 @@ describe("the reads a page opens with", () => {
 
     const input = { days: 14, from: "2026-02-01", to: "2026-02-14" };
     expect(Object.keys(opening?.answers ?? {}).sort()).toEqual(
-      [
-        openingKey("getRangeAnalytics", WINDOW),
-        openingKey("getReadingCount", input),
-        openingKey("getReportRange", input),
-      ].sort()
+      [openingKey("getRangeAnalytics", WINDOW), openingKey("getReportRange", input)].sort()
     );
   });
 
@@ -161,7 +154,6 @@ describe("the reads a page opens with", () => {
       "",
       {
         getReportRange: { days: 14, ...FORTNIGHT, defaultDays: 14 },
-        getSensorGlucose: { ...BETWEEN, limit: 1, offset: 0, includeTotal: true },
         getHourlyInsulinDelivery: WINDOW,
         getInsulinDeliveryStatistics: WINDOW,
         getActiveSchedules: BETWEEN,

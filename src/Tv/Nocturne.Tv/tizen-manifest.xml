@@ -10,4 +10,5 @@
     <privilege>http://tizen.org/privilege/internet</privilege>
     <privilege>http://tizen.org/privilege/window.priority.set</privilege>
   </privileges>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920">true</feature>
 </manifest>

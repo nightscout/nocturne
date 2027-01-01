@@ -64,7 +64,7 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
         new ProfileActivationRepository(
             new TestNocturneDbContextFactory(ctx), new TestAuditActor(),
             NullLogger<ProfileActivationRepository>.Instance),
-        new Mock<ISitePlacementRepository>(MockBehavior.Strict).Object);
+        new Mock<ISitePlacementRepository>(MockBehavior.Strict).Object, new Nocturne.Infrastructure.Data.Services.CategoryReadContext());
 }
 
 /// <summary>

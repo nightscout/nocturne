@@ -9,6 +9,7 @@ using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
 
@@ -20,7 +21,8 @@ public class SendsTreatmentsUpstreamCoverageTests
 {
     private static readonly Type[] Writers =
     [
-        .. typeof(LegacyTreatmentRepositories).GetConstructors().SelectMany(c => c.GetParameters()).Select(p => p.ParameterType),
+        .. typeof(LegacyTreatmentRepositories).GetConstructors().SelectMany(c => c.GetParameters()).Select(p => p.ParameterType)
+            .Except([typeof(ICategoryReadContext)]),
         typeof(IStateSpanService), typeof(ITrackerService), typeof(IMealMatchLinker), typeof(IInAppNotificationService),
     ];
 

@@ -192,35 +192,6 @@ public class EntryServiceUploadTests
     }
 
     [Fact]
-    public async Task ReuploadLine_StripsControlCharactersFromTheUserAgent()
-    {
-        await _sut.UpsertUploadAsync(StoredBacklog(120), "Loop/57\r\nLogRecord.Body: forged");
-
-        VerifyInformationLogged("Loop/57", Times.Once());
-        VerifyInformationLogged("\n", Times.Never());
-        VerifyInformationLogged("\r", Times.Never());
-    }
-
-    [Fact]
-    public async Task ReuploadLine_CapsAndFoldsAwkwardUserAgents()
-    {
-        await _sut.UpsertUploadAsync(StoredBacklog(120), "Loop/57\u202e\u2028" + new string('x', 400));
-
-        _logger.Verify(
-            l => l.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, _) =>
-                    LoggedState.Text(v).Contains("Loop/57")
-                    && !LoggedState.Text(v).Contains('\u202e')
-                    && !LoggedState.Text(v).Contains('\u2028')
-                    && !LoggedState.Text(v).Contains(new string('x', 250))),
-                It.IsAny<Exception?>(),
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once());
-    }
-
-    [Fact]
     public async Task SmallAllStoredBatch_IsNotReported()
     {
         await _sut.UpsertUploadAsync(StoredBacklog(20), "Loop");

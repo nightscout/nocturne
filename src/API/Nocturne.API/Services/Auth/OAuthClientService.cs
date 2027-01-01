@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -41,7 +40,7 @@ public class OAuthClientService : IOAuthClientService
 
         if (client == null)
         {
-            _logger.LogDebug("OAuth client not found: {ClientId}", LogText.Sanitize(clientId));
+            _logger.LogDebug("OAuth client not found: {ClientId}", clientId);
             return null;
         }
 
@@ -74,7 +73,7 @@ public class OAuthClientService : IOAuthClientService
         {
             _logger.LogWarning(
                 "Redirect URI validation failed: client {ClientId} is not registered. " +
-                "Apps must call POST /oauth/register before authorize.", LogText.Sanitize(clientId));
+                "Apps must call POST /oauth/register before authorize.", clientId);
             return false;
         }
 
@@ -82,7 +81,7 @@ public class OAuthClientService : IOAuthClientService
         if (registered.Count == 0)
         {
             _logger.LogWarning(
-                "Client {ClientId} has no registered redirect URIs", LogText.Sanitize(clientId));
+                "Client {ClientId} has no registered redirect URIs", clientId);
             return false;
         }
 
@@ -127,7 +126,7 @@ public class OAuthClientService : IOAuthClientService
 
         _logger.LogInformation(
             "DCR: registered client {ClientId} software_id={SoftwareId} known={IsKnown}",
-            client.ClientId, LogText.Sanitize(softwareId), client.IsKnown);
+            client.ClientId, softwareId, client.IsKnown);
 
         return MapToInfo(client);
     }

@@ -190,7 +190,7 @@ public class ServicesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Getting data source: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting data source: {Id}", id);
 
         var dataSource = await _dataSourceService.GetDataSourceInfoAsync(id, cancellationToken);
         if (dataSource == null)
@@ -230,7 +230,7 @@ public class ServicesController : ControllerBase
     public async Task<ActionResult<ConnectorCapabilities>> GetConnectorCapabilities(
         string id, CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Getting connector capabilities for: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting connector capabilities for: {Id}", id);
 
         var capabilities = await _dataSourceService.GetConnectorCapabilitiesAsync(
             id, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.ConnectorsRead), cancellationToken);
@@ -304,7 +304,7 @@ public class ServicesController : ControllerBase
     [ProducesResponseType(404)]
     public ActionResult<UploaderSetupResponse> GetUploaderSetup(string appId)
     {
-        _logger.LogDebug("Getting setup instructions for: {AppId}", LogText.Sanitize(appId));
+        _logger.LogDebug("Getting setup instructions for: {AppId}", appId);
 
         var uploaders = _dataSourceService.GetUploaderApps();
         var app = uploaders.FirstOrDefault(u =>
@@ -399,7 +399,7 @@ public class ServicesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogWarning("Deleting all data for data source: {Id}", LogText.Sanitize(id));
+        _logger.LogWarning("Deleting all data for data source: {Id}", id);
 
         var result = await _dataSourceService.DeleteDataSourceDataAsync(id, allowReimport, cancellationToken);
         if (!result.Success)
@@ -469,7 +469,7 @@ public class ServicesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Getting data summary for connector: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting data summary for connector: {Id}", id);
 
         var summary = await _dataSourceService.GetConnectorDataSummaryAsync(
             id,
@@ -504,7 +504,7 @@ public class ServicesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogWarning("Deleting all data for connector: {Id}", LogText.Sanitize(id));
+        _logger.LogWarning("Deleting all data for connector: {Id}", id);
 
         var result = await _dataSourceService.DeleteConnectorDataAsync(id, allowReimport, cancellationToken);
 
@@ -622,7 +622,7 @@ public class ServicesController : ControllerBase
 
         _logger.LogInformation(
             "Cursor reset requested for connector {ConnectorId} (from {From})",
-            LogText.Sanitize(id),
+            id,
             request.From?.ToString("o", CultureInfo.InvariantCulture) ?? "beginning");
 
         var result = await _connectorSyncService.TriggerSyncAsync(id, syncRequest, cancellationToken);
@@ -648,7 +648,7 @@ public class ServicesController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Getting sync status for connector: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting sync status for connector: {Id}", id);
 
         if (string.IsNullOrWhiteSpace(id))
         {

@@ -130,7 +130,7 @@ public class ReviewFiguresReaderTests
                 Mock.Of<IBasalInjectionRepository>(),
                 MockStateSpans.Empty().Object,
                 Mock.Of<IPumpSnapshotRepository>(),
-                MockBasalSegments.None().Object,
+                MockBasalSegments.None().Object, ExtendedBolusSchedules.Of(MockBasalSegments.None().Object),
                 statistics,
                 new CategoryReadContext(),
                 TimeProvider.System),

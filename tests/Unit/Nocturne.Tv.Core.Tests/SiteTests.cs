@@ -584,6 +584,102 @@ public class SiteTests
         (later.Value, later.Chart).Should().Be(("121", null));
     }
 
+    private const string ForecastPath = "/api/v4/predictions";
+
+    private static readonly Dictionary<string, double[]> Curves = new()
+    {
+        ["default"] = [121, 130, 140], ["iobOnly"] = [121, 110], ["cob"] = [121, 150, 190, 230], ["zeroTemp"] = [],
+    };
+
+    private void Site_forecast(object? preferences, object? predictions = null, bool isEstimate = false)
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        Site_chart(new { });
+        _site.Answers["/api/auth/oidc/session"] = _ => (HttpStatusCode.OK, new { isAuthenticated = true, preferences = new { prediction = preferences } });
+        _site.Answers[ForecastPath] = _ => (HttpStatusCode.OK, new
+        {
+            timestamp = DateTimeOffset.FromUnixTimeMilliseconds(9_820_000), intervalMinutes = 5, isEstimate, predictions = predictions ?? Curves,
+        });
+    }
+
+    private async Task<GlucoseForecast?> Forecast() => (await Client().GlucoseAsync(true, default))!.Forecast;
+
+    [Fact]
+    public async Task The_forecast_is_an_area_around_all_its_lines_until_someone_chooses_otherwise()
+    {
+        Site_forecast(preferences: null, isEstimate: true);
+
+        var forecast = (await Forecast())!;
+
+        var start = _now.AddMinutes(-3);
+        (forecast.Ahead, forecast.IsEstimate).Should().Be((TimeSpan.FromMinutes(30), true));
+        forecast.Lines.Should().BeEmpty();
+        forecast.Cone.Should().Equal(
+            [new ForecastSpread(start, 121, 121), new ForecastSpread(start.AddMinutes(5), 110, 150), new ForecastSpread(start.AddMinutes(10), 140, 190)],
+            "it is as long as the first line");
+    }
+
+    [Theory]
+    [InlineData("lines", new[] { ForecastCurve.Main, ForecastCurve.Iob, ForecastCurve.Cob })]
+    [InlineData("main", new[] { ForecastCurve.Main })]
+    [InlineData("iob", new[] { ForecastCurve.Iob })]
+    [InlineData("cob", new[] { ForecastCurve.Cob })]
+    [InlineData("zt", null)]
+    [InlineData("uam", null)]
+    public async Task The_forecast_has_the_lines_that_the_person_who_approved_the_TV_chose(string displayMode, ForecastCurve[]? curves)
+    {
+        Site_forecast(new { minutes = 60, displayMode });
+
+        var forecast = await Forecast();
+
+        forecast?.Lines.Select(l => l.Curve).Should().Equal(curves!);
+        (forecast is null).Should().Be(curves is null);
+        if (forecast is null)
+            return;
+        (forecast.Ahead, forecast.Cone.Count).Should().Be((TimeSpan.FromHours(1), 0));
+        forecast.Lines.Select(l => l.Strong).Should().Equal(curves!.Select(c => displayMode != "lines" || c == ForecastCurve.Main));
+        forecast.Lines[0].Points[1].At.Should().Be(_now.AddMinutes(2));
+    }
+
+    [Theory]
+    [InlineData("zt", ForecastCurve.ZeroTemp)]
+    [InlineData("uam", ForecastCurve.Uam)]
+    public async Task Each_line_is_the_one_the_site_means(string displayMode, ForecastCurve curve)
+    {
+        Site_forecast(new { displayMode }, new { zeroTemp = new[] { 100.0, 90 }, uam = new[] { 100.0, 110 } });
+
+        (await Forecast())!.Lines.Should().ContainSingle().Which.Should().Match<ForecastLine>(l =>
+            l.Curve == curve && l.Points[1].Mgdl == (curve == ForecastCurve.Uam ? 110 : 90));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task A_forecast_that_does_not_come_takes_neither_the_glucose_nor_the_chart_with_it_and_no_earlier_one_stays(HttpStatusCode answer)
+    {
+        Site_forecast(preferences: null);
+        var client = Client();
+        (await client.GlucoseAsync(true, default))!.Forecast.Should().NotBeNull();
+        _site.Answers[ForecastPath] = _ => (answer, null);
+
+        var glucose = (await client.GlucoseAsync(true, default))!;
+
+        (glucose.Value, glucose.Chart is null, glucose.Forecast).Should().Be(("121", false, null));
+    }
+
+    [Fact]
+    public async Task The_forecast_is_asked_for_only_where_it_shows_and_the_person_wants_it()
+    {
+        Site_forecast(new { enabled = false });
+
+        (await Client().GlucoseAsync(true, default))!.Forecast.Should().BeNull();
+        Site_forecast(new { enabled = true });
+        (await Client().GlucoseAsync(false, default))!.Forecast.Should().BeNull();
+
+        _site.Requests.Should().NotContain(r => r.Path == ForecastPath);
+    }
+
     [Fact]
     public async Task A_site_without_a_reading_has_no_glucose()
     {

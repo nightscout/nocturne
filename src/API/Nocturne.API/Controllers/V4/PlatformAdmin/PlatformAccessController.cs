@@ -92,7 +92,7 @@ public class PlatformAccessController(
                 errorMessage: "not_platform_admin",
                 detailsJson: JsonSerializer.Serialize(new { slug = tenant }));
             logger.LogWarning("Subject {SubjectId} attempted platform access to '{Slug}' without platform_admin",
-                auth.SubjectId, LogText.Sanitize(tenant));
+                auth.SubjectId, tenant);
             return Problem(detail: "Platform access requires a platform administrator session.", statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
         }
 

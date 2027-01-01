@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using FluentAssertions;
@@ -61,7 +62,7 @@ public class MealHabitsDatasetTests
                 .AddSingleton(Harness.Glucose.Object)
                 .AddSingleton(Steps.Object)
                 .AddSingleton(new InsulinDeliveryReader(Harness.Boluses.Object, Harness.Carbs.Object, Harness.Temps.Object, Harness.Injections.Object,
-                    MockStateSpans.Empty().Object, Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time))
+                    MockStateSpans.Empty().Object, Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, ExtendedBolusSchedules.Of(MockBasalSegments.None().Object), statistics, new CategoryReadContext(), time))
                 .BuildServiceProvider();
             var log = new ReportReadLog();
             var request = new ReportDatasetRequest(new MealHabitsParameters(), ReportPanelKind.StatTiles, Now.AddDays(-14), Now, useMmol,

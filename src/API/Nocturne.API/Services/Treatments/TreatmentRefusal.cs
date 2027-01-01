@@ -36,7 +36,7 @@ internal static class TreatmentRefusal
         var (dated, refused) = UnstorableText.Split(treatments, UnstorableText.TimeReasonFor);
         foreach (var source in refused.GroupBy(r => r.Record.DataSource))
             logger.LogWarning(
-                "Refused {Count} treatments from {Origin}: {Reason}", source.Count(), LogText.Sanitize(source.Key ?? "api"), RepresentableInstant.Message);
+                "Refused {Count} treatments from {Origin}: {Reason}", source.Count(), source.Key ?? "api", RepresentableInstant.Message);
         return (dated, refused);
     }
 
@@ -57,7 +57,7 @@ internal static class TreatmentRefusal
         ILogger logger, int index, Treatment treatment, IReadOnlyList<string> lost)
     {
         var fields = string.Join(" and ", lost);
-        logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", LogText.Sanitize(treatment.DataSource ?? "api"), fields);
+        logger.LogWarning("Stored a treatment from {Origin} without its {Fields}, sent as no number", treatment.DataSource ?? "api", fields);
         return new BulkWriteRejection<Treatment>(
             index, treatment.ShallowCopy(), $"Nocturne could not read the {fields} as a number and left it out; the rest of the treatment is stored");
     }
@@ -125,7 +125,7 @@ internal static class TreatmentRefusal
             return null;
 
         var fields = string.Join(" and ", lost);
-        logger.LogWarning("Refused a treatment from {Origin} for its {Fields}, sent as no number", LogText.Sanitize(treatment.DataSource ?? "api"), fields);
+        logger.LogWarning("Refused a treatment from {Origin} for its {Fields}, sent as no number", treatment.DataSource ?? "api", fields);
         return new BulkWriteRejection<Treatment>(index, treatment, $"Nocturne could not read the {fields} as a number and {outcome}");
     }
 

@@ -120,7 +120,7 @@ public class DeviceStatusController : ControllerBase
         }
         catch (ArgumentException)
         {
-            _logger.LogWarning("Invalid format requested: {Format}", LogText.Sanitize(format));
+            _logger.LogWarning("Invalid format requested: {Format}", format);
             return BadRequest(
                 $"Unsupported format: {format}. Supported formats are: json, csv, tsv, txt"
             );
@@ -227,7 +227,7 @@ public class DeviceStatusController : ControllerBase
     {
         _logger.LogDebug(
             "Device status deletion endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            LogText.Sanitize(id),
+            id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -246,11 +246,11 @@ public class DeviceStatusController : ControllerBase
 
         if (await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
         {
-            _logger.LogDebug("Successfully deleted device status with ID: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Successfully deleted device status with ID: {Id}", id);
             return Ok(LegacyDeleteStatus.For(1));
         }
 
-        _logger.LogDebug("Device status not found for deletion with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Device status not found for deletion with ID: {Id}", id);
         return Ok(LegacyDeleteStatus.For(0));
     }
 

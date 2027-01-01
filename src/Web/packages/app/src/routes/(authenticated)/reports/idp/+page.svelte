@@ -29,7 +29,6 @@
   import AidSystemUseCard from "#lib/components/reports/AidSystemUseCard.svelte";
   import { TextureSwatch } from "@nocturne/charts/print";
   import { bgPatternClass } from "@nocturne/charts/core";
-  import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
   import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
   import {
     getAidSystemMetrics,
@@ -58,7 +57,6 @@
 
   const sent = documentAnswers();
   const reads = {
-    sensorGlucose: sent.over("getSensorGlucose", getSensorGlucose),
     hourlyInsulinDelivery: sent.over("getHourlyInsulinDelivery", getHourlyInsulinDelivery),
     insulinDeliveryStatistics: sent.over(
       "getInsulinDeliveryStatistics",
@@ -76,15 +74,6 @@
       readOverReportRange(
         reportsParams.dateRangeInput,
         ({ startDate, endDate }) => {
-          // The page shows how many readings the window holds, not the readings, so one row and
-          // the total stand in for them.
-          const readings = reads.sensorGlucose({
-            from: startDate,
-            to: endDate,
-            limit: 1,
-            offset: 0,
-            includeTotal: true,
-          });
           const hourlyDelivery = reads.hourlyInsulinDelivery({ startDate, endDate });
           const insulinDeliveryStats = reads.insulinDeliveryStatistics({ startDate, endDate });
           // Therapy settings need therapy.read; without it the report renders with no basal
@@ -96,7 +85,6 @@
           const rangeAnalytics = reads.rangeAnalytics({ startDate, endDate });
           const aidSystemMetrics = reads.aidSystemMetrics({ startDate, endDate });
           const figures = [
-            readings,
             hourlyDelivery,
             insulinDeliveryStats,
             activeSchedules,
@@ -104,7 +92,6 @@
             aidSystemMetrics,
           ];
           return allOf(figures, () => ({
-            readings: readings.current,
             hourlyDelivery: hourlyDelivery.current,
             insulinDeliveryStats: insulinDeliveryStats.current,
             activeSchedules: activeSchedules.current,
@@ -121,7 +108,6 @@
   );
 
   const data = $derived({
-    readingCount: reportsResource.current?.readings?.pagination?.total ?? 0,
     hourlyBolusCounts: reportsResource.current?.hourlyDelivery?.hours ?? [],
     hourlyTimeZoneUnavailableReason:
       reportsResource.current?.hourlyDelivery?.timeZoneUnavailableReason,
@@ -135,12 +121,12 @@
   });
 
   // Derived values from data
-  const readingCount = $derived(data.readingCount);
   const nothingRecorded = $derived(data.insulinDeliveryStats?.nothingRecorded ?? false);
   const insulinStats = $derived(nothingRecorded ? undefined : data.insulinDeliveryStats);
   const analysis = $derived(data.analysis);
   const aidMetrics = $derived(data.aidSystemMetrics);
   const stats = $derived(analysis?.basicStats ?? {});
+  const readingCount = $derived(stats.count ?? 0);
   const variability = $derived(analysis?.glycemicVariability ?? {});
   const lastUpdated = $derived(reportsResource.current?.dateRange?.lastUpdated);
   const startDate = $derived(reportsResource.date.from);
