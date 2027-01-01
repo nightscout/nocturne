@@ -988,6 +988,36 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
     }
 
+    /// <summary>The second copy is no record that the source took back: the one it is joined with takes the move.</summary>
+    [Fact]
+    public async Task An_override_stored_twice_is_joined_when_a_person_moved_the_second_copy()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temporary Override";
+            t["duration"] = 30;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment Stored(string legacyId, DateTimeOffset storedAt) => new()
+        {
+            Id = legacyId, EventType = "Temporary Override", Duration = 30, CreatedAt = storedAt.ToString("O"), DataSource = NightscoutSource,
+        };
+        await PublishAsync(Stored(HashedKey, _started));
+        await PublishAsync(Stored(id, at));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var copy = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
+        await PutAsync($"/api/v4/state-spans/{copy.Id}", new { category = nameof(StateSpanCategory.Exercise), state = "Moved" });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await db.StateSpans.AsNoTracking().Select(s => new { s.LegacyId, s.Category }).ToListAsync())
+                .Should().Equal(new { LegacyId = (string?)HashedKey, Category = nameof(StateSpanCategory.Exercise) });
+        }
+    }
+
     /// <summary>The key and time of every live treatment row of the tenant, less the suspension a pump event opened.</summary>
     private async Task<List<(string? LegacyId, DateTime At)>> LiveAsync()
     {

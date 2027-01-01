@@ -263,6 +263,50 @@ public class SyncedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture, I
         await AssertNobodyIsToldAsync();
     }
 
+    /// <summary>
+    /// The catch-up of a pull reads the same documents at each sync, and asks the source for what it no longer serves. So
+    /// many missing end the deletes of the others.
+    /// </summary>
+    [Theory]
+    [InlineData(Road.Treatments, StateSpanCategory.Override, StateSpanCategory.Exercise)]
+    [InlineData(Road.TreatmentTakenBack, StateSpanCategory.Override, StateSpanCategory.Exercise)]
+    [InlineData(Road.TreatmentRetyped, StateSpanCategory.Override, StateSpanCategory.Exercise)]
+    [InlineData(Road.Activities, StateSpanCategory.Exercise, StateSpanCategory.Illness)]
+    public async Task A_moved_span_is_no_work_for_the_next_sync_until_it_is_moved_back(
+        Road road, StateSpanCategory reported, StateSpanCategory movedTo)
+    {
+        await StoreAsync(road);
+        var id = await TheSpanAsync();
+        (await MissingAsync()).Should().BeTrue();
+        await MoveAsync(id, movedTo);
+
+        await CatchUpAsync();
+        (await CatchUpAsync()).Should().Be(0);
+        (await MissingAsync()).Should().Be(road == Road.TreatmentRetyped, "the note is still stored");
+
+        await MoveAsync(id, reported);
+        (await MissingAsync()).Should().BeTrue();
+        if (road is Road.TreatmentTakenBack or Road.TreatmentRetyped)
+        {
+            (await CatchUpAsync()).Should().Be(1);
+            (await SpanAsync(id)).Should().BeNull();
+        }
+
+        async Task<bool> MissingAsync() => (road == Road.Activities
+                ? await SyncAsync(p => p.Metadata.GetStoredActivityIdsAsync(Pull, _at.UtcDateTime.AddHours(-1), _at.UtcDateTime.AddHours(1)))
+                : await SyncAsync(p => p.Treatments.GetStoredTreatmentIdsAsync(Pull, _at.UtcDateTime.AddHours(-1), _at.UtcDateTime.AddHours(1))))
+            .ContainsKey(_id);
+
+        Task<int?> CatchUpAsync()
+        {
+            var treatment = Treatment(road == Road.TreatmentRetyped ? "Note" : "Temporary Override");
+            treatment.IsValid = road == Road.TreatmentTakenBack ? false : null;
+            return road is Road.TreatmentTakenBack or Road.TreatmentRetyped
+                ? SyncAsync(p => p.Treatments.PublishRecentTreatmentsAsync([treatment], Pull, WriteOrigin.Live))
+                : Task.FromResult<int?>(0);
+        }
+    }
+
     /// <summary>A copied row that a person changed in any way stays, also when they took the change back.</summary>
     [Theory]
     [InlineData(Road.Spans, StateSpanCategory.PumpMode)]

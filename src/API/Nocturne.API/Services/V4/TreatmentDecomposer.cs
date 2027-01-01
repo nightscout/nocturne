@@ -891,7 +891,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var delete = new DecomposedDelete(
                 ids, Source: null, $"stored_twice;legacy_id={string.Join(",", ids)}", DuplicateDelete.PromoteSurvivor,
-                Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null);
+                Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null) { JoinsCopies = true };
             (kept, removed) = await db.ExecuteInTransactionAsync(
                 async token =>
                 {
@@ -6268,6 +6268,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         /// <summary>The carb intakes under the legacy ids that stay, by row id.</summary>
         public IReadOnlyList<Guid> KeptCarbs { get; init; } = [];
+
+        /// <summary>
+        /// Whether the rows are second copies, which the record they were joined with stands for: it took the category a
+        /// person gave the copy.
+        /// </summary>
+        public bool JoinsCopies { get; init; }
     }
 
     /// <summary>What a delete made around the repositories took, table by table.</summary>
@@ -6368,7 +6374,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (delete.Spans is not null)
         {
             await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
-            var moved = await MovedFromASourceAsync(db, delete.Spans, delete.Source is not null, ct);
+            var moved = delete.JoinsCopies ? [] : await MovedFromASourceAsync(db, delete.Spans, delete.Source is not null, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
                 delete.Spans.Where(s => !moved.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct));
         }
@@ -6756,9 +6762,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 stored.TryAdd(row.LegacyId, row.At);
         }
 
-        foreach (var span in await LegacyTreatmentTables.ServedStateSpansFromSource(db, source)
-                     .AsNoTracking()
-                     .Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to)
+        // A delete by source spares a span that a person moved, so it is not named as one the source can lose.
+        var spans = LegacyTreatmentTables.ServedStateSpansFromSource(db, source).AsNoTracking()
+            .Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to);
+        var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, ct);
+        foreach (var span in await spans.Where(s => !moved.Contains(s.Id))
                      .Select(s => new { Id = s.LegacyId!, At = s.StartTimestamp })
                      .ToListAsync(ct))
             stored.TryAdd(span.Id, span.At);
@@ -6918,7 +6926,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </para>
     /// <para>
     /// The row of an unread dose (<see cref="Treatment.UnreadDoses"/>) keeps the fingerprint it was written with, so
-    /// a treatment that holds one is judged by its other rows (<see cref="WrittenButForUnread"/>).
+    /// a treatment that holds one is judged by its other rows (<see cref="WrittenButForUnread"/>). So is one that is no
+    /// span any more, whose span stays because a person moved it. With no other row, the mark has nothing to delete.
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
@@ -6933,6 +6942,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var (held, deletedByUser) = await _keys.GetHeldLegacyIdsAsync(identified.Select(t => t.Id!).ToHashSet(), ct);
         var stamped = await _keys.GetFingerprintsFromSourceAsync(source, held, ct);
+        var moved = await MovedSpansAsync(
+            source,
+            identified.Where(t => (t.IsValid == false || !ClassifyTreatment(t).WritesSpan)
+                    && stamped.TryGetValue(t.Id!, out var rows) && rows.Any(r => r.Model == typeof(StateSpan)))
+                .Select(t => t.Id!),
+            ct);
         string[] unheldInvalid =
         [
             .. identified.Where(t => t.IsValid == false && !held.Contains(t.Id!))
@@ -6957,6 +6972,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 if (stamped.TryGetValue(id, out var live))
                 {
+                    if (moved.Contains(id) && live.All(row => row.Model == typeof(StateSpan)))
+                        continue;
                     if (!RefusedUnderTempBasal(treatment, live) || _skipped.IsFirst(_tenant.TenantId, id))
                         republish.Add(treatment);
                     continue;
@@ -6980,6 +6997,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var rows = (stamped.GetValueOrDefault(id) ?? [])
                 .Where(f => (!storedAsSpan || f.Model == typeof(StateSpan)) && !StoredFingerprint.IsKeptForSplit(f.Fingerprint))
                 .ToList();
+            if (moved.Contains(id) && rows.Exists(f => f.Model != typeof(StateSpan)))
+                rows.RemoveAll(f => f.Model == typeof(StateSpan));
             if (!stored || UpstreamEditOf(treatment) is not null)
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
@@ -7029,6 +7048,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Unchanged = unchanged,
             Unwritten = [.. identified.Where(t => !named.Contains(t))],
         };
+    }
+
+    /// <summary>Those of <paramref name="legacyIds"/> under which <paramref name="source"/> holds a span that a person moved.</summary>
+    private async Task<HashSet<string>> MovedSpansAsync(string source, IEnumerable<string> legacyIds, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        if (forms.Length == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var spans = LegacyTreatmentTables.ServedStateSpansFromSource(db, source).AsNoTracking()
+            .Where(s => forms.Contains(s.LegacyId!));
+        var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, ct);
+        return [.. (await spans.Where(s => moved.Contains(s.Id)).Select(s => s.LegacyId!).ToListAsync(ct))
+            .Select(id => LegacyIdCase.Stored(id)!)];
     }
 
     /// <summary>

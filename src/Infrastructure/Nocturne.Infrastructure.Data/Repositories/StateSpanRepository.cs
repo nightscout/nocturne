@@ -1847,7 +1847,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// <summary>
     /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
     /// treatment, so a category that differs from the one sent does not tell who set it. The audit log does, for as long
-    /// as the tenant keeps it, and on the span of a connector its mark does for good (<see cref="PersonEdits"/>).
+    /// as the tenant keeps it, and on the span of a connector its mark does for good (<see cref="PersonEdits"/>). One moved
+    /// back counts, other than in <see cref="InACategoryOfAPersonAsync"/>: the person chose that category too.
     /// </summary>
     private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
     {
@@ -1867,8 +1868,8 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// Those of <paramref name="spanIds"/> that are in a category a person gave them, and not back in the one their
-    /// source gave. Where the audit log no longer holds the first change, the mark of a connector's span stands for it,
-    /// and one moved back reads as moved: the mark does not say from where.
+    /// source gave, which is what the oldest change in the audit log replaced. Where the log no longer holds any, the mark of
+    /// a connector's span stands for it, and one moved back reads as moved: the mark does not say from where.
     /// </summary>
     internal static async Task<HashSet<Guid>> InACategoryOfAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
     {
