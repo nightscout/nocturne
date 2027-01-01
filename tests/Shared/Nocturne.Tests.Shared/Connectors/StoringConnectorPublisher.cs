@@ -480,7 +480,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<DeletedCarbs>>([.. DeletedCarbs.Where(row => row.Carbs.Timestamp >= from && row.Carbs.Timestamp <= to)]);
 
-    public Task ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task<int> ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
     public async Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) =>
         HeldLegacyIds.None with { Held = (await Held<CarbIntake>(legacyIds)).Keys.ToHashSet() };

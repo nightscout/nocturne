@@ -349,7 +349,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
-    public async Task ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default)
+    public async Task<int> ReturnFoodsAsync(string source, bool complete, CancellationToken cancellationToken = default)
     {
         using var audit = PushSystemAudit();
         var given = await _repositories.CarbIntakes.FindFoodHandOversAsync(source, cancellationToken);
@@ -358,6 +358,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 [.. given.Select(foods => foods.From)], [.. given.Select(foods => foods.To)], WriteAsync, cancellationToken) ?? WriteAsync());
         if (complete)
             await _repositories.CarbIntakes.ReleaseFoodsOfDeletedAsync(source, cancellationToken);
+        return given.Count;
 
         async Task<int> WriteAsync()
         {

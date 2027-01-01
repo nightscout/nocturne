@@ -332,9 +332,8 @@ internal sealed class GlookoAccount
             if (method.Name == nameof(ITreatmentPublisher.ReturnFoodsAsync))
             {
                 _account.FoodReturns.Add(args!.OfType<bool>().Single());
-                return _account.FoodReturnFails
-                    ? Task.FromException(new ConnectorStoreUnavailableException("down", new TimeoutException()))
-                    : Task.CompletedTask;
+                if (_account.FoodReturnFails)
+                    return Task.FromException<int>(new ConnectorStoreUnavailableException("down", new TimeoutException()));
             }
 
             if (method.Name == nameof(ITreatmentPublisher.CorrectTempBasalsAsync))
