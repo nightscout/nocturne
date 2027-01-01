@@ -159,7 +159,7 @@ describe("the lines", () => {
     guide.answer("start", ["nightscout"]);
     flushSync();
     expect(lines().slice(0, 3)).toEqual([0, 0, 2]);
-    expect(text()).toContain("Only through Nightscout");
+    expect(text()).toContain("Only if Nightscout has it");
   });
 
   it("draw from the sensor to Nocturne", () => {

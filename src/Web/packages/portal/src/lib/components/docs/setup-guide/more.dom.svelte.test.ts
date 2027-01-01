@@ -484,11 +484,11 @@ describe("the steps", () => {
     const doubt = document.querySelector("[data-unreadable]")!.textContent!;
     expect(doubt).toContain("If no other app or account sends");
     expect(doubt).not.toContain("Select an app");
-    // Nightscout has this data now.
+    // Nightscout can have this data, and the guide does not know it.
     guide.answer("start", ["nightscout"]);
     show(OnePage, {});
     expect(waits()).toContain(
-      "Nocturne gets this data only through Nightscout for now, so keep Nightscout on."
+      "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
     );
     // The app shows data and brings none.
     answer({ places: ["computer"], displays: ["windows-tray"] });

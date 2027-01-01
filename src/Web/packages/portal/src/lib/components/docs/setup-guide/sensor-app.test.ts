@@ -338,7 +338,7 @@ describe("the picture", () => {
     expect(way({ ...run("equil", "by-hand") })).toContain("Equil: Nocturne may not get its data.");
     // Nightscout can have it.
     const moving = way({ glucose: ["dexcom-one-plus"], start: ["nightscout"] });
-    expect(moving).toBe("Dexcom ONE+: Only through Nightscout. Nightscout, then Nocturne.");
+    expect(moving).toBe("Dexcom ONE+: Only if Nightscout has it. Nightscout, then Nocturne.");
   });
 
   it("has no way of a pump before a person says what runs it", () => {

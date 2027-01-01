@@ -92,7 +92,14 @@
   const misfits = $derived(misfitNotes(guide.blockers, asker.helps));
   const leftOut = $derived(misfitNotes(guide.misfitsOf("more"), asker.helps));
   const ending = $derived(endingOf(guide));
-  const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
+  /** A part that only waits for these names them itself. */
+  const notYet = $derived([
+    ...new Set(
+      plan.chapters
+        .filter(({ status, waitsFor }) => status !== "not-yet" || waitsFor.length > 0)
+        .flatMap((chapter) => chapter.notYet)
+    ),
+  ]);
 
   // Read one time: the plan comes together after the last question, and is still after that.
   const assembling = guide.assembling && !prefersReducedMotion.current;

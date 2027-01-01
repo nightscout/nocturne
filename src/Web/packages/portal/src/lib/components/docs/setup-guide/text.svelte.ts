@@ -105,7 +105,7 @@ export function coveredText(what: string, by: string): string {
 
 /** Under a sensor or a pump of the picture that no known way connects, in the words of the plan. */
 export const noWayDetail = (fromNightscout: boolean) =>
-  fromNightscout ? "Only through Nightscout" : "Nocturne may not get its data";
+  fromNightscout ? "Only if Nightscout has it" : "Nocturne may not get its data";
 
 /** For a search for a service that no question offers, because it ends. */
 export const endingText = ({ name, instead }: { name: string; instead: string }) => [
@@ -118,7 +118,10 @@ export const endingText = ({ name, instead }: { name: string; instead: string })
 export const legendText = () =>
   "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";
 
-/** Why a chapter has nothing to do now. During a move, Nightscout still has all the data. */
+/**
+ * Why a chapter has nothing to do now. During a move, Nightscout can have the data, and nobody
+ * asked.
+ */
 export function waitText(
   { status, waitsFor }: Pick<Chapter, "status" | "waitsFor">,
   fromNightscout = false
@@ -134,7 +137,7 @@ export function waitText(
   };
   if (waitsFor[0]) return texts[waitsFor[0]];
   return fromNightscout
-    ? "Nocturne gets this data only through Nightscout for now, so keep Nightscout on."
+    ? "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
     : "Nocturne may not get this data, so do not expect it in Nocturne.";
 }
 
