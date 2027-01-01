@@ -1800,12 +1800,12 @@ internal class TreatmentService : ITreatmentService
         var document = written;
         try
         {
+            Guid[] dosed = [.. copies?.Dosed ?? LinkedCopies.None.Dosed];
+            if (dosed.Length > 0 && await _store.AreInTheDocumentOfAHiddenCopyAsync(dosed, CancellationToken.None)
+                && (await SendMealsApartAsync([written], copies, gone, _ => true)).Count > 0)
+                return (null, true);
             if (await ReadingForUpstreamAsync(store => store.GetUpstreamDocumentAsync(written, CancellationToken.None)) is { } upstream)
-            {
-                if (upstream.IsOfAHiddenCopy && (await SendMealsApartAsync([written], copies, gone, _ => true)).Count > 0)
-                    return (null, true);
                 document = upstream.Treatment;
-            }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -1941,7 +1941,11 @@ internal class TreatmentService : ITreatmentService
         var copies = WrittenCopies();
         await _told.TellWriteAsync(ToldChanges.None, deletion.Served is { } gone ? [gone] : [], copies, began);
         if (deletion.Served is null)
+        {
+            if (_meals is not null && copies?.DeletedRows.Any(row => HiddenTreatmentCopies.IsDose(row.Record)) == true)
+                await _meals.SendMealsAsync([], copies, copies.DeletedRows);
             return true;
+        }
 
         await _events.OnDeletedAsync(deletion.Served, CancellationToken.None);
         Guid[] rows = [.. (copies?.Deleted.SelectMany(ids => ids) ?? []).Union(RowsOf(deletion.Served))];

@@ -174,6 +174,12 @@ internal interface ITreatmentStore
     /// </summary>
     Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether the dose of one of <paramref name="rows"/>, or the other half of its meal, went upstream as a copy that reads hide behind a connector's
+    /// (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).
+    /// </summary>
+    Task<bool> AreInTheDocumentOfAHiddenCopyAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
@@ -339,11 +345,7 @@ internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source)
 internal sealed record StoredUpload(Treatment Treatment, bool IsCopy);
 
 /// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
-internal sealed record UpstreamDocument(Treatment? Treatment)
-{
-    /// <summary>Whether the document is that of a copy hidden behind the treatment (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).</summary>
-    public bool IsOfAHiddenCopy { get; init; }
-}
+internal sealed record UpstreamDocument(Treatment? Treatment);
 
 /// <summary>An upload that reads serve as more than one treatment.</summary>
 /// <param name="Whole">Its own records as one document.</param>

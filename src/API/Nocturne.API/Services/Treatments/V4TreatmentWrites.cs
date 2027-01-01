@@ -240,7 +240,7 @@ internal sealed class V4TreatmentWrites(
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
         var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), behind, changes, ct);
-        var hidden = rows.Where((row, at) => served[at] is null && row.Model == typeof(Bolus)).Select(row => row.Id).ToHashSet();
+        var hidden = rows.Where((row, at) => served[at] is null && (row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake))).Select(row => row.Id).ToHashSet();
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), changes, ct), ct);
@@ -495,7 +495,7 @@ internal sealed class V4TreatmentWrites(
     private async Task TakeSentCopiesAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
         var written = changes.Written.Values.Where(IsConnectorsDose).Select(row => row.Id).ToHashSet();
-        var copies = (await sentRecords.GetCopiesBehindConnectorsAsync(written, ct))
+        var copies = (await sentRecords.GetCopiesBehindConnectorsAsync(written, ct: ct))
             .Where(copy => copy.IsSent && written.Contains(copy.Shown)).Select(copy => copy.Copy).ToHashSet();
         foreach (var row in await StoredAsync(copies, ct))
             changes.Written[row.Id] = row;
@@ -512,7 +512,7 @@ internal sealed class V4TreatmentWrites(
     private async Task<(IReadOnlyList<Row> Rows, IReadOnlySet<Guid> Behind)> AsShownAsync(IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
     {
         var copies = await sentRecords.GetCopiesBehindConnectorsAsync(
-            [.. rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).Select(row => row.Id)], ct);
+            [.. rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).Select(row => row.Id)], ct: ct);
         if (copies.Count == 0)
             return (rows, new HashSet<Guid>());
 

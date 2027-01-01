@@ -191,7 +191,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// group with a copy that the Nightscout connector pulled (<see cref="GetHeldCopyKeyAsync"/>), nor of one whose
     /// connector's record has a document of its own.
     /// </summary>
-    Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+    /// <param name="rowIds">The rows.</param>
+    /// <param name="withTheirMeals">Whether the boluses and the carbs of the meals of <paramref name="rowIds"/> are asked for too.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool withTheirMeals = false, CancellationToken ct = default);
 
     /// <summary>The legacy id of the live treatment row <paramref name="rowId"/>, or null when it has none.</summary>
     Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default);

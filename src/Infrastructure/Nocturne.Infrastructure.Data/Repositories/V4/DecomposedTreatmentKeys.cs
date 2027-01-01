@@ -1117,7 +1117,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
-    public async Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool withTheirMeals = false, CancellationToken ct = default)
     {
         if (rowIds.Count == 0)
             return [];
@@ -1126,7 +1127,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyList<CopyBehindAConnectors>>(
             async token =>
             {
-                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], token);
+                Guid[] ids = [.. rowIds];
+                if (withTheirMeals)
+                {
+                    var halves = db.Boluses.Select(b => new { b.Id, b.CorrelationId }).Concat(db.CarbIntakes.Select(c => new { c.Id, c.CorrelationId }));
+                    var meals = halves.Where(half => ids.Contains(half.Id)).Select(half => half.CorrelationId);
+                    ids = [.. ids.Union(await halves.Where(half => half.CorrelationId != null && meals.Contains(half.CorrelationId)).Select(half => half.Id).ToListAsync(token))];
+                }
+
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, token);
                 var live = await LiveAmongAsync(db, links, token);
                 var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
                 return
