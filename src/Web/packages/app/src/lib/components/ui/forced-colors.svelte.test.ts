@@ -134,16 +134,18 @@ describe("with forced colors", () => {
     ["calendar-day today", "calendar-day"],
     ["range-calendar-day today", "range-calendar-day 10"],
     ["glucose-picker-cell today", "glucose-picker-cell selected"],
-  ])("%s is painted apart from the chosen %s", async (today, chosen) => {
+  ])("%s has another mark than the chosen %s", async (today, chosen) => {
     await forceColors("light");
     setToday(true);
     await render(SelectedHarness, { on: true });
     await expect.element(page.getByRole("checkbox")).toBeChecked();
 
-    const day = (name: string) => controls().find(([of]) => of === name)![1];
-    const image = await painted();
-    const was = day(chosen).getBoundingClientRect();
-    expect(markAround(day(today), image, image, { reach: 0, was })).toBeGreaterThan(0.5);
+    const lowerLine = (name: string) => {
+      const [, day] = controls().find(([of]) => of === name)!;
+      return getComputedStyle(day).borderBottom;
+    };
+    expect(lowerLine(today)).toMatch(/^2px dashed/);
+    expect(lowerLine(chosen)).toMatch(/^3px solid/);
   });
 
   it("the mark of a selected control is not there with other colors", async () => {
