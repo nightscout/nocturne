@@ -218,8 +218,8 @@ internal interface ITreatmentStore
     Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
-    /// live row holds the key of.
+    /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those that
+    /// are a live row's now (<see cref="DeletedDocument.HeldLive"/>).
     /// </summary>
     Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);

@@ -32,6 +32,8 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Services.Push.Tests;
+using Nocturne.Tests.Shared.Apns;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 using Push = Nocturne.API.Services.AppPush.AppPush;
@@ -40,7 +42,7 @@ namespace Nocturne.API.Tests.Services.AppPush;
 
 /// <summary>
 /// Which widgets get a push, from the announced write through the job ledger to the sender, over a migrated PostgreSQL
-/// under the runtime role and Row Level Security. A second server is a second <see cref="Server"/> over the same database.
+/// under the runtime role and Row Level Security. A second server is a second <see cref="AppPushServer"/> over the same database.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Database database)
@@ -53,7 +55,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
     private static readonly TimeSpan Gap = new AppPushOptions().MinimumGap;
 
     private readonly FakeTimeProvider _clock = new(Start);
-    private readonly List<Server> _servers = [];
+    private readonly List<AppPushServer> _servers = [];
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
@@ -89,6 +91,8 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             Token = token.Token,
             Environment = "sandbox",
             AppId = AppId,
+            Lifetime = TimeSpan.FromMinutes(10),
+            CollapseId = "widgets",
         });
     }
 
@@ -228,27 +232,25 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
 
         var won = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Task.Run(() => server.InSiteAsync(site, services =>
             services.GetRequiredService<IAppPushTokenRepository>()
-                .ClaimPushAsync(target, Now.AddSeconds(i), Now, Gap, default)))));
+                .ClaimPushAsync(target, Now.AddSeconds(i), Now, default)))));
 
         won.Count(claimed => claimed).Should().Be(1);
     }
 
     [Fact]
-    public async Task A_claim_for_the_same_or_an_older_reading_is_refused_also_after_the_gap()
+    public async Task A_claim_that_was_decided_before_another_push_is_refused_also_after_the_gap()
     {
         var site = await SeedSiteAsync();
         await SeedTokenAsync(site);
         var server = NewServer();
-        var target = (await SendableAsync(server, site)).Single();
-        var reading = Now;
-        Task<bool> Claim(DateTime readingAt) => server.InSiteAsync(site, services =>
-            services.GetRequiredService<IAppPushTokenRepository>().ClaimPushAsync(target, readingAt, Now, Gap, default));
+        var before = (await SendableAsync(server, site)).Single();
+        Task<bool> Claim(AppPushTarget target) => server.InSiteAsync(site, services =>
+            services.GetRequiredService<IAppPushTokenRepository>().ClaimPushAsync(target, Now, Now, default));
 
-        (await Claim(reading)).Should().BeTrue();
+        (await Claim(before)).Should().BeTrue();
         _clock.Advance(Gap);
-        (await Claim(reading)).Should().BeFalse();
-        (await Claim(reading.AddSeconds(-1))).Should().BeFalse();
-        (await Claim(reading.AddSeconds(1))).Should().BeTrue();
+        (await Claim(before)).Should().BeFalse();
+        (await Claim((await SendableAsync(server, site)).Single())).Should().BeTrue();
     }
 
     [Fact]
@@ -267,7 +269,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         }
 
         (await server.InSiteAsync(site, services => services.GetRequiredService<IAppPushTokenRepository>()
-            .ClaimPushAsync(target, Now, Now, Gap, default))).Should().BeFalse();
+            .ClaimPushAsync(target, Now, Now, default))).Should().BeFalse();
     }
 
     [Fact]
@@ -438,7 +440,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         await StoreAsync(site, Now);
         var target = (await SendableAsync(stopped, site)).Single();
         (await stopped.InSiteAsync(site, services => services.GetRequiredService<IAppPushTokenRepository>()
-            .ClaimPushAsync(target, Now, Now, Gap, default))).Should().BeTrue();
+            .ClaimPushAsync(target, Now, Now, default))).Should().BeTrue();
 
         var next = NewServer();
         await next.AskAsync(site);
@@ -542,6 +544,233 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         server.Logs.Logger.Text.Should().NotContain(line => line.Contains(token.Token));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public async Task A_dead_token_is_deleted_with_an_audit_row_that_does_not_show_it(int? secondsAfterRegistration)
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var kept = await SeedTokenAsync(site);
+        var registeredAt = _clock.GetUtcNow();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var server = NewServer();
+        server.Sender.OnSend = (push, _) =>
+        {
+            server.Sender.Answer = push.Token == token.Token
+                ? new(AppPushOutcome.DeadToken,
+                    secondsAfterRegistration is { } seconds ? registeredAt.AddSeconds(seconds) : null)
+                : new(AppPushOutcome.Sent);
+            return Task.CompletedTask;
+        };
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        await using var db = Context(site);
+        var left = await db.AppPushTokens.Select(t => t.Id).ToListAsync();
+        if (secondsAfterRegistration == -1)
+        {
+            left.Should().BeEquivalentTo([token.Id, kept.Id], "the app registered the token again after Apple's time");
+            return;
+        }
+
+        left.Should().Equal(kept.Id);
+        var audit = await db.MutationAuditLog.SingleAsync(a => a.EntityType == "AppPushToken");
+        (audit.EntityId, audit.Action).Should().Be((token.Id, "delete"));
+        audit.ChangesJson.Should().NotContain(token.Token);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dead_token_that_its_app_registered_or_replaced_while_the_push_was_under_way_stays(bool replaced)
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var server = NewServer();
+        server.Sender.Answer = new(AppPushOutcome.DeadToken);
+        server.Sender.OnSend = async (_, _) =>
+        {
+            await using var db = Context(site);
+            var row = await db.AppPushTokens.SingleAsync(t => t.Id == token.Id);
+            if (replaced)
+                (row.Token, row.TokenHash) = (new string('e', 64), CredentialHash.PushToken(new string('e', 64)));
+            else
+                row.LastRegisteredAt = Now.AddSeconds(1);
+            await db.SaveChangesAsync();
+        };
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Should().ContainSingle();
+        (await RowAsync(site, token.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_push_that_failed_deletes_nothing()
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var server = NewServer();
+        server.Sender.Answer = new(AppPushOutcome.Failed, Detail: "Apple: 410 ExpiredToken");
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        (await RowAsync(site, token.Id)).LastPushAt.Should().Be(Now);
+        server.Logs.Logger.Warnings.Should().ContainSingle(line => line.Contains("410 ExpiredToken"));
+    }
+
+    [Fact]
+    public async Task When_the_service_took_no_push_for_now_the_gap_is_given_back_and_one_push_goes_out_later()
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        await SeedTokenAsync(site);
+        var server = NewServer();
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        var first = await RowAsync(site, token.Id);
+        _clock.Advance(Gap + TimeSpan.FromTicks(7));
+        server.Sender.Answer = new(AppPushOutcome.TooMany);
+        server.Sender.OnSend = (_, _) =>
+        {
+            server.Sender.Held = _clock.GetUtcNow().AddSeconds(40);
+            return Task.CompletedTask;
+        };
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Should().HaveCount(3, "the second widget is not tried");
+        var back = await RowAsync(site, token.Id);
+        (back.LastPushAt, back.LastPushedReadingAt).Should().Be((first.LastPushAt, first.LastPushedReadingAt));
+
+        _clock.Advance(TimeSpan.FromSeconds(39));
+        (await server.RunAsync()).Should().Be(0, "the run waits as long as the service asked");
+        server.Sender.Answer = new(AppPushOutcome.Sent);
+        server.Sender.OnSend = null;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await server.RunAsync();
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        server.Sender.Sent.Skip(3).Select(push => push.Token).Should().OnlyHaveUniqueItems().And.HaveCount(2);
+    }
+
+    [Fact]
+    public async Task While_the_sender_is_held_no_gap_is_used_and_a_reading_that_goes_stale_ends_the_wait()
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var server = NewServer();
+        server.Sender.Held = _clock.GetUtcNow().AddMinutes(1);
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        server.Sender.Sent.Should().BeEmpty();
+        (await RowAsync(site, token.Id)).LastPushAt.Should().BeNull();
+
+        _clock.Advance(TimeSpan.FromMinutes(13));
+        server.Sender.Held = _clock.GetUtcNow().AddMinutes(1);
+        (await server.RunAsync()).Should().Be(1);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        (await server.RunAsync()).Should().Be(0);
+        server.Sender.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Tokens_that_wait_for_one_of_Apples_services_do_not_stop_those_of_the_other()
+    {
+        var site = await SeedSiteAsync();
+        for (var i = 0; i < WidgetPushJob.PushesPerRun; i++)
+            await SeedTokenAsync(site);
+        var other = await SeedTokenAsync(site, "production");
+        var server = NewServer();
+        server.Sender.HeldIn["sandbox"] = _clock.GetUtcNow().AddMinutes(1);
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Select(push => push.Token).Should().Equal(other.Token);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await server.RunAsync();
+        server.Sender.Sent.Should().HaveCount(1 + WidgetPushJob.PushesPerRun);
+    }
+
+    /// <summary>Apple calls a token bad in the environment that is not its own, and gives no time.</summary>
+    [Fact]
+    public async Task A_token_whose_app_corrected_its_environment_after_the_list_was_read_is_not_pushed_or_deleted()
+    {
+        var site = await SeedSiteAsync();
+        await SeedTokenAsync(site);
+        var corrected = await SeedTokenAsync(site);
+        var server = NewServer();
+        server.Sender.OnSend = async (push, _) =>
+        {
+            if (push.Token == corrected.Token)
+                server.Sender.Answer = new(AppPushOutcome.DeadToken);
+            await using var db = Context(site);
+            var row = await db.AppPushTokens.SingleAsync(t => t.Id == corrected.Id);
+            (row.Environment, row.LastRegisteredAt) = ("production", Now);
+            await db.SaveChangesAsync();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        };
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Should().ContainSingle();
+        (await RowAsync(site, corrected.Id)).LastPushAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_claim_itself_is_given_back(bool ownClaim)
+    {
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var server = NewServer();
+        var target = (await SendableAsync(server, site)).Single();
+        var claimedAt = Now;
+        await server.InSiteAsync(site, async services =>
+        {
+            var tokens = services.GetRequiredService<IAppPushTokenRepository>();
+            await tokens.ClaimPushAsync(target, claimedAt, claimedAt, default);
+            await tokens.GiveBackPushAsync(target, claimedAt, ownClaim ? claimedAt : claimedAt.AddSeconds(-1), default);
+            return true;
+        });
+
+        (await RowAsync(site, token.Id)).LastPushAt.Should().Be(ownClaim ? null : claimedAt);
+    }
+
+    [Fact]
+    public async Task Through_the_real_push_service_a_widget_is_pushed_and_a_dead_token_goes_away()
+    {
+        await using var service = await RunningPushService.WithAppleAsync(_clock);
+        var site = await SeedSiteAsync();
+        var token = await SeedTokenAsync(site);
+        var dead = await SeedTokenAsync(site);
+        service.Apple.Answer = push => Task.FromResult(push.Path.EndsWith(dead.Token)
+            ? AppleAnswer.Refusal(410, "Unregistered", timestamp: _clock.GetUtcNow())
+            : null);
+        var server = NewServer(sender: PushServiceSenderTests.SenderTo(
+            await service.StartAsync(service.Settings(("Push:Apple:AppIds:0", AppId))), service.CallerKey, _clock));
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        service.Apple.Received.Select(push => push.Path).Should()
+            .BeEquivalentTo($"/3/device/{token.Token}", $"/3/device/{dead.Token}");
+        await using var db = Context(site);
+        (await db.AppPushTokens.Select(t => t.Id).ToListAsync()).Should().Equal(token.Id);
+        server.Logs.Logger.Text.Concat(service.Logs.Logger.Text).Should()
+            .NotContain(line => line.Contains(token.Token) || line.Contains(dead.Token) || line.Contains(service.CallerKey));
+    }
+
     private sealed record Seeded(Guid Id, Guid Subject, Guid Grant, string Token);
 
     private NocturneDbContext Context(Guid site) => TestContexts.Context(database.AppConnectionString, site);
@@ -554,7 +783,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
     }
 
     /// <summary>A widget token of a person of its own, who may read glucose and is signed in to the app.</summary>
-    private async Task<Seeded> SeedTokenAsync(Guid site)
+    private async Task<Seeded> SeedTokenAsync(Guid site, string environment = "sandbox")
     {
         var token = $"{Guid.NewGuid():N}{Guid.NewGuid():N}";
         var seeded = new Seeded(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), token);
@@ -596,7 +825,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             InstallId = "install",
             Token = token,
             TokenHash = CredentialHash.PushToken(token),
-            Environment = "sandbox",
+            Environment = environment,
             AppId = AppId,
             CreatedAt = Now,
             LastRegisteredAt = Now,
@@ -621,145 +850,21 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
     private static SensorGlucose Reading(DateTime at, double mgdl) =>
         new() { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = mgdl };
 
-    private async Task UploadAsync(Server server, Guid site, DateTime at, double mgdl = 110)
+    private async Task UploadAsync(AppPushServer server, Guid site, DateTime at, double mgdl = 110)
     {
         await StoreAsync(site, at, mgdl);
         await server.AnnounceAsync(site, Reading(at, mgdl));
         await server.AskedAsync(site);
     }
 
-    private static Task<IReadOnlyList<AppPushTarget>> SendableAsync(Server server, Guid site) =>
+    private static Task<IReadOnlyList<AppPushTarget>> SendableAsync(AppPushServer server, Guid site) =>
         server.InSiteAsync(site, services =>
-            services.GetRequiredService<AppPushTokens>().GetSendableAsync(AppPushTokenKinds.Widget, default));
+            services.GetRequiredService<AppPushTokens>().GetSendableAsync([AppPushTokenKinds.Widget], default));
 
-    private Server NewServer(TimeSpan? gap = null, bool canSend = true)
+    private AppPushServer NewServer(TimeSpan? gap = null, bool canSend = true, IAppPushSender? sender = null)
     {
-        var server = new Server(database.AppConnectionString, _clock, gap ?? Gap, canSend);
+        var server = new AppPushServer(database.AppConnectionString, _clock, gap ?? Gap, canSend, sender, AppId);
         _servers.Add(server);
         return server;
-    }
-
-    private sealed class Server : IAsyncDisposable
-    {
-        private readonly ServiceProvider _provider;
-        private readonly TimeProvider _clock;
-        private readonly WidgetPushRequests _requests;
-
-        public Server(string connectionString, TimeProvider clock, TimeSpan gap, bool canSend)
-        {
-            _clock = clock;
-            Sender = new RecordingSender { CanSend = canSend };
-            var services = new ServiceCollection();
-            services.AddMetrics();
-            services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
-            services.AddDbContextFactory<NocturneDbContext>(o => o.UseTenantInterceptor(connectionString));
-            services.AddScoped<IAuditContext, AuditContext>();
-            services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
-            services.AddDataServices();
-            services.AddSingleton(AccountLinkRoutes.Off);
-            services.AddSingleton(clock);
-            services.AddTransient<IJobLedger, JobLedgerRepository>();
-            services.AddSingleton(Mock.Of<IOAuthTokenRevocationCache>());
-            services.AddScoped<ISensorGlucoseRepository, SensorGlucoseRepository>();
-            services.AddSingleton(Mock.Of<IDemoModeService>());
-            services.AddScoped<DemoReadScope>();
-            services.AddSingleton(Mock.Of<IPrimaryCgm>());
-            services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
-            services.AddScoped<GrantAccess>();
-            services.AddScoped<AppPushTokens>();
-            services.AddSingleton<IAppPushSender>(Sender);
-            services.Configure<AppPushOptions>(options =>
-            {
-                options.AllowedAppIds = [AppId];
-                options.MinimumGap = gap;
-            });
-            services.AddSingleton<WidgetPushJob>();
-            _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-
-            var ledger = _provider.GetRequiredService<IJobLedger>();
-            Scheduler = new JobScheduler(
-                [_provider.GetRequiredService<WidgetPushJob>()], ledger, _provider, clock,
-                new JobMetrics(_provider.GetRequiredService<IMeterFactory>()),
-                Options.Create(new JobSchedulerOptions()), _provider.GetRequiredService<ILogger<JobScheduler>>());
-
-            var asking = new Mock<IJobLedger>();
-            asking.Setup(l => l.RequestAsync(WidgetPushJob.JobName, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-                .Returns(async (string job, Guid? site, CancellationToken ct) =>
-                {
-                    await ledger.RequestAsync(job, site, ct);
-                    Asked.Enqueue(site!.Value);
-                });
-            _requests = new WidgetPushRequests(asking.Object, clock, NullLogger<WidgetPushRequests>.Instance);
-            _requests.StartAsync(default).GetAwaiter().GetResult();
-        }
-
-        public RecordingSender Sender { get; }
-
-        public JobScheduler Scheduler { get; }
-
-        public ListLoggerProvider Logs { get; } = new();
-
-        public ConcurrentQueue<Guid> Asked { get; } = new();
-
-        private int _announced;
-
-        public async Task AnnounceAsync(Guid site, SensorGlucose reading)
-        {
-            var tenant = new HttpContextTenantAccessor();
-            tenant.SetTenant(Site(site));
-            _announced = Asked.Count;
-            await new WidgetPushSubscriber(tenant, Sender, _requests, _clock, NullLogger<WidgetPushSubscriber>.Instance)
-                .OnChangedAsync(RecordsChanged.Of(WriteOrigin.Live, created: [reading]), default);
-        }
-
-        /// <summary>Waits until the last <see cref="AnnounceAsync"/> is in the ledger.</summary>
-        public Task AskedAsync(Guid site) =>
-            Eventually.UntilAsync($"the run of site {site} to be requested", () => Asked.Count > _announced);
-
-        public Task AskAsync(Guid site) =>
-            _provider.GetRequiredService<IJobLedger>().RequestAsync(WidgetPushJob.JobName, site, default);
-
-        /// <summary>The number of runs that were due and ran.</summary>
-        public async Task<int> RunAsync()
-        {
-            var started = await Scheduler.PollAsync(default);
-            await Scheduler.DrainAsync();
-            // A run that fails sends nothing too.
-            Logs.Logger.Described.Where(line => line.Contains("Scheduled job")).Should().BeEmpty();
-            return started;
-        }
-
-        public async Task<T> InSiteAsync<T>(Guid site, Func<IServiceProvider, Task<T>> read)
-        {
-            await using var scope = _provider.CreateAsyncScope();
-            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(Site(site));
-            return await read(scope.ServiceProvider);
-        }
-
-        private static TenantContext Site(Guid id) => new(id, $"tenant-{id:N}", "Test", IsActive: true, IsDemo: false);
-
-        public async ValueTask DisposeAsync()
-        {
-            await _requests.StopAsync(default);
-            _requests.Dispose();
-            await _provider.DisposeAsync();
-        }
-    }
-
-    private sealed class RecordingSender : IAppPushSender
-    {
-        private readonly ConcurrentQueue<Push> _sent = new();
-
-        public bool CanSend { get; init; }
-
-        public Func<Push, CancellationToken, Task>? OnSend { get; set; }
-
-        public IReadOnlyCollection<Push> Sent => _sent;
-
-        public Task SendAsync(Push push, CancellationToken ct)
-        {
-            _sent.Enqueue(push);
-            return OnSend?.Invoke(push, ct) ?? Task.CompletedTask;
-        }
     }
 }

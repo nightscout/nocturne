@@ -9,7 +9,6 @@
     getTenantSettings,
     setPublicDocs,
   } from "#lib/api/generated/tenantSettings.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   const canManageSettings = $derived(
@@ -17,7 +16,6 @@
   );
 
   const settingsQuery = $derived(canManageSettings ? getTenantSettings() : null);
-  retainQuery(() => settingsQuery);
 
   // Held only while a write is in flight; null = use server truth.
   let pending = $state<boolean | null>(null);

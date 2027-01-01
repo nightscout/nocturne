@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { retainQuery } from "#lib/api/retain-query.svelte.js";
+  import { canListRoles } from "#lib/authorization/roles.js";
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -23,6 +26,7 @@
   } from "#lib/api/generated/accessRequests.generated.remote.js";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import RolesUnread from "#lib/components/members/RolesUnread.svelte";
   import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import { relativeAge } from "#lib/utils/formatting.js";
@@ -31,8 +35,12 @@
   // Queries
   const requestsQuery = getPendingRequests();
   const requests = $derived(requestsQuery.current ?? []);
-  const rolesQuery = getRoles();
-  const grantableRoles = $derived((rolesQuery.current ?? []).filter((r) => r.canGrant));
+  // The page is for a platform administrator, who may have no access to the members of this site.
+  const rolesQuery = $derived(
+    canListRoles(page.data.effectivePermissions ?? []) ? getRoles() : null
+  );
+  retainQuery(() => rolesQuery);
+  const grantableRoles = $derived((rolesQuery?.current ?? []).filter((r) => r.canGrant));
 
   // Per-request role/permission selection
   let selectedRoleIds = $state<Record<string, string[]>>({});
@@ -137,6 +145,15 @@
     />
   {:else}
     <div class="space-y-4">
+      {#if !rolesQuery?.current && requests.some((r) => r.canApproveHere)}
+        {#if rolesQuery}
+          <RolesUnread query={rolesQuery} />
+        {:else}
+          <p class="text-sm text-muted-foreground">
+            Your access to this site does not let you see its roles, so you cannot select one here.
+          </p>
+        {/if}
+      {/if}
       {#each requests as request (request.subjectId)}
         {@const subjectId = request.subjectId!}
         <Card.Root>
@@ -165,40 +182,42 @@
           </Card.Header>
           <Card.Content class="@container space-y-4">
             {#if request.canApproveHere}
-              <!-- Role multi-select -->
-              <div class="space-y-2">
-                <Label>Roles</Label>
-                <div class="grid gap-2 @sm:grid-cols-2">
-                  {#each grantableRoles as role (role.id)}
-                    {@const summary = roleSummary(role)}
-                    <div>
-                      <div class="flex items-center gap-2">
-                        <Checkbox
-                          id="ar-role-{subjectId}-{role.id}"
-                          checked={getRoleIds(subjectId).includes(role.id ?? "")}
-                          aria-describedby={
-                            summary ? `ar-role-summary-${subjectId}-${role.id}` : undefined
-                          }
-                          onCheckedChange={() => toggleRole(subjectId, role.id ?? "")}
-                        />
-                        <label
-                          for="ar-role-{subjectId}-{role.id}"
-                          class="text-sm text-foreground cursor-pointer select-none"
-                        >
-                          {role.name}
-                        </label>
+              {#if rolesQuery?.current}
+                <!-- Role multi-select -->
+                <div class="space-y-2">
+                  <Label>Roles</Label>
+                  <div class="grid gap-2 @sm:grid-cols-2">
+                    {#each grantableRoles as role (role.id)}
+                      {@const summary = roleSummary(role)}
+                      <div>
+                        <div class="flex items-center gap-2">
+                          <Checkbox
+                            id="ar-role-{subjectId}-{role.id}"
+                            checked={getRoleIds(subjectId).includes(role.id ?? "")}
+                            aria-describedby={
+                              summary ? `ar-role-summary-${subjectId}-${role.id}` : undefined
+                            }
+                            onCheckedChange={() => toggleRole(subjectId, role.id ?? "")}
+                          />
+                          <label
+                            for="ar-role-{subjectId}-{role.id}"
+                            class="text-sm text-foreground cursor-pointer select-none"
+                          >
+                            {role.name}
+                          </label>
+                        </div>
+                        {#if summary}
+                          <RoleSummary
+                            {summary}
+                            id="ar-role-summary-{subjectId}-{role.id}"
+                            class="pl-6"
+                          />
+                        {/if}
                       </div>
-                      {#if summary}
-                        <RoleSummary
-                          {summary}
-                          id="ar-role-summary-{subjectId}-{role.id}"
-                          class="pl-6"
-                        />
-                      {/if}
-                    </div>
-                  {/each}
+                    {/each}
+                  </div>
                 </div>
-              </div>
+              {/if}
 
               <!-- Direct permissions (collapsible) -->
               <Collapsible.Root

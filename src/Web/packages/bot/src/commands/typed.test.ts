@@ -315,7 +315,7 @@ describe("a command typed on WhatsApp", () => {
       platform: "whatsapp",
       platformUserId: expect.any(String),
     });
-    expect(textsSent()).toEqual(["No recent glucose readings found for Home."]);
+    expect(textsSent()).toEqual(["There is no current glucose value for Home."]);
   });
 
   it("tells a member who may not see the glucose so, and not that there is none", async () => {

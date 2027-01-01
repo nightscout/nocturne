@@ -42,7 +42,7 @@ public sealed class AppPushTokens(
             : null;
 
     /// <summary>
-    /// The tokens of <paramref name="kind"/> on the current site that may get a push now. Whatever sends one asks here just
+    /// The tokens of <paramref name="kinds"/> on the current site that may get a push now. Whatever sends one asks here just
     /// before it sends, and keeps no answer.
     /// </summary>
     /// <remarks>
@@ -50,11 +50,11 @@ public sealed class AppPushTokens(
     /// here: an inactive site or account, a membership that is paused or past its end, a role or a grant without
     /// <c>glucose.read</c>, an app the operator no longer allows.
     /// </remarks>
-    public async Task<IReadOnlyList<AppPushTarget>> GetSendableAsync(string kind, CancellationToken ct)
+    public async Task<IReadOnlyList<AppPushTarget>> GetSendableAsync(IReadOnlyCollection<string> kinds, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         List<AppPushTarget> sendable = [];
-        foreach (var ofPerson in (await tokens.GetOfSignedInAppsAsync(kind, now - UnusedAfter, now, ct))
+        foreach (var ofPerson in (await tokens.GetOfSignedInAppsAsync(kinds, now - UnusedAfter, now, ct))
             .Where(target => IsAllowed(target.AppId))
             .GroupBy(target => target.Owner.SubjectId))
         {

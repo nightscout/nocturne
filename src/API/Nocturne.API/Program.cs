@@ -229,8 +229,8 @@ builder.Services.AddSingleton<
 builder.Services.AddRequestValidation();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiErrorEnvelopeHandler>();
-builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutV3ClientErrorFactory>();
-builder.Services.ConfigureOptions<NightscoutV3Errors>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutClientErrorFactory>();
+builder.Services.ConfigureOptions<NightscoutErrors>();
 builder.Services.ConfigureOptions<OAuthErrors>();
 builder.Services.AddEndpointsApiExplorer();
 
@@ -497,6 +497,7 @@ app.UseWhen(
     context => FromDocsSite(context) && !DocsSiteCorsPolicy.AdmitsTenant(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
 app.UseMiddleware<TenantSetupMiddleware>();
+app.UseMiddleware<RefusedKeyMiddleware>();
 app.UseMiddleware<AuthenticationMiddleware>();
 app.UseMiddleware<MemberScopeMiddleware>();
 app.UseWhen(

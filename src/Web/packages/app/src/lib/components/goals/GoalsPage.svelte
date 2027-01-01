@@ -8,6 +8,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
@@ -79,7 +80,7 @@
    * The selected goal, by id: the address names it, so a goal opened from elsewhere is the one
    * shown.
    */
-  let picked = $derived(page.url.searchParams.get(GOAL_PARAM) ?? "");
+  let picked = $derived(shownAddress().searchParams.get(GOAL_PARAM) ?? "");
   let pastOpen = $state(false);
 
   const selectedGoal = $derived(inForce.find((g) => g.id === picked) ?? inForce[0]);
@@ -144,7 +145,7 @@
   /** Selects a goal, and puts it in the address so the page can be opened on it again. */
   function pick(id: string) {
     picked = id;
-    const url = new URL(page.url.href);
+    const url = new URL(shownAddress().href);
     url.searchParams.set(GOAL_PARAM, id);
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
     replaceState(url, page.state);

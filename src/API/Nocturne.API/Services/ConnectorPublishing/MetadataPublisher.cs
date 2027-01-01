@@ -83,8 +83,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IDocumentProcessingService processing,
         ILogger<MetadataPublisher> logger,
         IRejectedUploadRecorder? rejected = null,
-        TreatmentTelling? telling = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
+        TreatmentTelling? telling = null,
+        ITreatmentService? treatments = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling, treatments)
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));

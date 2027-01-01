@@ -24,13 +24,11 @@
   import { getPolicy, setPolicy } from "#lib/api/generated/platformPolicies.generated.remote.js";
   import { TenantCreationInviteStatus, type TenantCreationInviteDto } from "#lib/api/index.js";
   import type { PlatformPolicyUpdate } from "@nocturne/api-client";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { formatNumericDate } from "#lib/utils/formatting.js";
 
   const overviewQuery = getOverview();
-  retainQuery(() => overviewQuery);
   const overview = $derived(overviewQuery.current);
   const notice = $derived(overview?.subdomainNotice);
   const baseDomain = $derived(overview?.baseDomain);

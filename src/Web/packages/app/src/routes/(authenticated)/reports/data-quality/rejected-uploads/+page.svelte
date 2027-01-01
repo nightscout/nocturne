@@ -18,6 +18,7 @@
   import FileWarning from "@lucide/svelte/icons/file-warning";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import type { RejectedUpload } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const pageSize = 25;
   let offset = $state(0);
@@ -226,8 +227,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
-    a copy of what is listed. You cannot recover this list after you clear it. Uploads not on this
-    page are kept.
+    Remove {plural(rows.length, ["the # rejected upload", "the # rejected uploads"])} on this page?
+    Export them first to keep a copy of what is listed. You cannot recover this list after you clear
+    it. Uploads not on this page are kept.
   {/snippet}
 </ConfirmDialog>

@@ -1,13 +1,12 @@
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Chat;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Chat;
@@ -21,6 +20,7 @@ public class ChatIdentityPendingLinkServiceTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly IDbContextFactory<NocturneDbContext> _factory;
     private readonly ChatIdentityPendingLinkService _service;
+    private readonly ListLogger<ChatIdentityPendingLinkService> _logger = new();
 
     public ChatIdentityPendingLinkServiceTests()
     {
@@ -29,7 +29,7 @@ public class ChatIdentityPendingLinkServiceTests : IDisposable
         _factory = _db.ContextFactory;
         _service = new ChatIdentityPendingLinkService(
             _factory.AsNocturneFactory(),
-            TimeProvider.System, Mock.Of<ILogger<ChatIdentityPendingLinkService>>());
+            TimeProvider.System, _logger);
     }
 
     public void Dispose() => _db.Dispose();
@@ -97,6 +97,17 @@ public class ChatIdentityPendingLinkServiceTests : IDisposable
         using var db = _factory.CreateDbContext();
         var row = await db.ChatIdentityPendingLinks.FirstAsync(p => p.Token == token);
         row.TenantSlug.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task No_log_line_names_the_chat_account_or_the_token()
+    {
+        const string account = "+15550001111";
+        var token = await _service.CreateAsync("whatsapp", account, null, null, "connect-slash", default);
+        (await _service.TryConsumeAsync(token, default)).Should().NotBeNull();
+
+        _logger.Messages.Should().HaveCount(2).And.OnlyContain(message => message.Contains("whatsapp"));
+        _logger.Text.Should().NotContain(text => text.Contains("5550001111") || text.Contains(token));
     }
 
     [Fact]
@@ -172,7 +183,7 @@ public class ChatIdentityPendingLinkServiceTests : IDisposable
         var start = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
         var clock = new FakeTimeProvider(start);
         var service = new ChatIdentityPendingLinkService(
-            _factory.AsNocturneFactory(), clock, Mock.Of<ILogger<ChatIdentityPendingLinkService>>());
+            _factory.AsNocturneFactory(), clock, _logger);
         var inTime = await service.CreateAsync(Platform, UserA, null, null, "connect-slash", default);
         var tooLate = await service.CreateAsync(Platform, UserA, null, null, "connect-slash", default);
 
@@ -244,7 +255,7 @@ public class ChatIdentityPendingLinkServiceTests : IDisposable
         var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
         var retrying = new ChatIdentityPendingLinkService(
             TestDbContextFactory.ForOptions(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)),
-            TimeProvider.System, Mock.Of<ILogger<ChatIdentityPendingLinkService>>());
+            TimeProvider.System, _logger);
 
         var consumed = await retrying.TryConsumeAsync(token, default);
 

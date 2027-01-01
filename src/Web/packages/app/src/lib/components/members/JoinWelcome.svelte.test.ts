@@ -1,23 +1,19 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tick } from "svelte";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { TenantDto } from "@nocturne/api-client";
 
 const state = vi.hoisted(() => ({
-  page: {
-    url: new URL("http://sam.localhost/"),
-    data: {} as Record<string, unknown>,
-  },
   tenants: [] as TenantDto[],
-  replaceState: vi.fn(),
   afterNavigate: [] as ((nav: { to: { url: URL } | null }) => void)[],
 }));
 
-vi.mock("$app/state", () => ({ page: state.page }));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
-  replaceState: state.replaceState,
   afterNavigate: (cb: (typeof state.afterNavigate)[number]) => state.afterNavigate.push(cb),
 }));
 
@@ -31,13 +27,11 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
 import JoinWelcome from "./JoinWelcome.svelte";
 
 function arrive(url: string, scopes: string[]) {
-  state.page.url = new URL(url);
-  state.page.data = { effectivePermissions: scopes, tenantSlug: "sam" };
+  livePage(url, { effectivePermissions: scopes, tenantSlug: "sam" });
 }
 
 beforeEach(() => {
   state.tenants = [{ slug: "sam", displayName: "Sam" }];
-  state.replaceState.mockClear();
   state.afterNavigate.length = 0;
 });
 
@@ -48,8 +42,7 @@ describe("JoinWelcome", () => {
     await render(JoinWelcome);
 
     await expect.element(page.getByText("You are now viewing Sam's data.")).toBeVisible();
-    expect(state.replaceState).toHaveBeenCalledOnce();
-    expect(String(state.replaceState.mock.calls[0][0])).toBe("http://sam.localhost/");
+    expect(shownAddress().href).toBe("http://sam.localhost/");
   });
 
   it("falls back to a nameless line when no tenant name is known, as for a guest", async () => {
@@ -63,13 +56,13 @@ describe("JoinWelcome", () => {
       .toBeVisible();
   });
 
-  it("shows nothing without the marker", async () => {
-    arrive("http://sam.localhost/", ["glucose.read"]);
+  it("shows nothing without the marker, and leaves the address", async () => {
+    arrive("http://sam.localhost/?days=7", ["glucose.read"]);
 
     await render(JoinWelcome);
 
     await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
-    expect(state.replaceState).not.toHaveBeenCalled();
+    expect(shownAddress().href).toBe("http://sam.localhost/?days=7");
   });
 
   it("never welcomes the owner, but still strips the marker", async () => {
@@ -77,16 +70,20 @@ describe("JoinWelcome", () => {
 
     await render(JoinWelcome);
 
-    await vi.waitFor(() => expect(state.replaceState).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(shownAddress().href).toBe("http://sam.localhost/"));
     await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
   });
 
-  it("dismisses", async () => {
+  it("stays dismissed when the page loads its data again", async () => {
     arrive("http://sam.localhost/?welcome=1", ["glucose.read"]);
 
     await render(JoinWelcome);
 
     await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
+
+    reloadPageData();
+    await tick();
     await expect.element(page.getByTestId("join-welcome")).not.toBeInTheDocument();
   });
 

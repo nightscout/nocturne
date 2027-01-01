@@ -9,6 +9,7 @@
   } from "#lib/utils/formatting.js";
   import type { DayToDayDailyData } from "./types";
   import type { TreatmentSummary } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     dailyDataPoints: DayToDayDailyData[];
@@ -73,7 +74,10 @@
               </div>
             {/if}
             <div class="text-xs text-muted-foreground mt-2">
-              {day.treatmentSummary.treatmentCount ?? 0} treatment events
+              {plural(day.treatmentSummary.treatmentCount ?? 0, [
+                "# treatment event",
+                "# treatment events",
+              ])}
             </div>
           </div>
         </div>

@@ -16,8 +16,10 @@ using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.AppPush;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.CoachMarks;
@@ -1285,6 +1287,9 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<HeldAlarms>();
         services.AddSingleton<OverlayAlarmState>();
         services.AddSingleton<LegacyNotificationStore>();
+        services.AddSingleton<RefusedKeyLog>();
+        services.AddSingleton<RefusedKeyReporter>();
+        services.AddScoped<RefusedKeyNotifier>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(
             "dotAPNS",
@@ -1319,13 +1324,14 @@ public static class ServiceRegistrationExtensions
             Nocturne.API.Services.ClientDevices.ClientDeviceService>();
 
         services.Configure<AppPushOptions>(configuration.GetSection(AppPushOptions.SectionName));
-        services.AddScoped<Nocturne.API.Services.AppPush.AppPushTokens>();
+        services.AddScoped<AppPushTokens>();
         services.AddScoped<GrantAccess>();
-        services.AddSingleton<Nocturne.API.Services.AppPush.IAppPushSender, Nocturne.API.Services.AppPush.NoAppPushSender>();
-        services.AddSingleton<Nocturne.API.Services.AppPush.WidgetPushRequests>();
-        services.AddHostedService(sp => sp.GetRequiredService<Nocturne.API.Services.AppPush.WidgetPushRequests>());
-        services.AddScoped<IRecordChangeSubscriber, Nocturne.API.Services.AppPush.WidgetPushSubscriber>();
-        services.AddScheduledJob<Nocturne.API.Services.AppPush.WidgetPushJob>();
+        services.AddPushService();
+        services.AddSingleton<AppPushRequests>();
+        services.AddHostedService(sp => sp.GetRequiredService<AppPushRequests>());
+        services.AddScoped<IRecordChangeSubscriber, AppPushSubscriber>();
+        services.AddScheduledJob<WidgetPushJob>();
+        services.AddScheduledJob<LiveActivityPushJob>();
 
         // Notification action handlers (scoped -- they may depend on scoped services)
         services.AddScoped<INotificationActionHandler, MealMatchActionHandler>();
@@ -1496,6 +1502,7 @@ public static class ServiceRegistrationExtensions
     {
         services.AddScoped<IDataSourceService, DataSourceService>();
         services.AddScoped<IConnectionService, ConnectionService>();
+        services.AddScoped<ILatestRecordsService, LatestRecordsService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
         services.AddScoped<IConnectorConfigurationGuard>(sp =>

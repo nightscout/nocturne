@@ -235,6 +235,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null,
         HttpMessageHandler? source = null,
         IConnectorPublisher? publisher = null,
+        ITreatmentService? treatments = null,
         CancellationToken stop = default)
     {
         await using var scope = OpenScope();
@@ -258,7 +259,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<IDeletionAttribution>(),
             services.GetRequiredService<MutationAuditHorizon>(),
             services.GetRequiredService<IBasalRateResolver>(),
-            services.GetRequiredService<ITreatmentService>(),
+            treatments ?? services.GetRequiredService<ITreatmentService>(),
             clock ?? TimeProvider.System);
 
         var outcome = await redate.RunAsync(
@@ -497,6 +498,28 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             ("102", Utc(13, 30), null),
             ("107", Utc(14, 0), Utc(15, 0)),
             ("108", Utc(15, 0), Utc(15, 30)));
+    }
+
+    /// <summary>Upstream can hold a span a person edited, so each one the re-date moves or ends is sent.</summary>
+    [Fact]
+    public async Task What_a_redate_moves_or_ends_is_sent_upstream()
+    {
+        await SyncWithoutTheSetAsync();
+        var before = await RowsAsync("temp_basals");
+        var sent = new List<Guid>();
+        var treatments = new Mock<ITreatmentService>();
+        treatments.Setup(t => t.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<TempBasal>>()))
+            .Callback((IReadOnlyCollection<TempBasal> rows) => sent.AddRange(rows.Select(row => row.Id))).Returns(Task.CompletedTask);
+
+        (await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, Apply: true), AnHourLaterLog(), AnHourLaterPumperJson, treatments: treatments.Object))
+            .Problem.Should().BeNull();
+
+        var after = (await RowsAsync("temp_basals")).ToDictionary(row => row.Id);
+        var (moved, ended) = (before.Where(row => after[row.Id].At != row.At).ToList(), before.Where(row => after[row.Id].At == row.At && after[row.Id].End != row.End).ToList());
+        moved.Should().NotBeEmpty();
+        ended.Should().NotBeEmpty();
+        sent.Should().BeEquivalentTo(moved.Concat(ended).Select(row => row.Id));
     }
 
     private static readonly string[] BolusBeforeTheSet =

@@ -1139,6 +1139,62 @@ public class TreatmentServiceTests
         scopes.Verify(x => x.CreateScope(), Times.Exactly(toSink ? 0 : 1));
     }
 
+    /// <summary>A send runs apart from its caller, so only the caller can say that a pull of Nightscout made the change.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatAPullChanged_IsNotSent(bool pulled)
+    {
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), Insulin = 2 };
+        var stored = new Treatment { Id = "1", RecordId = bolus.Id, Insulin = 2 };
+        _mockStore.Setup(x => x.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+        var hiddenCopies = new HiddenTreatmentCopies();
+        Stores(hiddenCopies, new StoredTreatment.Named(stored, 0) { LegacyId = "app-1", InsertedRows = [bolus.Id] });
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var service = SendingMealsApart(hiddenCopies, scopes.Object);
+
+        using (pulled ? NightscoutPull.Begin() : null)
+        {
+            await service.SendChangedByConnectorAsync([bolus]);
+            await service.ChangingByConnectorAsync(
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]),
+                () => Task.FromResult(new BulkWrite<Bolus>([bolus], 0) { Updated = [bolus] }));
+            await service.CreateTreatmentsAsync([new Treatment()]);
+        }
+
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(pulled ? 0 : 3));
+    }
+
+    /// <summary>Of a change that failed, what it committed is sent, and the caller still learns that it failed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangingByConnectorAsync_ThatFails_SendsWhatItCommitted(bool committed)
+    {
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), Insulin = 2 };
+        List<string> steps = [];
+        _mockStore.Setup(x => x.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => steps.Add("stayed read"))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        scopes.Setup(x => x.CreateScope()).Callback(() => steps.Add("sent"));
+
+        var change = () => SendingMealsApart(new HiddenTreatmentCopies(), scopes.Object).ChangingByConnectorAsync(
+            () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]),
+            () =>
+            {
+                steps.Add("changed");
+                var failure = new OperationCanceledException();
+                if (committed)
+                    CommittedWrite.Attach(failure, new BulkWrite<Bolus>([bolus], 0) { Updated = [bolus] });
+                return Task.FromException<BulkWrite<Bolus>>(failure);
+            });
+
+        await change.Should().ThrowAsync<OperationCanceledException>();
+        steps.Should().Equal(committed ? ["stayed read", "changed", "sent"] : ["stayed read", "changed"]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

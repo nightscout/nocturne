@@ -142,9 +142,9 @@ public class NotificationV2ServiceTests
             .Returns(Task.CompletedTask)
             .Callback(() => _time.Advance(_clearTakes));
         return new NotificationV1Service(
-                Mock.Of<ILogger<NotificationV1Service>>(), Mock.Of<Nocturne.Core.Contracts.Identity.IAuthorizationService>(),
+                Mock.Of<ILogger<NotificationV1Service>>(),
                 broadcast.Object, SettableTenantAccessor.Resolved(Tenant), _snoozes,
-                new LegacyNotificationStore(_time), Mock.Of<IDocumentProcessingService>(), _time)
+                new LegacyNotificationStore(_time), new Nocturne.API.Services.Auth.RefusedKeys.RefusedKeyLog(_time), Mock.Of<IDocumentProcessingService>(), _time)
             .AckNotificationAsync(new NotificationAckRequest
             {
                 Level = level,
@@ -167,6 +167,16 @@ public class NotificationV2ServiceTests
     {
         await Eventually.UntilAsync($"{count} alarms to be sent", () => Sent().Length >= count);
         return Sent();
+    }
+
+    [Fact]
+    public async Task The_id_of_a_raise_is_not_taken_from_the_caller()
+    {
+        var announcement = new NotificationBase { Title = "Lunch", IsAnnouncement = true, RaiseId = Guid.NewGuid() };
+
+        await _service.ProcessNotificationAsync(announcement);
+
+        _mockSignalRBroadcastService.Verify(b => b.BroadcastAnnouncementAsync(It.Is<NotificationBase>(n => n.RaiseId == null)), Times.Once);
     }
 
     [Theory]

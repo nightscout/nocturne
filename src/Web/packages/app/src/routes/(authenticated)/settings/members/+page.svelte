@@ -3,6 +3,7 @@
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
+  import { canListRoles } from "#lib/authorization/roles.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError } from "#lib/forms/index.js";
   import {
@@ -54,7 +55,6 @@
   import LockedOutMembers from "#lib/components/members/LockedOutMembers.svelte";
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
@@ -64,11 +64,6 @@
   const handedOff = $derived(isHandedOffSession());
   const canManageMembers = $derived(
     satisfiesScope(granted, "members.manage") || satisfiesScope(granted, "sharing.manage")
-  );
-  const canListRoles = $derived(
-    canInvite ||
-      satisfiesScope(granted, "members.manage") ||
-      satisfiesScope(granted, "roles.manage")
   );
   const canReviewRequests = $derived(satisfiesScope(granted, "members.manage"));
   const canEditMemberRoles = $derived(satisfiesScope(granted, "members.manage"));
@@ -84,24 +79,17 @@
   const canListMembers = $derived(canInvite || canManageMembers);
   const membersQuery = $derived(canListMembers ? getMembers() : null);
   const invitesQuery = $derived(canInvite ? listInvites() : null);
-  const rolesQuery = $derived(canListRoles ? getRoles() : null);
+  const rolesQuery = $derived(canListRoles(granted) ? getRoles() : null);
   const teamAccessQuery = $derived(canListMembers ? getTeamAccess() : null);
   const staffBlocksQuery = $derived(canListMembers ? getTeamStaffBlocks() : null);
   const pendingRequestsQuery = $derived(canReviewRequests ? getPendingRequests() : null);
   const shareQuery = $derived(canManageSharing ? getShareLink() : null);
-  retainQuery(() => membersQuery);
-  retainQuery(() => invitesQuery);
-  retainQuery(() => rolesQuery);
-  retainQuery(() => teamAccessQuery);
-  retainQuery(() => staffBlocksQuery);
-  retainQuery(() => pendingRequestsQuery);
-  retainQuery(() => shareQuery);
 
   // Data
   const allMembers = $derived(membersQuery?.current ?? []);
   const invites = $derived(invitesQuery?.current ?? []);
   const activeInvites = $derived(invites.filter((i) => i.isValid || i.makerMayNotGive));
-  const allRoles = $derived(rolesQuery?.current ?? []);
+  const allRoles = $derived(rolesQuery?.current);
   const teamsWithAccess = $derived(teamAccessQuery?.current ?? []);
   const pendingRequests = $derived(pendingRequestsQuery?.current ?? []);
   const share = $derived(shareQuery?.current ?? null);
@@ -311,6 +299,7 @@
           <PendingRequestsList
             requests={pendingRequests}
             roles={allRoles}
+            {rolesQuery}
             {callerAccessEndsAt}
             onApprove={handleApproveRequest}
             onDeny={handleDenyRequest}
@@ -334,6 +323,7 @@
               <MemberCard
                 {member}
                 roles={allRoles}
+                {rolesQuery}
                 canEditRoles={canEditMemberRoles}
                 canManage={canEditMemberRoles}
                 canViewHistory={canViewMemberHistory}
@@ -381,6 +371,7 @@
         {#if showCreateInvite}
           <CreateInviteCard
             roles={allRoles}
+            {rolesQuery}
             {callerAccessEndsAt}
             onCancel={() => (showCreateInvite = false)}
           />
@@ -438,9 +429,8 @@
       teams={teamsWithAccess}
       canStop={canEditMemberRoles}
       canDecide={canEditMemberRoles && callerIsOwner}
-      roles={rolesQuery?.current}
-      rolesFailed={rolesQuery?.current == null && !!rolesQuery?.error}
-      onRetryRoles={() => void rolesQuery?.refresh()}
+      roles={allRoles}
+      {rolesQuery}
       limitForced={page.data.limitTo24Hours === true}
       callerAccessEndsAt={callerDirectEndsAt}
       currentSubjectId={page.data.user?.subjectId}

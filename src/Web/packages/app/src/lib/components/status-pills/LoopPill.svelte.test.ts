@@ -87,6 +87,13 @@ describe("LoopPill last enacted action", () => {
     await expect.element(page.getByText("0.00U/h for 30 mins")).toBeVisible();
   });
 
+  it("gives a duration of 1 minute in the singular", async () => {
+    await render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5, duration: 1 }) });
+
+    await openPopover();
+    await expect.element(page.getByText(/1\.50U\/h for 1 min(?!s)/)).toBeVisible();
+  });
+
   it("states the rate alone when the duration is not known", async () => {
     await render(LoopPill, { data: loop({ type: "temp_basal", rate: 1.5 }) });
 

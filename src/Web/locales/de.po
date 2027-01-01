@@ -383,8 +383,6 @@ msgstr "N"
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/routes/features/+page.svelte
 #: src/lib/components/alerts/receipts.svelte.ts
-#: src/lib/components/dashboard/CurrentBGDisplay.svelte
-#: src/lib/components/dashboard/CurrentBGDisplay.svelte
 #: src/lib/components/layout/AppSidebar.svelte
 #: src/lib/components/layout/AppSidebar.svelte
 #: src/lib/components/layout/AppSidebar.svelte
@@ -392,6 +390,7 @@ msgstr "N"
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 #: src/lib/components/wrapped/engine/CodaLayout.svelte
 #: src/lib/components/wrapped/public/PublicCard.svelte
+#: src/routes/(authenticated)/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(legal)/+layout.svelte
 #: src/routes/(unauthenticated)/+layout.svelte
@@ -1714,7 +1713,7 @@ msgstr "Hoch:"
 msgid "Carbs:"
 msgstr "Kohlenhydrate:"
 
-#. 0: stats.totalCarbs.toFixed(0)
+#. 0: (stats.totalCarbs ?? 0).toFixed(0)
 #. 0: grams
 #. 0: lacksMeals ? "---" \\: totalCarbs
 #. 0: carbIntake.carbs ?? 0
@@ -1762,8 +1761,8 @@ msgstr "{0}g"
 msgid "Bolus:"
 msgstr "Bolus:"
 
-#. 0: stats.totalBolus.toFixed(1)
-#. 0: stats.totalBasal.toFixed(1)
+#. 0: (stats.totalBolus ?? 0).toFixed(1)
+#. 0: (stats.totalBasal ?? 0).toFixed(1)
 #. 0: units
 #. 0: formatInsulinDisplay(bolus.insulin)
 #. 0: dayTotalInsulin.toFixed(1)
@@ -3065,6 +3064,7 @@ msgstr "Fertig"
 #: src/lib/components/admin/JobsTabContent.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "<0/> Refresh"
 msgstr "<0/> Aktualisieren"
 
@@ -3464,6 +3464,7 @@ msgstr "Bolus"
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
 #: src/lib/components/treatments/TreatmentStatsCard.svelte
 #: src/lib/constants/entry-category-labels.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 #: src/lib/utils/entry-summary.svelte.ts
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -4555,6 +4556,7 @@ msgstr "Keine Mahlzeiten entsprechen den aktuellen Filtern."
 #: src/lib/components/treatments/edit-dialog/BolusFormFields.svelte
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/lib/constants/entry-category-labels.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -5421,6 +5423,7 @@ msgstr "Basal (U)"
 #~ msgstr "Bolus (U)"
 
 #: src/lib/components/reports/BasalBolusRatioChart.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "No insulin data available"
 msgstr "Keine Insulindaten verfügbar"
 
@@ -5869,7 +5872,6 @@ msgstr "<0/> Erneut versuchen"
 #: src/lib/components/connectors/TokenAccessSwitch.svelte
 #: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/members/PublicAccessCard.svelte
-#: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/people/FlagRulesEditor.svelte
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleFilters.svelte
@@ -11115,7 +11117,9 @@ msgstr "bpm"
 #~ msgid "<0/> Heart Rate Actogram"
 #~ msgstr "<0/> Herzfrequenz-Aktogramm"
 
+#. 0: formatNumber(bpm)
 #. 0: bpm
+#: src/lib/connectors/latest-records.svelte.ts
 #: src/routes/(authenticated)/reports/heart-rate/+page.svelte
 msgid "{0} bpm"
 msgstr "{0} bpm"
@@ -15926,9 +15930,8 @@ msgstr "Es konnte kein neuer Code erstellt werden. Es sind höchstens 5 aktive L
 #~ msgid "Generate a temporary link for read-only access to reports. The code works once: the first device to enter it stays signed in for 48 hours. For another device, issue a new code."
 #~ msgstr ""
 
-#: src/lib/components/members/GuestLinksSection.svelte
-msgid "Share this code or link. The code works once: the first device to enter it stays signed in for 48 hours. Use \"New code\" on the link below to add another device."
-msgstr "Teile diesen Code oder Link. Der Code funktioniert einmalig: Das erste Gerät, auf dem er eingegeben wird, bleibt 48 Stunden lang angemeldet. Verwende \"Neuer Code\" beim unten stehenden Link, um ein weiteres Gerät hinzuzufügen."
+#~ msgid "Share this code or link. The code works once: the first device to enter it stays signed in for 48 hours. Use \"New code\" on the link below to add another device."
+#~ msgstr "Teile diesen Code oder Link. Der Code funktioniert einmalig: Das erste Gerät, auf dem er eingegeben wird, bleibt 48 Stunden lang angemeldet. Verwende \"Neuer Code\" beim unten stehenden Link, um ein weiteres Gerät hinzuzufügen."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "<0/> New code"
@@ -17203,8 +17206,10 @@ msgstr "Aufgezeichnete Gewichte"
 #~ msgstr ""
 
 #. 0: kg
+#. 0: formatNumber(weightKg)
 #. 0: entry.weightKg
 #: src/lib/components/patient/PatientClinicalDetails.svelte
+#: src/lib/connectors/latest-records.svelte.ts
 #: src/routes/(authenticated)/settings/weight/+page.svelte
 msgid "{0} kg"
 msgstr "{0} kg"
@@ -21248,6 +21253,7 @@ msgid "Lab result (not included in the calculation)"
 msgstr "Laborergebnis (nicht in die Berechnung einbezogen)"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "Lab results"
 msgstr "Laborergebnisse"
@@ -28727,9 +28733,8 @@ msgstr "<0/> Schlummernd"
 msgid "Let viewers mark alerts as seen"
 msgstr "Betrachtern erlauben, Alarme als gesehen zu markieren"
 
-#: src/lib/components/members/GuestLinksSection.svelte
-msgid "Generate a temporary link for read-only access to the categories you choose. The code works once: the first device to enter it stays signed in for 48 hours. For another device, issue a new code."
-msgstr "Erstelle einen temporären Link mit Lesezugriff auf die von dir ausgewählten Kategorien. Der Code funktioniert einmal: Das erste Gerät, auf dem er eingegeben wird, bleibt 48 Stunden angemeldet. Erstelle für ein weiteres Gerät einen neuen Code."
+#~ msgid "Generate a temporary link for read-only access to the categories you choose. The code works once: the first device to enter it stays signed in for 48 hours. For another device, issue a new code."
+#~ msgstr "Erstelle einen temporären Link mit Lesezugriff auf die von dir ausgewählten Kategorien. Der Code funktioniert einmal: Das erste Gerät, auf dem er eingegeben wird, bleibt 48 Stunden angemeldet. Erstelle für ein weiteres Gerät einen neuen Code."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "What they can see"
@@ -29552,9 +29557,8 @@ msgstr "Externe Anbieter werden vom Administrator deiner Instanz konfiguriert. W
 msgid "Sign in - Nocturne"
 msgstr "Anmelden - Nocturne"
 
-#: src/routes/(unauthenticated)/auth/login/+page.svelte
-msgid "Enter the code you were given to view health data. The code works once. This device stays signed in for 48 hours."
-msgstr "Gib den Code ein, den du zum Anzeigen der Gesundheitsdaten erhalten hast. Der Code kann einmal verwendet werden. Dieses Gerät bleibt 48 Stunden lang angemeldet."
+#~ msgid "Enter the code you were given to view health data. The code works once. This device stays signed in for 48 hours."
+#~ msgstr "Gib den Code ein, den du zum Anzeigen der Gesundheitsdaten erhalten hast. Der Code kann einmal verwendet werden. Dieses Gerät bleibt 48 Stunden lang angemeldet."
 
 #: src/lib/components/members/LockedOutMembers.svelte
 msgid "Could not create a recovery link."
@@ -29568,9 +29572,8 @@ msgstr "Mitglieder, die sich nicht anmelden können"
 msgid "They still have recovery codes of their own. If they lost them, a link cancels those codes once it is used."
 msgstr "Sie haben weiterhin ihre eigenen Wiederherstellungscodes. Falls sie diese verloren haben, werden die Codes ungültig, sobald ein Link verwendet wird."
 
-#: src/routes/(unauthenticated)/guest/[[code]]/+page.svelte
-msgid "Enter the code shared with you to view health data. The code works once. This device stays signed in for 48 hours."
-msgstr "Gib den Code ein, der mit dir geteilt wurde, um Gesundheitsdaten anzusehen. Der Code kann einmal verwendet werden. Dieses Gerät bleibt 48 Stunden lang angemeldet."
+#~ msgid "Enter the code shared with you to view health data. The code works once. This device stays signed in for 48 hours."
+#~ msgstr "Gib den Code ein, der mit dir geteilt wurde, um Gesundheitsdaten anzusehen. Der Code kann einmal verwendet werden. Dieses Gerät bleibt 48 Stunden lang angemeldet."
 
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "We could not start sign-in with that provider. Try again."
@@ -31502,6 +31505,7 @@ msgstr "Nichts wird geteilt, bis du dich dazu entscheidest. Du kannst das Teilen
 msgid "Connected account"
 msgstr "Verbundenes Konto"
 
+#: src/lib/connectors/latest-records.svelte.ts
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "Pump status"
 msgstr "Pumpenstatus"
@@ -31750,22 +31754,17 @@ msgstr "Personen, die {0} mitbetreuen. Jeder meldet sich mit einem eigenen Konto
 msgid "People who help with day-to-day care. Each signs in with their own account, and you choose what they can do."
 msgstr "Personen, die bei der täglichen Pflege helfen. Jeder meldet sich mit einem eigenen Konto an, und du entscheidest, was sie tun dürfen."
 
-#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
-msgid "A school, clinic or someone temporary"
-msgstr "Schule, Klinik oder vorübergehender Zugriff"
+#~ msgid "A school, clinic or someone temporary"
+#~ msgstr "Schule, Klinik oder vorübergehender Zugriff"
 
-#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
-msgid "A code that lets a teacher, nurse or doctor see your data without an account. It cannot change anything, and it stops working on its own."
-msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte deine Daten ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
+#~ msgid "A code that lets a teacher, nurse or doctor see your data without an account. It cannot change anything, and it stops working on its own."
+#~ msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte deine Daten ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
 
-#. 0: voice.name
-#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
-msgid "A code that lets a teacher, nurse or doctor see {0}'s data without an account. It cannot change anything, and it stops working on its own."
-msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte die Daten von {0} ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
+#~ msgid "A code that lets a teacher, nurse or doctor see {0}'s data without an account. It cannot change anything, and it stops working on its own."
+#~ msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte die Daten von {0} ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
 
-#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
-msgid "A code that lets a teacher, nurse or doctor see the data without an account. It cannot change anything, and it stops working on its own."
-msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte die Daten ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
+#~ msgid "A code that lets a teacher, nurse or doctor see the data without an account. It cannot change anything, and it stops working on its own."
+#~ msgstr "Ein Code, mit dem Lehrkräfte, Pflegekräfte oder Ärztinnen und Ärzte die Daten ohne Konto sehen können. Er erlaubt keine Änderungen und läuft automatisch ab."
 
 #: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
 msgid "Anyone with a link"
@@ -32295,6 +32294,7 @@ msgstr "CGM-Vergleich"
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Rejected uploads"
 msgstr "Abgelehnte Uploads"
 
@@ -36054,6 +36054,7 @@ msgid "Insulin on board (IOB)"
 msgstr "Aktives Insulin (IOB)"
 
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
+#: src/lib/connectors/latest-records.svelte.ts
 msgid "Loop status"
 msgstr "Loop-Status"
 
@@ -39960,6 +39961,7 @@ msgstr "Keine Berechtigungen"
 #: src/lib/components/connectors/ConnectionRow.svelte
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "API token"
 msgstr "API-Token"
 
@@ -40019,6 +40021,7 @@ msgid "Revoke \"{0}\"? Apps that use this token lose access immediately."
 msgstr "„{0}“ widerrufen? Apps, die dieses Token verwenden, verlieren sofort den Zugriff."
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "No records"
 msgstr "Keine Datensätze"
 
@@ -43489,6 +43492,7 @@ msgstr "Ausgelöste Alarme"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/data-type-labels.svelte.ts
 msgid "Device alarms"
 msgstr "Gerätealarme"
 
@@ -45474,6 +45478,7 @@ msgstr "Insulin"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 msgid "bolus"
 msgstr "Bolus"
 
@@ -48052,6 +48057,7 @@ msgstr "Schlaf"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 msgid "carbs"
 msgstr "Kohlenhydrate"
 
@@ -48163,6 +48169,7 @@ msgid "sensitivity ratio"
 msgstr "Sensitivitätsverhältnis"
 
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 msgid "basal"
 msgstr "Basal"
 
@@ -51162,6 +51169,7 @@ msgid "alerts raised"
 msgstr "ausgelöste Alarme"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/data-type-labels.svelte.ts
 msgid "device alarms"
 msgstr "Gerätealarme"
 
@@ -54178,9 +54186,8 @@ msgstr ""
 msgid "{0}, for the last {1}. Proposed {2}."
 msgstr ""
 
-#: src/lib/components/reports/InsulinDonutChart.svelte
-msgid "Part of this time has no basal schedule. Scheduled and additional basal are not known."
-msgstr ""
+#~ msgid "Part of this time has no basal schedule. Scheduled and additional basal are not known."
+#~ msgstr ""
 
 #: src/lib/teams/person-staff.svelte.ts
 msgid "Not in a group with this person"
@@ -62521,15 +62528,11 @@ msgstr ""
 msgid "Target for time above {0} {1} is under {2}."
 msgstr ""
 
-#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: wholePercent( basalPct )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-msgid "<0/> Basal: {0} U/day ({1})"
-msgstr ""
+#~ msgid "<0/> Basal: {0} U/day ({1})"
+#~ msgstr ""
 
-#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: wholePercent( bolusPct )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-msgid "<0/> Bolus: {0} U/day ({1})"
-msgstr ""
+#~ msgid "<0/> Bolus: {0} U/day ({1})"
+#~ msgstr ""
 
 #. 0: wholePercent(insulinStats.mealBolusPercent ?? 0)
 #. 0: wholePercent(insulinStats.correctionBolusPercent ?? 0)
@@ -68601,9 +68604,8 @@ msgstr ""
 msgid "Forecast (estimate)"
 msgstr ""
 
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-msgid "There are too few glucose readings to calculate the total daily dose"
-msgstr ""
+#~ msgid "There are too few glucose readings to calculate the total daily dose"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "This does not stop an override or a temporary target in the app that started it. To stop it, use that app. If this record replaced an earlier one, that one can become active again until its own end."
@@ -77029,6 +77031,8 @@ msgid "This role also gives these permissions:"
 msgstr ""
 
 #: src/lib/components/members/RolesSection.svelte
+#: src/lib/components/members/RolesUnread.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/+page.svelte
 msgid "Could not load the roles."
 msgstr ""
 
@@ -77929,9 +77933,8 @@ msgstr ""
 msgid "The first setup asks only for the address, and not for the token."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
-msgstr ""
+#~ msgid "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "LoopFollow shows no glucose"
@@ -78428,6 +78431,7 @@ msgid "Current glucose: {0}"
 msgstr ""
 
 #: src/lib/components/dashboard/GlucoseFieldHarness.test.svelte
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
 msgid "Menu"
 msgstr ""
 
@@ -78460,4 +78464,342 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
 msgid "Back to setup"
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne restored {0}, but already shows another copy of the same data."
+msgstr ""
+
+#: src/lib/components/settings/DashboardWidgetConfigurator.svelte
+msgid "In the last place, Current glucose joins the chart."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne does not know the glucose unit of the pump settings from Glooko. It did not store the insulin sensitivity and the glucose targets. Compare these settings in Nocturne with your pump."
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Uploader status"
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Sensor status"
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Other device status"
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Profile switches"
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Not shown in the app: another source sent the same record."
+msgstr ""
+
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Not shown in the app: Nocturne uses the glucose of another source for this time."
+msgstr ""
+
+#. 0: formatCarbDisplay(cob)
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "COB {0}g"
+msgstr ""
+
+#. 0: units(reservoir)
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Reservoir {0}"
+msgstr ""
+
+#. 0: wholePercent(batteryPercent)
+#. 0: wholePercent(battery)
+#: src/lib/connectors/latest-records.svelte.ts
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "Battery {0}"
+msgstr ""
+
+#. 0: formatNumber(volumeMl)
+#: src/lib/connectors/latest-records.svelte.ts
+msgid "{0} ml"
+msgstr ""
+
+#. 0: first; 1: onPhone.current
+#: src/lib/hooks/DashboardOnPhoneHarness.test.svelte
+msgid "first {0}, now {1}"
+msgstr ""
+
+#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
+msgid "Stub: skip"
+msgstr ""
+
+#: src/routes/(authenticated)/PhoneDashboardHarness.test.svelte
+msgid "Another page"
+msgstr ""
+
+#: src/lib/utils/data-type-labels.svelte.ts
+msgid "# device alarm"
+msgid_plural "# device alarms"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/calendar/CalendarDayCell.svelte
+#: src/routes/(authenticated)/reports/day-in-review/+page.svelte
+msgid "No insulin and no carbs were recorded on this day."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/connectors/DataSourceManageDialog.svelte
+msgid "<0/> Latest records"
+msgstr ""
+
+#: src/lib/components/connectors/StoredValues.svelte
+msgid "Extra fields"
+msgstr ""
+
+#: src/lib/components/connectors/StoredValues.svelte
+msgid "Stored values"
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "Nightscout gives the settings of AAPS 4 only to an access token, and this connector has none."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "Nightscout does not accept the access token of this connector, so it does not give the settings of AAPS 4."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "The access token of this connector has no right to read the settings of AAPS 4."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "Open Admin Tools on your Nightscout site. Add a new subject with the role \"readable\" and copy its access token. In the settings of this connector, enter the full URL of the site again. Put ?token= and the access token at the end. Do not change the API secret."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "Open Admin Tools on your Nightscout site and copy the access token of the subject for Nocturne. In the settings of this connector, replace the old access token."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "Open Admin Tools on your Nightscout site and add the role \"readable\" to the subject of this access token. Nocturne can take 6 hours to read the settings after that."
+msgstr ""
+
+#: src/lib/components/connectors/TypesNotPermittedNote.svelte
+msgid "<0/> Without them, Nocturne cannot show the AAPS setup in the reports."
+msgstr ""
+
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
+msgid "M"
+msgstr ""
+
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
+msgid "One"
+msgstr ""
+
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
+msgid "Two"
+msgstr ""
+
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
+msgid "Control"
+msgstr ""
+
+#: src/lib/components/dashboard/StickyGlucoseFieldHarness.test.svelte
+msgid "Heading"
+msgstr ""
+
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "Generate a temporary link for read-only access to the categories you choose. The code works once, on the first device to enter it. Access stops 48 hours after you make the code. For another device, issue a new code."
+msgstr ""
+
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "Share this code or link. The code works once, on the first device to enter it. Access stops 48 hours after you make the code. Use \"New code\" on the link below to add another device."
+msgstr ""
+
+#: src/lib/components/members/LockedOutMembers.svelte
+msgid "Could not load the members who cannot sign in."
+msgstr ""
+
+#. 0: formatNumber(withheldHours)
+#: src/lib/components/reports/BasalScheduleNote.svelte
+msgid "The basal schedule is not shared. This total does not include the basal of {0} h."
+msgstr ""
+
+#: src/lib/components/reports/InsulinDonutChart.svelte
+msgid "The basal schedule is not known for part of this time. Scheduled and additional basal are not known."
+msgstr ""
+
+#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct == null ? "" \\: ` (${wholePercent(basalPct)})`
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Basal: {0} U/day{1}"
+msgstr ""
+
+#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct == null ? "" \\: ` (${wholePercent(bolusPct)})`
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Bolus: {0} U/day{1}"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "No insulin and no carbs were recorded in this period."
+msgstr ""
+
+#: src/routes/(unauthenticated)/guest/[[code]]/+page.svelte
+msgid "Enter the code shared with you to view health data. The code works once. Access stops 48 hours after the code was made."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Enter the code you were given to view health data. The code works once. Access stops 48 hours after the code was made."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/Finish.svelte
+msgid "You can connect a data source from Settings at any time."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
+msgid "We are reading your settings. This can take a few minutes."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
+msgid "We could not read your settings. Select a timezone."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Could not find this connection. It is possible that it was removed."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Could not load the latest records."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Latest records - Settings - Nocturne"
+msgstr ""
+
+#. 0: latest.limitPerType; 1: latest.windowDays
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "The last {0} records of each type that arrived in the last {1} days. The record that arrived last is first. These are the values that Nocturne stored, not the original upload. This page does not include sleep, food, device alarms, or profile settings."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Latest records"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Sign in again to see the latest records of a connection."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "No connection selected"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Open a connection in Connectors & apps, then select Latest records."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "The rejected uploads have # entry with the name of this source."
+msgid_plural "The rejected uploads have # entries with the name of this source."
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: plural(latest.rejectedUploads, [ "The rejected uploads have # entry with the name of this source.", "The rejected uploads have # entries with the name of this source.", ])
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "{0} Nocturne did not store these records."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "No rejected upload has the name of this source. If the app sends data, make sure that its records are not there under a different name."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Your access does not include all types of records. This page does not show the other types."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Your access includes only records with a time in the last 24 hours."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Arrived <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "Time of the record <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "No record from this source arrived in this time. An app that only reads data sends no records."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
+msgid "<0/> Connectors & apps"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/+page.svelte
+msgid "You have no role to give that only reads data. Create one on the Sharing & privacy page of the site settings, and then make the invite there."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/+page.svelte
+msgid "Make one invite for each person. If they need access for one school term, set the day in \"Access ends\". A school nurse who also logs insulin or carbs needs more access. For the nurse, use \"Family or carers\" and select \"Can see and log treatments\"."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "A school or a teacher"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "People at school who need to see your data all the time. Each signs in with their own account, and they cannot change anything."
+msgstr ""
+
+#. 0: voice.name
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "People at school who need to see {0}'s data all the time. Each signs in with their own account, and they cannot change anything."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "People at school who need to see the data all the time. Each signs in with their own account, and they cannot change anything."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "A clinic visit or another short visit"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "A code that lets a doctor or nurse see your data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
+msgstr ""
+
+#. 0: voice.name
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "A code that lets a doctor or nurse see {0}'s data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "A code that lets a doctor or nurse see the data without an account. It cannot change anything. It works one time, and the access stops 48 hours after you make the code."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "Can see glucose and reports"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/sharing/audiences.svelte.ts
+msgid "Glucose readings and the Reports section. They do not see alerts and cannot change anything."
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "An account for a person at school or childcare"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account for a school"
 msgstr ""

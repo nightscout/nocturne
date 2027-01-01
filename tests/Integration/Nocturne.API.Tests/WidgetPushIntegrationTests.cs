@@ -23,6 +23,7 @@ public class WidgetPushIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     public override async Task DisposeAsync()
     {
         Fixture.PushSender.CanSend = false;
+        Fixture.PushSender.Answering = null;
         Fixture.PushSender.Sent.Clear();
         await base.DisposeAsync();
     }
@@ -33,12 +34,17 @@ public class WidgetPushIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         var token = NewToken();
         var registered = await (await ConnectAppAsync(Person)).PostAsJsonAsync(Route, Body(token));
         JsonNode.Parse(await registered.Content.ReadAsStringAsync())!["canSendPushes"]!.GetValue<bool>().Should().Be(canSend);
+        await UploadAsync();
+        return token;
+    }
+
+    private async Task UploadAsync()
+    {
         var now = DateTimeOffset.UtcNow;
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new[]
         {
             new { type = "sgv", sgv = 110, date = now.ToUnixTimeMilliseconds(), dateString = now.ToString("O"), device = "test" },
         })).EnsureSuccessStatusCode();
-        return token;
     }
 
     [Fact]
@@ -48,12 +54,37 @@ public class WidgetPushIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         await Eventually.UntilAsync("the run to be requested",
             async () => await Ledger.FindAsync(WidgetPushJob.JobName, Fixture.TenantId, default) is { NextDueAt: not null });
-        IScheduledJob[] jobs = [Fixture.Services.GetServices<IScheduledJob>().Single(job => job.Name == WidgetPushJob.JobName)];
-        var scheduler = ActivatorUtilities.CreateInstance<JobScheduler>(Fixture.Services, (object)jobs);
+        var scheduler = Scheduler();
         await scheduler.PollAsync(default);
         await scheduler.DrainAsync();
 
         Fixture.PushSender.Sent.Select(push => (push.Kind, push.Token)).Should().Equal(("widget", token));
+    }
+
+    private JobScheduler Scheduler()
+    {
+        IScheduledJob[] jobs = [Fixture.Services.GetServices<IScheduledJob>().Single(job => job.Name == WidgetPushJob.JobName)];
+        return ActivatorUtilities.CreateInstance<JobScheduler>(Fixture.Services, (object)jobs);
+    }
+
+    [Fact]
+    public async Task An_upload_does_not_wait_for_a_push_that_gets_no_answer()
+    {
+        var answer = new TaskCompletionSource();
+        Fixture.PushSender.Answering = answer.Task;
+        await RegisterAndUploadAsync(canSend: true);
+        await Eventually.UntilAsync("the run to be requested",
+            async () => await Ledger.FindAsync(WidgetPushJob.JobName, Fixture.TenantId, default) is { NextDueAt: not null });
+        var scheduler = Scheduler();
+        await scheduler.PollAsync(default);
+        await Eventually.UntilAsync("the push to be under way", () => !Fixture.PushSender.Sent.IsEmpty);
+
+        // Shorter than any time that the push itself can take.
+        await UploadAsync().WaitAsync(TimeSpan.FromSeconds(15));
+
+        Fixture.PushSender.Sent.Should().ContainSingle();
+        answer.SetResult();
+        await scheduler.DrainAsync();
     }
 
     [Fact]
@@ -64,7 +95,7 @@ public class WidgetPushIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         // Requests leave in order, so once this one is in the ledger an earlier one would be too.
         var later = await AuthTestHelpers.SeedTenantAsync(Fixture, $"later-{Guid.NewGuid():N}"[..20], "Later Site");
-        Fixture.Services.GetRequiredService<WidgetPushRequests>().Ask(later);
+        Fixture.Services.GetRequiredService<AppPushRequests>().Ask(later);
         await Eventually.UntilAsync("the later request",
             async () => await Ledger.FindAsync(WidgetPushJob.JobName, later, default) is not null);
 

@@ -21,6 +21,7 @@
     timeOfDay,
   } from "./timeline-format.js";
   import { attributeLabel } from "./timeline-labels.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     change: ProfileChange;
@@ -159,7 +160,7 @@
                   <span class="text-xs text-muted-foreground">time in range</span>
                 </dd>
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">
-                  {side.window.readings} readings
+                  {plural(side.window.readings, ["# reading", "# readings"])}
                 </dd>
                 {#if side.window.outsideSensorRange}
                   <dd class="m-0"><SensorRangeNote share={side.window.outsideSensorRange} /></dd>

@@ -261,6 +261,13 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The live rows of this table under <paramref name="legacyIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
+    /// <summary>
+    /// The live, or deleted, rows of this table under <paramref name="legacyIds"/> or among <paramref name="rowIds"/>, each
+    /// with its legacy id.
+    /// </summary>
+    internal abstract Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct);
+
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
@@ -572,6 +579,19 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
         => rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.DeletedAt == null)
             .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+
+    internal override Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct)
+    {
+        // A partial index holds the legacy ids of the live rows and another those of the deleted ones.
+        var rows = rowsOf(db).IncludingDeleted().AsNoTracking();
+        rows = deleted ? rows.Where(e => e.DeletedAt != null) : rows.Where(e => e.DeletedAt == null);
+        return db.LookUpPlannedForAsync(
+            legacyIds.Length,
+            token => rows.Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId)).ToListAsync(token),
+            ct);
+    }
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)

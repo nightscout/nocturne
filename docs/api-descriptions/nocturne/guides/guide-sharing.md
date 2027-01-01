@@ -8,8 +8,8 @@ The ways a person gives someone else access to their data, and what a client see
 
 | Method | For | Access |
 | --- | --- | --- |
-| Member invite | A caregiver or a clinician who needs lasting access. | A role in the tenant. Can include writes. |
-| Guest link | Short-term access, such as a school day or a clinic visit. | Read-only, for 48 hours. |
+| Member invite | A caregiver, a teacher or a clinician who needs lasting access. | A role in the tenant. Can include writes. |
+| Guest link | Short-term access, such as a clinic visit. | Read-only, for 48 hours. |
 | Public share link | Anyone who has the link. | Read-only, with no sign-in. |
 | Connected app | A third-party app. | The scopes that the person approved through OAuth. |
 

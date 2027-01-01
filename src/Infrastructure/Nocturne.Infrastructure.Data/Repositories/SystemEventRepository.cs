@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -113,10 +114,13 @@ public class SystemEventRepository : ISystemEventRepository
     /// <param name="systemEvent">The system event data to upsert.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The upserted system event.</returns>
+    /// <exception cref="RecreationBlockedException">A person deleted the event stored under that id.</exception>
     public async Task<SystemEvent> UpsertSystemEventAsync(
         SystemEvent systemEvent,
         CancellationToken cancellationToken = default)
-        => (await UpsertBatchAsync([systemEvent], cancellationToken))[0];
+        => (await UpsertBatchAsync([systemEvent], cancellationToken)) is [var written]
+            ? written
+            : throw new RecreationBlockedException(nameof(SystemEvent), $"original id '{systemEvent.OriginalId}'");
 
     /// <summary>
     /// Bulk upsert system events (for connector imports)
@@ -139,7 +143,8 @@ public class SystemEventRepository : ISystemEventRepository
     /// <summary>
     /// Upserts <paramref name="events"/> by <c>OriginalId</c> with one save, leaving the rows a save
     /// per event in input order would: a repeated <c>OriginalId</c> updates the row its first
-    /// occurrence inserted. One that would move a row the history clamp hides into the window is left out
+    /// occurrence inserted. An event a person deleted is left out, and one a sync deleted, or whose re-import was
+    /// allowed, comes back on its row. One that would move a row the history clamp hides into the window is left out
     /// (<see cref="StoreRefusal.LeaveOutClampRefusalsAsync{T}"/>).
     /// </summary>
     private async Task<IReadOnlyList<SystemEvent>> UpsertBatchAsync(
@@ -182,21 +187,33 @@ public class SystemEventRepository : ISystemEventRepository
             .ToList();
         var existingRows = originalIds.Count == 0
             ? []
-            : await db.SystemEvents
+            : await db.SystemEvents.IncludingDeleted()
                 .Where(e => originalIds.Contains(e.OriginalId!))
                 .ToListAsync(cancellationToken);
         var hidden = await HiddenRowsAsync(db, originalIds, existingRows, cancellationToken);
         existingRows.AddRange(hidden);
         var existingByOriginalId = existingRows
             .ToDictionary(e => e.OriginalId!);
+        var erased = await db.HeldKeysAsync<SystemEventEntity>(RecreationBlockKind.OriginalId, originalIds, cancellationToken);
 
         var written = new List<(SystemEventEntity Row, SystemEvent Sent, bool Hidden)>(events.Count);
         foreach (var systemEvent in events)
         {
             var hasOriginalId = !string.IsNullOrEmpty(systemEvent.OriginalId);
-            if (hasOriginalId && existingByOriginalId.TryGetValue(systemEvent.OriginalId!, out var entity))
+            SystemEventEntity? entity = null;
+            if (hasOriginalId)
+                existingByOriginalId.TryGetValue(systemEvent.OriginalId!, out entity);
+
+            var heldByDelete = entity is null
+                ? hasOriginalId && erased.Contains(systemEvent.OriginalId!)
+                : entity.DeletedAt is not null && (!insertMissing || db.BlocksRecreation(entity));
+            if (heldByDelete)
+                continue;
+
+            if (entity is not null)
             {
                 entity.UpsertKeepingSyncKey(() => SystemEventMapper.UpdateEntity(entity, systemEvent));
+                entity.DeletedAt = null;
                 if (hidden.Contains(entity))
                     HistoryClampRefusalException.ThrowIfRefused(db, entity.Mills);
             }
@@ -244,12 +261,12 @@ public class SystemEventRepository : ISystemEventRepository
             return [];
 
         return await db.WriteWithHistoryClampLiftedAsync(
-            token => db.SystemEvents.Where(e => unseen.Contains(e.OriginalId!)).ToListAsync(token),
+            token => db.SystemEvents.IncludingDeleted().Where(e => unseen.Contains(e.OriginalId!)).ToListAsync(token),
             cancellationToken);
     }
 
     /// <summary>
-    /// Delete a system event
+    /// Delete a system event. A person's delete holds its original id, so no later upload brings the event back.
     /// </summary>
     /// <param name="id">The unique identifier of the event to delete.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -273,7 +290,7 @@ public class SystemEventRepository : ISystemEventRepository
         if (entity == null)
             return false;
 
-        db.SystemEvents.Remove(entity);
+        entity.DeletedAt = DateTime.UtcNow;
         var result = await db.SaveChangesAsync(cancellationToken);
         return result > 0;
     }
@@ -291,22 +308,5 @@ public class SystemEventRepository : ISystemEventRepository
         return await db.SystemEvents
             .Where(e => e.Source == source && originalIds.Contains(e.OriginalId!))
             .ExecuteDeleteAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Delete all system events with the specified data source
-    /// </summary>
-    /// <param name="source">The source identifier.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of deleted records.</returns>
-    public async Task<long> DeleteBySourceAsync(
-        string source,
-        CancellationToken cancellationToken = default)
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var deletedCount = await db.SystemEvents
-            .Where(e => e.Source == source)
-            .ExecuteDeleteAsync(cancellationToken);
-        return deletedCount;
     }
 }

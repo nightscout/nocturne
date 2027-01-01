@@ -94,6 +94,12 @@ public interface IOAuthGrantRepository
     Task<OAuthGrantRecord?> FindLiveDirectGrantAsync(DirectGrantLookup lookup, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// The direct grant <paramref name="lookup"/> identifies in any state, the newest when more than one
+    /// matches. It says what a refused key was and signs nothing in.
+    /// </summary>
+    Task<OAuthGrantRecord?> FindNewestDirectGrantAsync(DirectGrantLookup lookup, CancellationToken ct);
+
+    /// <summary>
     /// The oldest direct grant live at <paramref name="now"/> that matches the legacy secret hash
     /// <paramref name="legacySecretHash"/>, or null when none does: a revoked or expired one no longer
     /// holds the secret.

@@ -829,6 +829,34 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     internal static readonly Type[] LegacyIdKeyedEntities = Implementing<ILegacyIdentified>();
 
+    /// <summary>
+    /// The tables whose soft-deleted rows a tenant pages and counts, whoever deleted them
+    /// (<c>V4CrudControllerBase.ListDeleted</c>).
+    /// </summary>
+    internal static readonly Type[] DeletedListedEntities =
+        [.. V4RecordTables.OfKind(V4RecordKind.Glucose, V4RecordKind.Treatment).Select(t => t.Entity)];
+
+    /// <summary>
+    /// The device status and profile tables. No list shows their deleted rows, but a person releases those of a source
+    /// (<see cref="Extensions.AuditedBulkDeleteExtensions.AuditedAllowReimportAsync{T}"/>).
+    /// <c>GetServedDeletedDocumentIdsAsync</c> also looks through the deleted therapy settings.
+    /// </summary>
+    internal static readonly Type[] DeletedRowsReadEntities =
+        [.. V3CollectionTables.Collections[V3Collection.DeviceStatus].Entities, .. V3CollectionTables.Collections[V3Collection.Profile].Entities];
+
+    /// <summary>The tables <see cref="Repositories.DeletedTreatmentsReader"/> lists the user's deletes of.</summary>
+    internal static readonly Type[] UserDeletedListedEntities =
+    [
+        typeof(BolusEntity),
+        typeof(CarbIntakeEntity),
+        typeof(BGCheckEntity),
+        typeof(NoteEntity),
+        typeof(DeviceEventEntity),
+        typeof(BasalInjectionEntity),
+        typeof(TempBasalEntity),
+        typeof(StateSpanEntity),
+    ];
+
     /// <summary>The tables a legacy treatment is stored in, whose rows a pull finds by the hash of their legacy id.</summary>
     internal static readonly Type[] WireHashedEntities = Implementing<IWireHashedKey>();
 

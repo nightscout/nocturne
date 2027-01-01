@@ -42,17 +42,22 @@ public class GlookoProfileMapper
 
     /// <summary>The first pump of the response with a snapshot that maps to a profile, which owns the bare profile ids of a tenant that has none recorded. Null when none maps.</summary>
     public string? FirstMappedPump(GlookoV3DeviceSettingsResponse response) =>
-        MapProfiles(response, null).Select(p => p.DeviceGuid).FirstOrDefault();
+        MapProfiles(response, null, null).Select(p => p.DeviceGuid).FirstOrDefault();
 
     /// <summary>
     ///     Transforms Glooko device settings into Nocturne Profile objects.
     ///     Each historical settings snapshot becomes a separate Profile.
     /// </summary>
     /// <param name="response">The device settings the sync fetched.</param>
+    /// <param name="unit">
+    ///     The unit of the sensitivities and targets, which is the account's: the answer names none. Null when Glooko did
+    ///     not give it, and then the programs name no unit (<see cref="GlookoProfileGlucose"/>).
+    /// </param>
     /// <param name="bareKeyOwner">The guid of the pump whose documents keep the bare id (<see cref="GlookoProfileIds"/>).</param>
-    public List<Profile> TransformDeviceSettingsToProfiles(GlookoV3DeviceSettingsResponse response, string? bareKeyOwner = null)
+    public List<Profile> TransformDeviceSettingsToProfiles(
+        GlookoV3DeviceSettingsResponse response, GlucoseUnit? unit, string? bareKeyOwner = null)
     {
-        var profiles = MapProfiles(response, bareKeyOwner).Select(p => p.Profile).ToList();
+        var profiles = MapProfiles(response, unit, bareKeyOwner).Select(p => p.Profile).ToList();
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} profiles from device settings",
@@ -64,7 +69,7 @@ public class GlookoProfileMapper
     }
 
     private IEnumerable<(string DeviceGuid, Profile Profile)> MapProfiles(
-        GlookoV3DeviceSettingsResponse response, string? bareKeyOwner)
+        GlookoV3DeviceSettingsResponse response, GlucoseUnit? unit, string? bareKeyOwner)
     {
         if (response.DeviceSettings?.Pumps == null)
             yield break;
@@ -84,7 +89,7 @@ public class GlookoProfileMapper
                 Profile? profile;
                 try
                 {
-                    profile = MapSettingsToProfile(settings, timestamp, deviceGuid, bareKeyOwner);
+                    profile = MapSettingsToProfile(settings, timestamp, deviceGuid, unit, bareKeyOwner);
                 }
                 catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
                 {
@@ -168,8 +173,15 @@ public class GlookoProfileMapper
             out var parsed) ? parsed : null;
     }
 
-    private Profile? MapSettingsToProfile(GlookoV3PumpSettings settings, string timestamp, string deviceGuid, string? bareKeyOwner)
+    private Profile? MapSettingsToProfile(
+        GlookoV3PumpSettings settings, string timestamp, string deviceGuid, GlucoseUnit? unit, string? bareKeyOwner)
     {
+        var units = unit switch
+        {
+            GlucoseUnit.Mmol => "mmol/L",
+            GlucoseUnit.MgDl => "mg/dL",
+            _ => null,
+        };
         if (settings.PumpProfilesBasal == null && settings.ProfilesBolus == null)
             return null;
 
@@ -200,7 +212,7 @@ public class GlookoProfileMapper
                     continue;
 
                 var profileName = basalProfile.Segments.ProfileName ?? "Default";
-                var profileData = GetOrCreateProfileData(store, profileName, settings);
+                var profileData = GetOrCreateProfileData(store, profileName, settings, units);
                 profileData.Basal = MapSegmentsToTimeValues(Records(basalProfile.Segments.Data, "basal segment"));
             }
 
@@ -213,21 +225,22 @@ public class GlookoProfileMapper
                 if (bolusProfile.IsfSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.IsfSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
-                    profileData.Sens = MapSegmentsToTimeValues(Records(bolusProfile.IsfSegments.Data, "ISF segment"));
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings, units);
+                    profileData.Sens = [
+                        .. MapSegmentsToTimeValues(Records(bolusProfile.IsfSegments.Data, "ISF segment")).Where(isf => isf.Value > 0)];
                 }
 
                 if (bolusProfile.InsulinToCarbRatioSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.InsulinToCarbRatioSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings, units);
                     profileData.CarbRatio = MapSegmentsToTimeValues(Records(bolusProfile.InsulinToCarbRatioSegments.Data, "carb ratio segment"));
                 }
 
                 if (bolusProfile.TargetBgSegments?.Data is { Length: > 0 })
                 {
                     var profileName = bolusProfile.TargetBgSegments.ProfileName ?? "Default";
-                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings);
+                    var profileData = GetOrCreateProfileData(bolusProfiles, profileName, settings, units);
                     MapTargetBgSegments(profileData, Records(bolusProfile.TargetBgSegments.Data, "target BG segment"));
                 }
             }
@@ -250,7 +263,7 @@ public class GlookoProfileMapper
             StartDate = IsoTimestamp.Format(syncTime),
             Mills = mills,
             CreatedAt = IsoTimestamp.Format(syncTime),
-            Units = "mg/dL",
+            Units = units ?? "mg/dL",
             EnteredBy = "Glooko",
             IsExternallyManaged = true,
             Store = store
@@ -260,7 +273,8 @@ public class GlookoProfileMapper
     private ProfileData GetOrCreateProfileData(
         Dictionary<string, ProfileData> store,
         string profileName,
-        GlookoV3PumpSettings settings)
+        GlookoV3PumpSettings settings,
+        string? units)
     {
         if (store.TryGetValue(profileName, out var existing))
             return existing;
@@ -268,7 +282,7 @@ public class GlookoProfileMapper
         var profileData = new ProfileData
         {
             Dia = settings.GeneralSettings?.ActiveInsulinTime is > 0 and var dia ? dia : null,
-            Units = "mg/dL"
+            Units = units
         };
 
         store[profileName] = profileData;
@@ -298,6 +312,8 @@ public class GlookoProfileMapper
             // When valueLow/valueHigh are 0, Glooko uses the single "value" as the target
             var low = segment.ValueLow > 0 ? segment.ValueLow : segment.Value;
             var high = segment.ValueHigh > 0 ? segment.ValueHigh : segment.Value;
+            if (low <= 0 || high <= 0)
+                continue;
 
             targetLow.Add(HoursToTimeValue(segment.SegmentStart, low));
             targetHigh.Add(HoursToTimeValue(segment.SegmentStart, high));

@@ -1,4 +1,5 @@
 using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -169,7 +170,7 @@ internal sealed class ViewerFlagRules(
             IServiceProvider personScope,
             SensorGlucose? latest,
             IReadOnlyList<TrackerInstance>? activeTrackers,
-            PumpSnapshot? pump,
+            LastPumpLevels? pump,
             OnBoardFigures? onBoard,
             CancellationToken ct,
             IReadOnlyList<Goal>? goals = null,

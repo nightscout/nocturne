@@ -76,6 +76,17 @@ public static class SourceFilter
     }
 
     /// <summary>
+    /// The rows whose <c>DataSource ?? Device</c> is <paramref name="key"/>, which is how the connections list
+    /// groups the rows no credential wrote.
+    /// </summary>
+    public static Expression<Func<TEntity, bool>> KeyedBy<TEntity>(string key)
+        where TEntity : ISourcedEntity
+    {
+        var device = StoredDevice<TEntity>(key);
+        return e => e.DataSource == key || (e.DataSource == null && e.Device == device);
+    }
+
+    /// <summary>
     /// Rows one of <paramref name="grantIds"/> inserted.
     /// </summary>
     public static Expression<Func<TEntity, bool>> WrittenBy<TEntity>(IReadOnlyList<Guid> grantIds)
@@ -118,22 +129,30 @@ public static class SourceFilter
         Expression<Func<TEntity, bool>> inPart = _ => true;
         if (part.From is { } from)
         {
-            var time = V4RecordTables.EventTimeNameOf(typeof(TEntity));
-            inPart = And(inPart, e => EF.Property<DateTime>(e, time) >= from);
+            if (V4RecordTables.MillsNameOf(typeof(TEntity)) is { } mills)
+            {
+                var fromMills = new DateTimeOffset(from, TimeSpan.Zero).ToUnixTimeMilliseconds();
+                inPart = And(inPart, e => EF.Property<long>(e, mills) >= fromMills);
+            }
+            else
+            {
+                var time = V4RecordTables.EventTimeNameOf(typeof(TEntity));
+                inPart = And(inPart, e => EF.Property<DateTime>(e, time) >= from);
+            }
         }
 
         if (kept.WithoutSyncIdentifier)
             inPart = And(inPart, e => EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)) != null);
+        var id = RecordIdNameOf<TEntity>();
         if (kept.Ids.Count > 0)
         {
             string[] ids = [.. kept.Ids];
-            inPart = And(inPart, e => EF.Property<string?>(e, nameof(ILegacyIdentified.LegacyId)) == null
-                || !ids.Contains(EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId))));
+            inPart = And(inPart, e => EF.Property<string?>(e, id) == null || !ids.Contains(EF.Property<string>(e, id)));
         }
 
         if (kept.Only.Count > 0)
             inPart = And(inPart, kept.Only
-                .Select(prefix => (Expression<Func<TEntity, bool>>)(e => EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId)).StartsWith(prefix)))
+                .Select(prefix => (Expression<Func<TEntity, bool>>)(e => EF.Property<string>(e, id).StartsWith(prefix)))
                 .Aggregate(Or));
 
         foreach (var name in IdNames<TEntity>.All)
@@ -142,12 +161,18 @@ public static class SourceFilter
         return inPart;
     }
 
+    /// <summary>The property that holds the id its source stored a row of <typeparamref name="TEntity"/> under.</summary>
+    internal static string RecordIdNameOf<TEntity>() =>
+        typeof(IOriginalIdentified).IsAssignableFrom(typeof(TEntity))
+            ? nameof(IOriginalIdentified.OriginalId)
+            : nameof(ILegacyIdentified.LegacyId);
+
     /// <summary>The columns that hold the id a source stored a row under.</summary>
     private static class IdNames<TEntity>
     {
         public static readonly string[] All =
         [
-            .. new[] { nameof(ILegacyIdentified.LegacyId), nameof(ISyncDedupable.SyncIdentifier) }
+            .. new[] { RecordIdNameOf<TEntity>(), nameof(ISyncDedupable.SyncIdentifier) }
                 .Where(name => typeof(TEntity).GetProperty(name) is not null),
         ];
     }

@@ -23,10 +23,7 @@
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import ReplayView from "./ReplayView.svelte";
-  import {
-    chartTimeHref,
-    dayInReviewHref,
-  } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
+  import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import type { ConditionNode } from "./types";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -190,6 +187,8 @@
     if (!d) return "Last 24 hours";
     return formatMediumDate(d.toDate(getLocalTimeZone()));
   }
+
+  const reviewHref = $derived(chartTimeHref());
 
   // Link to the Day in Review report for the day under replay. Prefers the
   // explicitly picked date; falls back to the day of the result window so the
@@ -379,10 +378,10 @@
       </span>
     {/if}
 
-    {#if replayDay}
+    {#if replayDay && reviewHref}
       <Button
         variant="outline"
-        href={dayInReviewHref(replayDay)}
+        href={reviewHref(replayDay)}
         size="sm"
         class="ml-auto"
         title="Open day in review for this day"
@@ -418,7 +417,7 @@
       {editingTree}
       bind:disabledRuleIds
       onSelectionChange={handleBrushSelection}
-      timeHref={chartTimeHref()}
+      timeHref={reviewHref}
       chartEngine={({ range, onSettled }) =>
         createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })
       }

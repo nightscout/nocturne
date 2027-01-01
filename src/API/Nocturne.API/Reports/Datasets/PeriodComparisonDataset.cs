@@ -94,8 +94,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     private const string WordA = "aSensorRange";
     private const string WordB = "bSensorRange";
-    private const string MissingA = "basalScheduleMissingHoursA";
-    private const string MissingB = "basalScheduleMissingHoursB";
+    internal const string MissingA = "basalScheduleMissingHoursA";
+    internal const string MissingB = "basalScheduleMissingHoursB";
 
     private static readonly IReadOnlyList<ReportField> RowFields =
     [
@@ -442,8 +442,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 ["verdict"] = verdict,
                 ["color"] = figure.Color,
                 [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? insulinA.IsBasalEstimated || insulinB.IsBasalEstimated : null,
-                [MissingA] = figure.Basal ? insulinA.BasalScheduleMissingHours : null,
-                [MissingB] = figure.Basal ? insulinB.BasalScheduleMissingHours : null,
+                [MissingA] = figure.Basal ? GlucoseStatisticsDataset.ScheduleMissingHours(insulinA.BasalScheduleMissingHours, insulinA.BasalScheduleWithheldHours) : null,
+                [MissingB] = figure.Basal ? GlucoseStatisticsDataset.ScheduleMissingHours(insulinB.BasalScheduleMissingHours, insulinB.BasalScheduleWithheldHours) : null,
             });
         }
         return rows;

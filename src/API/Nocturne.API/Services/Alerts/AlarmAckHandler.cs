@@ -15,8 +15,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <para>
 /// An engine alarm's group is its excursion id (<see cref="EngineAlarmRelay.Map"/>). Nightscout sends
 /// every glucose alarm in the group <c>default</c>, so that group, or none, names every engine alarm that
-/// sounds. Any group but an excursion id also names the alarms raised through v2 notifications, which only
-/// the legacy in-memory snooze holds.
+/// sounds. Any group but the id of an excursion, ended ones included, also names the alarms raised through v2
+/// notifications, which only the legacy in-memory snooze holds: a script can give such an alarm a uuid too.
 /// </para>
 /// <para>
 /// As in Nightscout, level 2 acknowledges level 1 too, and an ack never silences an alarm more severe than
@@ -31,7 +31,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public interface IAlarmAckHandler
 {
-    /// <param name="level">The alarm level acknowledged.</param>
+    /// <param name="level">The alarm level acknowledged; one below 1 names no alarm and is refused.</param>
     /// <param name="group">The group the alarm went out with; null or empty is <c>default</c>.</param>
     /// <param name="silenceTimeMs">How long to silence it for, in milliseconds; 0 is Nightscout's 30 minutes.</param>
     /// <param name="actingFor">
@@ -45,6 +45,7 @@ public interface IAlarmAckHandler
 
 internal sealed class AlarmAckHandler(
     INocturneDbContextFactory contextFactory,
+    IAlertRepository alerts,
     IAlertSnoozeService snoozeService,
     IEngineAlarmRelay engineAlarms,
     INotificationV1Service legacyNotifications,
@@ -63,8 +64,12 @@ internal sealed class AlarmAckHandler(
             group = DefaultGroup;
         if (silenceTimeMs == 0)
             silenceTimeMs = NotificationAckRequest.DefaultSilenceTimeMs;
+        // Its all-clear would read as one for every level.
+        if (level < 1)
+            return Response(
+                success: false, stillSounds: (await engineAlarms.SoundingAsync(ct)).Count > 0, $"No alarm has level {level}");
 
-        if (Guid.TryParse(group, out var excursionId))
+        if (Guid.TryParse(group, out var excursionId) && await alerts.GetExcursionRuleAsync(excursionId, ct) is not null)
             return await AckExcursionAsync(level, excursionId, silenceTimeMs, actingFor, ct);
 
         List<Guid> named = group == DefaultGroup

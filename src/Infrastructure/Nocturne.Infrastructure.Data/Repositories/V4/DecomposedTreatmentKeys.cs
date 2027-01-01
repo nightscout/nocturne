@@ -667,13 +667,44 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    /// <remarks>Read past the history clamp of the writer, who names the rows.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
         if (rowIds.Count == 0)
             return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        return (await KeptSendsAsync(db, [.. rowIds], deleted: true, byPerson: null, ct)).Select(send => send.Id).ToHashSet();
+        return await db.WriteWithHistoryClampLiftedAsync(InTheirDocumentAsync, ct);
+
+        async Task<IReadOnlySet<Guid>> InTheirDocumentAsync(CancellationToken token)
+        {
+            var own = (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).ToList();
+            var forms = LegacyIdCase.LookupForms(own.Select(send => send.LegacyId).OfType<string>());
+            var withoutThem = new HashSet<string?>();
+            foreach (var table in DecomposedTreatmentTables.All)
+                withoutThem.UnionWith((await table.KeptSendsUnderAsync(db, forms, token)).Where(send => send.IsOfThisHalfAlone).Select(send => LegacyIdCase.Stored(send.LegacyId)));
+            return own.Where(send => send.IsOfThisHalfAlone || send.LegacyId is null || !withoutThem.Contains(LegacyIdCase.Stored(send.LegacyId)))
+                .Select(send => send.Id).ToHashSet();
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentDeletedRowsAsync(rowIds, _ => true, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentDeletedRowsAsync(rowIds, send => WriteBackFingerprint.OwnSendAccepted(send.Kept), ct);
+
+    private async Task<IReadOnlySet<Guid>> SentDeletedRowsAsync(
+        IReadOnlyCollection<Guid> rowIds, Func<KeptSend, bool> isAsked, CancellationToken ct)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return (await KeptSendsAsync(db, [.. rowIds], deleted: true, byPerson: null, ct)).Where(isAsked).Select(send => send.Id).ToHashSet();
     }
 
     /// <inheritdoc />
@@ -889,9 +920,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 documents.Add((AskedRowOf(send), new SentDocument(send.Key, IsNocturnes: true)));
         }
 
-        documents.AddRange((await KeptSendsAsync(db, ids, deleted: true, byPerson: false, ct))
-            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send))
-            .Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
+        var bySystem = (await KeptSendsAsync(db, ids, deleted: true, byPerson: false, ct))
+            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send)).ToList();
+        documents.AddRange(bySystem.Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
         documents.AddRange((await StayedBesideAsync(db, ids, gone, ct)).Select(send => (AskedRowOf(send), send.Document)));
         if (left.Any(l => reported.Contains(l.CanonicalId)))
         {
@@ -909,7 +940,29 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return [];
 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
-        return [.. documents.Distinct().Select(d => new DeletedDocument(d.Row, d.Document, held.Contains(d.Document.Id)))];
+        var ofOneHalf = byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone && held.Contains(send.Key)).Select(send => send.Key).ToHashSet();
+        var withNoOther = new HashSet<string>();
+        if (ofOneHalf.Count > 0)
+        {
+            var forms = LegacyIdCase.LookupForms(ofOneHalf);
+            var beside = new List<KeptSend>();
+            // A note under the id was sent with the dose, but holds none.
+            foreach (var table in DecomposedTreatmentTables.All.Where(table => table.Model == typeof(Bolus) || table.Model == typeof(CarbIntake)))
+                beside.AddRange(await table.KeptSendsUnderAsync(db, forms, ct));
+            var alone = await OnlyTheirDocumentHoldsAsync(db, [.. beside.Select(send => send.Id)], ct);
+            withNoOther.UnionWith(beside.Where(send => alone.Contains(send.Id)).Select(send => LegacyIdCase.Stored(send.Key)!));
+        }
+
+        return
+        [
+            .. documents.Distinct().Select(d =>
+            {
+                var isOfOneHalf = ofOneHalf.Contains(d.Document.Id);
+                return new DeletedDocument(
+                    d.Row, d.Document, held.Contains(d.Document.Id) && !isOfOneHalf, isOfOneHalf,
+                    isOfOneHalf && withNoOther.Contains(LegacyIdCase.Stored(d.Document.Id)!));
+            }),
+        ];
 
         bool IsToGo(KeptSend send) => send.NamesADocument && !groups[send.Id].Any(reported.Contains);
         Guid AskedRowOf(KeptSend send) => ids.Contains(send.Id) ? send.Id : ids.First(id => groups[id].Intersect(groups[send.Id]).Any());
@@ -941,6 +994,98 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
+    }
+
+    private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var live = await LiveAmongAsync(db, links, ct);
+        var sent = (await KeptSendsAsync(db, [.. live.Union(ids)], deleted: false, byPerson: null, ct))
+            .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+        var groups = links.Where(l => sent.Contains(l.RecordId) || (live.Contains(l.RecordId) && IsPulled(l)))
+            .ToLookup(l => l.CanonicalId, l => l.RecordId);
+        return [.. ids.Where(id => sent.Contains(id) && links.Where(l => l.RecordId == id).All(l => groups[l.CanonicalId].All(other => other == id)))];
+    }
+
+    /// <summary>Whether the Nightscout connector pulled the linked record. A link can hold its source in lower case.</summary>
+    private static bool IsPulled(GroupLink link) =>
+        string.Equals(link.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    /// <remarks>One query of each table when nothing was taken back, as for nearly every upload.</remarks>
+    public async Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = [.. LegacyIdCase.LookupForms(keys)];
+        var rowIds = WriteBackSendAcceptedQuery.RowIds(keys);
+        return await db.WriteWithHistoryClampLiftedAsync(CopiesAsync, ct);
+
+        async Task<IReadOnlyList<TakenBackCopy>> CopiesAsync(CancellationToken token)
+        {
+            var takenBack = await UnderAsync(deleted: true, token);
+            if (takenBack.Count == 0)
+                return [];
+
+            var sentAgain = await UnderAsync(deleted: false, token);
+            var documents = (await KeptSendsAsync(db, [.. takenBack.Keys], deleted: true, byPerson: null, token))
+                .Where(send => !send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+            var left = await StayedCopies.LinksOfCopiesAsync(db, [.. documents], token);
+            // With the groups that the rows which left are in now, whose other copies can hold their dose upstream.
+            List<GroupLink> links =
+            [
+                .. await DuplicateGroupPrimaries.GroupLinksAsync(
+                    db, LinkedTypes, [.. takenBack.Keys.Union(sentAgain.Keys).Union(left.Select(l => l.RecordId))], token),
+                .. left,
+            ];
+            var live = await LiveAmongAsync(db, links, token);
+            var pulled = RowsBeside(IsPulled);
+            var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+            var heldBeside = RowsBeside(l => ofTheirOwn.Contains(l.RecordId) && !sentAgain.ContainsKey(l.RecordId));
+            return
+            [
+                .. links.GroupBy(l => l.CanonicalId, l => l.RecordId).SelectMany(group =>
+                    from of in @group
+                    let key = takenBack.GetValueOrDefault(of) ?? sentAgain.GetValueOrDefault(of)
+                    where key is not null
+                    from row in @group
+                    where live.Contains(row) && !sentAgain.ContainsKey(row) && !pulled.Contains(row)
+                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of),
+                        ofTheirOwn.Contains(row) ? CopyHeldIn.ItsOwn : heldBeside.Contains(row) ? CopyHeldIn.AnotherCopys : CopyHeldIn.NoOther)).Distinct(),
+            ];
+
+            HashSet<Guid> RowsBeside(Func<GroupLink, bool> isHeld)
+            {
+                var groups = links.Where(l => live.Contains(l.RecordId) && isHeld(l)).Select(l => l.CanonicalId).ToHashSet();
+                return [.. links.Where(l => groups.Contains(l.CanonicalId)).Select(l => l.RecordId)];
+            }
+        }
+
+        async Task<Dictionary<Guid, string>> UnderAsync(bool deleted, CancellationToken token)
+        {
+            var under = new Dictionary<Guid, string>();
+            foreach (var table in DecomposedTreatmentTables.All)
+            {
+                foreach (var (id, legacyId) in await table.IdsUnderAsync(db, forms, rowIds, deleted, token))
+                    under[id] = legacyId ?? id.ToString();
+            }
+
+            return under;
+        }
+    }
+
+    /// <inheritdoc />
     /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
     public async Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default)
     {
@@ -957,9 +1102,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
         return await db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
+                if (rowIds.Length > 0 && (await KeptSendsAsync(db, rowIds, deleted: false, byPerson: null, token))
+                        .Any(send => send.LegacyId is null && WriteBackFingerprint.OwnSendAccepted(send.Kept)))
+                    return true;
+
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
                     if ((await table.KeptSendsUnderAsync(db, forms, token)).Any(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)))

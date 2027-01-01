@@ -423,6 +423,23 @@ describe("settings/migration running job", () => {
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [1, 1, "Connected. Found 1 entry and 1 treatment."],
+    [1200, 2, "Connected. Found 1,200 entries and 2 treatments."],
+  ])(
+    "counts %i entries and %i treatments of a MongoDB",
+    async (entryCount, treatmentCount, text) => {
+      history = [];
+      remote.testResult = { isSuccess: true, entryCount, treatmentCount };
+
+      await render(MigrationPage, {});
+      await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
+      await remote.testEnhance!({ submit: () => Promise.resolve() });
+
+      await expect.element(page.getByText(text)).toBeVisible();
+    }
+  );
+
   it("shows the fallback, not the server's text, for a refused connection test", async () => {
     history = [];
     remote.testResult = undefined;

@@ -84,9 +84,9 @@
             {#if lane.skippedReason}
               not imported
             {:else if lane.total > 0}
-              {formatNumber(lane.migrated)} / {formatNumber(lane.total)} records
+              {formatNumber(lane.migrated)} / {plural(lane.total, ["# record", "# records"])}
             {:else if lane.migrated > 0}
-              {formatNumber(lane.migrated)} records
+              {plural(lane.migrated, ["# record", "# records"])}
             {:else if lane.failureReason}
               not imported
             {:else if lane.isDone}

@@ -60,6 +60,21 @@ public class RejectedUploadRecorderTests
         VerifyNotified(Times.Once());
     }
 
+    [Fact]
+    public async Task Keeps_no_credential_of_a_body_refused_before_it_was_read()
+    {
+        var treatment = NightscoutUploadBody.ReadObject<Treatment>(JsonDocument.Parse(
+            """{"eventType":"Correction Bolus","insulin":"2,5U","secret":"s","token":{"a":1},"pump":{"token":"nested"}}""").RootElement)!;
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        var payload = JsonDocument.Parse(_kept.Single().Payload).RootElement;
+        payload.TryGetProperty("secret", out _).Should().BeFalse();
+        payload.TryGetProperty("token", out _).Should().BeFalse();
+        payload.GetProperty("insulin").GetString().Should().Be("2,5U");
+        payload.GetProperty("pump").GetProperty("token").GetString().Should().Be("nested");
+    }
+
     [Theory]
     [InlineData("""{"eventType":"Correction Bolus","insulin":"2,5U"}""", "insulin", "\"2,5U\"")]
     [InlineData("""{"eventType":"Correction Bolus","Insulin":"2,5U"}""", "Insulin", "\"2,5U\"")]

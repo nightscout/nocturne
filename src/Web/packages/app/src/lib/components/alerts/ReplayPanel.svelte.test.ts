@@ -66,6 +66,31 @@ describe("ReplayPanel", () => {
       .toMatchTextContent("The window is longer than 7 days.");
   });
 
+  describe("the link to Day in review", () => {
+    afterEach(() => {
+      pageState.data = {};
+    });
+    const link = page.getByRole("link", { name: "Day in review" });
+
+    it("opens the replayed day for a viewer who may open the report", async () => {
+      pageState.data = { user: {}, effectivePermissions: ["*"] };
+      await render(ReplayPanel, { initialCustomDate: "2026-02-03" });
+
+      await expect.element(link).toHaveAttribute("href", "/reports/day-in-review?date=2026-02-03");
+    });
+
+    it("is not there for a viewer who may not read treatments", async () => {
+      pageState.data = {
+        user: {},
+        effectivePermissions: ["alerts.read", "glucose.read", "devices.read", "reports.read"],
+      };
+      await render(ReplayPanel, { initialCustomDate: "2026-02-03" });
+
+      await expect.element(page.getByRole("alert")).toBeVisible();
+      await expect.element(link).not.toBeInTheDocument();
+    });
+  });
+
   const nightLow: ReplayRuleDefinition = {
     id: "R1",
     name: "Night low",
@@ -329,7 +354,7 @@ describe("ReplayPanel", () => {
     "links the picked day by its name, whatever the patient's zone: %s",
     async (reportTimeZone) => {
       const { data } = pageState;
-      pageState.data = { reportTimeZone };
+      pageState.data = { user: {}, effectivePermissions: ["*"], reportTimeZone };
       try {
         await render(ReplayPanel, { initialCustomDate: "2026-03-15" });
 

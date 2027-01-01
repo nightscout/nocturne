@@ -915,6 +915,26 @@ public partial class CareLinkConnectorServiceTests
         publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(lastOldLevel);
     }
 
+    /// <summary>The captured reservoir change above, beside a battery that read 0 % in one upload between two full ones.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ThroughUploadsThatReportZero_PublishesEachStatusWithoutThatLevel()
+    {
+        var store = new StoringConnectorPublisher();
+        var first = new DateTimeOffset(2026, 11, 30, 13, 47, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        foreach (var (units, percent, minutes) in new[] { (51.8, 100, 0), (0, 0, 2), (280.1, 100, 6) })
+        {
+            var fixture = new ServiceFixture(
+                LevelsHandler(units, percent, first + minutes * 60_000L, "NG1234567H"), DeviceEventsOnlyConfiguration(), store: store);
+            fixture.Config.SyncDeviceStatus = true;
+            (await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None)).Success.Should().BeTrue();
+        }
+
+        store.Stored.Values.OfType<DeviceStatus>().OrderBy(s => s.Mills)
+            .Select(s => (s.Pump!.Reservoir, s.Pump.Battery!.Percent))
+            .Should().Equal((51.8, 100), (null, null), (280.1, 100));
+        store.Stored.Values.OfType<DeviceEvent>().Should().ContainSingle().Which.EventType.Should().Be(DeviceEventType.ReservoirChange);
+    }
+
     [Fact]
     public async Task SyncDataAsync_WithDeviceEventsSwitchedOff_PublishesNoReservoirChangeAndRemembersNoLevel()
     {
@@ -1525,8 +1545,10 @@ public partial class CareLinkConnectorServiceTests
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
         var renamed = fixture.Secrets.ReadInto(new CareLinkConnectorConfiguration
         {
-            Username = "other@example.com", Server = "EU",
-            RefreshToken = "rotated-refresh-token", RefreshTokenUsername = "user@example.com",
+            Username = "other@example.com",
+            Server = "EU",
+            RefreshToken = "rotated-refresh-token",
+            RefreshTokenUsername = "user@example.com",
         });
 
         var result = await fixture.Service.SyncDataAsync(request, renamed, CancellationToken.None);

@@ -183,10 +183,9 @@ describe("CreateInviteCard access end", () => {
     await expect.element(field).toHaveAttribute("max", last);
     await expect.element(field).toHaveValue("");
     await expect.element(page.getByText(ceilingLine(last))).toBeVisible();
-    await expect.element(field).toHaveAttribute("aria-describedby", "invite-access-end-help");
-    await expect
-      .element(page.getByText(ceilingLine(last)))
-      .toHaveAttribute("id", "invite-access-end-help");
+    const helpId = page.getByText(ceilingLine(last)).element().id;
+    expect(helpId).not.toBe("");
+    await expect.element(field).toHaveAttribute("aria-describedby", helpId);
   });
 
   it("sends no end for an empty field under a ceiling, which gives the inviter's own end", async () => {

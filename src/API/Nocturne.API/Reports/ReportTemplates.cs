@@ -235,7 +235,10 @@ internal static class ReportTemplates
         },
     };
 
-    /// <summary>The comparison report: one comparison panel over the last 14 days and the 14 days before.</summary>
+    /// <summary>
+    /// The comparison report: one comparison panel over the last 14 days and the 14 days before. It names the hours each
+    /// period's basal leaves out, which the web report writes under the figures.
+    /// </summary>
     internal static object ComparisonSpec() => new
     {
         version = ReportSpec.CurrentVersion,
@@ -248,6 +251,12 @@ internal static class ReportTemplates
                 title = "Two periods side by side",
                 kind = "comparison",
                 dataset = new { name = PeriodComparisonParameters.Name, preset = "last14-prior14" },
+                bindings = new
+                {
+                    columns = new PeriodComparisonDataset().FieldsFor(ReportPanelKind.Comparison)
+                        .Where(f => !f.OnRequest || f.Name is PeriodComparisonDataset.MissingA or PeriodComparisonDataset.MissingB)
+                        .Select(f => f.Name),
+                },
             },
         },
     };

@@ -36,7 +36,8 @@ export interface BotApiClient {
   sensorGlucose: {
     /**
      * The reading that alerts and Nocturne's own screens show as the glucose now, as the member
-     * behind the chat link may read it, never as the bot. Call it on the link's tenant client.
+     * behind the chat link may read it, never as the bot. Null also when the newest reading has no
+     * value. Call it on the link's tenant client.
      */
     getLatestAsLinkedMember(
       linkId: string,

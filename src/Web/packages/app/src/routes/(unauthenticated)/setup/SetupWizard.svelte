@@ -33,7 +33,7 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { resumeMigration, startOrResumeMigration } from "./migration-session";
   import { clearSetupProgress, readSetupProgress, writeSetupProgress } from "./setup-progress";
-  import type { SetupResume } from "./setup-resume";
+  import { connectedSource, type SetupResume } from "./setup-resume";
   import { setupRefusalMessage } from "./setup-refusal.svelte";
   import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
   import { FormError } from "#lib/forms/index.js";
@@ -44,7 +44,12 @@
     describeSubmitError,
   } from "#lib/forms/submit-error.js";
   import { migrationProblemMessages } from "#lib/migration/migration-failure-copy.svelte.js";
-  import type { UploaderApp, DataSourceInfo, PatientRelationship } from "@nocturne/api-client";
+  import type {
+    UploaderApp,
+    DataSourceInfo,
+    PatientRelationship,
+    UnitsAndTimezoneDto,
+  } from "@nocturne/api-client";
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
@@ -68,6 +73,9 @@
   import Finish, { type ImportResult, type SourceResult } from "./steps/Finish.svelte";
   import StepArtwork, { type StepArt } from "./StepArtwork.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
+  import { fresh } from "#lib/api/fresh-query.js";
+  import { getAllConnectorStatus } from "#lib/api/generated/configurations.generated.remote.js";
+  import type { RemoteQuery } from "$app/server";
 
   let {
     onAtEnd,
@@ -149,10 +157,7 @@
   const uploaderSetupQuery = $derived(
     selectedUploader?.id ? getUploaderSetup(selectedUploader.id) : null
   );
-  retainQuery(() => servicesQuery);
-  retainQuery(() => dataSourcesQuery);
   retainQuery(() => uploaderSetupQuery);
-  retainQuery(() => relationshipQuery);
 
   const servicesData = $derived(servicesQuery?.current ?? null);
   const activeDataSources = $derived<DataSourceInfo[]>(dataSourcesQuery?.current ?? []);
@@ -168,6 +173,8 @@
   // The import step blocks until the run ends or its status can no longer be followed.
   let importSettled = $state(false);
   let sourceResult = $state<SourceResult>(null);
+  /** What the site itself says at the end, where this tab connected nothing. */
+  let siteSource = $state<SourceResult | undefined>(undefined);
   let migrationJobId = $state<string | undefined>(undefined);
   let migrationStartError = $state<string | undefined>(undefined);
   // The import starts after the units step, from the Nightscout connection saved before it.
@@ -214,10 +221,13 @@
   const PATH_STEP = 1;
   const steps = $derived(STEPS[path]);
   const currentStep = $derived(steps[stepIndex]);
+  const onUnits = $derived(currentStep?.id === "units");
+
+  type UnitsQuery = ReturnType<typeof getUnitsAndTimezone>;
 
   // Read on the step itself, so a Nightscout saved just before it is asked for its settings.
   const unitsQuery = $derived(
-    !setupRequired && currentStep?.id === "units"
+    !setupRequired && onUnits
       ? getUnitsAndTimezone({
           locale: browser ? navigator.language : undefined,
           fromNightscout: path === "migration" && nightscoutConnected,
@@ -225,16 +235,68 @@
       : null
   );
   retainQuery(() => unitsQuery);
-  const unitsAnswer = $derived(unitsQuery?.current);
+
+  // Kit can still hold what a Nightscout answered that was replaced since, so each visit to the
+  // step waits for an answer of its own. It asks after the visit before has its answer, because Kit
+  // takes the answers in the order in which they come.
+  let unitsRead = $state.raw<{ query: UnitsQuery; answer?: UnitsAndTimezoneDto }>();
+  let lastUnitsRead = Promise.resolve();
+  $effect.pre(() => {
+    const query = unitsQuery;
+    if (!query) return;
+    untrack(setChoicesAside);
+    lastUnitsRead = lastUnitsRead.then(() => readUnits(query));
+  });
+
+  async function readUnits(query: UnitsQuery) {
+    if (unitsQuery !== query) return;
+    const answer = await query.refresh().then(
+      () => query.current,
+      () => undefined
+    );
+    if (unitsQuery !== query) return;
+    if (answer) takeChoicesBack(answer);
+    unitsRead = { query, answer };
+  }
+
+  const readingUnits = $derived(!!unitsQuery && unitsRead?.query !== unitsQuery);
+  const unitsAnswer = $derived(readingUnits ? undefined : unitsRead?.answer);
   const browserTimezone = browser ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
   let chosenUnits = $state<GlucoseUnits | undefined>(undefined);
   let chosenTimezone = $state<string | undefined>(undefined);
+
+  // What the person chose on an earlier visit holds until Nightscout says something else than it
+  // said then: another answer can be of another site.
+  let earlierChoices: { units?: GlucoseUnits; timezone?: string } = {};
+  let nightscoutSaid: string | undefined;
+
+  function setChoicesAside() {
+    earlierChoices = {
+      units: chosenUnits ?? earlierChoices.units,
+      timezone: chosenTimezone ?? earlierChoices.timezone,
+    };
+    chosenUnits = chosenTimezone = undefined;
+  }
+
+  function takeChoicesBack(answer: UnitsAndTimezoneDto) {
+    const says = JSON.stringify([answer.nightscout ?? null, !!answer.nightscoutUnavailable]);
+    if (nightscoutSaid === undefined || says === nightscoutSaid) {
+      chosenUnits ??= earlierChoices.units;
+      chosenTimezone ??= earlierChoices.timezone;
+    }
+    earlierChoices = {};
+    nightscoutSaid = says;
+  }
+
   let unitsError = $state<string | undefined>(undefined);
   const units = $derived(
     chosenUnits ??
       (isGlucoseUnits(unitsAnswer?.glucoseUnits) ? unitsAnswer.glucoseUnits : undefined)
   );
-  const timezone = $derived(chosenTimezone ?? unitsAnswer?.timezone ?? browserTimezone);
+  // Before the answer, this device's zone would stand in for one that is saved or in Nightscout.
+  const timezone = $derived(
+    chosenTimezone ?? (unitsAnswer ? (unitsAnswer.timezone ?? browserTimezone) : "")
+  );
 
   // Both phases share one layout; these pick the phase's steps.
   const activeSteps: readonly StepDef[] = $derived(setupRequired ? SETUP_STEPS : steps);
@@ -484,6 +546,22 @@
     if (progressRestored && atEnd) untrack(() => void recordAtEnd());
   });
 
+  $effect(() => {
+    if (progressRestored && atEnd && path === "fresh" && !sourceResult)
+      untrack(() => void readSiteSource());
+  });
+
+  /** Another browser can have connected a source while this tab was open. */
+  async function readSiteSource() {
+    siteSource = undefined;
+    const read = <T>(query: RemoteQuery<T>) => fresh(query).catch(() => undefined);
+    const [connectors, dataSources] = await Promise.all([
+      read(getAllConnectorStatus()),
+      read(getActiveDataSources()),
+    ]);
+    siteSource = connectedSource({ connectors, dataSources });
+  }
+
   // The person can close the page here, so the end is recorded on arrival. The cookies that let this
   // browser into the app and end its setup of the site belong to leaving (`markSetupComplete`).
   async function recordAtEnd() {
@@ -592,7 +670,7 @@
   let unitsSaving = $state(false);
 
   // Skip saves too: the step shows a checked unit, and leaving without saving would put the app
-  // in mg/dL whatever was shown. Only a step that never loaded an answer leaves without one.
+  // in mg/dL whatever was shown. Only a step that shows no unit leaves without one.
   async function handleUnitsLeave() {
     if (unitsSaving) return;
     unitsSaving = true;
@@ -667,8 +745,8 @@
   // deliberate action after the user connects their source) rather than auto-firing inside the
   // progress view, so it runs in the onboarding tenant's own request context.
 
-  // startOrResumeMigration reuses an import that is running or that finished, so a failed one is
-  // replaced rather than watched again.
+  // startOrResumeMigration reuses an import that is running or that copied something, so any other
+  // is replaced rather than watched again.
   async function startImport() {
     if (path !== "migration" || !nightscoutConnected) return;
     try {
@@ -844,7 +922,10 @@
                   <UnitsAndTimezone
                     bind:units={() => units, (value) => (chosenUnits = value)}
                     bind:timezone={() => timezone, (value) => (chosenTimezone = value)}
-                    timezoneDetected={chosenTimezone === undefined && !unitsAnswer?.timezone}
+                    timezoneDetected={
+                      chosenTimezone === undefined && !!unitsAnswer && !unitsAnswer.timezone
+                    }
+                    reading={readingUnits}
                     nightscout={unitsAnswer?.nightscout}
                     nightscoutUnavailable={unitsAnswer?.nightscoutUnavailable}
                     {voice}
@@ -965,7 +1046,7 @@
                 {:else if activeStep?.id === "finish"}
                   <Finish
                     {path}
-                    source={sourceResult}
+                    source={sourceResult ?? siteSource}
                     {importResult}
                     {voice}
                     hasPlan={ownsSite && guidePlan.accepted.size > 0}
@@ -1015,7 +1096,11 @@
                         <ArrowRight class="h-4 w-4" />
                       </Button>
                     {:else if currentStep?.id === "units"}
-                      <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}>
+                      <Button
+                        variant="ghost"
+                        onclick={handleUnitsLeave}
+                        disabled={unitsSaving || (!!units && !timezone)}
+                      >
                         Skip for now
                       </Button>
 

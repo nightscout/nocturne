@@ -102,7 +102,7 @@ public class OutboundSinkGuardTests
         var sender = scope.ServiceProvider.GetRequiredService<WebhookRequestSender>();
         var failed = await sender.SendAsync(
             [privateIp, privateName, ipv4Metadata, ipv6Metadata, "https://203.0.113.10/hook"],
-            "{}", secret: null);
+            "{}", secret: null, what: "a test");
 
         string[] expectedFailures = allowsPrivate
             ? [ipv4Metadata, ipv6Metadata]
