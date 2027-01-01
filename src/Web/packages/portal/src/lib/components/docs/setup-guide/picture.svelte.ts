@@ -59,7 +59,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     // The sensor beside it has the logo of the maker.
     return {
       ...reader,
-      title: `${makerApp ?? sensorMaker} app`,
+      title: makerApp ? `${makerApp} app` : `App from ${sensorMaker}`,
       logo: undefined,
       icon: Smartphone,
     };
@@ -71,8 +71,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       : [];
   const hasNoSource = lacksGlucose(plan);
   const fromNightscout = reading.selections.start === "nightscout";
-  /** For a part whose data has no known way. With Nightscout, it can still get there. */
-  const noWay = { detail: fromNightscout ? undefined : noWayDetail(), silent: true };
+  const noWay = { detail: noWayDetail(fromNightscout), silent: true, apart: true };
   const sensors: PictureNode[] =
     measures && meter.length === 0
       ? [
@@ -83,7 +82,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
             !hasNoSource
               ? {}
               : app?.id === NO_APP
-                ? { detail: "Does not send to Nocturne", silent: true }
+                ? { detail: "Does not send to Nocturne", silent: true, apart: true }
                 : noWay
           ),
         ]
@@ -205,7 +204,7 @@ export function pictureText({ sends, shows }: SetupPictureModel): string {
     .filter(({ empty }) => !empty)
     .flatMap((node) =>
       node.silent
-        ? [node.detail ? `${node.title}: ${node.detail}.` : `${node.title}.`]
+        ? [`${node.title}: ${node.detail}.`]
         : waysOf(node).map((way) => `${way}, then Nocturne.`)
     );
   const after = shows.filter(({ empty }) => !empty).map(({ title }) => title);

@@ -85,7 +85,7 @@
   const enter = $derived({ duration: prefersReducedMotion.current ? 0 : 400 });
 </script>
 
-{#snippet label(node: PictureNode)}
+{#snippet label(node: PictureNode, to?: string)}
   <span class="min-w-0 py-2">
     <span
       class="block text-sm font-medium wrap-anywhere {node.empty
@@ -94,89 +94,115 @@
     >
       {node.title}
     </span>
+    <!-- A screen reader makes a stop between the facts. -->
+    <span class="sr-only">.</span>
     {#if status && isOn(node)}
       <span class="flex items-center gap-1 text-xs text-muted-foreground">
         <Check class="size-3 text-brand" aria-hidden="true" />
         Connected
       </span>
+      <span class="sr-only">.</span>
     {:else if status && isReady(node)}
       <span class="flex items-center gap-1 text-xs text-muted-foreground">
         <CircleDot class="size-3" aria-hidden="true" />
         Ready
       </span>
+      <span class="sr-only">.</span>
     {:else if node.detail}
       <span class="block text-xs text-muted-foreground">{node.detail}</span>
+      <span class="sr-only">.</span>
+    {/if}
+    {#if to}
+      <!-- With very large text, these words take the place of the lines. -->
+      <span class="sr-only text-xs text-muted-foreground @max-[15rem]:not-sr-only">
+        Sends to {to}
+      </span>
     {/if}
   </span>
 {/snippet}
 
 {#snippet line(after: number, place: string, on: boolean, fresh: boolean, towards: Draw)}
-  <span class="absolute border-dashed border-muted-foreground/50 {place}"></span>
+  <span
+    class="absolute border-dashed border-muted-foreground/50 @max-[15rem]:hidden print:border-foreground/60 {place}"
+  ></span>
   {#if on}
-    <span class="absolute border-brand {place}" in:draw|global={{ towards, fresh, after }}></span>
+    <span
+      class="absolute border-brand @max-[15rem]:hidden print:border-foreground {place}"
+      in:draw|global={{ towards, fresh, after }}
+    ></span>
   {/if}
 {/snippet}
 
 <!-- One line down the left side: the parts that send data join it above Nocturne, and the places
      that show data leave it below. A dashed line is planned; a solid line is connected. -->
-<ul class="not-prose m-0 list-none p-0" aria-label="A picture of your setup">
-  {#each rows as row (row.node.id)}
-    {@const { node, depth, beside, to } = row}
-    {@const at = LINE[depth - 1]}
-    {@const above = beside.slice(0, beside.indexOf(node) + 1)}
-    {@const after = (deepest - depth) * STEP_MS}
-    <li
-      class={["relative flex min-h-14 items-center gap-3 print:min-h-11", INDENT[depth - 1]]}
-      in:fade={enter}
-    >
-      {@render line(
-        after,
-        beside[0] === node
-          ? `${at} top-[calc(50%+0.75rem)] bottom-0 border-l-2`
-          : `${at} inset-y-0 border-l-2`,
-        isAnyOn(above),
-        isFirst(above),
-        "down"
-      )}
-      {@render line(
-        after,
-        `${at} top-1/2 h-3 ${BRANCH[depth - 1]} rounded-tl-xl border-l-2 border-t-2`,
-        isOn(node),
-        isLit(node),
-        "left"
-      )}
-      <NodeTile {node} />
-      {@render label(node)}
-      {#if !node.empty && !node.silent}
-        <span class="sr-only">Sends to {to?.title ?? site}</span>
-      {/if}
+<div class="@container">
+  <ul class="not-prose m-0 list-none p-0" aria-label="A picture of your setup">
+    {#each rows as row (row.node.id)}
+      {@const { node, depth, beside, to } = row}
+      {@const at = LINE[depth - 1]}
+      {@const above = beside.slice(0, beside.indexOf(node) + 1).filter(({ apart }) => !apart)}
+      {@const after = (deepest - depth) * STEP_MS}
+      <li
+        class={[
+          "relative flex min-h-14 items-center gap-3 print:min-h-11",
+          INDENT[depth - 1],
+          "@max-[15rem]:pl-0",
+        ]}
+        in:fade={enter}
+      >
+        {#if above.length > 0}
+          {@render line(
+            after,
+            above[0] === node
+              ? `${at} top-[calc(50%+0.75rem)] bottom-0 border-l-2`
+              : `${at} inset-y-0 border-l-2`,
+            isAnyOn(above),
+            isFirst(above),
+            "down"
+          )}
+        {/if}
+        {#if !node.apart}
+          {@render line(
+            after,
+            `${at} top-1/2 h-3 ${BRANCH[depth - 1]} rounded-tl-xl border-l-2 border-t-2`,
+            isOn(node),
+            isLit(node),
+            "left"
+          )}
+        {/if}
+        <NodeTile {node} />
+        {@render label(node, node.empty || node.silent ? undefined : (to?.title ?? site))}
+      </li>
+    {/each}
+    <li class="flex min-h-14 items-center gap-3 print:min-h-12">
+      <NodeTile node={{ logo: "nocturne" }} size="lg" />
+      {@render label(nocturne)}
     </li>
-  {/each}
-  <li class="flex min-h-14 items-center gap-3 print:min-h-12">
-    <NodeTile node={{ logo: "nocturne" }} size="lg" />
-    {@render label(nocturne)}
-  </li>
-  {#each picture.shows as node, index (node.id)}
-    {@const below = picture.shows.slice(index)}
-    <li class="relative flex min-h-14 items-center gap-3 pl-13 print:min-h-11" in:fade={enter}>
-      {@render line(
-        deepest * STEP_MS,
-        index === picture.shows.length - 1
-          ? "left-6 top-0 bottom-[calc(50%+0.75rem)] border-l-2"
-          : "left-6 inset-y-0 border-l-2",
-        isAnyOn(below),
-        isFirst(below),
-        "down"
-      )}
-      {@render line(
-        deepest * STEP_MS,
-        "left-6 bottom-1/2 h-3 w-7 rounded-bl-xl border-b-2 border-l-2",
-        isOn(node),
-        isLit(node),
-        "right"
-      )}
-      <NodeTile {node} />
-      {@render label(node)}
-    </li>
-  {/each}
-</ul>
+    {#each picture.shows as node, index (node.id)}
+      {@const below = picture.shows.slice(index)}
+      <li
+        class="relative flex min-h-14 items-center gap-3 pl-13 @max-[15rem]:pl-0 print:min-h-11"
+        in:fade={enter}
+      >
+        {@render line(
+          deepest * STEP_MS,
+          index === picture.shows.length - 1
+            ? "left-6 top-0 bottom-[calc(50%+0.75rem)] border-l-2"
+            : "left-6 inset-y-0 border-l-2",
+          isAnyOn(below),
+          isFirst(below),
+          "down"
+        )}
+        {@render line(
+          deepest * STEP_MS,
+          "left-6 bottom-1/2 h-3 w-7 rounded-bl-xl border-b-2 border-l-2",
+          isOn(node),
+          isLit(node),
+          "right"
+        )}
+        <NodeTile {node} />
+        {@render label(node)}
+      </li>
+    {/each}
+  </ul>
+</div>

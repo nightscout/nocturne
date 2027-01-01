@@ -1,3 +1,4 @@
+import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { close, press, show, text } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
@@ -40,12 +41,12 @@ afterEach(close);
 
 describe("the picture of a setup with an app between the sensor and the system", () => {
   const expected = [
-    "Libre 3 Plus Sends to Juggluco",
-    "Juggluco Sends to AndroidAPS",
-    "Omnipod DASH Sends to AndroidAPS",
-    "AndroidAPS Sends to Your Nocturne",
-    "Your Nocturne A provider runs it",
-    "Clock Beside the bed",
+    "Libre 3 Plus . Sends to Juggluco",
+    "Juggluco . Sends to AndroidAPS",
+    "Omnipod DASH . Sends to AndroidAPS",
+    "AndroidAPS . Sends to Your Nocturne",
+    "Your Nocturne . A provider runs it .",
+    "Clock . Beside the bed .",
   ];
 
   it("is the same beside a question, on the plan, on paper and in a copied plan", () => {
@@ -140,6 +141,23 @@ describe("the lines", () => {
     expect(after["MiniMed 780G"]).toEqual([true, true]);
   });
 
+  it("do not join a part that has no way to Nocturne", () => {
+    answer({
+      glucose: ["dexcom-one-plus"],
+      app: ["maker-app"],
+      pump: ["equil"],
+      runner: ["by-hand"],
+    });
+    show(SetupPicture, {});
+    const lines = () => rows().map((row) => row.querySelectorAll(":scope > .border-dashed").length);
+    expect(lines().slice(0, 2)).toEqual([0, 0]);
+    // The line starts at the first part that has a way.
+    guide.answer("start", ["nightscout"]);
+    flushSync();
+    expect(lines().slice(0, 3)).toEqual([0, 0, 2]);
+    expect(text()).toContain("Only through Nightscout");
+  });
+
   it("draw from the sensor to Nocturne", () => {
     answer();
     finishAll();
@@ -169,7 +187,7 @@ it("says on paper what is connected, because the paper has no color", () => {
   guide.reachMap();
   for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
   show(OnePage, {});
-  expect(pictures()[0][0]).toBe("Libre 3 Plus Connected Sends to Juggluco");
+  expect(pictures()[0][0]).toBe("Libre 3 Plus . Connected . Sends to Juggluco");
 });
 
 it("prints no name in the picture when the person hides it", async () => {

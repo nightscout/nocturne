@@ -85,9 +85,13 @@
     <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
   {/if}
 
-  <!-- Two columns, so that most plans are on one sheet. -->
-  <div class="mt-6 print:mt-4 print:columns-2 print:gap-8">
-    <section class="mb-8 break-inside-avoid print:mb-4" aria-labelledby="print-picture">
+  <!-- On paper, the steps go beside the picture and then below it. With columns, a browser can leave
+    the first sheet almost empty. -->
+  <div class="mt-6 print:mt-4 print:flow-root">
+    <section
+      class="mb-8 break-inside-avoid print:float-left print:mb-4 print:w-[48%]"
+      aria-labelledby="print-picture"
+    >
       <h2 id="print-picture" class="mb-2 text-lg font-semibold print:text-base">
         The picture of the setup
       </h2>
@@ -105,13 +109,17 @@
             {/if}
           </h2>
           {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
-            <p class="break-after-avoid mt-1 text-sm print:text-xs">
+            <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">
               You left this part for later.
             </p>
           {/if}
-          {#if reason}<p class="break-after-avoid mt-1 text-sm print:text-xs">{reason}</p>{/if}
+          {#if reason}
+            <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">{reason}</p>
+          {/if}
           {#each chapterLimits(chapter) as limit (limit)}
-            <p class="break-after-avoid mt-1 text-sm font-medium print:text-xs">{limit}</p>
+            <p class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs">
+              {limit}
+            </p>
           {/each}
           <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
             {#each chapter.steps as step (step.id)}

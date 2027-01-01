@@ -101,7 +101,8 @@ export function coveredText(what: string, by: string): string {
 }
 
 /** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
-export const noWayDetail = () => "No way to Nocturne yet";
+export const noWayDetail = (fromNightscout: boolean) =>
+  fromNightscout ? "Only through Nightscout" : "No way to Nocturne yet";
 
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>

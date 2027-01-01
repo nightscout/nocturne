@@ -81,6 +81,8 @@ export interface PictureNode extends Look {
   readonly empty?: boolean;
   /** A person enters its values, or nothing gets them, so it sends no data. */
   readonly silent?: boolean;
+  /** Its data has no way to Nocturne, so no line joins it. */
+  readonly apart?: boolean;
   /** The parts whose data gets to Nocturne through this one. Only the first of a row has some. */
   readonly behind?: readonly PictureNode[];
   /** Its line is solid when each of these is connected. */

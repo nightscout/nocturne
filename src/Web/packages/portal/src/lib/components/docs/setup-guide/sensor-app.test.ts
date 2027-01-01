@@ -260,7 +260,7 @@ describe("the picture", () => {
   });
 
   it("has the app of the maker when it sends the readings to an account", () => {
-    expect(way({ app: [MAKER_APP] })).toBe("Dexcom G7, then Dexcom app, then Nocturne.");
+    expect(way({ app: [MAKER_APP] })).toBe("Dexcom G7, then App from Dexcom, then Nocturne.");
     // Before the answer, nobody knows the app, and nobody checked each sensor.
     expect(way({})).toBe("Dexcom G7, then Nocturne.");
     expect(way({ glucose: ["dexcom-one-plus"], app: [MAKER_APP] })).toBe(
@@ -285,7 +285,7 @@ describe("the picture", () => {
     );
     // Loop gets a G7 from the app of Dexcom on the same phone.
     expect(way({ app: [MAKER_APP], ...run("omnipod-dash", "loop") })).toContain(
-      "Dexcom G7, then Dexcom app, then Loop, then Nocturne."
+      "Dexcom G7, then App from Dexcom, then Loop, then Nocturne."
     );
   });
 
@@ -308,7 +308,9 @@ describe("the picture", () => {
   it("has the app of the maker before a system only when the matrix says so", () => {
     const first = (glucose: string, pump: string, runner: string) =>
       way({ glucose: [glucose], app: [MAKER_APP], ...run(pump, runner) }).split(". ")[0];
-    expect(first("libre3-plus", "omnipod-dash", "trio")).toContain("then Abbott app, then Trio");
+    expect(first("libre3-plus", "omnipod-dash", "trio")).toContain(
+      "then App from Abbott, then Trio"
+    );
     for (const [glucose, runner] of [
       ["dexcom-g7", "aaps"],
       ["libre3-plus", "aaps"],
@@ -317,7 +319,9 @@ describe("the picture", () => {
       ["libre2", "loop"],
       ["dexcom-g7", "iaps"],
     ]) {
-      expect(first(glucose, "omnipod-dash", runner), `${glucose} ${runner}`).not.toContain(" app,");
+      expect(first(glucose, "omnipod-dash", runner), `${glucose} ${runner}`).not.toContain(
+        "App from"
+      );
     }
   });
 
@@ -334,7 +338,7 @@ describe("the picture", () => {
     expect(way({ ...run("equil", "by-hand") })).toContain("Equil: No way to Nocturne yet.");
     // Nightscout can have it.
     const moving = way({ glucose: ["dexcom-one-plus"], start: ["nightscout"] });
-    expect(moving).toBe("Dexcom ONE+. Nightscout, then Nocturne.");
+    expect(moving).toBe("Dexcom ONE+: Only through Nightscout. Nightscout, then Nocturne.");
     // A question that is open says nothing about a way.
     expect(way({ insulin: ["pump"], pump: ["equil"] })).toContain("Equil, then Nocturne.");
   });
