@@ -140,7 +140,7 @@ public static class GlookoModeKinds
         [.. Types.Keys.Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind))];
 
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
-    /// <remarks>The food goes with the carbs: an entry stays matched to the deleted row, and a sync matches only those it stored.</remarks>
+    /// <remarks>The food goes with the carbs: an entry stays matched to the deleted row, and a sync matches only an entry without a match.</remarks>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
         GlookoConnectorConfiguration settings, GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now,
         IReadOnlyList<string> appCarbs)

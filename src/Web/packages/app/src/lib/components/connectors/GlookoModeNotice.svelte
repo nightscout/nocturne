@@ -78,7 +78,14 @@
     failure = null;
     if (!canManage || !syncs) return null;
 
-    const wanted = await describeGlookoMode(settings);
+    // A query travels in the address, so nothing but the switches goes along.
+    const wanted = await describeGlookoMode(
+      Object.fromEntries(
+        Object.entries(settings).filter(
+          (entry): entry is [string, boolean] => typeof entry[1] === "boolean"
+        )
+      )
+    );
     if (wanted.asked === status?.asked || !wanted.needsConfirmation || !otherMode(wanted)) {
       return null;
     }
@@ -116,7 +123,7 @@
         }
         if (!(await ask(now, true))) {
           failure =
-            "Nocturne saved the settings and deleted nothing. The change waits until a person confirms it.";
+            "The settings are saved, and Nocturne deleted nothing. The change waits until a person confirms it.";
           return false;
         }
         change = now;

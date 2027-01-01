@@ -246,13 +246,13 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             overriding, services.GetRequiredService<IGlookoModeChange>().GetType()));
     });
 
-    private Task<GlookoModeStatus> DescribeAsync(GlookoReadMode? asked = null, Action<JsonObject>? change = null) => ModeAsync(mode =>
+    private Task<GlookoModeStatus> DescribeAsync(GlookoReadMode? asked = null, Action<Dictionary<string, bool>>? change = null) => ModeAsync(mode =>
     {
         if (asked is null)
             return mode.DescribeAsync(null, CancellationToken.None);
-        var unsaved = new JsonObject { ["useV3Api"] = asked is GlookoReadMode.V3, ["useSsv2Sync"] = asked is GlookoReadMode.Ssv2 };
+        var unsaved = new Dictionary<string, bool> { ["useV3Api"] = asked is GlookoReadMode.V3, ["useSsv2Sync"] = asked is GlookoReadMode.Ssv2 };
         change?.Invoke(unsaved);
-        return mode.DescribeAsync(JsonSerializer.SerializeToDocument(unsaved), CancellationToken.None);
+        return mode.DescribeAsync(unsaved, CancellationToken.None);
     });
 
     /// <param name="mode">The mode the person was asked about, or null for the one of the settings.</param>
@@ -1135,7 +1135,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         described!["asked"]!.GetValue<string>().Should().Be("ssv2");
         described["inUse"]!.GetValue<string>().Should().Be("v3");
         (await owner.GetFromJsonAsync<JsonNode>(mode))!["asked"]!.GetValue<string>().Should().Be("v3");
-        (await owner.PostAsJsonAsync($"{mode}/describe", "ssv2")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await owner.PostAsJsonAsync($"{mode}/describe", new { email = "user@example.com" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var outcome = await owner.PostAsJsonAsync($"{mode}/confirm", new { mode = "v3", types = new[] { "ManualBG" } });
         (await outcome.Content.ReadFromJsonAsync<JsonNode>())!["outcome"]!.GetValue<string>().Should().Be("not_waiting");

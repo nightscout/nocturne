@@ -106,9 +106,9 @@ public enum GlookoModeChangeOutcome
 public interface IGlookoModeChange
 {
     /// <summary>The mode in use, and what a change to the mode of the settings does.</summary>
-    /// <param name="unsaved">The settings to describe a change to, over the stored ones, or null for these alone.</param>
+    /// <param name="unsaved">The switches to describe a change to, by the name of the setting, over the stored ones, or null for these alone.</param>
     /// <param name="ct">Cancels the reads.</param>
-    Task<GlookoModeStatus> DescribeAsync(JsonDocument? unsaved, CancellationToken ct);
+    Task<GlookoModeStatus> DescribeAsync(IReadOnlyDictionary<string, bool>? unsaved, CancellationToken ct);
 
     /// <summary>
     /// Deletes what the mode of the settings reads again and has the connector read in it. The sign-in is tried first, so
@@ -144,13 +144,13 @@ internal sealed class GlookoModeChange(
         ConnectorRegistrationAttribute.DeclaredOn(typeof(GlookoConnectorConfiguration));
 
     /// <inheritdoc />
-    public async Task<GlookoModeStatus> DescribeAsync(JsonDocument? unsaved, CancellationToken ct)
+    public async Task<GlookoModeStatus> DescribeAsync(IReadOnlyDictionary<string, bool>? unsaved, CancellationToken ct)
     {
         var configuration = await settings.LoadForTenantAsync(ct);
         var state = await StateAsync(ct);
         var inUse = state?.Mode ?? configuration.ReadMode();
         if (unsaved is not null)
-            ConnectorConfigurationBinder.ApplyJsonToConfig(unsaved, configuration);
+            ConnectorConfigurationBinder.ApplyJsonToConfig(JsonSerializer.SerializeToDocument(unsaved), configuration);
 
         var waiting = await WaitingAsync(configuration, state, ct);
         var twice = waiting.Twice;

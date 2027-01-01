@@ -221,6 +221,7 @@ describe("the sync mode of Glooko", () => {
   });
 
   it("asks again when the settings now delete other types", async () => {
+    server.settings = { useSsv2Sync: false, email: "user@example.com" };
     server.wanted = { ...toGranular, deletesTypes: [SyncDataType.Boluses] };
     server.onConfirm = () => {
       server.outcome = GlookoModeChangeOutcome.NotWaiting;
@@ -232,7 +233,7 @@ describe("the sync mode of Glooko", () => {
     };
     await saveGranular();
     await expect.element(question).toMatchTextContent(/imports them again: Boluses\./);
-    expect(server.described).toMatchObject({ useSsv2Sync: true });
+    expect(server.described).toEqual({ useSsv2Sync: true });
     await agree();
 
     await expect
@@ -258,7 +259,7 @@ describe("the sync mode of Glooko", () => {
 
     await expect
       .element(page.getByTestId("glooko-mode-failure"))
-      .toMatchTextContent(/saved the settings and deleted nothing/);
+      .toMatchTextContent(/settings are saved, and Nocturne deleted nothing/);
     expect(server.log).toEqual(["save", "confirm ssv2 Boluses"]);
   });
 

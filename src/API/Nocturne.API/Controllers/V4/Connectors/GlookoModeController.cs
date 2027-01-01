@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -40,20 +39,17 @@ public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
         Ok(await mode.DescribeAsync(unsaved: null, cancellationToken));
 
     /// <summary>
-    /// Get what a change to settings does before they are saved. A read: a POST only so the settings travel in the body.
+    /// Get what a change does before the settings are saved. A read: a POST only so the switches travel in the body.
     /// </summary>
-    /// <param name="settings">The settings as the connector form sends them. One that is left out is the saved one.</param>
+    /// <param name="switches">The settings that are on or off, by name. One that is left out is as it is saved.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpPost("describe")]
     [RemoteQuery]
     [RequireScope(Scope.ConnectorsRead)]
     [ProducesResponseType(typeof(GlookoModeStatus), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<GlookoModeStatus>> DescribeGlookoMode(
-        [FromBody] JsonDocument settings, CancellationToken cancellationToken = default) =>
-        settings.RootElement.ValueKind is JsonValueKind.Object
-            ? Ok(await mode.DescribeAsync(settings, cancellationToken))
-            : Problem(detail: "The settings must be an object.", statusCode: StatusCodes.Status400BadRequest);
+        [FromBody] Dictionary<string, bool> switches, CancellationToken cancellationToken = default) =>
+        Ok(await mode.DescribeAsync(switches, cancellationToken));
 
     /// <summary>
     /// Confirm the mode of the saved settings: delete the records it reads again, so that the next sync reads them in it.
