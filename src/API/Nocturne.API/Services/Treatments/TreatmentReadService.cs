@@ -529,6 +529,10 @@ internal class TreatmentReadService : ITreatmentStore
         _store.GetUpstreamDocumentAsync(written, ct);
 
     /// <inheritdoc />
+    public async Task<bool> AreInTheDocumentOfAHiddenCopyAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        (await _sentRecords.GetCopiesBehindConnectorsAsync(rows, withTheirMeals: true, ct)).Any(copy => copy.IsSent);
+
+    /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
         _projection.GetServedCopiesAsync(write, ct);
 
