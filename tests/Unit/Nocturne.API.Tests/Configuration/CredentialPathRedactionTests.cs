@@ -61,7 +61,7 @@ public partial class CredentialPathRedactionTests
     {
         _factory.Services.GetServices<ILoggerProvider>().Should().NotContain(p => p is OpenTelemetryLoggerProvider);
         _factory.Services.GetServices<ILoggerProvider>()
-            .Should().Contain(p => p.GetType().Name == "RequestPathRedactingLoggerProvider");
+            .Should().Contain(p => p.GetType().Name == "CleaningLoggerProvider");
         _otlpFactory.Services.GetServices<ILoggerProvider>().Should().ContainSingle(p => p is OpenTelemetryLoggerProvider);
     }
 

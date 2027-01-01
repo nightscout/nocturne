@@ -87,14 +87,14 @@ public class ServiceDefaultsLoggingTests
     }
 
     [Fact]
-    public void Production_WithoutOtlp_LogsOnlyThroughTheRedactingConsoleLogger()
+    public void Production_WithoutOtlp_LogsOnlyThroughTheCleaningConsoleLogger()
     {
         using var host = BuildHost(Environments.Production);
 
         host.Services.GetServices<ILoggerProvider>()
             .Select(p => p.GetType().Name)
             .Should()
-            .BeEquivalentTo("RequestPathRedactingLoggerProvider");
+            .BeEquivalentTo("CleaningLoggerProvider");
         host.Services.GetServices<ILoggerProvider>().Should().NotContain(p => p is OpenTelemetryLoggerProvider);
     }
 
