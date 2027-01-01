@@ -73,11 +73,12 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                 {
                     app.Use(async (context, next) =>
                     {
-                        _begun.Release();
                         context.SetClientAddress(IPAddress.Parse(context.Request.Headers[AddressHeader].ToString()));
                         try
                         {
-                            await next(context);
+                            var running = next(context);
+                            _begun.Release();
+                            await running;
                         }
                         finally
                         {
@@ -354,8 +355,8 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     {
         using (await HalfARequestAsync())
         {
-            // Kestrel starts no request for a client that is gone before it reads the headers.
-            (await _begun.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server has the headers");
+            // Kestrel can drop the request of a client that is gone before it reads the headers.
+            (await _begun.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server waits for the rest of the body");
         }
 
         (await _ended.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server is done with the broken request");
