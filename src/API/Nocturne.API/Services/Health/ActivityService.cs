@@ -157,7 +157,7 @@ internal class ActivityService : IActivityService
 
             _logger.LogDebug(
                 "Getting activity records with find: {Find}, count: {Count}, skip: {Skip}",
-                LogText.Sanitize(find),
+                find,
                 actualCount,
                 actualSkip
             );
@@ -268,7 +268,7 @@ internal class ActivityService : IActivityService
     {
         try
         {
-            _logger.LogDebug("Resolving stored activity records for ID: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Resolving stored activity records for ID: {Id}", id);
             var stored = new List<(ActivityDestination Storage, Activity Record)>();
 
             if (await _stateSpanService.GetActivityByIdAsync(id, cancellationToken) is { } stateSpan)
@@ -292,7 +292,7 @@ internal class ActivityService : IActivityService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting activity record by ID: {Id}", LogText.Sanitize(id));
+            _logger.LogError(ex, "Error getting activity record by ID: {Id}", id);
             throw;
         }
     }
@@ -453,7 +453,7 @@ internal class ActivityService : IActivityService
     {
         try
         {
-            _logger.LogDebug("Updating activity record with ID: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Updating activity record with ID: {Id}", id);
 
             activity = PrepareForStorage([activity]).Single();
             await UnstorableText.RefuseEditAsync(activity, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
@@ -476,7 +476,7 @@ internal class ActivityService : IActivityService
 
                     var updatedFromSession = ActivityStateSpanMapper.SleepSessionToActivity(updatedSession);
                     await BroadcastActivityUpdateAsync(updatedFromSession, id, cancellationToken);
-                    _logger.LogDebug("Successfully updated sleep session for activity ID: {Id}", LogText.Sanitize(id));
+                    _logger.LogDebug("Successfully updated sleep session for activity ID: {Id}", id);
                     return updatedFromSession;
                 }
             }
@@ -499,7 +499,7 @@ internal class ActivityService : IActivityService
                 var upsertedSession = await _sleepService.UpsertSessionAsync(sleepSession, cancellationToken);
                 var upsertedActivity = ActivityStateSpanMapper.SleepSessionToActivity(upsertedSession);
                 await BroadcastActivityUpdateAsync((await AsStoredAsync([upsertedActivity], _ => true)).Single(), id, cancellationToken);
-                _logger.LogDebug("Successfully upserted sleep session for activity ID: {Id}", LogText.Sanitize(id));
+                _logger.LogDebug("Successfully upserted sleep session for activity ID: {Id}", id);
                 return upsertedActivity;
             }
 
@@ -514,14 +514,14 @@ internal class ActivityService : IActivityService
             {
                 await BroadcastActivityUpdateAsync(updatedActivity, id, cancellationToken);
 
-                _logger.LogDebug("Successfully updated activity record with ID: {Id}", LogText.Sanitize(id));
+                _logger.LogDebug("Successfully updated activity record with ID: {Id}", id);
             }
 
             return updatedActivity;
         }
         catch (RecreationBlockedException)
         {
-            _logger.LogDebug("Refused update of activity {Id}: the user deleted it", LogText.Sanitize(id));
+            _logger.LogDebug("Refused update of activity {Id}: the user deleted it", id);
             throw;
         }
         catch (InputRefusedException)
@@ -530,7 +530,7 @@ internal class ActivityService : IActivityService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error updating activity record with ID: {Id}", LogText.Sanitize(id));
+            _logger.LogError(ex, "Error updating activity record with ID: {Id}", id);
             throw;
         }
     }
@@ -603,7 +603,7 @@ internal class ActivityService : IActivityService
     {
         try
         {
-            _logger.LogDebug("Deleting activity record with ID: {Id}", LogText.Sanitize(id));
+            _logger.LogDebug("Deleting activity record with ID: {Id}", id);
 
             var deletedIds = new List<string>();
             try
@@ -641,7 +641,7 @@ internal class ActivityService : IActivityService
                 }
                 catch (Exception broadcastFailure) when (broadcastFailure is not OperationCanceledException)
                 {
-                    _logger.LogWarning(broadcastFailure, "Could not announce the activity deletes for ID: {Id}", LogText.Sanitize(id));
+                    _logger.LogWarning(broadcastFailure, "Could not announce the activity deletes for ID: {Id}", id);
                 }
 
                 throw;
@@ -650,12 +650,12 @@ internal class ActivityService : IActivityService
             if (deletedIds.Count > 0)
                 await AnnounceDeletedAsync(deletedIds);
 
-            _logger.LogDebug("Deleted {Count} activity records for ID: {Id}", deletedIds.Count, LogText.Sanitize(id));
+            _logger.LogDebug("Deleted {Count} activity records for ID: {Id}", deletedIds.Count, id);
             return deletedIds.Count > 0;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error deleting activity record with ID: {Id}", LogText.Sanitize(id));
+            _logger.LogError(ex, "Error deleting activity record with ID: {Id}", id);
             throw;
         }
     }
@@ -717,7 +717,7 @@ internal class ActivityService : IActivityService
             _logger.LogDebug(
                 "Counting activity records in {Categories} with find: {Find}",
                 string.Join(",", categories),
-                LogText.Sanitize(find));
+                find);
 
             var query = FindQuery.Parse(find);
             if (!TryWindow(query, ref from, ref to))

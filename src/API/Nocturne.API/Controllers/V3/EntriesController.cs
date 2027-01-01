@@ -123,7 +123,7 @@ public class EntriesController : BaseV3Controller<Entry>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 entry by ID requested: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("V3 entry by ID requested: {Id}", id);
 
         var entry = await _entryService.GetEntryByIdAsync(id, cancellationToken);
 
@@ -329,7 +329,7 @@ public class EntriesController : BaseV3Controller<Entry>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 entry update requested for {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("V3 entry update requested for {Id}", id);
 
         if (entry == null)
         {
@@ -369,7 +369,7 @@ public class EntriesController : BaseV3Controller<Entry>
         if (updatedEntry == null)
             return await CreateMissingAsync(id, processedEntry, sent, cancellationToken);
 
-        _logger.LogDebug("Successfully updated V3 entry {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully updated V3 entry {Id}", id);
 
         return V3Replaced();
     }
@@ -403,7 +403,7 @@ public class EntriesController : BaseV3Controller<Entry>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 entry PATCH requested for {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("V3 entry PATCH requested for {Id}", id);
 
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
@@ -420,7 +420,7 @@ public class EntriesController : BaseV3Controller<Entry>
         if (patchedEntry == null)
             return await EntryMissingAsync(id, cancellationToken);
 
-        _logger.LogDebug("Successfully patched V3 entry {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully patched V3 entry {Id}", id);
 
         return V3Patched();
     }

@@ -1,4 +1,6 @@
 import { page } from "vitest/browser";
+import { dragOver } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
@@ -270,5 +272,14 @@ describe("IssueCreatorDialog", () => {
 
     await page.getByRole("button", { name: "Back" }).click();
     await expect.element(page.getByText("No readings.")).toBeVisible();
+  });
+
+  it("marks the place for images while one is held over it, with forced colors", async () => {
+    await show();
+    const place = page.getByRole("button", { name: /Drop images here/ });
+    await expect.element(place).toBeVisible();
+    place.element().scrollIntoView({ block: "center" });
+
+    expect(await markedBy(place.element(), () => dragOver(place.element()))).toBeGreaterThan(1);
   });
 });

@@ -3,35 +3,20 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Helpers;
 
 /// <summary>
-/// Renders caller-supplied text safe to put in a log line or to quote in a refusal.
+/// Renders caller-supplied text safe to quote in a refusal. A log call needs none of it: the log pipeline
+/// cleans every record.
 /// </summary>
 internal static class LogText
 {
-    /// <summary>Cap on a logged caller-supplied value, which is attacker-controlled free text.</summary>
-    private const int MaxLoggedLength = 200;
-
     /// <summary>Cap on a client value quoted in a refusal, the cut marker included.</summary>
     public const int MaxQuotedLength = 64;
 
     private const string CutMarker = "...";
 
     /// <summary>
-    /// Logs reach a line-oriented console exporter and are shipped verbatim over OTLP, so a control,
-    /// format or line-separator character in a header value forges log lines or spoofs how they read.
-    /// </summary>
-    /// <returns>The value capped and with every unsafe character folded to a space, or <c>(none)</c> when it is empty.</returns>
-    public static string Sanitize(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return "(none)";
-
-        return FoldedText.Capped(value, MaxLoggedLength);
-    }
-
-    /// <summary>
     /// A client value as a refusal quotes it: unsafe characters folded to spaces, and a value over
     /// <see cref="MaxQuotedLength"/> cut to end with <c>...</c> within that length, so a client cannot
-    /// make a response body or a log of it carry its whole input.
+    /// make a response body carry its whole input.
     /// </summary>
     /// <returns>The quoted text, or <c>(none)</c> for null.</returns>
     public static string Quote(string? value)

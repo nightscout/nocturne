@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -411,7 +410,7 @@ public class InAppNotificationService : IInAppNotificationService
                     "User {UserId} without {Scope} attempted action {ActionId} on {Type} notification {NotificationId}",
                     userId,
                     admission.RefusedScope,
-                    LogText.Sanitize(actionId),
+                    actionId,
                     notification.Type,
                     notificationId
                 );
@@ -423,7 +422,7 @@ public class InAppNotificationService : IInAppNotificationService
 
         _logger.LogDebug(
             "Executing action {ActionId} on notification {NotificationId}",
-            LogText.Sanitize(actionId),
+            actionId,
             notificationId
         );
 
@@ -454,7 +453,7 @@ public class InAppNotificationService : IInAppNotificationService
             _logger.LogInformation(
                 "Handler for type {Type} declined {ActionId}, archiving notification {NotificationId}",
                 notification.Type,
-                LogText.Sanitize(actionId),
+                actionId,
                 notificationId
             );
         }
@@ -493,7 +492,7 @@ public class InAppNotificationService : IInAppNotificationService
                 "No active notification found for user {UserId}, type {Type}, source {SourceId}",
                 userId,
                 wireType,
-                LogText.Sanitize(sourceId)
+                sourceId
             );
             return false;
         }

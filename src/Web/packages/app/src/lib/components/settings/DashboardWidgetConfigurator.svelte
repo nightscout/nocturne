@@ -111,7 +111,9 @@
             {@const name = widgetNames.get(widgetId) ?? widgetId}
             <div
               class="flex items-center gap-2 p-3 rounded-lg border bg-card transition-all
-              {drag.dragOverIndex === index ? 'border-primary bg-accent' : 'border-border'}
+              {drag.dragOverIndex === index
+                ? 'border-primary bg-accent drop-mark'
+                : 'border-border'}
               {drag.draggedIndex === index ? 'opacity-50' : ''}"
               draggable="true"
               ondragstart={(e) => drag.start(e, index)}

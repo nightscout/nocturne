@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Nocturne.API.Helpers;
 using Nocturne.API.Hubs;
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Extensions;
@@ -110,7 +109,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         if (entity == null)
         {
-            _logger.LogDebug("No configuration found for connector {ConnectorName}", LogText.Sanitize(connectorName));
+            _logger.LogDebug("No configuration found for connector {ConnectorName}", connectorName);
             return null;
         }
 
@@ -189,7 +188,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         _logger.LogWarning(
             "Refusing to write {ConnectorName} configuration: the caller is the shared demo account",
-            LogText.Sanitize(connectorName));
+            connectorName);
 
         throw new UnauthorizedAccessException(
             "The demo account cannot change connector configuration.");
@@ -240,7 +239,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (stored is null)
             return null;
 
-        _logger.LogInformation("Saved configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
         await AnnounceSavedConfigurationAsync(canonicalName, modifiedBy);
         return stored;
     }
@@ -396,7 +395,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         await EnsureNotDemoSubjectAsync(connectorName, ct);
         var secretsJson = EncryptedJson(secrets);
         await WriteAsync(canonicalName, async () => await _configurations.SaveSecretsAsync(canonicalName, secretsJson, modifiedBy, ct));
-        _logger.LogInformation("Saved secrets for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogInformation("Saved secrets for connector {ConnectorName}", connectorName);
 
         var result = await TryCreateLegacyGrantAsync(connectorName, secrets, saver, ct);
 
@@ -538,7 +537,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         if (!_encryptionService.IsConfigured)
         {
-            _logger.LogWarning("Secret encryption not configured, returning empty secrets for {ConnectorName}", LogText.Sanitize(connectorName));
+            _logger.LogWarning("Secret encryption not configured, returning empty secrets for {ConnectorName}", connectorName);
             return new Dictionary<string, string>();
         }
 
@@ -558,7 +557,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var connectorInfo = ConnectorMetadataService.GetByConnectorId(connectorName);
         if (connectorInfo == null)
         {
-            _logger.LogWarning("Unknown connector {ConnectorName}, returning empty schema", LogText.Sanitize(connectorName));
+            _logger.LogWarning("Unknown connector {ConnectorName}, returning empty schema", connectorName);
             return Task.FromResult(JsonDocument.Parse("{}"));
         }
 
@@ -566,7 +565,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
-            _logger.LogWarning("Could not find configuration type for connector {ConnectorName}", LogText.Sanitize(connectorName));
+            _logger.LogWarning("Could not find configuration type for connector {ConnectorName}", connectorName);
             return Task.FromResult(JsonDocument.Parse("{}"));
         }
 
@@ -632,7 +631,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         var canonicalName = ConnectorNames.Canonical(connectorName);
         await WriteAsync(canonicalName, async () => await _configurations.SetActiveAsync(canonicalName, isActive, modifiedBy, ct));
-        _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", LogText.Sanitize(connectorName), isActive);
+        _logger.LogInformation("Set connector {ConnectorName} active={IsActive}", connectorName, isActive);
 
         // Broadcast enable/disable change
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -694,7 +693,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return false;
         }
 
-        _logger.LogInformation("Deleted configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogInformation("Deleted configuration for connector {ConnectorName}", connectorName);
 
         // Broadcast deletion
         await _broadcastService.BroadcastConfigChangeAsync(new ConfigurationChangeEvent
@@ -719,7 +718,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         await _cacheInvalidators.InvalidateAfterAsync(name, _tenant.TenantId, () => _configurations.SetVendorStateAsync(
             name, FollowedPerson.VendorStateKey, JsonSerializer.SerializeToNode(new FollowedPerson(other, null))!, ct));
-        _logger.LogInformation("Connector {ConnectorName} stores the data of the person its account lists now", LogText.Sanitize(name));
+        _logger.LogInformation("Connector {ConnectorName} stores the data of the person its account lists now", name);
         return true;
     }
 
@@ -731,13 +730,13 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
-            _logger.LogWarning("Unknown connector {ConnectorName} for effective config", LogText.Sanitize(connectorName));
+            _logger.LogWarning("Unknown connector {ConnectorName} for effective config", connectorName);
             return null;
         }
 
         if (await InstanceBaselineAsync(configType, connectorName, ct) is not { } config)
         {
-            _logger.LogWarning("Could not create configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+            _logger.LogWarning("Could not create configuration for connector {ConnectorName}", connectorName);
             return null;
         }
 

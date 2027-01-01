@@ -1253,7 +1253,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
                         ex,
                         "Failed to parse JSON parameter {Key}: {Value}",
                         key,
-                        LogText.Sanitize(value)
+                        value
                     );
                 }
             }

@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Text.Json;
@@ -810,7 +809,7 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Getting data summary for connector: {ConnectorId}", LogText.Sanitize(connectorId));
+        _logger.LogDebug("Getting data summary for connector: {ConnectorId}", connectorId);
 
         // Resolve the connector metadata to find the correct data source ID
         var metadata = ConnectorMetadataService.GetByConnectorId(connectorId);
@@ -860,7 +859,7 @@ public class DataSourceService : IDataSourceService
     private async Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
         string connectorId, bool allowReimport, PartDelete? part, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Deleting data for connector: {ConnectorId}", LogText.Sanitize(connectorId));
+        _logger.LogInformation("Deleting data for connector: {ConnectorId}", connectorId);
 
         try
         {
@@ -876,7 +875,7 @@ public class DataSourceService : IDataSourceService
 
             _logger.LogInformation(
                 "Resolved connector {ConnectorId} to device ID {DeviceId}",
-                LogText.Sanitize(connectorId),
+                connectorId,
                 metadata.DataSourceId
             );
 
@@ -884,7 +883,7 @@ public class DataSourceService : IDataSourceService
         }
         catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
-            _logger.LogError(ex, "Error deleting data for connector: {ConnectorId}", LogText.Sanitize(connectorId));
+            _logger.LogError(ex, "Error deleting data for connector: {ConnectorId}", connectorId);
             return DataSourceDeleteResult.Failed(
                 connectorId,
                 DataSourceDeleteError.DeleteFailed,
@@ -975,7 +974,7 @@ public class DataSourceService : IDataSourceService
 
         _logger.LogInformation(
             "Deleted data for connector {ConnectorId} (device {DeviceId}): {DeletedCounts}",
-            LogText.Sanitize(configurationName),
+            configurationName,
             deviceId,
             string.Join(", ", deletedCounts.Select(kv => $"{kv.Value} {kv.Key}"))
         );
@@ -1133,7 +1132,7 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogInformation("Deleting data for data source: {DataSourceId}", LogText.Sanitize(dataSourceId));
+        _logger.LogInformation("Deleting data for data source: {DataSourceId}", dataSourceId);
 
         try
         {
@@ -1150,7 +1149,7 @@ public class DataSourceService : IDataSourceService
 
             if (source == null)
             {
-                _logger.LogWarning("Data source not found: {DataSourceId}", LogText.Sanitize(dataSourceId));
+                _logger.LogWarning("Data source not found: {DataSourceId}", dataSourceId);
                 return DataSourceDeleteResult.Failed(
                     dataSourceId,
                     DataSourceDeleteError.NotFound,
@@ -1183,7 +1182,7 @@ public class DataSourceService : IDataSourceService
             _logger.LogError(
                 ex,
                 "Error deleting data for data source: {DataSourceId}",
-                LogText.Sanitize(dataSourceId)
+                dataSourceId
             );
             return DataSourceDeleteResult.Failed(
                 dataSourceId,

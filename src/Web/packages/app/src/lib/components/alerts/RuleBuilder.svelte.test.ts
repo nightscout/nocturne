@@ -2,6 +2,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { dragOver, sendDrag, startDrag } from "#lib/test-utils/drag.js";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import RuleBuilder from "./RuleBuilder.svelte";
 import {
   defaultPayload,
@@ -284,20 +286,15 @@ describe("RuleBuilder wrapped conditions", () => {
     const group = page.getByTestId("alert-condition-group");
     const rows = page.getByTestId("alert-condition-row");
     await expect.poll(() => rows.elements().length).toBe(2);
-    const send = (target: Element, type: string) =>
-      target.dispatchEvent(
-        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })
-      );
-
-    send(group.element(), "dragstart");
+    sendDrag(group.element(), "dragstart");
     // Not cancelled: the browser refuses the drop.
-    expect(send(group.element(), "dragover")).toBe(true);
-    send(group.element(), "dragend");
+    expect(sendDrag(group.element(), "dragover")).toBe(true);
+    sendDrag(group.element(), "dragend");
 
-    send(rows.elements()[1], "dragstart");
-    expect(send(group.element(), "dragover")).toBe(false);
+    sendDrag(rows.elements()[1], "dragstart");
+    expect(sendDrag(group.element(), "dragover")).toBe(false);
     await expect.element(group).toHaveClass("ring-2");
-    send(group.element(), "drop");
+    sendDrag(group.element(), "drop");
 
     await expect.poll(() => node.composite?.conditions.length).toBe(1);
     const inside = () => node.composite?.conditions.at(-1)?.not?.child.composite?.conditions;
@@ -305,11 +302,49 @@ describe("RuleBuilder wrapped conditions", () => {
 
     // Out again: the row moves, not the group that it is in.
     await expect.poll(() => group.getByTestId("alert-condition-row").elements().length).toBe(2);
-    send(rows.elements()[1], "dragstart");
+    sendDrag(rows.elements()[1], "dragstart");
     const above = () => group.element().parentElement!.querySelector('[role="presentation"]')!;
-    send(above(), "drop");
+    sendDrag(above(), "drop");
     await expect.poll(() => node.composite?.conditions.map((c) => c.type)).toEqual(["iob", "not"]);
     expect(inside()).toMatchObject([{ type: "threshold" }]);
+  });
+
+  it("marks each place a dragged condition lands, with forced colors", async () => {
+    const group = (conditions: ConditionNode[]): ConditionNode => ({
+      ...defaultPayload("composite"),
+      composite: { operator: "or", conditions },
+    });
+    await build({
+      type: "composite",
+      composite: {
+        operator: "and",
+        conditions: [
+          defaultPayload("threshold"),
+          group([defaultPayload("iob"), group([defaultPayload("cob")])]),
+        ],
+      },
+    });
+    const rows = page.getByTestId("alert-condition-row");
+    await expect.poll(() => rows.elements().length).toBe(3);
+    await startDrag(rows.elements()[0]);
+    const [outer, inner] = page.getByTestId("alert-condition-group").elements();
+    const original = [window.innerWidth, window.innerHeight] as const;
+    await page.viewport(original[0], 1200);
+    try {
+      // Above the outer group and above the row in it; the last one is the end of the outer group.
+      const places = [...outer.parentElement!.querySelectorAll('[role="presentation"]')];
+
+      for (const line of [places[0], places[1]])
+        expect(await markedBy(line, () => dragOver(line))).toBeGreaterThan(0.5);
+      expect(await markedBy(places.at(-1)!, () => dragOver(places.at(-1)!))).toBeGreaterThan(1);
+      expect(await markedBy(outer, () => dragOver(outer))).toBeGreaterThan(1);
+
+      await dragOver(inner);
+      await expect.element(inner).toHaveClass("drop-mark");
+      await expect.element(outer).not.toHaveClass("drop-mark");
+    } finally {
+      await page.viewport(...original);
+    }
   });
 
   it("adds a condition to a group inside a NOT", async () => {

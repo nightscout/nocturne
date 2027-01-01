@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Events;
@@ -112,7 +111,7 @@ public class StateSpanService : IStateSpanService
         string id,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Getting state span by ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting state span by ID: {Id}", id);
 
         return await _repository.GetStateSpanByIdAsync(id, cancellationToken);
     }
@@ -231,7 +230,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Deleting state span with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
         return await _upstreamDeletion.AroundAsync(
             id, () => _repository.DeleteStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
@@ -343,7 +342,7 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug(
             "Updating state span with ID: {Id}, Category: {Category}",
-            LogText.Sanitize(id), stateSpan.Category);
+            id, stateSpan.Category);
 
         return await _repository.UpdateStateSpanAsync(id, stateSpan, origin, cancellationToken);
     }
@@ -454,7 +453,7 @@ public class StateSpanService : IStateSpanService
         string id,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Getting activity by ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Getting activity by ID: {Id}", id);
 
         var stateSpan = await _repository.GetActivityStateSpanByIdAsync(id, cancellationToken);
 
@@ -517,7 +516,7 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Updating activity with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Updating activity with ID: {Id}", id);
 
         // Convert activity to StateSpan
         var stateSpan = ActivityStateSpanMapper.ToStateSpan(activity);
@@ -532,7 +531,7 @@ public class StateSpanService : IStateSpanService
         if (updatedSpan == null)
             return null;
 
-        _logger.LogDebug("Successfully updated activity with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully updated activity with ID: {Id}", id);
 
         return ActivityStateSpanMapper.ToActivity(updatedSpan);
     }
@@ -543,14 +542,14 @@ public class StateSpanService : IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Deleting activity with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Deleting activity with ID: {Id}", id);
 
         var deleted = await _upstreamDeletion.AroundAsync(
             id, () => _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
         if (deleted.Count == 0)
             return [];
 
-        _logger.LogDebug("Successfully deleted activity with ID: {Id}", LogText.Sanitize(id));
+        _logger.LogDebug("Successfully deleted activity with ID: {Id}", id);
         // The copies under the id an activity read serves them by (ActivityStateSpanMapper.ToActivity).
         return [id, .. deleted.Skip(1).Select(span => span.OriginalId ?? span.Id).OfType<string>()];
     }
