@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
 import { resolveDayRange } from "#lib/utils/date-range.js";
 import { useDateParams } from "./date-params.svelte";
 
@@ -27,6 +28,7 @@ describe("useDateParams", () => {
 
   function mount(url: string, defaultDays: number) {
     page.url = new URL(url) as typeof page.url;
+    page.shallow = null;
     vi.mocked(goto).mockClear();
     dispose = $effect.root(() => {
       params = useDateParams(defaultDays);
@@ -95,6 +97,73 @@ describe("useDateParams", () => {
       expect(url.get("from")).toBe("2026-02-14");
       expect(url.get("to")).toBe("2026-03-15");
       expect(url.get("isDefault")).toBe("true");
+    });
+  });
+
+  describe("on an address that shallow routing changed", () => {
+    const SHOWN = "http://localhost/reports?category=bolus";
+    const shallow = (url: string) => ({ params: null, route: null, url: new URL(url) });
+    const names = (call: unknown[]) => [...targetOf(call).keys()].sort();
+
+    afterEach(() => {
+      page.shallow = null;
+    });
+
+    it("writes a range without the parameter that a page dropped, and with the one it added", () => {
+      livePage("http://localhost/reports?days=7&isDefault=false&edit=1");
+      vi.mocked(goto).mockClear();
+      dispose = $effect.root(() => {
+        params = useDateParams(7);
+      });
+      flushSync();
+      page.shallow = shallow(`${SHOWN}&days=7&isDefault=false`);
+      flushSync();
+      vi.mocked(goto).mockClear();
+
+      params.setDayRange(30);
+
+      expect(goto).toHaveBeenCalledTimes(1);
+      expect(names(vi.mocked(goto).mock.calls[0])).toEqual([
+        "category",
+        "days",
+        "from",
+        "isDefault",
+        "to",
+      ]);
+    });
+
+    it("keeps to it after a reload of the page data", () => {
+      livePage("http://localhost/reports?days=7&isDefault=false&welcome=1");
+      dispose = $effect.root(() => {
+        params = useDateParams(7);
+      });
+      flushSync();
+      page.shallow = shallow("http://localhost/reports?days=7&isDefault=false");
+      flushSync();
+      reloadPageData();
+      flushSync();
+      vi.mocked(goto).mockClear();
+
+      params.setCustomRange("2026-02-01", "2026-02-10");
+
+      expect(targetOf(vi.mocked(goto).mock.calls[0]).has("welcome")).toBe(false);
+    });
+
+    it("seeds the default range onto it", () => {
+      page.url = new URL("http://localhost/reports?welcome=1");
+      page.shallow = shallow(SHOWN);
+      vi.mocked(goto).mockClear();
+      dispose = $effect.root(() => {
+        params = useDateParams(14);
+      });
+      flushSync();
+
+      const calls = vi.mocked(goto).mock.calls.map(targetOf);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        expect(call.has("welcome")).toBe(false);
+        expect(call.get("category")).toBe("bolus");
+      }
     });
   });
 
