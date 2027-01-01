@@ -63,6 +63,13 @@ test("an artwork is not painted while the image of its still loads", async () =>
   assert.deepEqual(await reasons(), ["1 artwork not painted"]);
 });
 
+test("an artwork is not painted by a still whose image failed", async () => {
+  await page.route("**/still.webp", (route) => route.abort());
+  await show(still("light", '<img src="http://localhost/still.webp">'));
+  await page.waitForFunction(() => document.querySelector("img")!.complete);
+  assert.deepEqual(await reasons(), ["1 artwork not painted"]);
+});
+
 test("an artwork is not painted by the still of the other theme", async () => {
   await show(still("dark", `<img src="${PICTURE}">`));
   assert.deepEqual(await reasons(), ["1 artwork not painted"]);

@@ -40,7 +40,7 @@ export function unsettled(dark: boolean): string[] {
   // A watercolour artwork's canvas is blank until its still or first frame lands. Copying it onto
   // a scratch canvas reads its pixels without taking a context of its own, which would lock it to
   // one kind and break the player. On a page from the server the still is an element under the
-  // canvas instead, one for each surface, and the canvas stays blank for as long as it is there.
+  // canvas instead, and the canvas stays blank for as long as it is there.
   const sample = document.createElement("canvas");
   sample.width = sample.height = 16;
   const pen = sample.getContext("2d", { willReadFrequently: true });
