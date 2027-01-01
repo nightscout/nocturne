@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// Where the <c>trio-target-backfill</c> job stops and goes on, against Postgres. What it writes is proven by
+/// Where the <c>trio-target-backfill-v2</c> job stops and goes on, against Postgres. What it writes is proven by
 /// <c>TrioTargetBackfillTests</c>.
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
@@ -34,11 +34,9 @@ public class TrioTargetBackfillJobIntegrationTests(ApiIntegrationTestFixture fix
         var cursor = first.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
 
         await ExecuteAsync(tenant, "UPDATE aps_snapshots SET target_bg = NULL WHERE tenant_id = @tenant");
-        var outcome = await RunAsync(tenant, cursor);
-        while (outcome is JobOutcome.Resumed resumed)
-            outcome = await RunAsync(tenant, resumed.Cursor);
+        while (cursor is not { Page: < 0 })
+            cursor = (await RunAsync(tenant, cursor)).Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
 
-        outcome.Should().Be(JobOutcome.Done);
         (await TargetsAsync(tenant)).Should().Equal([null, null, 103, 104, 105], "the rows before the cursor are not read again");
     }
 
@@ -55,8 +53,20 @@ public class TrioTargetBackfillJobIntegrationTests(ApiIntegrationTestFixture fix
         await FluentActions.Awaiting(() => run).Should().ThrowAsync<OperationCanceledException>();
         (await TargetsAsync(tenant)).Should().Equal(101, 102, null, null, null);
 
-        (await RunAsync(tenant, cursor: null, pagesPerRun: 20)).Should().Be(JobOutcome.Done);
+        await RunAsync(tenant, cursor: null, pagesPerRun: 20);
         (await TargetsAsync(tenant)).Should().Equal(101, 102, 103, 104, 105);
+    }
+
+    [Fact]
+    public async Task What_an_older_version_stored_after_the_walks_gets_its_target_and_nothing_from_long_before_is_read()
+    {
+        var tenant = await TrioTenantAsync();
+        var third = new DateTimeOffset(2026, 12, 1, 0, 15, 0, TimeSpan.Zero);
+
+        var outcome = await RunAsync(tenant, new JobCursor(At: third.AddDays(1), Page: -1));
+
+        (await TargetsAsync(tenant)).Should().Equal(null, null, null, 104, 105);
+        outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor.Should().Match<JobCursor>(c => c.Page == -1 && c.At > third.AddDays(2));
     }
 
     private async Task<TenantContext> TrioTenantAsync()
