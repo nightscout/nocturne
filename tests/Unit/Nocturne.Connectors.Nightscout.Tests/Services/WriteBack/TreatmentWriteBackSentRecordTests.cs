@@ -172,6 +172,120 @@ public class TreatmentWriteBackSentRecordTests
         upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(2);
     }
 
+    /// <summary>
+    /// The meal has a document of its own beside the other app's, which takes the edit. Its own goes, unless it can hold
+    /// carbs of the meal that the edit does not have.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "none", false)]
+    [InlineData(true, "without a document", true)]
+    [InlineData(true, "in a document of their own", false)]
+    [InlineData(true, "under the id of the meal", true)]
+    [InlineData(false, "none", true)]
+    public async Task AnEditOntoAnothersDocument_TakesThePlaceOfTheMealsOwn(bool isInItsDocument, string otherCarbs, bool stays)
+    {
+        var upstream = HoldingOthers("\"insulin\":2");
+        upstream.Post(JsonNode.Parse($$"""[{"_id":"{{Key}}","identifier":"{{Key}}","eventType":"Correction Bolus","created_at":"{{At}}","insulin":2}]""")!.AsArray());
+        var bolus = Meal(preBolus: null);
+        (bolus.Carbs, bolus.Insulin, bolus.EventType) = (null, 3, "Correction Bolus");
+        var others = Guid.NewGuid();
+        HashSet<Guid> inTheirDocument = [.. isInItsDocument ? [RecordId] : Array.Empty<Guid>(), .. otherCarbs is "in a document of their own" or "under the id of the meal" ? [others] : Array.Empty<Guid>()];
+
+        await Sink(upstream, pulledCopy: OthersKey, configure: records =>
+        {
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.Bolus) });
+            records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> rows, CancellationToken _) => rows.Where(inTheirDocument.Contains).ToHashSet());
+            if (otherCarbs != "none")
+                records.Setup(r => r.GetCarbsOfMealAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { others });
+            records.Setup(r => r.GetLegacyIdAsync(others, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(otherCarbs == "under the id of the meal" ? Key : null);
+        }).OnUpdatedAsync(bolus);
+
+        upstream.Documents.Select(d => (double?)d["insulin"]).Should().BeEquivalentTo(stays ? new double?[] { 3, 2 } : [3]);
+    }
+
+    /// <summary>The bolus of the upload is in no document of its id, so the carbs are no meal there.</summary>
+    [Theory]
+    [InlineData(false, false, "Carb Correction")]
+    [InlineData(true, false, "Temp Basal")]
+    [InlineData(false, true, "Snack Bolus")]
+    public async Task CarbsWithoutTheirBolus_GoAsWhatTheirDocumentIs(bool withTempBasal, bool isAnothers, string eventType)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        if (isAnothers)
+            upstream.Post(JsonNode.Parse($$"""[{"_id":"{{OthersKey}}","eventType":"Snack Bolus","created_at":"{{At}}","carbs":24}]""")!.AsArray());
+        var carbs = Meal(preBolus: null);
+        (carbs.Insulin, carbs.IsHalfOfItsId, carbs.CarriedRows, carbs.HasDoseBeside) = (null, true, [RecordId], withTempBasal);
+        if (withTempBasal)
+            carbs.EventType = "Temp Basal";
+
+        await Sink(upstream, pulledCopy: isAnothers ? OthersKey : null, configure: records =>
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.CarbIntake) })).OnUpdatedAsync(carbs);
+
+        ((string?)upstream.Documents.Should().ContainSingle().Subject["eventType"]).Should().Be(eventType);
+    }
+
+    /// <summary>The carbs go onto another app's document, and a bolus under their id can be in their own.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEditOfCarbsOntoAnothersDocument_LeavesTheirOwnToABolusUnderTheirId(bool hasABolus)
+    {
+        var upstream = HoldingOthers("\"carbs\":24");
+        upstream.Post(JsonNode.Parse($$"""[{"_id":"{{Key}}","identifier":"{{Key}}","eventType":"Snack Bolus","created_at":"{{At}}","insulin":2,"carbs":24}]""")!.AsArray());
+        var carbs = Meal(preBolus: null);
+        (carbs.Insulin, carbs.Carbs, carbs.EventType) = (null, 40, "Carb Correction");
+
+        await Sink(upstream, pulledCopy: OthersKey, configure: records =>
+        {
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.CarbIntake) });
+            records.Setup(r => r.GetLiveRowsUnderAsync(Key, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [RecordId] = typeof(Nocturne.Core.Models.V4.CarbIntake), [Guid.NewGuid()] = hasABolus ? typeof(Nocturne.Core.Models.V4.Bolus) : typeof(Nocturne.Core.Models.V4.Note) });
+            records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HashSet<Guid> { RecordId });
+        }).OnUpdatedAsync(carbs);
+
+        upstream.Documents.Should().HaveCount(hasABolus ? 2 : 1);
+    }
+
+    /// <summary>
+    /// A third document holds the carbs of a meal that has a document of its own, which goes only when what it held of
+    /// them is known to be elsewhere.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 3, 24)]
+    [InlineData(false, 5, 48)]
+    public async Task AMealWhoseCarbsAThirdDocumentHolds_LosesNoneOfThemWithItsOwn(bool canBeRead, double insulin, double carbsThere)
+    {
+        const string carbsKey = "6a1f00000000000000000003";
+        var upstream = HoldingOthers("\"insulin\":2");
+        upstream.Post(JsonNode.Parse($$"""
+            [{"_id":"{{carbsKey}}","eventType":"Carb Correction","created_at":"2026-09-30T10:00:03.000Z","carbs":24},
+             {"_id":"{{Key}}","identifier":"{{Key}}","eventType":"Meal Bolus","created_at":"{{At}}","insulin":2,"carbs":24,"fat":10}]
+            """)!.AsArray());
+        var meal = Meal(preBolus: null);
+        var row = Guid.NewGuid();
+        (meal.Insulin, meal.Carbs, meal.Fat, meal.CarbsRecordId) = (3, 24, 10, row);
+
+        await Sink(canBeRead ? upstream : new FailingReadsOf(carbsKey) { InnerHandler = upstream }, pulledCopy: OthersKey, configure: records =>
+        {
+            records.Setup(r => r.GetHeldCopyKeyAsync(row, It.IsAny<CancellationToken>())).ReturnsAsync(carbsKey);
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.Bolus) });
+            records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HashSet<Guid> { RecordId });
+            records.Setup(r => r.GetCarbsOfMealAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { row });
+        }).OnUpdatedAsync(meal);
+
+        upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(insulin);
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbsThere);
+        upstream.Documents.Sum(d => (double?)d["fat"] ?? 0).Should().Be(10);
+    }
+
     /// <summary>Nightscout answers no read of that document, so nothing says that it holds the meal.</summary>
     [Fact]
     public async Task ANewMealWhoseDocumentCannotBeRead_IsSent()

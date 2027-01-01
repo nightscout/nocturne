@@ -113,7 +113,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="neighbours">
     /// The other spans the write ended, released or sent again, as stored. Those not named above are announced as
-    /// updated, for a live write only: of a backfill v4 clients are told nothing.
+    /// updated, and as <see cref="RecordTypeChange.Settled"/>.
     /// </param>
     private static RecordsChanged ChangeOf(
         WriteOrigin origin,
@@ -128,7 +128,7 @@ public class StateSpanRepository : IStateSpanRepository
         updated ??= [];
         beside ??= [];
         IReadOnlyCollection<Guid> settled = [];
-        if (origin == WriteOrigin.Live && neighbours is not null)
+        if (neighbours is not null)
         {
             var named = created.Concat(updated).Select(written => written.Row).Concat(beside).Select(row => row.Id).ToHashSet();
             List<StateSpanEntity> unnamed = [.. neighbours.Where(row => !named.Contains(row.Id))];
