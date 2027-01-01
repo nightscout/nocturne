@@ -26,8 +26,15 @@ var feeder = new feeding.Feeder({
   client: new nocturne.NocturneClient(http.request, store),
   outbox: outbox,
   store: store,
-  // A code that the Pebble app makes for this app from the watch's serial number. It stays on the phone.
-  watch: function () { return String(Pebble.getWatchToken()); }
+  // A code that the Pebble app makes for this app from the watch's serial number. It stays on the
+  // phone. An app that cannot give one keeps one position for all watches.
+  watch: function () {
+    try {
+      return String(Pebble.getWatchToken());
+    } catch (e) {
+      return '';
+    }
+  }
 });
 
 Pebble.addEventListener('ready', function () {
