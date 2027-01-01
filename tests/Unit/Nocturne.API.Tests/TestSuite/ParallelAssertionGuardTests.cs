@@ -63,6 +63,7 @@ public class ParallelAssertionGuardTests
         static class Helpers
         {
             public static async Task CheckAsync() { await Task.Yield(); true.Should().BeTrue(); }
+            public static async Task CheckedAsync(this int value) { await Task.Yield(); value.Should().Be(1); }
             public static async Task ThroughAsync() => await CheckAsync();
             public static async Task QuietAsync() => await Task.Yield();
             public static int Only(int[] from) => from.Should().ContainSingle().Subject;
@@ -94,6 +95,8 @@ public class ParallelAssertionGuardTests
     [InlineData(Subject + "await System.Threading.Tasks.Task\n.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
     [InlineData(Subject + "await Task.WhenAll(CheckOwnAsync(\"a\"), CheckOwnAsync(\"b\"));")]
     [InlineData("Action act = () => throw new InvalidOperationException(); act.Should().Throw<InvalidOperationException>(); await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
+    [InlineData("Action act = () => throw new InvalidOperationException(); act.Should().ThrowExactly<InvalidOperationException>(); await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
+    [InlineData(Subject + "await Task.WhenAll(one.CheckedAsync(), one.CheckedAsync());")]
     [InlineData("Helpers.Refuse(); await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
     [InlineData(Subject + "Parallel.For(0, 2, _ => one.Should().Be(1));")]
     [InlineData("var one = new[] { 1 }.Should().ContainSingle().Which; await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
@@ -110,11 +113,12 @@ public class ParallelAssertionGuardTests
     [InlineData("var one = new { Subject = 1 }.Subject; await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
     public void OtherWorkIsNot(string body) => Of(body).Offenders.Should().BeEmpty();
 
-    [Fact]
-    public void WorkThatIsNotBoundIsReported()
+    [Theory]
+    [InlineData(Subject + "await Task.WhenAll(missing.CheckAsync());")]
+    [InlineData("missing.Only([1]); await Task.WhenAll(Helpers.CheckAsync(), Helpers.CheckAsync());")]
+    public void WorkThatIsNotBoundIsReported(string body)
     {
-        var compilation = RepoCompilation.OfSnippet(
-            "using FluentAssertions; class C { async Task M(Missing missing) { " + Subject + " await Task.WhenAll(missing.CheckAsync()); } }", Support);
+        var compilation = RepoCompilation.OfSnippet("using FluentAssertions; class C { async Task M(Missing missing) { " + body + " } }", Support);
 
         Find(() => compilation, [.. compilation.SyntaxTrees]).Unbound.Should().NotBeEmpty();
     }
@@ -155,7 +159,7 @@ public class ParallelAssertionGuardTests
         var unbound = new ConcurrentBag<string>();
         var checkedStarts = started.AsParallel()
             .Where(start => StartsWork(start.Call, compilation.GetSemanticModel(start.Call.SyntaxTree), working, unbound))
-            .Where(start => start.Before.Any(node => LeavesState(node) || CallsSynchronousFunction(node, compilation)))
+            .Where(start => start.Before.Any(node => LeavesState(node) || CallsSynchronousFunction(node, compilation, unbound)))
             .Select(start => (start.Call, Assertion: Assertion(start.Call, compilation, own, [], unbound)))
             .ToList();
         return new(
@@ -212,8 +216,13 @@ public class ParallelAssertionGuardTests
         _ => true,
     };
 
-    private static bool CallsSynchronousFunction(SyntaxNode node, CSharpCompilation compilation) =>
-        Declarations(compilation.GetSemanticModel(node.SyntaxTree).BoundLoosely(node)).Any(IsSynchronousFunction);
+    private static bool CallsSynchronousFunction(SyntaxNode node, CSharpCompilation compilation, ConcurrentBag<string> unbound)
+    {
+        var called = compilation.GetSemanticModel(node.SyntaxTree).BoundLoosely(node);
+        if (called is null)
+            unbound.Add($"{At(node)}: {node}");
+        return Declarations(called).Any(IsSynchronousFunction);
+    }
 
     private static string? NameOf(SyntaxNode function) => function switch
     {
@@ -278,7 +287,7 @@ public class ParallelAssertionGuardTests
 
     private static IEnumerable<SyntaxNode> Declarations(ISymbol? symbol) => symbol switch
     {
-        IMethodSymbol method => (method.ReducedFrom ?? method.OriginalDefinition).DeclaringSyntaxReferences.Select(part => part.GetSyntax()),
+        IMethodSymbol method => method.DeclaringSyntaxReferences.Select(part => part.GetSyntax()),
         ILocalSymbol local when HoldsWork(local.Type) => local.DeclaringSyntaxReferences.Select(part => part.GetSyntax()).OfType<VariableDeclaratorSyntax>(),
         _ => [],
     };
