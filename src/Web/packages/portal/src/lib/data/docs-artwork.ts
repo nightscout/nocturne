@@ -78,5 +78,4 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   pebble: { artwork: "clock", palette: "moss" },
   "pebble-privacy": { artwork: "shield", palette: "water" },
   "samsung-tv": { artwork: "moonlit-shoreline", palette: "dusk" },
-  "samsung-tv-privacy": { artwork: "shield", palette: "water" },
 };

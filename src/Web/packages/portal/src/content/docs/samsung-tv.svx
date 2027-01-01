@@ -383,9 +383,12 @@ See [Testing rules](/docs/alerts/testing). Do this before you depend on a new ru
 
 ## Privacy
 
-The app sends data only to the Nocturne sites that you connect. Everyone who can see the TV
-can also see the alerts and the glucose on it. See the
-[privacy policy](/docs/samsung-tv-privacy).
+- The app sends data only to the Nocturne sites that you connect. It has no analytics, no
+  advertising and no tracking.
+- The TV keeps the addresses of your sites, its sign-ins, the names that you gave, and your
+  settings. It does not store glucose, insulin or carbs.
+- Everyone who can see the TV can also see the alerts and the glucose on it.
+- To stop the access, select **Disconnect** in the settings of the app.
 
 ## Source code
 

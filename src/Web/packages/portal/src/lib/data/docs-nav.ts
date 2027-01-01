@@ -819,10 +819,4 @@ export const DOCS_PAGES_OUTSIDE_NAV: DocsPage[] = [
     description:
       "The privacy policy of the Nocturne watchface for Pebble: the data it reads, what stays on your phone and your watch, and the one site that it connects to.",
   },
-  {
-    href: "/docs/samsung-tv-privacy",
-    title: "Samsung TV app privacy policy",
-    description:
-      "The privacy policy of the Nocturne app for Samsung TVs: the data it reads from your site, what stays on your TV, and the only sites that it connects to.",
-  },
 ];
