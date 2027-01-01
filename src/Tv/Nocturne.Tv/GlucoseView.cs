@@ -124,10 +124,14 @@ internal sealed class GlucoseView
         if (arrived.Count > 0 || !isSamePlace)
             End(ref _arrival);
         Look.Empty(_words, _arrows);
-        if (arrived.Count == 0 || !isSamePlace)
+        List<Place?> dots;
+        // The words are there at once. In another ink they would be hard to read on a field that still has its old color.
+        var isSameInk = isSamePlace
+            && last!.Panels.Zip(graphs.Panels, (before, after) => graphs.Theme.OnField(before.Field) == graphs.Theme.OnField(after.Field)).All(same => same);
+        if (arrived.Count == 0 || !isSameInk)
         {
             Look.Empty(_graphs, _pictures);
-            AddGraphs(graphs, now);
+            dots = AddGraphs(graphs, now);
         }
         else
         {
@@ -141,7 +145,11 @@ internal sealed class GlucoseView
                 _stage.Remove(old);
                 old.Dispose();
             });
-            var dots = AddGraphs(graphs, now);
+            dots = AddGraphs(graphs, now);
+        }
+
+        if (arrived.Count > 0 && isSamePlace)
+        {
             _arrival = Transition.Arrive(
                 _light,
                 [

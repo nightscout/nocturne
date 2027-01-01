@@ -123,23 +123,23 @@ public sealed class Picture
     /// <summary>A line in pieces along several places.</summary>
     public void Dashes(IReadOnlyList<Place> places, double dash, double gap, double width, Ink ink)
     {
-        // How far the line is into the piece and the gap after it.
-        double into = 0;
+        var apart = dash + gap;
+        double start = 0;
         for (var i = 1; i < places.Count; i++)
         {
             var (from, to) = (places[i - 1], places[i]);
             var length = Math.Sqrt(((to.X - from.X) * (to.X - from.X)) + ((to.Y - from.Y) * (to.Y - from.Y)));
             Place At(double along) => new(from.X + ((to.X - from.X) * along / length), from.Y + ((to.Y - from.Y) * along / length));
-            for (double at = 0; at < length;)
+            var end = start + length;
+            // Counted and not added up: a rest that is too small to add would never end, and the app would stand still.
+            for (var piece = (int)(start / apart); piece * apart < end; piece++)
             {
-                var next = Math.Min(length, at + (into < dash ? dash : dash + gap) - into);
-                if (into < dash)
-                    Line(At(at), At(next), width, ink.Color, ink.Opacity);
-                into += next - at;
-                if (into >= dash + gap - 1e-9)
-                    into = 0;
-                at = next;
+                var (near, far) = (Math.Max(start, piece * apart), Math.Min(end, (piece * apart) + dash));
+                if (near < far)
+                    Line(At(near - start), At(far - start), width, ink.Color, ink.Opacity);
             }
+
+            start = end;
         }
     }
 

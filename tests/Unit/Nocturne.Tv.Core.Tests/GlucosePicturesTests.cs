@@ -36,6 +36,30 @@ public class GlucosePicturesTests
     }
 
     [Fact]
+    public async Task A_line_in_pieces_ends_however_uneven_its_places_are()
+    {
+        // A forecast of an hour on the scale of the TV: with these the rest of a piece can be too small to add to where it is.
+        var random = new Random(1);
+        var drawing = Task.Run(() =>
+        {
+            var picture = new Picture(1, 1, Black);
+            for (var line = 0; line < 2_000; line++)
+            {
+                var mgdl = 150;
+                Place[] places =
+                [
+                    .. Enumerable.Range(0, 13).Select(i => new Place(
+                        144 + (910 * (6 + (i / 12.0)) / 7), 250 + (540 * (1 - ((mgdl += random.Next(-12, 13)) / 300.0))))),
+                ];
+                picture.Dashes(places, 12, 6, 1, new Ink(White));
+                picture.Dashes(places, 8, 4, 1, new Ink(White));
+            }
+        });
+
+        await drawing.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
     public void A_shape_that_reaches_outside_is_cut_at_the_edges()
     {
         var picture = new Picture(4, 4, Black);

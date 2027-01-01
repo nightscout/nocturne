@@ -41,6 +41,10 @@ public sealed record GlucoseForecast(TimeSpan Ahead, bool IsEstimate)
     /// <summary>The forecast as one area. Empty when it is shown as lines.</summary>
     public IReadOnlyList<ForecastSpread> Cone { get; init; } = [];
 
+    /// <summary>The time of the glucose it was made from.</summary>
+    public DateTimeOffset? From =>
+        Lines.SelectMany(l => l.Points.Take(1)).Select(p => (DateTimeOffset?)p.At).Concat(Cone.Take(1).Select(c => (DateTimeOffset?)c.At)).Min();
+
     /// <summary>The highest glucose in it up to <paramref name="until"/>, or null when there is none.</summary>
     internal double? HighestUntil(DateTimeOffset until) =>
         Lines.SelectMany(l => l.Points).Where(p => p.At <= until).Select(p => (double?)p.Mgdl)

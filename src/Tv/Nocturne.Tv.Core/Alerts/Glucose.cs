@@ -127,7 +127,7 @@ public sealed record GlucosePanel(
     /// <summary>What the graph shows besides the glucose, or null for the glucose alone.</summary>
     public TreatmentChart? Chart { get; init; }
 
-    /// <summary>Where the glucose is expected to go, or null when nobody said or the glucose is too old to go by.</summary>
+    /// <summary>Where the glucose is expected to go, or null when nobody said or what it was made from is too old to go by.</summary>
     public GlucoseForecast? Forecast { get; init; }
 
     /// <summary>The parts of the chart to name in its legend.</summary>
@@ -159,7 +159,11 @@ public sealed record GlucosePanel(
                 _ => "Range not known",
             },
             glucose.Detail, Ago(age), glucose.History)
-        { Chart = glucose.Chart, Forecast = glucose.Forecast };
+        {
+            Chart = glucose.Chart,
+            // A loop that stopped leaves its last forecast behind, while the sensor goes on.
+            Forecast = now - glucose.Forecast?.From <= glucose.StaleAfter ? glucose.Forecast : null,
+        };
     }
 
     private static string Ago(TimeSpan age)

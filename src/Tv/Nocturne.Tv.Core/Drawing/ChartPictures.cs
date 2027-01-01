@@ -269,8 +269,12 @@ public static class ChartPictures
             var (end, colors) = (now + shown.Ahead, theme.Chart.Forecast);
             if (shown.IsEstimate)
             {
-                var label = new ChartText("Forecast (estimate)", plot.Right, track.Top + 14, TextSide.End, Small, theme.Muted.Rgb);
-                _overGlucose.Take(label);
+                // A glucose that is too high to measure is at the top itself. Further down there is room then, above the alarms.
+                var isHigh = GlucosePictures.Newest(graph, track)?.Y < (track.Top + track.Bottom) / 2;
+                var label = new ChartText(
+                    "Forecast (estimate)", plot.Right, isHigh ? track.Down(0.75) : track.Top + 14, TextSide.End, Small, theme.Muted.Rgb);
+                if (!isHigh)
+                    _overGlucose.Take(label);
                 _texts.Add(label);
             }
 

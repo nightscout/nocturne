@@ -107,12 +107,24 @@ public class AlertScreenTests
     }
 
     [Theory]
-    [InlineData(1, true, true)]
-    [InlineData(1, false, false)]
-    [InlineData(60, true, false)]
-    public void A_forecast_from_a_glucose_that_is_not_current_is_not_shown(int minutes, bool inContact, bool shown)
+    [InlineData(1, 0, true, true)]
+    [InlineData(1, 0, false, false)]
+    [InlineData(60, 0, true, false)]
+    [InlineData(1, 9, true, true)]
+    [InlineData(1, 25, true, false)]
+    [InlineData(2, 9, true, true)]
+    [InlineData(2, 25, true, false)]
+    public void A_forecast_from_a_glucose_that_is_not_current_is_not_shown(int minutes, int madeBefore, bool inContact, bool shown)
     {
-        var glucose = Reading("6.7") with { Chart = new TreatmentChart(), Forecast = new GlucoseForecast(TimeSpan.FromMinutes(30), false) };
+        var glucose = Reading("6.7") with { Chart = new TreatmentChart() };
+        var from = glucose.At.AddMinutes(-madeBefore);
+        var forecast = new GlucoseForecast(TimeSpan.FromMinutes(30), false);
+        glucose = glucose with
+        {
+            Forecast = minutes % 2 == 0
+                ? forecast with { Lines = [new ForecastLine(ForecastCurve.Main, true, [new GlucosePoint(from, 120), new GlucosePoint(from.AddHours(1), 130)])] }
+                : forecast with { Cone = [new ForecastSpread(from, 120, 120), new ForecastSpread(from.AddHours(1), 110, 130)] },
+        };
 
         var panel = GlucosePanel.Of(null, glucose, inContact, glucose.At.AddMinutes(minutes));
 

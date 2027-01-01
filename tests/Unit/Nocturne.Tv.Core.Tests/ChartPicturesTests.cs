@@ -226,6 +226,22 @@ public class ChartPicturesTests
         Enumerable.Range((int)without.Newest!.Value.X, 20).Select(at => without.Picture.At(at, y)).Should().NotContain(Colors.Page.Rgb);
     }
 
+    [Theory]
+    [InlineData(401, false)]
+    [InlineData(39, true)]
+    public void That_a_forecast_is_an_estimate_stands_away_from_the_newest_glucose(double newest, bool above)
+    {
+        var history = Panel.History! with { Points = [new GlucosePoint(Now.AddHours(-3), 120), new GlucosePoint(Now.AddMinutes(-1), newest)] };
+
+        var drawing = ChartPictures.Draw(
+            Panel with { History = history, Forecast = Cone with { IsEstimate = true } }, new TreatmentChart(), [ChartPart.Glucose, ChartPart.Forecast],
+            Now, 800, 600, Plot, new FieldSide(800, 0, 600), 1, Colors);
+
+        var label = drawing.Texts.Single(t => t.Text == "Forecast (estimate)");
+        (label.Y < drawing.Newest!.Value.Y).Should().Be(above);
+        Math.Abs(label.Y - drawing.Newest.Value.Y).Should().BeGreaterThan(40);
+    }
+
     [Fact]
     public void Each_line_of_a_forecast_has_its_color_and_the_ones_beside_it_are_thinner()
     {
