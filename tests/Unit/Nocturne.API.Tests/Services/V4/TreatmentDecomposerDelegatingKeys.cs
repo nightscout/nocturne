@@ -62,6 +62,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
         => keys.GetLegacyIdAsync(rowId, ct);
 
+    public virtual Task<IReadOnlySet<Guid>> GetCarbsOfMealAsync(Guid bolusId, CancellationToken ct = default)
+        => keys.GetCarbsOfMealAsync(bolusId, ct);
+
     public virtual Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
         => keys.GetLiveRowsUnderAsync(key, ct);
 

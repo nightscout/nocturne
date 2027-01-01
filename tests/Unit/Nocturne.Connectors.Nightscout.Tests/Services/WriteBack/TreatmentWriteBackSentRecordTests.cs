@@ -172,6 +172,35 @@ public class TreatmentWriteBackSentRecordTests
         upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(2);
     }
 
+    /// <summary>
+    /// The meal has a document of its own beside the other app's, which takes the edit. Its own goes, unless it can hold
+    /// carbs of the meal that the edit does not have.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public async Task AnEditOntoAnothersDocument_TakesThePlaceOfTheMealsOwn(bool isInItsDocument, bool hasOtherCarbs, bool stays)
+    {
+        var upstream = HoldingOthers("\"insulin\":2");
+        upstream.Post(JsonNode.Parse($$"""[{"_id":"{{Key}}","identifier":"{{Key}}","eventType":"Correction Bolus","created_at":"{{At}}","insulin":2}]""")!.AsArray());
+        var bolus = Meal(preBolus: null);
+        (bolus.Carbs, bolus.Insulin, bolus.EventType) = (null, 3, "Correction Bolus");
+
+        await Sink(upstream, pulledCopy: OthersKey, configure: records =>
+        {
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.Bolus) });
+            if (isInItsDocument)
+                records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new HashSet<Guid> { RecordId });
+            if (hasOtherCarbs)
+                records.Setup(r => r.GetCarbsOfMealAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { Guid.NewGuid() });
+        }).OnUpdatedAsync(bolus);
+
+        upstream.Documents.Select(d => (double?)d["insulin"]).Should().BeEquivalentTo(stays ? new double?[] { 3, 2 } : [3]);
+    }
+
     /// <summary>Nightscout answers no read of that document, so nothing says that it holds the meal.</summary>
     [Fact]
     public async Task ANewMealWhoseDocumentCannotBeRead_IsSent()

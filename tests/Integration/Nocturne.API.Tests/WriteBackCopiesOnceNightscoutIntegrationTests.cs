@@ -500,8 +500,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     private async Task<string> IdOfTheSentBolusAsync()
     {
         var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{Boluses}"))!["data"]!.AsArray();
-        var served = (await StoredAsync(Treatments)).Single(d => Number(d, "insulin") > 0);
-        output.WriteLine(rows.ToJsonString() + served.ToJsonString());
         return (string?)rows.Single(r => (string?)r!["dataSource"] != DataSources.NightscoutConnector)!["legacyId"] ?? "";
     }
 

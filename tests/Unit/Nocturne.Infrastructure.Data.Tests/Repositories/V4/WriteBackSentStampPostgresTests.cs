@@ -1010,6 +1010,23 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     [Fact]
+    public async Task The_live_carbs_of_a_meal_are_those_of_its_group()
+    {
+        var (meal, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var bolus = BolusFrom("app", "app-1");
+        bolus.CorrelationId = meal;
+        CarbIntakeEntity Carbs(string key, Guid? group) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = bolus.TenantId, Timestamp = bolus.Timestamp, DataSource = "app", LegacyId = key, Carbs = 30, CorrelationId = group,
+        };
+        var (own, gone, apart) = (Carbs("app-1", meal), Carbs("app-2", meal), Carbs("app-3", other));
+        await StoreAsync(bolus, own, gone, apart, Carbs("app-4", null));
+        await DeleteAsync(gone, byPerson: true);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCarbsOfMealAsync(bolus.Id)).Should().Equal(own.Id);
+    }
+
+    [Fact]
     public async Task The_live_rows_under_a_key_come_with_their_kind()
     {
         var (live, gone, elsewhere) = (BolusFrom("app", "app-1"), BolusFrom("app", "app-2"), BolusFrom("other", "app-3"));

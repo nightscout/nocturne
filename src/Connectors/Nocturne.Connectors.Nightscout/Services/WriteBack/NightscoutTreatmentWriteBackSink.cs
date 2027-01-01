@@ -90,7 +90,8 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <param name="Whole">The treatment as it goes upstream.</param>
     /// <param name="Carbs">Its carbs, when they go to another document than the rest.</param>
-    private sealed record AsHeld(Treatment Whole, Treatment? Carbs = null);
+    /// <param name="Left">The key of Nocturne's own document of the treatment, when it goes onto another app's instead.</param>
+    private sealed record AsHeld(Treatment Whole, Treatment? Carbs = null, string? Left = null);
 
     /// <summary>
     /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
@@ -138,11 +139,14 @@ public class NightscoutTreatmentWriteBackSink(
             }
         }
 
+        // Their upload called them a meal, and up to 15.0.6 Nightscout refuses a second one at the time of its bolus.
+        if (item is { IsHalfOfItsId: true, Insulin: null, Carbs: not null })
+            held.EventType = TreatmentTypes.CarbCorrection;
         if (ofDocument is not null)
             held.LeavesThere = LeftThere(held, ofDocument);
         // The legacy id a v1 edit gave a bolus entered over v4 is that of its row, and its carbs can be there.
         held.IsNotUnderItsRow = ofDocument is { Count: > 0 } && item.LegacyId is not null;
-        return new AsHeld(held, carbsApart);
+        return new AsHeld(held, carbsApart, ofDocument is { Count: > 0 } && !item.HasDoseBeside ? await OwnDocumentAsync(item, carbsApart, ct) : null);
 
         // The copy Nightscout split off the meal, which this write removes.
         static bool IsSplitOff(Treatment meal, HeldCopy copy) =>
@@ -152,6 +156,19 @@ public class NightscoutTreatmentWriteBackSink(
             Insulin: treatment.Insulin is null && rows.Values.Contains(typeof(Bolus)),
             Carbs: treatment.Carbs is null && rows.Values.Contains(typeof(CarbIntake)),
             Notes: string.IsNullOrEmpty(treatment.Notes) && rows.Values.Contains(typeof(Note)));
+    }
+
+    /// <summary>
+    /// The key of the document Nocturne sent <paramref name="item"/> in before it knew of the other app's, which would hold
+    /// its insulin a second time. None when the meal has carbs that the edit does not carry, since only that one can hold them.
+    /// </summary>
+    private async Task<string?> OwnDocumentAsync(Treatment item, Treatment? carbsApart, CancellationToken ct)
+    {
+        if (item.RecordId is not { } bolus || !(await sentRecords.GetRowsInTheirDocumentAsync([bolus], ct)).Contains(bolus))
+            return null;
+
+        var carried = RowsOf(item).Concat(carbsApart is null ? [] : RowsOf(carbsApart));
+        return (await sentRecords.GetCarbsOfMealAsync(bolus, ct)).Except(carried).Any() ? null : item.LegacyId ?? bolus.ToString();
     }
 
     /// <summary>The carbs <paramref name="row"/> of <paramref name="meal"/> as a treatment of their own, under <paramref name="key"/>.</summary>
@@ -345,6 +362,8 @@ public class NightscoutTreatmentWriteBackSink(
     private async Task<bool> WriteHeldAsync(
         NightscoutConnectorConfiguration config, AsHeld held, IReadOnlyCollection<SentDocument> absorbed, CancellationToken ct)
     {
+        if (held.Left is { } left)
+            absorbed = [.. absorbed, new SentDocument(left, IsNocturnes: true)];
         if (held.Carbs is not { } carbs)
             return await WriteAbsorbingAsync(config, held.Whole, absorbed, ct);
 
