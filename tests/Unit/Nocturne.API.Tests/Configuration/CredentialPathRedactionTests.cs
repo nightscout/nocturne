@@ -73,10 +73,10 @@ public partial class CredentialPathRedactionTests
             var guid = Guid.NewGuid().ToString("N");
             var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenCredential");
 
-            logger.LogWarning("Broken credential {Path} of {Name}", $"/api/v4/alert-invites/\u0001{guid}", "a\nb");
+            logger.LogWarning("Broken credential {Path} of {Name}", $"/api/v1/entries?token=a\u0001{guid}", "a\nb");
 
             var log = factory.Logs.Single(l => l.Message.StartsWith("Broken credential"));
-            log.Message.Should().Be("Broken credential /api/v4/alert-invites/{token} of a b", "the {0} sink is clean", sink);
+            log.Message.Should().Be("Broken credential /api/v1/entries?token={token} of a b", "the {0} sink is clean", sink);
             log.AllText.Should().NotContain(text => text.Contains(guid) || text.Contains('\n'));
         }
     }

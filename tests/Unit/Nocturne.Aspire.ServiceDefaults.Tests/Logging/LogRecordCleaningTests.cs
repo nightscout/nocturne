@@ -195,6 +195,8 @@ public class LogRecordCleaningTests
         { "a forged frame", new InvalidOperationException($"a\n   at {Forged}") },
         { "an inner message", new InvalidOperationException("plain", Thrown(new ArgumentException($"a\n{Forged}"))) },
         { "a second inner message", new AggregateException(new IOException("plain"), Thrown(new ArgumentException($"a\n{Forged}"))) },
+        { "a forged frame of an inner one", new InvalidOperationException("plain", Thrown(new ArgumentException($"a\n   at {Forged}"))) },
+        { "a forged frame of a second inner one", new AggregateException(new IOException("plain"), Thrown(new ArgumentException($"a\n   at {Forged}"))) },
         { "the text that its type adds", new Detailed(Forged) },
     };
 
