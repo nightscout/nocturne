@@ -33,5 +33,8 @@ describe("CarbIntakeSection", () => {
     await expect.element(page.getByText("15g carbs")).toBeVisible();
     await expect.element(page.getByText("Attributed 15g")).toBeVisible();
     await expect.element(page.getByText("Unspecified 25g")).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove Toast" }).click();
+    await expect.element(page.getByText("15g carbs")).not.toBeInTheDocument();
   });
 });

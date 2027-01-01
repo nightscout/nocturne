@@ -29,7 +29,6 @@ const ALLOWED: Record<string, string> = {
   octocat: EXAMPLE,
   nightscout: EXAMPLE,
   "openid profile email": CODE,
-  readable: CODE,
   notes: "the name of a collection in the realtime store, not shown",
 };
 

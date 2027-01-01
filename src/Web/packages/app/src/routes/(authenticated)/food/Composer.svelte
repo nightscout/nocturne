@@ -109,7 +109,14 @@
       Tab through fields · Enter to save · {modifier.label}+Enter to save and add another · Esc to
       close
     </span>
-    <Button type="button" variant="ghost" size="icon-sm" class="ml-auto" onclick={onclose}>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      class="ml-auto"
+      aria-label="Close"
+      onclick={onclose}
+    >
       <X class="h-3.5 w-3.5" />
     </Button>
   </div>

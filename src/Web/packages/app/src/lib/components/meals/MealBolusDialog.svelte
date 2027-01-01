@@ -307,7 +307,12 @@
     <Dialog.Header>
       {#if mode === "edit"}
         <div class="flex items-center gap-2">
-          <Button variant="ghost" size="icon-sm" onclick={returnToList}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Back to the list"
+            onclick={returnToList}
+          >
             <ArrowLeft class="h-4 w-4" />
           </Button>
           <Dialog.Title>

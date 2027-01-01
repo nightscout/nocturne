@@ -551,7 +551,7 @@
             </Select.Root>
 
             {#if filterEventType}
-              <Button variant="ghost" size="icon" onclick={clearFilter}>
+              <Button variant="ghost" size="icon" aria-label="Clear filter" onclick={clearFilter}>
                 <X class="h-4 w-4" />
               </Button>
             {/if}
