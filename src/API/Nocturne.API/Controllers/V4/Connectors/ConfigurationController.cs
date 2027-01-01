@@ -88,7 +88,7 @@ public class ConfigurationController : ControllerBase
         string connectorName,
         CancellationToken ct)
     {
-        _logger.LogDebug("Getting configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogDebug("Getting configuration for connector {ConnectorName}", connectorName);
 
         var stored = await _configService.GetStoredAsync(connectorName, ct);
         if (stored is not { Response: var config })
@@ -177,7 +177,7 @@ public class ConfigurationController : ControllerBase
         string connectorName,
         CancellationToken ct)
     {
-        _logger.LogDebug("Getting schema for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogDebug("Getting schema for connector {ConnectorName}", connectorName);
 
         if (RefuseUnknownConnector(connectorName) is { } unknown)
         {
@@ -208,7 +208,7 @@ public class ConfigurationController : ControllerBase
         string connectorName,
         CancellationToken ct)
     {
-        _logger.LogDebug("Getting effective configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogDebug("Getting effective configuration for connector {ConnectorName}", connectorName);
 
         if (RefuseUnknownConnector(connectorName) is { } unknown)
         {
@@ -268,7 +268,7 @@ public class ConfigurationController : ControllerBase
     {
         var modifiedBy = User.Identity?.Name ?? "api";
         _logger.LogInformation("Saving configuration for connector {ConnectorName} by {ModifiedBy}",
-            LogText.Sanitize(connectorName), modifiedBy);
+            connectorName, modifiedBy);
 
         if (IsGrantDrivenConnector(connectorName))
         {
@@ -304,7 +304,7 @@ public class ConfigurationController : ControllerBase
                 || !unreadable.Any(address => address.Key == key)).ToList() is [_, ..] refusedAddresses)
         {
             _logger.LogWarning("Refused configuration for connector {ConnectorName}: the stored {Fields} do not decrypt",
-                LogText.Sanitize(connectorName), string.Join(", ", refusedAddresses));
+                connectorName, string.Join(", ", refusedAddresses));
             return this.ProblemWithCode(
                 AddressUnreadableCode,
                 $"Nocturne cannot read the stored address in {string.Join(", ", refusedAddresses)}. Enter the full address again.",
@@ -323,7 +323,7 @@ public class ConfigurationController : ControllerBase
         if (validationErrors.Count > 0)
         {
             _logger.LogWarning("Configuration validation failed for connector {ConnectorName}: {Errors}",
-                LogText.Sanitize(connectorName), string.Join(", ", validationErrors.Select(error => error.Message)));
+                connectorName, string.Join(", ", validationErrors.Select(error => error.Message)));
             return ValidationRefusal(validationErrors);
         }
 
@@ -332,7 +332,7 @@ public class ConfigurationController : ControllerBase
             && await _guard.GetGuardedRefusalsAsync(connectorName, configuration, stored, ct) is [_, ..] refused)
         {
             _logger.LogWarning("Refused a guarded change to {Fields} on connector {ConnectorName}",
-                string.Join(", ", refused), LogText.Sanitize(connectorName));
+                string.Join(", ", refused), connectorName);
             if (RequireInteractiveSessionAttribute.IsHandedOff(HttpContext))
                 return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
             return this.ProblemWithCode(
@@ -346,7 +346,7 @@ public class ConfigurationController : ControllerBase
             && toApprove.Except(ApprovedAddresses.Origins(approvedOrigins), StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] open)
         {
             _logger.LogInformation("Asked for an approval of {Origins} on connector {ConnectorName}",
-                string.Join(", ", open), LogText.Sanitize(connectorName));
+                string.Join(", ", open), connectorName);
             return this.NotApproved(open, "To approve it, send the save again and name it in approvedOrigins.");
         }
 
@@ -359,7 +359,7 @@ public class ConfigurationController : ControllerBase
         }
         catch (SecretEncryptionNotConfiguredException ex)
         {
-            _logger.LogWarning(ex, "Refused configuration for connector {ConnectorName}: encryption not configured", LogText.Sanitize(connectorName));
+            _logger.LogWarning(ex, "Refused configuration for connector {ConnectorName}: encryption not configured", connectorName);
             return this.ProblemWithCode(
                 AddressNeedsEncryptionCode,
                 "Nocturne cannot save an address with a path, a query or a user name until secret encryption is configured.",
@@ -715,13 +715,13 @@ public class ConfigurationController : ControllerBase
         if (HeaderRefusals(connectorName, secrets) is [_, ..] refused)
         {
             _logger.LogWarning("Refused secrets for connector {ConnectorName}: {Errors}",
-                LogText.Sanitize(connectorName), string.Join(", ", refused.Select(error => error.Message)));
+                connectorName, string.Join(", ", refused.Select(error => error.Message)));
             return ValidationRefusal(refused);
         }
 
         var modifiedBy = User.Identity?.Name ?? "api";
         _logger.LogInformation("Saving secrets for connector {ConnectorName} by {ModifiedBy}",
-            LogText.Sanitize(connectorName), modifiedBy);
+            connectorName, modifiedBy);
 
         var saver = adopts ? await SecretSaverAsync(ct) : null;
         return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
@@ -773,7 +773,7 @@ public class ConfigurationController : ControllerBase
         [FromServices] IEnumerable<IConnectorCredentialVerifier> verifiers,
         CancellationToken ct)
     {
-        _logger.LogDebug("Verifying credentials for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogDebug("Verifying credentials for connector {ConnectorName}", connectorName);
 
         if (RefuseUnknownConnector(connectorName) is { } unknown)
         {
@@ -916,7 +916,7 @@ public class ConfigurationController : ControllerBase
 
         var modifiedBy = User.Identity?.Name ?? "api";
         _logger.LogInformation("Setting connector {ConnectorName} active={IsActive} by {ModifiedBy}",
-            LogText.Sanitize(connectorName), request.IsActive, modifiedBy);
+            connectorName, request.IsActive, modifiedBy);
 
         await _configService.SetActiveAsync(connectorName, request.IsActive, modifiedBy, ct);
         return NoContent();
@@ -975,7 +975,7 @@ public class ConfigurationController : ControllerBase
             return RefuseGrantDrivenGrant();
         }
 
-        _logger.LogInformation("Deleting configuration for connector {ConnectorName}", LogText.Sanitize(connectorName));
+        _logger.LogInformation("Deleting configuration for connector {ConnectorName}", connectorName);
 
         var deleted = await _configService.DeleteConfigurationAsync(connectorName, ct);
         // Also when it is gone already: no sync repairs what an attempt that failed here left in the bell.

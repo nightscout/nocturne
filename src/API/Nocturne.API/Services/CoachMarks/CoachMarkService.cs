@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
-using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.CoachMarks;
 using Nocturne.Core.Models.CoachMarks;
 using Nocturne.Infrastructure.Data;
@@ -99,7 +98,7 @@ public class CoachMarkService : ICoachMarkService
 
             _logger.LogDebug(
                 "Upserting coach mark {MarkKey} to status {Status} for subject {SubjectId}",
-                LogText.Sanitize(markKey),
+                markKey,
                 status,
                 subjectId
             );
@@ -149,7 +148,7 @@ public class CoachMarkService : ICoachMarkService
             _logger.LogError(
                 ex,
                 "Error upserting coach mark {MarkKey} for subject",
-                LogText.Sanitize(markKey)
+                markKey
             );
             throw;
         }

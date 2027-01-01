@@ -153,7 +153,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
 
         _logger.LogInformation(
             "Deleted therapy profile {ProfileName}: {Count} records across five tables",
-            LogText.Sanitize(profileName),
+            profileName,
             result.DeletedRecords
         );
 
