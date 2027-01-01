@@ -3,6 +3,7 @@ using FluentAssertions;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Connectors;
@@ -87,5 +88,26 @@ public class ConnectorIdentityTests
             ["tidepool"] = null,
             ["twiist"] = null,
         });
+    }
+
+    /// <summary>A person picks a connector by its description, so it names a pump only if the service carries its data.</summary>
+    [Fact]
+    public void Descriptions_NameOnlyThePumpsTheServiceCarries()
+    {
+        var brands = DeviceCatalog.GetAll()
+            .Where(device => device is { Category: DeviceCategory.InsulinPump, Pump: not null })
+            .Select(device => device.Name.Split(' ')[0])
+            .Distinct()
+            .ToList();
+
+        var named = ConnectorInstallers.Types()
+            .Select(t => t.GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false))
+            .OfType<ConnectorRegistrationAttribute>()
+            .DistinctBy(r => r.ConnectorId)
+            .SelectMany(r => brands
+                .Where(brand => r.Description.Contains(brand, StringComparison.OrdinalIgnoreCase))
+                .Select(brand => (r.ConnectorId, brand)));
+
+        named.Should().BeEquivalentTo([("tandem", "t:slim"), ("twiist", "twiist")]);
     }
 }
