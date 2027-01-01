@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.API.Services.Auth.RefusedKeys;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Notifications;
@@ -34,9 +35,9 @@ public class NotificationV1ServiceTests
         _service = CreateService(TenantA);
     }
 
-    private NotificationV1Service CreateService(Guid tenantId, TimeProvider? time = null) =>
+    private NotificationV1Service CreateService(Guid tenantId, TimeProvider? time = null, ILogger<NotificationV1Service>? logger = null) =>
         new(
-            _mockLogger.Object,
+            logger ?? _mockLogger.Object,
             _mockSignalRBroadcastService.Object,
             SettableTenantAccessor.Resolved(tenantId),
             _snoozes,
@@ -57,6 +58,27 @@ public class NotificationV1ServiceTests
         Assert.True(first.Success);
         Assert.False(second.Success);
         Assert.Contains("already been snoozed", second.Message);
+    }
+
+    [Fact]
+    public async Task AckNotificationAsync_WritesNoLineBreakOfAGroupToTheLog_AndAnswersWithTheGroupAsSent()
+    {
+        var logger = new ListLogger<NotificationV1Service>();
+        var request = new NotificationAckRequest { Level = 1, Group = "a\nb {c}", Time = 1800000 };
+        var service = CreateService(TenantA, logger: logger);
+
+        await service.AckNotificationAsync(request, CancellationToken.None);
+        var second = await service.AckNotificationAsync(request, CancellationToken.None);
+        _mockSignalRBroadcastService
+            .Setup(b => b.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()))
+            .ThrowsAsync(new InvalidOperationException());
+        await CreateService(TenantB, logger: logger).AckNotificationAsync(
+            new NotificationAckRequest { Level = 1, Group = request.Group, Clear = AlarmClearReach.WebOverlay }, CancellationToken.None);
+
+        Assert.Contains("a\nb {c}", second.Message);
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.All(logger.Messages, message => Assert.Contains("a b {c}", message));
     }
 
     [Fact]

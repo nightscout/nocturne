@@ -493,7 +493,7 @@ public class InAppNotificationService : IInAppNotificationService
                 "No active notification found for user {UserId}, type {Type}, source {SourceId}",
                 userId,
                 wireType,
-                sourceId
+                LogText.Sanitize(sourceId)
             );
             return false;
         }

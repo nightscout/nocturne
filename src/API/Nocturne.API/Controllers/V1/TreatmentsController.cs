@@ -93,7 +93,7 @@ public class TreatmentsController : ControllerBase
             "Treatments endpoint requested with count: {Count}, skip: {Skip}, findQuery: {FindQuery} from {RemoteIpAddress}",
             count,
             skip,
-            findQuery,
+            LogText.Sanitize(findQuery),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -660,7 +660,7 @@ public class TreatmentsController : ControllerBase
 
     private OkObjectResult NothingSaved(string? id)
     {
-        _logger.LogDebug("Refused save of treatment {Id}: the user deleted it", id);
+        _logger.LogDebug("Refused save of treatment {Id}: the user deleted it", LogText.Sanitize(id));
         return Ok(Array.Empty<Treatment>());
     }
 

@@ -478,7 +478,7 @@ public class FoodController : ControllerBase
 
         var deletedCount = await _foodService.BulkDeleteFoodAsync(find, cancellationToken);
 
-        _logger.LogDebug("Deleted {Count} food records matching filter: {Query}", deletedCount, find);
+        _logger.LogDebug("Deleted {Count} food records matching filter: {Query}", deletedCount, LogText.Sanitize(find));
 
         return Ok(new { });
     }

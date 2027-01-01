@@ -468,7 +468,7 @@ public class FoodService : IFoodService
     )
     {
         // Stryker disable once Statement,String : a debug trace line, not behaviour
-        _logger.LogDebug("Bulk deleting food records matching: {Find}", find);
+        _logger.LogDebug("Bulk deleting food records matching: {Find}", LogText.Sanitize(find));
 
         var deletedCount = await NamingAsync(() => _food.BulkDeleteFoodAsync(find, cancellationToken), cancellationToken);
 

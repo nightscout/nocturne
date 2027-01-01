@@ -356,8 +356,8 @@ public class OAuthController : ControllerBase
     {
         _logger.LogInformation(
             "OAuth token request: grant_type={GrantType}, client_id={ClientId}",
-            request.GrantType,
-            request.ClientId
+            LogText.Sanitize(request.GrantType),
+            LogText.Sanitize(request.ClientId)
         );
 
         OAuthTokenResult result;

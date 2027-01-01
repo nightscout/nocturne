@@ -227,7 +227,7 @@ public class AlarmHub : TenantAwareHub
                     "Failed to acknowledge alarm via SignalR - level: {Level}, group: {Group}, error: {Error}",
                     level,
                     LogText.Sanitize(group),
-                    ackResult.Message
+                    LogText.Sanitize(ackResult.Message)
                 );
 
                 // Send error response back to the client

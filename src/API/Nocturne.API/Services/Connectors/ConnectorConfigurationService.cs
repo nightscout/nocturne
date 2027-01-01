@@ -719,7 +719,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         await _cacheInvalidators.InvalidateAfterAsync(name, _tenant.TenantId, () => _configurations.SetVendorStateAsync(
             name, FollowedPerson.VendorStateKey, JsonSerializer.SerializeToNode(new FollowedPerson(other, null))!, ct));
-        _logger.LogInformation("Connector {ConnectorName} stores the data of the person its account lists now", name);
+        _logger.LogInformation("Connector {ConnectorName} stores the data of the person its account lists now", LogText.Sanitize(name));
         return true;
     }
 

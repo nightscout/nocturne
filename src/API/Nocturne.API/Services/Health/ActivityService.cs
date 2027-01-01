@@ -157,7 +157,7 @@ internal class ActivityService : IActivityService
 
             _logger.LogDebug(
                 "Getting activity records with find: {Find}, count: {Count}, skip: {Skip}",
-                find,
+                LogText.Sanitize(find),
                 actualCount,
                 actualSkip
             );

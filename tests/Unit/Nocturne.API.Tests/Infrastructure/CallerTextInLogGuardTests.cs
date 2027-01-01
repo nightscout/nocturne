@@ -15,13 +15,16 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <summary>
 /// A text that a request passes to an action or a hub method is logged only through
 /// <see cref="LogText"/> or <see cref="FoldedText"/>, also where the action hands it on to a service:
-/// a line break in it would forge a log line.
+/// a line break in it would forge a log line. The guard follows parameters, locals and results. It does
+/// not follow an object or a collection that holds the text, so the fields of a body, a header and a
+/// query read from <c>Request</c> are for the author of the line to clean, and so is an argument of a
+/// <see cref="LoggerMessageAttribute"/> method.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class CallerTextInLogGuardTests
 {
-    /// <summary>What runs in the API's process.</summary>
+    /// <summary>The roots that a request's text can reach. A host outside them does not bind here.</summary>
     private static readonly string[] Sources = ["src/API", "src/Core", "src/Infrastructure", "src/Connectors"];
 
     private const string Support = """
@@ -36,6 +39,13 @@ public class CallerTextInLogGuardTests
             public void Keep(string key) => log.LogDebug("{Key}", key);
             public string NameOf(string id) => "";
         }
+        class Relay(IStore store)
+        {
+            public void Last(string id) => store.Keep(id);
+            public void Middle(string id) => Last(id);
+            public void First(string id) => Middle(id);
+        }
+        abstract class TenantHub : Hub;
         abstract class Reader { public abstract void Read(string id); }
         class LoggingReader(ILogger log) : Reader { public override void Read(string key) => log.LogDebug("{Key}", key); }
         """;
@@ -45,7 +55,7 @@ public class CallerTextInLogGuardTests
     {
         var text = new CallerText(RepoCompilation.Under("src"), Sources.SelectMany(RepoSources.Under).Select(file => file.Tree));
 
-        text.Unbound.Should().BeEmpty("the guard cannot judge a log call that it cannot bind");
+        text.Unbound.Should().BeEmpty("the guard cannot follow a text into a call that it cannot bind");
         text.LoggedRaw().Should().BeEmpty($"the caller wrote this text; log it with {nameof(LogText)}.{nameof(LogText.Sanitize)}");
     }
 
@@ -67,6 +77,16 @@ public class CallerTextInLogGuardTests
     [InlineData("void Write(string it) => log.LogDebug(\"{Id}\", it); Write(id);", 1)]
     [InlineData("store.Keep(id);", 1)]
     [InlineData("reader.Read(id);", 1)]
+    [InlineData("relay.First(id);", 1)]
+    [InlineData("static string Show(string it) => $\"<{it}>\"; log.LogDebug(\"{Id}\", Show(id));", 1)]
+    [InlineData("static string Show(string it) { return it; } log.LogDebug(\"{Id}\", Show(id));", 1)]
+    [InlineData("static async Task<string> Show(string it) { await Task.Yield(); return it; } log.LogDebug(\"{Id}\", await Show(id).ConfigureAwait(false));", 1)]
+    [InlineData("static string Show(string it) => it; Show(id); log.LogDebug(\"{Id}\", Show(\"fixed\"));", 0)]
+    [InlineData("static string Show(string it) => LogText.Sanitize(it); log.LogDebug(\"{Id}\", Show(id));", 0)]
+    [InlineData("string other = \"\"; other ??= id; log.LogDebug(\"{Id}\", other);", 1)]
+    [InlineData("string other = \"\"; other += id; log.LogDebug(\"{Id}\", other);", 1)]
+    [InlineData("if (id is { } given) log.LogDebug(\"{Id}\", given);", 1)]
+    [InlineData("log.LogDebug(\"{Id}\", number switch { 1 => \"one\", _ => id });", 1)]
     [InlineData("store.Keep(LogText.Sanitize(id));", 0)]
     [InlineData("store.Keep(\"fixed\");", 0)]
     [InlineData("log.LogInformation(\"{Id}\", LogText.Sanitize(id));", 0)]
@@ -77,7 +97,7 @@ public class CallerTextInLogGuardTests
     [InlineData("Console.WriteLine(id);", 0)]
     public void The_guard_follows_the_text_to_a_log_call(string statement, int expected) =>
         LoggedRaw($$"""
-            class C(ILogger log, IStore store, Reader reader) : ControllerBase
+            class C(ILogger log, IStore store, Reader reader, Relay relay) : ControllerBase
             {
                 [HttpGet("{id}")] public void Get(string id, int number) { {{statement}} }
             }
@@ -85,15 +105,16 @@ public class CallerTextInLogGuardTests
 
     [Theory]
     [InlineData("class H(ILogger log) : Hub { public void Join(string group) => log.LogDebug(\"{Group}\", group); }", 1)]
+    [InlineData("class H(ILogger log) : TenantHub { public void Join(string group) => log.LogDebug(\"{Group}\", group); }", 1)]
     [InlineData("class H(ILogger log) : Hub { private void Join(string group) => log.LogDebug(\"{Group}\", group); }", 0)]
     [InlineData("class S(ILogger log) { public void Join(string group) => log.LogDebug(\"{Group}\", group); }", 0)]
     public void The_guard_starts_at_what_a_client_can_call(string source, int expected) =>
         LoggedRaw(source).Should().HaveCount(expected);
 
     [Fact]
-    public void A_log_call_that_does_not_bind_is_reported()
+    public void A_call_that_does_not_bind_is_reported()
     {
-        var compilation = RepoCompilation.BesideTheApi(new SourceFile("C.cs", "class C(ILogger log) { void M() => log.LogDebug(missing); }"), Support);
+        var compilation = RepoCompilation.BesideTheApi(new SourceFile("C.cs", "class C(IStore store) { void M(string id) => store.Forget(id); }"), Support);
 
         new CallerText(compilation, compilation.SyntaxTrees).Unbound.Should().ContainSingle();
     }
@@ -107,7 +128,7 @@ public class CallerTextInLogGuardTests
         return text.LoggedRaw();
     }
 
-    /// <summary>The parameters and locals that hold text of a request, followed from call to call.</summary>
+    /// <summary>The parameters, locals and results that hold text of a request, followed from call to call.</summary>
     private sealed class CallerText
     {
         private readonly List<Body> _bodies;
@@ -127,7 +148,7 @@ public class CallerTextInLogGuardTests
                 }
 
                 if (IsEntry(method))
-                    _held.UnionWith(method.Parameters.Where(parameter => parameter.Type.SpecialType == SpecialType.System_String));
+                    _held.UnionWith(method.Parameters.Where(parameter => IsText(parameter.Type)));
             }
 
             while (_bodies.SelectMany(body => body.Flows).Count(Follow) > 0)
@@ -148,24 +169,39 @@ public class CallerTextInLogGuardTests
 
         private bool Follow(Flow flow) => Holds(flow.Value) && Targets(flow.Into).Count(_held.Add) > 0;
 
-        private IEnumerable<ISymbol> Targets(ISymbol into) =>
-            into is IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter && _implementations.TryGetValue(method.OriginalDefinition, out var bodies)
-                ? bodies.Select(body => body.Parameters[parameter.Ordinal]).Prepend(parameter.OriginalDefinition)
-                : [into.OriginalDefinition];
+        private IEnumerable<ISymbol> Targets(ISymbol into)
+        {
+            yield return into.OriginalDefinition;
+            switch (into)
+            {
+                case IMethodSymbol method:
+                    foreach (var declared in Declared(method))
+                        yield return declared;
+                    break;
+                case IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter:
+                    if (_implementations.TryGetValue(method.OriginalDefinition, out var bodies))
+                        foreach (var body in bodies)
+                            yield return body.Parameters[parameter.Ordinal];
+                    break;
+            }
+        }
 
         private bool Holds(IOperation? value) => value switch
         {
             IParameterReferenceOperation read => _held.Contains(read.Parameter.OriginalDefinition),
             ILocalReferenceOperation read => _held.Contains(read.Local),
             IConversionOperation conversion => Holds(conversion.Operand),
-            IParenthesizedOperation inner => Holds(inner.Operand),
+            IAwaitOperation awaited => Holds(awaited.Operation),
             ICoalesceOperation either => Holds(either.Value) || Holds(either.WhenNull),
             IConditionalOperation either => Holds(either.WhenTrue) || Holds(either.WhenFalse),
+            ISwitchExpressionOperation choice => choice.Arms.Any(arm => Holds(arm.Value)),
             IBinaryOperation { Type.SpecialType: SpecialType.System_String } joined => Holds(joined.LeftOperand) || Holds(joined.RightOperand),
             IInterpolatedStringOperation text => text.Parts.OfType<IInterpolationOperation>().Any(part => Holds(part.Expression)),
-            IConditionalAccessOperation access => Holds(access.Operation) && access.Type?.SpecialType == SpecialType.System_String,
-            IInvocationOperation { Type.SpecialType: SpecialType.System_String } call when call.TargetMethod.ContainingType.SpecialType == SpecialType.System_String || Names(call.TargetMethod.ContainingType, typeof(Uri)) =>
+            IConditionalAccessOperation { Type.SpecialType: SpecialType.System_String } access => Holds(access.Operation) || Holds(access.WhenNotNull),
+            IInvocationOperation { Type.SpecialType: SpecialType.System_String } call when call.TargetMethod.ContainingType is { SpecialType: SpecialType.System_String } or { Name: nameof(Uri) } =>
                 Holds(call.Instance) || call.Arguments.Any(argument => Holds(argument.Value)),
+            IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } task => Holds(task.Instance),
+            IInvocationOperation call => _held.Contains(call.TargetMethod.OriginalDefinition) && call.Arguments.Any(argument => Holds(argument.Value)),
             _ => false,
         };
 
@@ -179,19 +215,13 @@ public class CallerTextInLogGuardTests
         }
 
         private static bool IsEntry(IMethodSymbol method) =>
-            method.GetAttributes().Any(attribute => Derives(attribute.AttributeClass, typeof(HttpMethodAttribute)))
-            || method.DeclaredAccessibility == Accessibility.Public && Derives(method.ContainingType, typeof(Hub));
-
-        private static bool Derives(INamedTypeSymbol? type, Type from)
-        {
-            for (; type is not null; type = type.BaseType)
-                if (Names(type, from))
-                    return true;
-            return false;
-        }
+            method.GetAttributes().Any(attribute => attribute.AttributeClass.IsOrDerivesFrom(typeof(HttpMethodAttribute).FullName!))
+            || method.DeclaredAccessibility == Accessibility.Public && method.ContainingType.IsOrDerivesFrom(typeof(Hub).FullName!);
     }
 
-    private static bool Names(INamedTypeSymbol symbol, Type type) => symbol.Name == type.Name && symbol.ContainingNamespace?.ToDisplayString() == type.Namespace;
+    private static bool IsText(ITypeSymbol? type) =>
+        type?.SpecialType == SpecialType.System_String
+        || type is INamedTypeSymbol { Name: nameof(Task) or nameof(ValueTask), TypeArguments: [{ SpecialType: SpecialType.System_String }] };
 
     private sealed record Flow(IOperation Value, ISymbol Into);
 
@@ -201,33 +231,82 @@ public class CallerTextInLogGuardTests
         {
             var body = new Body([], [], [], []);
             foreach (var node in tree.GetRoot().DescendantNodes())
-            {
-                switch (node)
-                {
-                    case MethodDeclarationSyntax or LocalFunctionStatementSyntax when model.GetDeclaredSymbol(node) is IMethodSymbol method:
-                        body.Methods.Add(method);
-                        break;
-                    case InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } when model.GetOperation(node) is IInvocationOperation call:
-                        var logs = Names(call.TargetMethod.ContainingType, typeof(LoggerExtensions));
-                        foreach (var argument in call.Arguments)
-                            if (logs)
-                                body.Logged.AddRange(argument.Value is IArrayCreationOperation { Initializer: { } items } ? items.ElementValues : [argument.Value]);
-                            else if (argument.Parameter is { Type.SpecialType: SpecialType.System_String } into)
-                                body.Flows.Add(new Flow(argument.Value, into));
-                        break;
-                    case InvocationExpressionSyntax call when call.CalledName() is { } name && name.StartsWith("Log", StringComparison.Ordinal):
-                        body.Unbound.Add(call);
-                        break;
-                    case VariableDeclaratorSyntax { Initializer: { } initial } when model.GetDeclaredSymbol(node) is ILocalSymbol local && model.GetOperation(initial.Value) is { } value:
-                        body.Flows.Add(new Flow(value, local));
-                        break;
-                    case AssignmentExpressionSyntax when model.GetOperation(node) is ISimpleAssignmentOperation { Target: ILocalReferenceOperation { Local: var local } } assigned:
-                        body.Flows.Add(new Flow(assigned.Value, local));
-                        break;
-                }
-            }
+                body.Read(model, node);
 
             return body;
         }
+
+        private void Read(SemanticModel model, SyntaxNode node)
+        {
+            switch (node)
+            {
+                case MethodDeclarationSyntax { ExpressionBody: var text } when model.GetDeclaredSymbol(node) is IMethodSymbol method:
+                    Methods.Add(method);
+                    AddResult(model, method, text?.Expression);
+                    break;
+                case LocalFunctionStatementSyntax { ExpressionBody: var text } when model.GetDeclaredSymbol(node) is IMethodSymbol method:
+                    AddResult(model, method, text?.Expression);
+                    break;
+                case ReturnStatementSyntax { Expression: { } result } when model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol { MethodKind: not MethodKind.AnonymousFunction } method:
+                    AddResult(model, method, result);
+                    break;
+                case InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } call:
+                    switch (model.GetOperation(node))
+                    {
+                        case IInvocationOperation bound when IsLogCall(bound.TargetMethod):
+                            foreach (var argument in bound.Arguments)
+                                Logged.AddRange(argument.Value is IArrayCreationOperation { Initializer: { } items } ? items.ElementValues : [argument.Value]);
+                            break;
+                        case IInvocationOperation bound:
+                            AddArguments(bound.Arguments);
+                            break;
+                        case IInvalidOperation:
+                            Unbound.Add(call);
+                            break;
+                    }
+
+                    break;
+                case BaseObjectCreationExpressionSyntax when model.GetOperation(node) is IObjectCreationOperation made:
+                    AddArguments(made.Arguments);
+                    break;
+                case VariableDeclaratorSyntax { Initializer: { } initial } when model.GetDeclaredSymbol(node) is ILocalSymbol declared:
+                    AddFlow(model.GetOperation(initial.Value), declared);
+                    break;
+                case IsPatternExpressionSyntax when model.GetOperation(node) is IIsPatternOperation { Pattern: IRecursivePatternOperation { DeclaredSymbol: { } declared } } matched:
+                    AddFlow(matched.Value, declared);
+                    break;
+                case AssignmentExpressionSyntax when model.GetOperation(node) is IAssignmentOperation assigned:
+                    AddFlow(assigned.Value, assigned.Target switch
+                    {
+                        ILocalReferenceOperation target => target.Local,
+                        IParameterReferenceOperation target => target.Parameter,
+                        _ => null,
+                    });
+                    break;
+            }
+        }
+
+        private void AddResult(SemanticModel model, IMethodSymbol method, ExpressionSyntax? result)
+        {
+            if (result is not null && IsText(method.ReturnType) && !(method.ContainingType is { Name: nameof(LogText) or nameof(FoldedText) }))
+                AddFlow(model.GetOperation(result), method);
+        }
+
+        private void AddArguments(IEnumerable<IArgumentOperation> arguments)
+        {
+            foreach (var argument in arguments)
+                if (argument.Parameter is { } into && IsText(into.Type))
+                    AddFlow(argument.Value, into);
+        }
+
+        private void AddFlow(IOperation? value, ISymbol? into)
+        {
+            if (value is not null && into is not null)
+                Flows.Add(new Flow(value, into));
+        }
+
+        /// <summary>The type of an extension block has no name to compare.</summary>
+        private static bool IsLogCall(IMethodSymbol method) =>
+            method.ContainingType is { IsExtension: false } type && (type.Is(typeof(LoggerExtensions)) || type.Is(typeof(ILogger)));
     }
 }
