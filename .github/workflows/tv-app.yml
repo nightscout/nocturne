@@ -1,0 +1,47 @@
+name: Samsung TV app
+
+# Builds the app file for Samsung TVs (src/Tv) and keeps it as the artifact `nocturne-tv` of the run,
+# with its checksum. docker-publish.yml calls it for a release and attaches the two files. A pull
+# request that changes the app and a manual run give the file to try before a release has it. This is
+# also the only build of Nocturne.Tv in CI.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/tv-app.yml"
+      - ".github/scripts/build-tv-app.sh"
+      - ".github/actions/setup-dotnet/**"
+      - "src/Tv/**"
+      - "src/Directory.Build.props"
+      - "src/Core/Nocturne.Core.Models/CallerCancellation.cs"
+      - "src/Core/Nocturne.Core.Constants/GlucoseConstants.cs"
+      - "Directory.Packages.props"
+      - "global.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-app-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - name: Build
+        run: |
+          version=""
+          [[ "$GITHUB_REF" == refs/tags/v* ]] && version="${GITHUB_REF#refs/tags/v}"
+          .github/scripts/build-tv-app.sh dist "$version"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nocturne-tv
+          path: dist/*
+          if-no-files-found: error
