@@ -53,7 +53,7 @@ public class FixtureHostTests : ApiIntegrationTestBase
 
     /// <summary>
     /// The locks of an evaluation's transition (<see cref="Nocturne.API.Services.Alerts.ExcursionTransitionWriter"/>):
-    /// the rule, then its tracker state, which the cleanup's TRUNCATE takes in the other order.
+    /// the rule, then its tracker state, which the cleanup takes in the other order.
     /// </summary>
     [Fact]
     public async Task A_cleanup_waits_for_an_alert_evaluation_that_holds_a_rule_before_it_reads_the_tracker_state()
