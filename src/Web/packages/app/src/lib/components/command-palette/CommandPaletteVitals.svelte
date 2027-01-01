@@ -31,7 +31,7 @@
   const isDimmed = $derived(isStale || isDisconnected);
   const hasData = $derived(value !== null);
 
-  const statusClass = $derived(getGlucoseStatusClass(glucose.status));
+  const statusClass = $derived(isStale ? "" : getGlucoseStatusClass(glucose.status));
 
   const statusText = $derived(isDisconnected ? "Connection error" : readingAge);
 </script>

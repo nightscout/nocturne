@@ -78,8 +78,6 @@ interface Surface {
   old: (value: Element) => boolean;
   /** The age as the surface writes it. */
   age: (minutes: number) => string;
-  /** The sidebar gives no age with an old reading. */
-  hidesOldAge?: boolean;
 }
 
 const ago = (minutes: number) => `${minutes}m ago`;
@@ -110,7 +108,6 @@ const surfaces: Record<string, Surface> = {
     show: () => render(SidebarGlucoseWidget),
     old: muted,
     age: ago,
-    hidesOldAge: true,
   },
   "the command palette": {
     width: 1280,
@@ -146,11 +143,11 @@ describe.each(Object.entries(surfaces))(
 
       await expect.element(value(130)).not.toBeInTheDocument();
       expect(surface.old(value(123).element())).toBe(true);
+      expect(value(123).element().closest("[class*=glucose-in-range]")).toBeNull();
       expect(arrows()).toBe(0);
       expect(page.getByText("+5", { exact: true }).elements()).toHaveLength(0);
       expect(page.getByText(surface.age(5)).elements()).toHaveLength(0);
-      if (!surface.hidesOldAge)
-        await expect.element(page.getByText(surface.age(14)).first()).toBeVisible();
+      await expect.element(page.getByText(surface.age(14)).first()).toBeVisible();
     });
 
     it("gives the age of the reading on screen, then that of the newer one with it", async () => {

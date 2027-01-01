@@ -93,16 +93,18 @@
         size="lg"
         class="text-lg"
       />
-      {#if trend}
+      {#if hasData}
         <div class="flex flex-col items-center gap-0.5">
-          <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
-            {#if trend.direction !== null}
-              <TrendArrow direction={trend.direction} size={16} />
-            {/if}
-            {#if trend.change !== null}
-              <span class="text-sm font-medium">{displayDelta}</span>
-            {/if}
-          </div>
+          {#if trend}
+            <div class="flex items-center gap-0.5 {deltaColorClass(trend.direction)}">
+              {#if trend.direction !== null}
+                <TrendArrow direction={trend.direction} size={16} />
+              {/if}
+              {#if trend.change !== null}
+                <span class="text-sm font-medium">{displayDelta}</span>
+              {/if}
+            </div>
+          {/if}
           <span class="text-2xs text-muted-foreground leading-tight">
             {readingAge}
           </span>
