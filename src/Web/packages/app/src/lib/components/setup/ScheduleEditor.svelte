@@ -49,7 +49,12 @@
           <Input type="number" bind:value={entry.value} {step} {min} class="w-28 min-w-0 shrink" />
           <span class="text-sm text-muted-foreground whitespace-nowrap">{unit}</span>
           {#if entries.length > 1}
-            <Button variant="ghost" size="icon" onclick={() => removeEntry(i)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Remove the entry from {entry.time}, {label}"
+              onclick={() => removeEntry(i)}
+            >
               <Trash2 class="h-4 w-4" />
             </Button>
           {/if}

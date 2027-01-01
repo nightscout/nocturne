@@ -70,13 +70,11 @@ describe("ScheduleEditor", () => {
       entries: [{ time: "06:00", value: 0.8 }],
     });
 
-    // Trash button should not be present with only 1 entry
-    // Since it's an icon button with no text, check there are no ghost icon buttons
-    // The delete button has a Trash2 icon - with a single entry it shouldn't render
     await expect.element(page.getByText("U/hr")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
   });
 
-  it("shows delete buttons when multiple entries exist", async () => {
+  it("removes the entry that its button names", async () => {
     await render(ScheduleEditor, {
       label: "Basal Rates",
       unit: "U/hr",
@@ -86,8 +84,8 @@ describe("ScheduleEditor", () => {
       ],
     });
 
-    // Should have unit labels for both entries
-    const unit_labels = page.getByText("U/hr");
-    await expect.element(unit_labels.first()).toBeVisible();
+    await page.getByRole("button", { name: "Remove the entry from 06:00, Basal Rates" }).click();
+
+    await expect.element(page.getByRole("spinbutton")).toHaveValue(0.5);
   });
 });

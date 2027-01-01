@@ -270,7 +270,12 @@
                     onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                   />
                   <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
-                  <Button variant="ghost" size="icon-sm" onclick={() => (addingToCategory = null)}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Cancel"
+                    onclick={() => (addingToCategory = null)}
+                  >
                     <X class="h-4 w-4" />
                   </Button>
                 </div>
@@ -298,7 +303,12 @@
                   onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                 />
                 <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
-                <Button variant="ghost" size="icon-sm" onclick={() => (addingToCategory = null)}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Cancel"
+                  onclick={() => (addingToCategory = null)}
+                >
                   <X class="h-4 w-4" />
                 </Button>
               </div>

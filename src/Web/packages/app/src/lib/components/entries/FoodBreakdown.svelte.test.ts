@@ -3,12 +3,13 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
 const updateCarbIntakeFood = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const deleteCarbIntakeFood = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 let breakdownImpl: () => Promise<unknown>;
 
 vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({
   getCarbIntakeFoods: () => createQueryResource(() => breakdownImpl()),
   addCarbIntakeFood: () => Promise.resolve({}),
-  deleteCarbIntakeFood: () => Promise.resolve({}),
+  deleteCarbIntakeFood,
   updateCarbIntakeFood,
 }));
 vi.mock("#lib/api/generated/foods.generated.remote.js", async (importOriginal) => ({
@@ -91,12 +92,11 @@ describe("FoodBreakdown", () => {
     const entry = { id: "e1", carbs: 15, note: "With butter" };
     breakdownImpl = () =>
       Promise.resolve({ foods: [entry], attributedCarbs: 15, unspecifiedCarbs: 25 });
-    const { container } = await render(FoodBreakdown, {
+    await render(FoodBreakdown, {
       props: { carbIntakeId: "carb-1", totalCarbs: 40 },
     });
 
-    await expect.element(page.getByText("With butter")).toBeVisible();
-    container.querySelector(".lucide-pencil")!.closest("button")!.click();
+    await page.getByRole("button", { name: "Edit With butter" }).click();
     await page.getByLabelText("Note").fill(" ");
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -129,6 +129,15 @@ describe("FoodBreakdown", () => {
       await expect.element(page.getByText("Unspecified 28g")).toBeVisible();
     });
 
+    it("deletes the food that its button names", async () => {
+      await render(FoodBreakdown, props);
+
+      await page.getByRole("button", { name: "Delete Milk" }).click();
+
+      await vi.waitFor(() => expect(deleteCarbIntakeFood).toHaveBeenCalledOnce());
+      expect(deleteCarbIntakeFood.mock.calls[0][0]).toMatchObject({ foodEntryId: "e2" });
+    });
+
     it("offers a new food the carbs that no food covers", async () => {
       await render(FoodBreakdown, props);
 
@@ -144,8 +153,7 @@ describe("FoodBreakdown", () => {
 
     it("lets an edited food take its own carbs and those no food covers, and keeps its offset", async () => {
       await render(FoodBreakdown, props);
-      await expect.element(page.getByText("Toast")).toBeVisible();
-      document.querySelector("button svg.lucide-pencil")!.closest("button")!.click();
+      await page.getByRole("button", { name: "Edit Toast" }).click();
       await overlayFocused();
       const dialog = page.getByRole("dialog", { name: "Edit food entry" });
       const portions = dialog.getByLabelText("Portions");

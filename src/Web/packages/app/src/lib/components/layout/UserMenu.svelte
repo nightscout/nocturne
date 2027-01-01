@@ -164,9 +164,7 @@
         <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
           <User class="h-4 w-4 text-muted-foreground" />
         </div>
-        {#if !collapsed}
-          <span>Sign in</span>
-        {/if}
+        <span class={{ "sr-only": collapsed }}>Sign in</span>
       </a>
     {/snippet}
   </Sidebar.MenuButton>

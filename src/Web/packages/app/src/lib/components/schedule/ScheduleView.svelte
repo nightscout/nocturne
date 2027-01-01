@@ -282,6 +282,7 @@
                 variant="ghost-destructive"
                 size="icon-sm"
                 disabled={entries.length <= 1}
+                aria-label="Remove the time block from {entry.time ?? '00:00'}, {title}"
                 onclick={() => removeEntry(i)}
               >
                 <Trash2 class="h-4 w-4" />
