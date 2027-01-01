@@ -201,6 +201,40 @@ public class TreatmentWriteBackSentRecordTests
         upstream.Documents.Select(d => (double?)d["insulin"]).Should().BeEquivalentTo(stays ? new double?[] { 3, 2 } : [3]);
     }
 
+    /// <summary>
+    /// A third document holds the carbs of a meal that has a document of its own, which goes only when what it held of
+    /// them is known to be elsewhere.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 3, 24)]
+    [InlineData(false, 5, 48)]
+    public async Task AMealWhoseCarbsAThirdDocumentHolds_LosesNoneOfThemWithItsOwn(bool canBeRead, double insulin, double carbsThere)
+    {
+        const string carbsKey = "6a1f00000000000000000003";
+        var upstream = HoldingOthers("\"insulin\":2");
+        upstream.Post(JsonNode.Parse($$"""
+            [{"_id":"{{carbsKey}}","eventType":"Carb Correction","created_at":"2026-09-30T10:00:03.000Z","carbs":24},
+             {"_id":"{{Key}}","identifier":"{{Key}}","eventType":"Meal Bolus","created_at":"{{At}}","insulin":2,"carbs":24,"fat":10}]
+            """)!.AsArray());
+        var meal = Meal(preBolus: null);
+        var row = Guid.NewGuid();
+        (meal.Insulin, meal.Carbs, meal.Fat, meal.CarbsRecordId) = (3, 24, 10, row);
+
+        await Sink(canBeRead ? upstream : new FailingReadsOf(carbsKey) { InnerHandler = upstream }, pulledCopy: OthersKey, configure: records =>
+        {
+            records.Setup(r => r.GetHeldCopyKeyAsync(row, It.IsAny<CancellationToken>())).ReturnsAsync(carbsKey);
+            records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, Type> { [Guid.NewGuid()] = typeof(Nocturne.Core.Models.V4.Bolus) });
+            records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HashSet<Guid> { RecordId });
+            records.Setup(r => r.GetCarbsOfMealAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { row });
+        }).OnUpdatedAsync(meal);
+
+        upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(insulin);
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbsThere);
+        upstream.Documents.Sum(d => (double?)d["fat"] ?? 0).Should().Be(10);
+    }
+
     /// <summary>Nightscout answers no read of that document, so nothing says that it holds the meal.</summary>
     [Fact]
     public async Task ANewMealWhoseDocumentCannotBeRead_IsSent()

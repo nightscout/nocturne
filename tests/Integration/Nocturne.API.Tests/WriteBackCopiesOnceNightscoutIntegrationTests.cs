@@ -454,7 +454,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     private async Task EditRowAsync(string route, string legacyId, string field, double value)
     {
         var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray();
-        var row = rows.Single(r => legacyId.Length == 0 || (string?)r!["legacyId"] == legacyId)!.DeepClone().AsObject();
+        var row = rows.Single(r => legacyId.Length == 0 ? (string?)r!["dataSource"] != DataSources.NightscoutConnector : (string?)r!["legacyId"] == legacyId)!
+            .DeepClone().AsObject();
         row[field] = value;
         await V4Async(HttpMethod.Put, $"{route}/{(string)row["id"]!}", row);
     }
@@ -563,7 +564,77 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await DeleteAsync($"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
 
-        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((2, served.Sum(d => d.Carbs)));
+        await AssertTotalAsync(2, 0);
+    }
+
+    /// <summary>The document of the dose goes, and what only it had is in the other app's with the edit.</summary>
+    [Fact]
+    public async Task AnEditOfADoseThatNightscoutHoldsTwice_KeepsItsNoteAndItsExtendedPart()
+    {
+        await UploadAsync("v1 POST", And(Combo(2), d => d["notes"] = "sent here"));
+        await WriteUpstreamAsync(Treatments, And(Without(HeldThere(2, null), "notes"), d => d["created_at"] = Iso(_at.AddSeconds(7))));
+        await SyncAsync();
+
+        await EditDoseAsync("insulin", 3);
+
+        var document = await TreatmentUpstreamAsync();
+        (Number(document, "insulin"), Number(document, "relative"), Number(document, "duration"), (string?)document["notes"])
+            .Should().Be((3, 1, 90, "sent here"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(24d)]
+    public async Task ARefusedEditOfADoseThatNightscoutHoldsTwice_LosesNothing(double? carbs)
+    {
+        await SendHereAsync("v1 POST", 2, carbs, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(2, null));
+        await SyncAsync();
+        _upstream.Refuses = write => write.Method != "DELETE" && write.Body.Contains("\"insulin\":3");
+
+        await EditDoseAsync("insulin", 3);
+
+        var held = await HeldAsync();
+        held.Sum(d => d.Carbs).Should().Be(carbs ?? 0);
+        held.Sum(d => d.Insulin).Should().BeGreaterThanOrEqualTo(2);
+        if (carbs is null)
+            held.Should().BeEquivalentTo([(2d, 0d), (2d, 0d)]);
+
+        _upstream.Refuses = null;
+        await EditDoseAsync("insulin", 4);
+        await AssertTotalAsync(4, carbs ?? 0);
+    }
+
+    /// <summary>More carbs of the meal have a document of their own.</summary>
+    [Fact]
+    public async Task AnEditOfAMealWithMoreCarbsThatNightscoutHoldsTwice_LeavesItThereOnce()
+    {
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, BolusOf(2, group));
+        await CreateV4Async(Carbs, CarbsOf(24, group));
+        await CreateV4Async(Carbs, And(CarbsOf(10, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+        await AssertTotalAsync(2, 34);
+        await WriteUpstreamAsync(Treatments, And(HeldThere(2, null), d => d["created_at"] = Iso(_at.AddSeconds(7))));
+        await SyncAsync();
+
+        await EditRowAsync(Boluses, "", "insulin", 3);
+
+        await AssertTotalAsync(3, 34);
+    }
+
+    /// <summary>A pump reports the insulin of an upload with a temp basal, of which Nightscout has nothing yet.</summary>
+    [Fact]
+    public async Task AnEditOfTheCarbsOfATempBasalWhoseDoseAPumpReports_LeavesItATempBasal()
+    {
+        await ReportFromPumpAsync(2);
+        await SetWriteBackAsync(false);
+        await UploadWithDoseAsync(TempBasal, 2, 24);
+        await SetWriteBackAsync(true);
+
+        await EditRowAsync(Carbs, "", "carbs", 45);
+
+        var held = await TreatmentsUpstreamAsync();
+        held.Sum(d => Number(d, "carbs") ?? 0).Should().Be(45);
+        held.Should().ContainSingle(d => (string?)d["eventType"] == TempBasal);
     }
 }
