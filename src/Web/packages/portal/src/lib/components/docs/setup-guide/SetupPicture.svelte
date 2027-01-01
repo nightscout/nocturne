@@ -42,6 +42,9 @@
 
   /** Milliseconds before the lines of a part, in the direction that the data goes. */
   const STEP_MS = 500;
+  /** With very large text on a small phone, the words go below the logo. */
+  const ROW =
+    "flex min-h-14 items-center gap-3 @max-[8rem]:flex-col @max-[8rem]:items-start @max-[8rem]:gap-0 @max-[8rem]:pt-2";
   /** The line of the part behind which each row stands, and the place of the row itself. */
   const LINE = ["left-6", "left-18", "left-30"];
   // On a small phone, the third step is shorter, so that a name has room.
@@ -114,7 +117,9 @@
     {/if}
     {#if to}
       <!-- With very large text, these words take the place of the lines. -->
-      <span class="sr-only text-xs text-muted-foreground @max-[15rem]:not-sr-only">
+      <span
+        class="sr-only text-xs text-muted-foreground @max-[15rem]:not-sr-only @max-[15rem]:block"
+      >
         Sends to {to}
       </span>
     {/if}
@@ -143,11 +148,7 @@
       {@const above = beside.slice(0, beside.indexOf(node) + 1).filter(({ apart }) => !apart)}
       {@const after = (deepest - depth) * STEP_MS}
       <li
-        class={[
-          "relative flex min-h-14 items-center gap-3 print:min-h-11",
-          INDENT[depth - 1],
-          "@max-[15rem]:pl-0",
-        ]}
+        class={[ROW, "relative print:min-h-11", INDENT[depth - 1], "@max-[15rem]:pl-0"]}
         in:fade={enter}
       >
         {#if above.length > 0}
@@ -174,16 +175,13 @@
         {@render label(node, node.empty || node.silent ? undefined : (to?.title ?? site))}
       </li>
     {/each}
-    <li class="flex min-h-14 items-center gap-3 print:min-h-12">
+    <li class={[ROW, "print:min-h-12"]}>
       <NodeTile node={{ logo: "nocturne" }} size="lg" />
       {@render label(nocturne)}
     </li>
     {#each picture.shows as node, index (node.id)}
       {@const below = picture.shows.slice(index)}
-      <li
-        class="relative flex min-h-14 items-center gap-3 pl-13 @max-[15rem]:pl-0 print:min-h-11"
-        in:fade={enter}
-      >
+      <li class={[ROW, "relative pl-13 @max-[15rem]:pl-0 print:min-h-11"]} in:fade={enter}>
         {@render line(
           deepest * STEP_MS,
           index === picture.shows.length - 1

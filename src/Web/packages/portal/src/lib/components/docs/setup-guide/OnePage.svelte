@@ -89,7 +89,7 @@
     the first sheet almost empty. -->
   <div class="mt-6 print:mt-4 print:flow-root">
     <section
-      class="mb-8 break-inside-avoid print:float-left print:mb-4 print:w-[48%]"
+      class="mb-8 break-inside-avoid print:float-left print:mb-4 print:mr-[3%] print:w-[47%]"
       aria-labelledby="print-picture"
     >
       <h2 id="print-picture" class="mb-2 text-lg font-semibold print:text-base">
@@ -98,10 +98,11 @@
       <SetupPicture status asker={reader.asker} />
       <p class="mt-2 text-xs text-muted-foreground">{legendText()}</p>
     </section>
-    <ol class="list-none space-y-6 p-0 print:space-y-3">
+    <ol class="list-none space-y-6 p-0 print:space-y-2">
       {#each chapters as chapter (chapter.id)}
         {@const reason = chapterReason(chapter, reader)}
-        <li>
+        <!-- A part stays together beside the picture. -->
+        <li class="print:flow-root">
           <h2 class="break-after-avoid text-lg font-semibold print:text-base">
             {chapterTitle(chapter.id, guide.moves)}
             {#if isExtra(chapter)}
@@ -121,7 +122,7 @@
               {limit}
             </p>
           {/each}
-          <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
+          <ol class="mt-2 list-none space-y-2 p-0 print:mt-1 print:space-y-0.5">
             {#each chapter.steps as step (step.id)}
               {@const done = guide.isDone(step)}
               {@const text = stepText(step, chapter.id, reader)}
