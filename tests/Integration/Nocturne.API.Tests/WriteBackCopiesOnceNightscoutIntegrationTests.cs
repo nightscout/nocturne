@@ -1,7 +1,11 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
@@ -160,6 +164,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     [InlineData("v1 POST", false)]
     [InlineData("v1 POST", true)]
     [InlineData("v4", false)]
+    [InlineData("v4", true)]
     public async Task EachChangeOfAMealWhoseBolusNightscoutHolds_ArrivesThere(string over, bool sentBefore)
     {
         if (sentBefore)
@@ -248,23 +253,82 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     [Theory]
     [MemberData(nameof(DeletedDocuments))]
-    public async Task ADoseWhoseDocumentIsGone_IsSent(string over, double? carbs, bool overV3, bool fromThePumpToo)
+    public async Task ADoseWhoseDocumentIsGone_IsSent(string over, double? insulin, double? carbs, bool overV3, bool fromThePumpToo)
     {
-        var pulled = await PullAsync(2, carbs);
+        var pulled = await PullAsync(insulin, carbs);
         if (fromThePumpToo)
             await ReportFromPumpAsync(2);
         if (overV3)
-            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(2, carbs), d => (d["_id"], d["isValid"]) = (pulled, false)));
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(insulin, carbs), d => (d["_id"], d["isValid"]) = (pulled, false)));
         else
             (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{pulled}")).EnsureSuccessStatusCode();
 
-        await SendHereAsync(over, 2, carbs, 7);
+        await SendHereAsync(over, insulin, carbs, 7);
 
-        (await TreatmentsUpstreamAsync()).Where(d => (bool?)d["isValid"] != false).Select(DoseOf).Should().Equal((2, carbs ?? 0));
+        (await TreatmentsUpstreamAsync()).Where(d => (bool?)d["isValid"] != false).Select(DoseOf).Should().Equal((insulin ?? 0, carbs ?? 0));
     }
 
     public static IEnumerable<object?[]> DeletedDocuments() =>
-        Cross(["v1 POST", "v4"], [null!, 24d], [true, false], [true, false]);
+    [
+        .. Cross(["v1 POST", "v4"], [2d], [null!, 24d], [true, false], [true, false]),
+        .. Cross(["v1 POST", "v4"], [null!], [24d], [true, false], [false]),
+    ];
+
+    /// <summary>A connector that is not sent reports the same carbs.</summary>
+    [Fact]
+    public async Task CarbsOfAnAppThatAConnectorReportsToo_AreSent()
+    {
+        await WithTenantScopeAsync(services => services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake { Timestamp = _at.UtcDateTime.AddSeconds(5), Carbs = 24, LegacyId = "pump-carbs", DataSource = Pump, Device = Pump },
+            WriteOrigin.Live));
+
+        await SendHereAsync("v1 POST", null, 24, 7);
+
+        await AssertTotalAsync(0, 24);
+    }
+
+    /// <summary>The app sends a meal with a pre-bolus time to both sites, which Nightscout splits into two documents.</summary>
+    [Fact]
+    public async Task AMealWithAPreBolusSentToBothSites_KeepsItsCarbsWhenItsInsulinIsEdited()
+    {
+        await WriteUpstreamAsync(Treatments, And(Without(HeldThere(2, 24), "enteredBy"), d => d["preBolus"] = 15));
+        await SyncAsync();
+        await UploadAsync("v1 POST", And(SentHere(2, 24, _at), d => d["preBolus"] = 15));
+        _upstream.Writes.Should().BeEmpty();
+
+        await EditDoseAsync("insulin", 3);
+
+        await AssertTotalAsync(3, 24);
+    }
+
+    /// <summary>The person enters more carbs of the same meal minutes later, which are as many as the document has.</summary>
+    [Fact]
+    public async Task EqualCarbsEnteredMinutesAfterThoseNightscoutHolds_AreSent()
+    {
+        await PullAsync(2, 24);
+        var group = Guid.CreateVersion7();
+        await CreateV4Async(Boluses, And(BolusOf(2, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
+        await CreateV4Async(Carbs, And(CarbsOf(24, group), d => d["timestamp"] = Iso(_at.AddMinutes(5))));
+
+        await AssertTotalAsync(2, 48);
+    }
+
+    /// <summary>Nightscout refuses the edit that moves the document, which up to 15.0.6 is removed first.</summary>
+    [Fact]
+    public async Task ARefusedEditOfADoseHeldUnderAnIdItsAppGave_LeavesItThere()
+    {
+        await WriteUpstreamAsync(Treatments, And(HeldThere(2, 24), d => d["_id"] = MongoObjectId.NewObjectId()));
+        await SyncAsync();
+        await SendHereAsync("v1 POST", 2, 24, 20);
+        var refused = false;
+        _upstream.Refuses = write => write.Method != "DELETE" && !refused && (refused = true);
+
+        await EditDoseAsync("insulin", 3);
+
+        refused.Should().BeTrue();
+        (await HeldAsync()).Should().Equal((2, 24));
+    }
 
     /// <summary>Somebody gave the document another amount, which Nocturne has not pulled.</summary>
     [Fact]

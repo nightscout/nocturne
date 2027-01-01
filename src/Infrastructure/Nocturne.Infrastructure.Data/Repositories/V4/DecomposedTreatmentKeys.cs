@@ -1011,11 +1011,16 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], ct);
-        var sent = (await KeptSendsAsync(db, [.. links.Select(l => l.RecordId).Union(rowIds)], deleted: false, byPerson: null, ct))
-            .Where(send => WriteBackFingerprint.SendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
-        var groups = links.Where(l => sent.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
-        return rowIds.Where(id => sent.Contains(id) || links.Any(l => l.RecordId == id && groups.Contains(l.CanonicalId))).ToHashSet();
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Guid>>(
+            async token =>
+            {
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], token);
+                var sent = (await KeptSendsAsync(db, [.. links.Select(l => l.RecordId).Union(rowIds)], deleted: false, byPerson: null, token))
+                    .Where(send => WriteBackFingerprint.SendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+                var groups = links.Where(l => sent.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+                return rowIds.Where(id => sent.Contains(id) || links.Any(l => l.RecordId == id && groups.Contains(l.CanonicalId))).ToHashSet();
+            },
+            ct);
     }
 
     private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
@@ -1111,7 +1116,6 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
-    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
     public async Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -1129,6 +1133,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             ct);
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -1148,6 +1153,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             ct);
     }
 
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
     public async Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

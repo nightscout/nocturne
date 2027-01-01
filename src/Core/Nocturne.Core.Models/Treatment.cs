@@ -1091,6 +1091,13 @@ public class Treatment : ProcessableDocumentBase
     public bool GoesUnderItsId { get; set; }
 
     /// <summary>
+    /// Whether a document under the id of its own row (<see cref="RecordId"/>) is not the one it goes to, so that it is
+    /// looked for under its legacy id alone.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsNotUnderItsRow { get; set; }
+
+    /// <summary>
     /// What stays as it is in the document it is written onto, when that is another app's and Nocturne stores more of it
     /// than this holds. Null when it goes to a document of its own.
     /// </summary>

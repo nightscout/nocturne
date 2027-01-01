@@ -873,17 +873,19 @@ internal sealed class V4TreatmentWrites(
         IReadOnlyDictionary<SentDocument, IReadOnlyList<Row>> stay, CancellationToken ct)
     {
         var gone = changes.Deleted.Values
-            .Where(r => !IsWrittenUnder(r.Key))
             .Where(r => !unsure.Any(other => IsLeftOf(r, other)))
             // What an app took back went with all of its id, so a live row of that id was sent again since. A connector
             // can delete the bolus of an id and keep the carbs.
             .Where(r => !changes.AreTakenBack || changes.OnlySent || rows.All(live => live.Key != r.Key))
             .ToDictionary(r => r.Id);
         var absorbedByNone = new List<(Row Row, SentDocument Document)>();
-        foreach (var (id, document, heldLive, _, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
+        foreach (var (id, document, heldLive, isBesideALiveHalf, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
         {
             var row = gone[id];
-            if (IsWrittenUnder(document.Id))
+            // Carbs in a document of their own, when the bolus under their id is written onto another app's.
+            if (isBesideALiveHalf && outgoing.FirstOrDefault(o => o.Key == document.Id) is { } bolus)
+                bolus.Absorbs.Add(document);
+            if (IsWrittenUnder(row.Key) || IsWrittenUnder(document.Id))
                 continue;
             if (stay.TryGetValue(document, out var sentWith))
                 outgoing.FirstOrDefault(o => o.Rows.Any(r => sentWith.Any(with => with.Id == r.Id)))?.Absorbs.Add(document);

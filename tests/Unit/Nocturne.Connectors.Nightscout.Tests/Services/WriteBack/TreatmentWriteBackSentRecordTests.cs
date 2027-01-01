@@ -162,6 +162,35 @@ public class TreatmentWriteBackSentRecordTests
         _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(Key);
     }
 
+    /// <summary>The carbs have a copy that upstream does not hold, or not as many.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(OthersKey)]
+    public async Task NewCarbsNoDocumentHolds_AreSent(string? pulledCopy)
+    {
+        var upstream = HoldingOthers("\"carbs\":12");
+        var carbs = Meal(preBolus: null);
+        (carbs.Insulin, carbs.EventType) = (null, "Carb Correction");
+
+        await Sink(upstream, pulledCopy, HasACopy).OnCreatedAsync([carbs]);
+
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(42);
+    }
+
+    /// <summary>A dose without a copy beside one whose document cannot be read, often enough to open the breaker.</summary>
+    [Fact]
+    public async Task DosesWithoutACopy_AreSentBeforeTheLookups()
+    {
+        var upstream = HoldingOthers("\"insulin\":2,\"carbs\":30");
+        var other = Meal(preBolus: null);
+        (other.RecordId, other.LegacyId, other.CreatedAt) = (Guid.NewGuid(), "6a1f00000000000000000003", "2026-09-30T12:00:00.000Z");
+
+        await Sink(new FailingReadsOf(OthersKey) { InnerHandler = upstream }, OthersKey, HasACopy)
+            .OnCreatedAsync([.. Enumerable.Repeat(0, 6).Select(_ => Meal(preBolus: null)), other]);
+
+        upstream.Documents.Should().Contain(d => (string?)d["_id"] == other.LegacyId || (string?)d["identifier"] == other.LegacyId);
+    }
+
     private sealed class FailingReadsOf(string key) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
