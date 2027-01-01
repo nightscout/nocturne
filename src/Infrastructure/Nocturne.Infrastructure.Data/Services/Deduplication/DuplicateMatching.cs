@@ -221,8 +221,7 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// The units the fastest supported pump gives in a second, a YpsoPump: 0.555 U/s by the technical data of its user
-    /// guide (Ypsomed, "mylife YpsoPump"). The next, a MiniMed 780G at its quick speed, gives 15 U a minute. A slower limit
-    /// would hide a dose that was given right after an equal one.
+    /// guide (Ypsomed, "mylife YpsoPump"). A slower limit would hide a dose that was given right after an equal one.
     /// </summary>
     private const double FastestDeliveryPerSecond = 0.555;
 
