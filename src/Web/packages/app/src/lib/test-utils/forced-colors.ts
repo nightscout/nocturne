@@ -28,8 +28,8 @@ export async function painted(): Promise<ImageData> {
 /**
  * How many pixels in `el` and up to `reach` pixels around it stand out in `after` from what
  * `before` has there, as a share of the length of its edge. A line of one pixel around it gives
- * about 1, a caret or an underline less.
- * `was` is the box of `el` in `before`, when it can have moved since.
+ * about 1, a caret or an underline less. `was` is the box of `el` in `before`, when it can have
+ * moved since.
  */
 export function markAround(
   el: Element,
