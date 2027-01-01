@@ -29,6 +29,7 @@ namespace Nocturne.API.Controllers.V4;
 [Tags("Health")]
 [Route("api/v4/sleep/sessions")]
 [Authorize]
+[SendsTreatmentsUpstream]
 public class SleepController : ControllerBase
 {
     private readonly ISleepService _sleepService;

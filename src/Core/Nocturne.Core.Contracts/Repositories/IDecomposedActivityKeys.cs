@@ -24,6 +24,19 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
+    /// <summary>
+    /// Those of <paramref name="ids"/>, legacy ids or uuids of rows, whose live activity upstream holds, as it accepted a send
+    /// of it, each with what its row keeps of the sends (<see cref="WriteBackFingerprint.Stored"/>).
+    /// </summary>
+    /// <param name="ids">The ids asked for.</param>
+    /// <param name="orHeldBefore">
+    /// Whether those that came from a Nightscout site, pulled or imported, are among them too, and those upstream held until
+    /// a delete took the document away: a restored one goes there again.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyDictionary<string, string?>> GetHeldUpstreamAsync(
+        IReadOnlyCollection<string> ids, bool orHeldBefore = false, CancellationToken ct = default);
+
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
     /// <remarks>
     /// A heart rate, step count or sleep session row is among them only once it keeps something of write-back:

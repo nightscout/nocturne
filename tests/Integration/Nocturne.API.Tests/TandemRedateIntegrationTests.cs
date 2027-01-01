@@ -537,7 +537,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             ("id", Guid.CreateVersion7()), ("tenant", Fixture.TenantId), ("source", Source), ("start", Utc(11, 30)), ("end", Utc(12, 45)));
         var sent = new List<StateSpan?>();
         var treatments = new Mock<ITreatmentService>();
-        treatments.Setup(t => t.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<StateSpan?>>>>()))
+        treatments.Setup(t => t.WritingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<StateSpan?>>>>()))
             .Returns(async (Func<Task<IReadOnlyList<StateSpan?>>> change) =>
             {
                 var changed = await change();
