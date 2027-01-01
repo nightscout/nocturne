@@ -117,7 +117,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 treatment by ID requested: {Id}", id);
+        _logger.LogDebug("V3 treatment by ID requested: {Id}", LogText.Sanitize(id));
 
         var treatment = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
 
@@ -371,7 +371,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 treatment update requested for {Id}", id);
+        _logger.LogDebug("V3 treatment update requested for {Id}", LogText.Sanitize(id));
 
         try
         {
@@ -418,7 +418,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (updatedTreatment == null)
                 return await CreateMissingAsync(id, processedTreatment, sent, cancellationToken);
 
-            _logger.LogDebug("Successfully updated V3 treatment {Id}", id);
+            _logger.LogDebug("Successfully updated V3 treatment {Id}", LogText.Sanitize(id));
 
             return V3Replaced();
         }
@@ -557,7 +557,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("V3 treatment PATCH requested for {Id}", id);
+        _logger.LogDebug("V3 treatment PATCH requested for {Id}", LogText.Sanitize(id));
 
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
@@ -593,7 +593,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (result == null)
             return await TreatmentMissingAsync(id, cancellationToken);
 
-        _logger.LogDebug("Successfully patched V3 treatment {Id}", id);
+        _logger.LogDebug("Successfully patched V3 treatment {Id}", LogText.Sanitize(id));
 
         return V3Patched();
     }
