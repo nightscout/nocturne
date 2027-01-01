@@ -2186,7 +2186,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <paramref name="drop"/> without the meal carbs that the meals sent without them may not have lost. Reads serve
     /// a group's carbs with one of its boluses (<see cref="LegacyTreatmentTables.MealHalf{T}"/>), so any other is sent
     /// without carbs that no one took out. The carbs go only with the bolus that was served with them before the
-    /// batch, and stay when the caller's history clamp hides which one that was.
+    /// batch, and stay when the caller's history clamp hides which one that was. Those under the legacy id of another live
+    /// bolus are that bolus's: a client that read the larger dose before the two shared a group sends it without them.
     /// </summary>
     private static async Task<Drop> SparingMealCarbsInDoubtAsync(NocturneDbContext db, Drop drop, CancellationToken ct)
     {
@@ -2197,8 +2198,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         Guid[] groups = [.. losing.Select(m => m.Carbs.CorrelationId).OfType<Guid>().Distinct()];
         var boluses = (await db.Boluses.AsNoTracking()
-                .Where(b => b.CorrelationId != null && groups.Contains(b.CorrelationId.Value) && !b.IsDuplicate)
-                .Select(b => new { Group = b.CorrelationId!.Value, b.Id, b.LegacyId, b.Insulin })
+                .Where(b => b.CorrelationId != null && groups.Contains(b.CorrelationId.Value))
+                .Select(b => new { Group = b.CorrelationId!.Value, b.Id, b.LegacyId, b.Insulin, b.IsDuplicate })
                 .ToListAsync(ct))
             .ToLookup(b => b.Group);
         var mealsLosing = losing.Select(m => (m.Carbs.Id, m.Meal)).ToHashSet();
@@ -2207,7 +2208,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         bool WereServedWithALosingMeal(V4Models.CarbIntake carbs)
         {
-            var sharing = carbs.CorrelationId is { } group ? boluses[group].ToList() : [];
+            var sharing = carbs.CorrelationId is { } group ? boluses[group].Where(b => !b.IsDuplicate).ToList() : [];
             if (sharing.Count == 0)
                 return true;
 
@@ -2227,12 +2228,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 && mealsLosing.Contains((carbs.Id, meal));
         }
 
+        bool AreOfAnotherBolus(string meal, V4Models.CarbIntake carbs) =>
+            LegacyIdCase.Stored(carbs.LegacyId) is { Length: > 0 } own && own != LegacyIdCase.Stored(meal)
+            && carbs.CorrelationId is { } group && boluses[group].Any(b => LegacyIdCase.Stored(b.LegacyId) == own);
+
         List<Guid> spared = [];
         foreach (var going in new[] { drop.MealCarbs, drop.UnkeyedMealCarbs })
         {
             foreach (var (meal, carbs) in going.ToList())
             {
-                if (PartsApartScope.HoldsCarbs(carbs.Id) || (WereServedWithALosingMeal(carbs) && !inDoubt.Contains(carbs.Id)))
+                if (PartsApartScope.HoldsCarbs(carbs.Id)
+                    || (!AreOfAnotherBolus(meal, carbs) && WereServedWithALosingMeal(carbs) && !inDoubt.Contains(carbs.Id)))
                     continue;
                 going.Remove(meal);
                 spared.Add(carbs.Id);
