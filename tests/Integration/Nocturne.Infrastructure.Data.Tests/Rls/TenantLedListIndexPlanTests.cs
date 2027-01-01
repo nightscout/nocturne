@@ -127,9 +127,12 @@ public sealed class TenantLedListIndexPlanTests(TenantLedListIndexPlanTests.Seed
             };
         });
 
-        plan.Descendants("Index Name").Where(name => name.StartsWith("ix_alert_deliveries_", StringComparison.OrdinalIgnoreCase))
-            .Should().Contain("ix_alert_deliveries_tenant_status_created_at", plan.ToString());
-        plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
+        var reads = ScansOf(plan, "alert_deliveries").ToList();
+        reads.Should().NotBeEmpty().And.NotContain(scan => scan.GetProperty("Node Type").GetString() == "Seq Scan", plan.ToString());
+        // The first alias is the sweep's own read; a second is the one that looks for a later fallback, by alert instance.
+        reads.MinBy(scan => scan.GetProperty("Alias").GetString()!.Length)
+            .Descendants("Index Name").Should().NotBeEmpty()
+            .And.OnlyContain(name => name == "ix_alert_deliveries_tenant_status_created_at", plan.ToString());
     }
 
     [Theory]
@@ -197,6 +200,14 @@ public sealed class TenantLedListIndexPlanTests(TenantLedListIndexPlanTests.Seed
 
         plan.Descendants("Index Name").Should().Equal([$"ix_{table}_tenant_deleted_at"], plan.ToString());
     }
+
+    private static IEnumerable<JsonElement> ScansOf(JsonElement node, string table) => node.ValueKind switch
+    {
+        JsonValueKind.Array => node.EnumerateArray().SelectMany(item => ScansOf(item, table)),
+        JsonValueKind.Object when node.TryGetProperty("Relation Name", out var name) && name.GetString() == table => [node],
+        JsonValueKind.Object => node.EnumerateObject().SelectMany(p => ScansOf(p.Value, table)),
+        _ => [],
+    };
 
     private async Task<JsonElement> ReadPlanAsync(string table, Func<INocturneDbContextFactory, Task> read)
     {
