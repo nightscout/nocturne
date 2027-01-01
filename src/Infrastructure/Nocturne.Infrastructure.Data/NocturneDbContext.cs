@@ -131,6 +131,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.ReplaceService<IStructuralTypeMaterializerSource, ShareFieldMaterializerSource>();
 
+    /// <summary>Whether a connection of this context was opened while its reader was no share.</summary>
+    internal bool OpenedAsNoShare { get; set; }
+
     private Guid? _tenantPin;
 
     /// <summary>

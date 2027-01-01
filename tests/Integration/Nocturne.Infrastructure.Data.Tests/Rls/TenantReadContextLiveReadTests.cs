@@ -60,20 +60,7 @@ public class TenantReadContextLiveReadTests : IAsyncLifetime
     [InlineData(true, false)]
     public async Task AContextUsedBeforeItsReaderIsAShare_WithholdsFieldsFromThenOn(bool tenantKnown, bool tracked)
     {
-        await using (var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
-        {
-            seed.PumpSnapshots.Add(new PumpSnapshotEntity
-            {
-                Id = Guid.NewGuid(),
-                Timestamp = DateTime.UtcNow,
-                Reservoir = 90,
-                ScheduledBasalRate = 1.2,
-                ActiveProfileName = "Weekend",
-                AdditionalPropertiesJson = """{"BaseBasalRate":1.2,"TempBasalAbsoluteRate":0.6}""",
-            });
-            await seed.SaveChangesAsync();
-        }
-
+        await SeedPumpAsync();
         await using var scope = _provider.CreateAsyncScope();
         if (tenantKnown)
             TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
@@ -94,8 +81,43 @@ public class TenantReadContextLiveReadTests : IAsyncLifetime
         served.Reservoir.Should().Be(90);
         (served.ScheduledBasalRate, served.ActiveProfileName).Should().Be((null, null));
         served.AdditionalPropertiesJson.Should().Contain("TempBasalAbsoluteRate").And.NotContain("BaseBasalRate");
-        ((PumpSnapshotEntity)(await context.Entry(served).GetDatabaseValuesAsync())!.ToObject()).ScheduledBasalRate.Should().BeNull();
         context.ChangeTracker.HasChanges().Should().BeFalse("what a share is not told must not be written back as empty");
+    }
+
+    /// <summary>A tracking query hands out a row it has as it is, so a context with one from before serves a share nothing.</summary>
+    [Fact]
+    public async Task AContextThatTracksWholeRows_IsRefusedToAShare()
+    {
+        await SeedPumpAsync();
+        await using var scope = _provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        await using var context = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        (await context.PumpSnapshots.AsTracking().SingleAsync()).ScheduledBasalRate.Should().Be(1.2);
+
+        TenantReaderData.MarkShare(
+            scope.ServiceProvider,
+            ShareDataCategories.ComputeVisibleCategoriesCsv([Scope.DevicesRead]),
+            fullHistory: false);
+
+        await FluentActions.Awaiting(() => context.PumpSnapshots.AsTracking().SingleAsync())
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*tracks rows it read whole*");
+    }
+
+    private async Task SeedPumpAsync()
+    {
+        await using (var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
+        {
+            seed.PumpSnapshots.Add(new PumpSnapshotEntity
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Reservoir = 90,
+                ScheduledBasalRate = 1.2,
+                ActiveProfileName = "Weekend",
+                AdditionalPropertiesJson = """{"BaseBasalRate":1.2,"TempBasalAbsoluteRate":0.6}""",
+            });
+            await seed.SaveChangesAsync();
+        }
     }
 
     [Fact]

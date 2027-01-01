@@ -30,7 +30,8 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// <para>
 /// The <see cref="TempBasal.ScheduledRate"/> stays on the record, since the division of an extended bolus needs it. Who
 /// serves one takes it off (<see cref="Mappers.TempBasalToTreatmentMapper.WithholdScheduledRate"/>). A query that selects
-/// columns instead of a record passes this by, and must not serve a share one of them.
+/// columns instead of a record passes this by, as <c>GetDatabaseValues</c> and <c>Reload</c> of an entry do, and must not
+/// serve a share one of them.
 /// </para>
 /// </remarks>
 public static class ShareFields

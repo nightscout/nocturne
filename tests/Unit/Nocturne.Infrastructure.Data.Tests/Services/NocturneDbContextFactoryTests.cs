@@ -105,7 +105,8 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
 
         await using var context = await Factory(scope).CreateForTenantAsync(ScopeTenant);
 
-        context.GetService<IInterceptors>().Aggregate<IMaterializationInterceptor>().Should().BeNull();
+        (context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()!.Interceptors ?? [])
+            .OfType<IMaterializationInterceptor>().Should().BeEmpty();
     }
 
     [Fact]
