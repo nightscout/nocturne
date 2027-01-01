@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// id it was served as too. One its user deleted is refused whole, under either id: it leaves the stored default
 /// as it was, is announced to nothing, and reads back as nothing.
 /// </summary>
-[Collection(ApiIntegrationShards.Seven)]
+[Collection(ApiIntegrationShards.Twelve)]
 [Trait("Category", "Integration")]
 public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
 {

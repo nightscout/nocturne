@@ -9,10 +9,8 @@ namespace Nocturne.API.Tests.Integration;
 /// An upload v1 serves as two treatments, a dose and the temp basal or the other event it was sent as, is one document at
 /// Nightscout. Whatever changes either, Nightscout holds the insulin and the carbs Nocturne serves, once.
 /// </summary>
-public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private const string TempBasal = TreatmentTypes.TempBasal;
-    private const string TempBasals = "insulin/temp-basals";
     private const string BgChecks = "observations/bg-checks";
 
     private JsonObject SentWithDose(string eventType, double insulin, double? carbs) => And(Dated(_at), d =>

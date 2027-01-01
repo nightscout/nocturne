@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>What a person or an app writes through the v4 API reaches Nightscout as the treatment v1 serves it as.</summary>
 public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>(
     ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
-    : WriteBackNightscoutTestBase<TNightscout>(fixture, nightscout, output)
+    : WriteBackTreatmentsTestBase<TNightscout>(fixture, nightscout, output)
     where TNightscout : WriteBackFingerprintNightscout
 {
     private const string DeviceEvents = "observations/device-events";
@@ -882,13 +882,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         ((string?)(await TreatmentUpstreamAsync())["foodType"]).Should().Be("Porridge");
         await AssertPullsBackAsEchoAsync();
-    }
-
-    private async Task SetWriteBackAsync(bool on)
-    {
-        await using var scope = OpenScope();
-        await scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>().SaveConfigurationAsync(
-            Connector, JsonSerializer.SerializeToDocument(new { enabled = true, url = _upstream.Url, writeBackEnabled = on }));
     }
 
     [Fact]

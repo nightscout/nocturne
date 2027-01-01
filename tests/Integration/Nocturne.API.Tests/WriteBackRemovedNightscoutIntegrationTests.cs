@@ -20,41 +20,6 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>What Nightscout holds of a record Nocturne sent once an app or a connector takes it back, alone or while a send runs.</summary>
 public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private static readonly IReadOnlyDictionary<string, Action<JsonObject>> Records = new Dictionary<string, Action<JsonObject>>
-    {
-        ["Carb Correction"] = d => d["carbs"] = 30,
-        ["Temp Basal"] = d => (d["absolute"], d["duration"]) = (1.5, 30),
-        ["Temporary Target"] = d => (d["targetTop"], d["targetBottom"], d["duration"]) = (140, 120, 60),
-        ["Temporary Override"] = d => (d["reason"], d["duration"]) = ("Running", 60),
-        ["Profile Switch"] = d => d["profile"] = "Default",
-        ["Note"] = d => d["notes"] = "out for a walk",
-        ["BG Check"] = d => (d["glucose"], d["glucoseType"], d["units"]) = (120, "Finger", "mg/dl"),
-        ["Site Change"] = d => d["notes"] = "left side",
-        ["Correction Bolus"] = d => d["insulin"] = 2,
-    };
-
-    private JsonObject RecordOf(string eventType, bool? isValid = null) => And(Dated(_at), d =>
-    {
-        (d["_id"], d["identifier"], d["app"], d["date"], d["eventType"]) =
-            (_uploadId, _uploadId, OtherApp, _at.ToUnixTimeMilliseconds(), eventType);
-        Records[eventType](d);
-        if (isValid is not null)
-            d["isValid"] = isValid;
-    });
-
-    /// <summary>An app takes the record back over v1's or v3's POST, or as the classic socket's <c>dbUpdate</c> does.</summary>
-    private async Task TakeBackAsync(string over, JsonObject document)
-    {
-        if (over != "socket")
-        {
-            await UploadAsync(over, document);
-            return;
-        }
-
-        (await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>()
-            .TakeBackTreatmentAsync((string)document["_id"]!))).Should().BeTrue();
-    }
-
     public static IEnumerable<object[]> ARecordTakenBack_LeavesNightscout_AndComesBackWhenItsAppSendsItAgain_Cases => Cross(
         ["Carb Correction", "Temp Basal", "Temporary Target", "Temporary Override", "Profile Switch", "Note", "BG Check", "Site Change"],
         ["v1 POST", "v1 PUT", "v3 POST", "socket"]);
@@ -77,37 +42,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await UploadAsync("v1 POST", RecordOf(eventType));
         (await TreatmentsUpstreamAsync()).Should().HaveCount(over == "socket" ? 0 : 1);
     }
-
-    private Task ReportFromPumpAsync(string eventType) => WithTenantScopeAsync(async services =>
-    {
-        var at = _at.UtcDateTime.AddSeconds(5);
-        switch (eventType)
-        {
-            case "Correction Bolus":
-                await services.GetRequiredService<IBolusRepository>().CreateAsync(
-                    new Bolus { Timestamp = at, Insulin = 2, LegacyId = "pump-copy", DataSource = Pump, Device = Pump }, WriteOrigin.Live);
-                break;
-            case "Carb Correction":
-                await services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
-                    new CarbIntake { Timestamp = at, Carbs = 30, LegacyId = "pump-copy", DataSource = Pump, Device = Pump }, WriteOrigin.Live);
-                break;
-            default:
-                await services.GetRequiredService<ITempBasalRepository>().CreateAsync(
-                    new TempBasal
-                    {
-                        StartTimestamp = at,
-                        EndTimestamp = at.AddMinutes(30),
-                        Rate = 1.5,
-                        Origin = TempBasalOrigin.Algorithm,
-                        LegacyId = "pump-copy",
-                        DataSource = Pump,
-                        Device = Pump,
-                    }, WriteOrigin.Live);
-                break;
-        }
-
-        return true;
-    });
 
     public static IEnumerable<object[]> ARecordTakenBackThatAPumpStillReports_StaysInNightscout_Cases => Cross(
         ["Correction Bolus", "Carb Correction", "Temp Basal"],
@@ -199,12 +133,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await DeleteTheOneStoredAsync(Treatments);
         (await HeldAsync()).Should().BeEmpty();
-    }
-
-    private async Task<T> PublishingAsync<T>(Func<IConnectorPublisher, Task<T>> publish)
-    {
-        await using var scope = OpenScope();
-        return await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>());
     }
 
     /// <summary>Runs <paramref name="act"/> as the first write of a send reaches Nightscout.</summary>

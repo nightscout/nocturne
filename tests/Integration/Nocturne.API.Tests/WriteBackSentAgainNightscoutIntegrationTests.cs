@@ -1,8 +1,10 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -10,7 +12,10 @@ namespace Nocturne.API.Tests.Integration;
 /// An app took back a dose that a pump still reports, so its document stayed for the pump's dose, and the app writes there
 /// again.
 /// </summary>
-public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTests<TNightscout>(
+    ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsTestBase<TNightscout>(fixture, nightscout, output)
+    where TNightscout : WriteBackFingerprintNightscout
 {
     private async Task LeaveADocumentForThePumpAsync()
     {
@@ -661,3 +666,13 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
     }
 }
+
+[Collection(ApiIntegrationShards.Twelve)]
+public sealed class WriteBackUploadedTreatmentsPinnedNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
+
+[Collection(ApiIntegrationShards.Thirteen)]
+public sealed class WriteBackUploadedTreatmentsOldestNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);
