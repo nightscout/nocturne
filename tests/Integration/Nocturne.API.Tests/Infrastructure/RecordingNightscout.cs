@@ -70,7 +70,7 @@ public sealed class RecordingNightscout : IAsyncDisposable
             if (WhileWriting is { } during)
             {
                 // What it asks of the API cannot wait for the send that waits for it.
-                UpstreamSendsHandler.TakeAnswersAsTheyCome();
+                UpstreamSendsHandler.WaitForNone();
                 await during(write);
             }
         }

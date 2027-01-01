@@ -446,6 +446,7 @@ describe("a press on the alert bar", () => {
 
   it("does not become an answer when a snooze time was under it", async () => {
     await mount();
+    pass(SETTLE_MS);
     const snooze = bar().querySelector('[aria-label="Snooze for 1 hour"]')!;
     await mouse("mousePressed", middle(snooze));
     await scrollPageTo(60);

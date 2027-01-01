@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.WriteBack;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
@@ -704,15 +703,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     [Fact]
     public async Task ANightscoutThatHangs_HoldsNoSaveForLong_AndGetsItLater()
     {
-        var released = new TaskCompletionSource();
-        _upstream.WhileWriting = _ => released.Task;
-        UpstreamSendsHandler.TakeAnswersAsTheyCome();
+        string bolus = "";
+        await HoldingTheSendAsync(
+            async () => bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20)), () => Task.CompletedTask);
 
-        var bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
-        released.Task.IsCompleted.Should().BeFalse();
-        released.SetResult();
-
-        // Sends go one at a time, so this one also waits for the first to be done with the database.
         await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(3.5));
 
         Sent.Select(w => Number(JsonNode.Parse(w.Body) is JsonArray sent ? sent[0]!.AsObject() : JsonNode.Parse(w.Body)!.AsObject(), "insulin"))
@@ -724,30 +718,19 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     public async Task ADeleteThatNightscoutIsSlowToTake_StillReachesIt()
     {
         var bolus = await CreateV4Async(Boluses, BolusOf(2.5));
-        var (taken, released) = (new TaskCompletionSource(), new TaskCompletionSource());
-        _upstream.WhileWriting = _ =>
-        {
-            taken.TrySetResult();
-            return released.Task;
-        };
 
-        await DeleteLeavingTheSendAsync();
-        await taken.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        await SyncAsync();
-        (await HeldAsync()).Should().Equal((2.5, 0));
-        (await StoredAsync(Treatments)).Should().BeEmpty();
-        released.SetResult();
-        await DetachedUpstreamSend.EndedAsync(Fixture.TenantId);
+        await HoldingTheSendAsync(
+            () => DeleteAsync($"/api/v4/{Boluses}/{bolus}"),
+            async () =>
+            {
+                await SyncAsync();
+                (await HeldAsync()).Should().Equal((2.5, 0));
+                (await StoredAsync(Treatments)).Should().BeEmpty();
+            });
 
         (await HeldAsync()).Should().BeEmpty();
         await SyncAsync();
         (await StoredAsync(Treatments)).Should().BeEmpty();
-
-        async Task DeleteLeavingTheSendAsync()
-        {
-            UpstreamSendsHandler.TakeAnswersAsTheyCome();
-            await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
-        }
     }
 
     /// <summary>A look at Nightscout after a write is a look at what the write sent, however long that took.</summary>

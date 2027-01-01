@@ -234,7 +234,43 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
         return [.. JsonNode.Parse(body)!.AsArray().Select(d => d!.AsObject())];
     }
 
-    private protected Task<List<JsonObject>> UpstreamAsync(Kind kind) => ReadAsync(Nightscout.Client, kind);
+    private protected async Task<List<JsonObject>> UpstreamAsync(Kind kind)
+    {
+        await UpstreamSendsHandler.EndedAsync(Fixture.TenantId);
+        return await ReadAsync(Nightscout.Client, kind);
+    }
+
+    /// <summary>
+    /// Holds what <paramref name="write"/> sends before it reaches Nightscout until <paramref name="meanwhile"/> is done:
+    /// the write is answered without it. Returns once it has been sent.
+    /// </summary>
+    private protected async Task HoldingTheSendAsync(Func<Task> write, Func<Task> meanwhile)
+    {
+        var (held, released) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _upstream.WhileWriting = _ =>
+        {
+            held.TrySetResult();
+            return released.Task;
+        };
+        try
+        {
+            await WithoutWaitingAsync();
+        }
+        finally
+        {
+            released.SetResult();
+        }
+
+        await UpstreamSendsHandler.EndedAsync(Fixture.TenantId);
+
+        async Task WithoutWaitingAsync()
+        {
+            UpstreamSendsHandler.WaitForNone();
+            await write();
+            await held.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await meanwhile();
+        }
+    }
 
     private protected Task<List<JsonObject>> StoredAsync(Kind kind) => ReadAsync(AuthenticatedClient, kind);
 
@@ -293,6 +329,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
             },
             config, CancellationToken.None);
         result.Success.Should().BeTrue(result.Message);
+        await UpstreamSendsHandler.EndedAsync(Fixture.TenantId);
     }
 
     /// <summary>A client changes the one record of <paramref name="kind"/> it reads from Nocturne, naming it by its id.</summary>
