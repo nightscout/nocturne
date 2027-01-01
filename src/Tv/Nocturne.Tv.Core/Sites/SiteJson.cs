@@ -115,6 +115,12 @@ internal sealed record HubJoined : IReadFromJson
     public bool Success { get; init; }
 }
 
+/// <summary>The kinds of device a site can send alerts to.</summary>
+internal sealed record DeviceCatalog : IReadFromJson
+{
+    public List<string>? Kinds { get; init; }
+}
+
 internal sealed record DeviceRegistered : IReadFromJson
 {
     public Guid Id { get; init; }

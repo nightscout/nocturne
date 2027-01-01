@@ -317,6 +317,7 @@ public class SetupTests : IDisposable
         public bool Follows(Uri address) => Linked.Any(l => l.Address == address);
 
         public bool HasPhonePage { get; set; }
+        public bool SendsToTv { get; set; } = true;
         public PhonePage? OpenPhonePage(Func<string, bool, Task<PhoneAnswer>> answer) => HasPhonePage ? PhonePage.Open(IPAddress.Loopback, answer) : null;
 
         public Task<SitePairing> StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct)
@@ -369,6 +370,7 @@ public class SetupTests : IDisposable
                     "/api/oauth/device" => (HttpStatusCode.OK, """
                         {"device_code":"d","user_code":"ABCD-EFGH","verification_uri":"https://alex.example.test/device","expires_in":900,"interval":1}
                         """),
+                    "/api/v4/client-devices/capabilities" => (HttpStatusCode.OK, $$"""{"kinds":["companion"{{(actions.SendsToTv ? ",\"tv\"" : "")}}]}"""),
                     _ => (actions.Answer.Contains("error") ? HttpStatusCode.BadRequest : HttpStatusCode.OK, actions.Answer),
                 };
                 return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
@@ -435,6 +437,21 @@ public class SetupTests : IDisposable
         RunUntil("Connected");
         _actions.Linked.Should().ContainSingle().Which.Address.Should().Be(new Uri("https://alex.example.test/"));
         _actions.AskedToAcknowledge.Should().Be(mayAcknowledge);
+    }
+
+    [Fact]
+    public void A_site_that_cannot_send_alerts_to_a_TV_is_not_followed_and_the_TV_says_why()
+    {
+        _actions.HasPhonePage = true;
+        _actions.SendsToTv = false;
+        Press(RemoteKey.Ok);
+        SendFromPhone("alex.example.test");
+        _actions.Approved.SetResult();
+
+        RunUntil("Not connected");
+
+        Page.Text.Should().Contain("cannot send alerts to a TV yet");
+        _actions.Linked.Should().BeEmpty();
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Nocturne.Core.Models;
@@ -32,6 +33,9 @@ public enum PairingOutcome
 
     /// <summary>The person who approved it may not see alerts themselves, so neither may the TV.</summary>
     NotAllowed,
+
+    /// <summary>The site is of a version that sends no alerts to a TV.</summary>
+    NotSupported,
 }
 
 /// <summary>The site takes no more requests from here for a while.</summary>
@@ -137,10 +141,13 @@ public sealed class SitePairing
                         Guid.NewGuid(), NameFrom(_address), _address, _clientId, SiteJson.Credential(refresh), Guid.NewGuid().ToString(),
                         token.MayAcknowledge() == true)
                     { MayChart = token.MayChart() ?? true };
-                    if (token.MayShow())
-                        return (PairingOutcome.Connected, link);
+                    var outcome = !token.MayShow() ? PairingOutcome.NotAllowed
+                        : await IsForTvAsync(token.AccessToken).ConfigureAwait(false) ? PairingOutcome.Connected
+                        : PairingOutcome.NotSupported;
+                    if (outcome == PairingOutcome.Connected)
+                        return (outcome, link);
                     await EndAsync(_http, link).ConfigureAwait(false);
-                    return (PairingOutcome.NotAllowed, null);
+                    return (outcome, null);
                 }
 
                 switch (answer.StatusCode == TooManyRequests ? "slow_down" : await RefusalOf(answer).ConfigureAwait(false))
@@ -157,6 +164,27 @@ public sealed class SitePairing
         }
 
         return (PairingOutcome.Expired, null);
+    }
+
+    /// <summary>
+    /// Whether the site can send alerts to a TV. An older one approves a TV all the same, and the TV would say that it
+    /// shows alerts while none ever came. A site that gives no answer now counts as one that can.
+    /// </summary>
+    private async Task<bool> IsForTvAsync(string accessToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_address, "/api/v4/client-devices/capabilities"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var answer = await _http.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
+            return answer.IsSuccessStatusCode
+                ? (await SiteJson.ReadAsync<DeviceCatalog>(answer).ConfigureAwait(false)).Kinds?.Contains("tv") == true
+                : answer.StatusCode != HttpStatusCode.NotFound;
+        }
+        catch (Exception ex) when (ex is JsonException || IsNetworkFailure(ex, CancellationToken.None))
+        {
+            return true;
+        }
     }
 
     /// <summary>Asks the site to end a link that the TV does not keep.</summary>

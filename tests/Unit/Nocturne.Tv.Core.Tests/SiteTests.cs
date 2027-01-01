@@ -45,6 +45,7 @@ public class SiteTests
             Requests.Add((path, body, request.Headers.Authorization?.Parameter));
             var (status, answer) = Answers.TryGetValue(path, out var set) ? set(body)
                 : path == "/api/oauth/token" ? Renewed()
+                : path == "/api/v4/client-devices/capabilities" ? (HttpStatusCode.OK, new { kinds = new[] { "companion", "tv" } })
                 : path == "/api/v4/client-devices" ? (HttpStatusCode.OK, new { id = Device })
                 : (HttpStatusCode.NotFound, null);
             return new HttpResponseMessage(status)
@@ -157,6 +158,24 @@ public class SiteTests
 
         (outcome, link).Should().Be((PairingOutcome.NotAllowed, null));
         _site.BodiesOf("/api/oauth/revoke").Should().ContainSingle().Which.Should().Contain("token=refresh-0");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "companion", false)]
+    [InlineData(HttpStatusCode.NotFound, null, false)]
+    [InlineData(HttpStatusCode.OK, "tv", true)]
+    [InlineData(HttpStatusCode.BadGateway, null, true)]
+    public async Task A_site_that_sends_no_alerts_to_a_TV_is_not_called_connected(HttpStatusCode status, string? kind, bool connects)
+    {
+        Device_flow((HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0", scope = SitePairing.ScopesFor(false) }));
+        _site.Answers["/api/v4/client-devices/capabilities"] = _ => (status, kind is null ? null : new { kinds = new[] { kind } });
+
+        var (outcome, link, _) = await PairAsync();
+
+        outcome.Should().Be(connects ? PairingOutcome.Connected : PairingOutcome.NotSupported);
+        (link is not null).Should().Be(connects);
+        _site.BodiesOf("/api/oauth/revoke").Should().HaveCount(connects ? 0 : 1);
+        _site.Requests.Should().Contain(("/api/v4/client-devices/capabilities", "", "a"));
     }
 
     [Fact]

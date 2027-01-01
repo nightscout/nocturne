@@ -679,6 +679,8 @@ public sealed class SetupScreen
                     PairingOutcome.Refused => Message("Not connected", "The request was refused."),
                     PairingOutcome.NotAllowed => Message(
                         "Not connected", "The person who approved this TV may not see alerts. Ask someone who can to approve it."),
+                    PairingOutcome.NotSupported => Message(
+                        "Not connected", "This version of Nocturne cannot send alerts to a TV yet. Update it, then connect again."),
                     _ => Message("Not connected", "The code expired. Start again to get a new one."),
                 });
             },
