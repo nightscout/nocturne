@@ -34,7 +34,7 @@ public sealed class OverlappedUpstreamSendTests
 
     public OverlappedUpstreamSendTests()
     {
-        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .ReturnsAsync(() => Dose(1));
         _store.Setup(s => s.ReadServedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ServedByRows(
@@ -242,7 +242,7 @@ public sealed class OverlappedUpstreamSendTests
     public async Task Carbs_another_edit_overtakes_are_read_by_their_row()
     {
         Treatment Carbs(double grams) => new() { Id = Row.ToString(), LegacyId = Key, RecordId = Row, EventType = "Carb Correction", Carbs = grams };
-        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .ReturnsAsync(() => Carbs(20));
         _store.Setup(s => s.GetByIdAsync(Row.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(Carbs(30));
         _beforeTheSend = () => Overwrite(new Treatment { Id = OtherRow.ToString(), LegacyId = Key, RecordId = OtherRow, Insulin = 2 });
@@ -278,7 +278,7 @@ public sealed class OverlappedUpstreamSendTests
     public async Task Carbs_that_join_a_meal_during_their_send_are_sent_as_the_meal()
     {
         Treatment Carbs() => new() { Id = Row.ToString(), LegacyId = Key, RecordId = Row, EventType = "Carb Correction", Carbs = 20 };
-        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .ReturnsAsync(Carbs);
         _duringTheSend = () =>
         {
