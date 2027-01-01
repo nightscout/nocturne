@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
@@ -14,6 +15,9 @@ internal static class DetachedUpstreamSend
     /// <summary>How long an answer waits at most for an upstream that is slow or gone.</summary>
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
 
+    /// <summary>The sends that have not ended, each with its tenant.</summary>
+    private static readonly ConcurrentDictionary<Task, Guid?> UnderWay = new();
+
     /// <param name="scopes">Opens the scope.</param>
     /// <param name="caller">The tenant the send is for.</param>
     /// <param name="actor">The audit endpoint naming the send.</param>
@@ -22,8 +26,9 @@ internal static class DetachedUpstreamSend
     public static Task RunAsync(
         IServiceScopeFactory scopes, TenantContext? caller, string actor, Func<IServiceProvider, Task> send, Action<Exception> failed)
     {
+        Task run;
         using (ExecutionContext.SuppressFlow())
-            return Task.Run(async () =>
+            run = Task.Run(async () =>
             {
                 try
                 {
@@ -35,7 +40,18 @@ internal static class DetachedUpstreamSend
                     failed(ex);
                 }
             });
+
+        UnderWay[run] = caller?.TenantId;
+        _ = run.ContinueWith(ended => UnderWay.TryRemove(ended, out _), TaskScheduler.Default);
+        return run;
     }
+
+    /// <summary>
+    /// Ends with the sends for <paramref name="tenantId"/> that are under way now. An answer does not say that its send
+    /// has ended, so a test that looks at the upstream after one waits for this.
+    /// </summary>
+    internal static Task EndedAsync(Guid tenantId) =>
+        Task.WhenAll(UnderWay.Where(send => send.Value == tenantId).Select(send => send.Key));
 
     /// <summary>Waits for <paramref name="send"/>, and no longer than <see cref="AnswerWithin"/>.</summary>
     public static Task BeforeAnswerAsync(Task send, TimeProvider? time = null) =>
