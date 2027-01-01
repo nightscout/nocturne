@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Integration;
 /// others are their writer's, whatever is done to the bolus. The bolus here is uploaded by one credential, and the
 /// carbs are stored in its group by the writer each test names.
 /// </summary>
-[Collection(ApiIntegrationShards.Twelve)]
+[Collection(ApiIntegrationShards.Nine)]
 [Trait("Category", "Integration")]
 public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
