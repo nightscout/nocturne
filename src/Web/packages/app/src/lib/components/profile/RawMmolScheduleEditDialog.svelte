@@ -46,7 +46,7 @@
 </script>
 
 {#snippet unchangedValues()}
-  <Label class="items-start font-normal">
+  <Label variant="option">
     <Checkbox bind:checked={othersAreRight} />
     The values that I did not change are right
   </Label>
