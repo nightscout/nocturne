@@ -479,6 +479,8 @@ test('a lost answer before the approval goes on waiting for it', async () => {
   assert.equal(s.feeder.signInStatus().code, 'ABCD-EFGH');
   await s.timers.runAll();
   assert.deepEqual(s.feeder.signInStatus().allowed, [Feature.Health]);
+});
+
 const sendsHealth = Object.assign({}, configured, { [SettingKey.SendHealth]: true });
 const mayHealth = {
   'nocturne.session': { ...signedIn['nocturne.session'], scope: `${SCOPES} stepcount.readwrite heartrate.readwrite` }
