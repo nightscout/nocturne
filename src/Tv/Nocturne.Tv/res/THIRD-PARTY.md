@@ -1,6 +1,6 @@
 # Third-party work
 
-Nocturne itself is licensed under AGPL-3.0-only, and its source code is at https://github.com/nightscout/nocturne. This file is about the work of others in the app.
+Nocturne itself is licensed under AGPL-3.0-only, whose text is in `LICENSE-AGPL-3.0.txt`, and its source code is at https://github.com/nightscout/nocturne. This file is about the work of others in the app.
 
 The way `AlertOverlay` draws over what is playing, and the way `TvApp` tells that Art Mode is on, follow Tizen Notifier, https://github.com/saue0/tizen-notifier, which has this license:
 
