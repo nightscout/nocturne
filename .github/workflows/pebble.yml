@@ -14,6 +14,7 @@ on:
       - "src/Core/Nocturne.Core.Models/Direction.cs"
       - "src/Core/Nocturne.Core.Models/V4/GlucoseStatus.cs"
       - "src/Core/Nocturne.Core.Models/V4/GlucoseUnit.cs"
+      - "src/Core/Nocturne.Core.Models/Widget/V4AlarmState.cs"
       - ".github/workflows/pebble.yml"
   workflow_dispatch:
 
