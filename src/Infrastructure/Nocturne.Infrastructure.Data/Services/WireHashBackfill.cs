@@ -39,19 +39,19 @@ public sealed class WireHashBackfill : IWireHashBackfill
     }
 
     /// <summary>
-    /// Whether each row of <paramref name="db"/>'s tenant has its hash, but for those an older version wrote behind the
-    /// first walk during an update, which the second walk reaches a day later.
+    /// Whether each row of <paramref name="db"/>'s tenant has its hash, but for those an older version wrote since the
+    /// first walk, which the job reaches at its next run.
     /// </summary>
     internal static Task<bool> HasWalkedAsync(NocturneDbContext db, CancellationToken ct) =>
         JobLedgerRepository.HasReachedAsync(db, IWireHashBackfill.JobName, cursor => cursor.Page < 0, ct);
 
     /// <inheritdoc />
-    public async Task<WireHashBackfillStep> RunAsync(WireHashBackfillPosition position, CancellationToken ct = default)
+    public async Task<TableWalkStep> RunAsync(TableWalkPosition position, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         var tables = Tables(db);
         if (position.Table >= tables.Count)
-            return new WireHashBackfillStep(null, await NameBlocksAsync(db, tables, ct));
+            return new TableWalkStep(null, await NameBlocksAsync(db, tables, ct));
 
         var (_, name, key) = tables[position.Table];
         var rows = await db.Database.SqlQueryRaw<KeyedRow>(
@@ -60,13 +60,13 @@ public sealed class WireHashBackfill : IWireHashBackfill
                 db.TenantId, position.At, position.After, rowsPerStep)
             .ToListAsync(ct);
         if (rows.Count == 0)
-            return new WireHashBackfillStep(WireHashBackfillPosition.Start with { Table = position.Table + 1 }, 0);
+            return new TableWalkStep(TableWalkPosition.Start with { Table = position.Table + 1 }, 0);
 
         var hashed = await WriteAsync(nameof(IWireHashedKey.LegacyIdHash), MongoObjectId.HashOf);
         if (tables[position.Table].Entity == typeof(CarbIntakeEntity))
             hashed += await WriteAsync(nameof(CarbIntakeEntity.SplitCarbsHash), PreBolusSplit.WriteBackCarbsHash);
         var last = rows[^1];
-        return new WireHashBackfillStep(position with { At = last.At, After = last.Id }, hashed);
+        return new TableWalkStep(position with { At = last.At, After = last.Id }, hashed);
 
         async Task<int> WriteAsync(string property, Func<string?, string?> hashOf)
         {
