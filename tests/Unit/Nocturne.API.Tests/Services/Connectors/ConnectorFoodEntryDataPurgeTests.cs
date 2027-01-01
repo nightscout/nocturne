@@ -215,17 +215,19 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     }
 
     /// <summary>The line of an older match has an id of its own, and another log or a person can have added the same food.</summary>
-    [Fact]
-    public async Task A_meal_of_the_source_that_comes_back_loses_only_the_line_of_the_source()
+    [Theory]
+    [InlineData("00000000-0000-7000-8000-000000000001")]
+    [InlineData("ffffffff-0000-7000-8000-000000000001")] // after the line of the other log
+    public async Task A_meal_of_the_source_that_comes_back_loses_only_the_line_of_the_source(string line)
     {
         const string glooko = DataSources.GlookoConnector;
         var entry = await ImportAsync(Rice("a", glooko));
         var meal = await MatchedMealAsync(entry, carbs: 40, glooko);
-        await _context.TreatmentFoods.ExecuteUpdateAsync(s => s.SetProperty(line => line.Id, Guid.CreateVersion7()));
+        await _context.TreatmentFoods.ExecuteUpdateAsync(s => s.SetProperty(own => own.Id, Guid.Parse(line)));
         var other = await ImportAsync(Rice("b"));
         (await _entries.AcceptMatchAsync(other.Id, new TreatmentFood
         { Id = other.Id, CarbIntakeId = meal, FoodId = entry.FoodId, Portions = 2, Carbs = 40 })).Should().Be(AcceptMatchOutcome.Linked);
-        var byHand = Guid.CreateVersion7();
+        var byHand = Guid.Parse("ffffffff-0000-7000-8000-000000000002");
         _context.TreatmentFoods.Add(new TreatmentFoodEntity
         { Id = byHand, TenantId = TenantId, CarbIntakeId = meal, FoodId = entry.FoodId, Portions = 2, Carbs = 40 });
         await _context.SaveChangesAsync();
