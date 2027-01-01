@@ -81,17 +81,19 @@ describe("a chat adapter's own log", () => {
     expect(consoleLines).toEqual([]);
   });
 
+  const withFile = { markdown: "x", files: [{ data: Buffer.from("x"), filename: "x.txt" }] };
   it.each([
-    ["with text", "x"],
-    ["with a file", { markdown: "x", files: [{ data: Buffer.from("x"), filename: "x.txt" }] }],
+    ["with text", "x", "998877665544332211", "(destination)"],
+    ["with a file", withFile, "998877665544332211", "(destination)"],
+    ["with text from a bot whose id is wrong", "x", "my-bot", "my-bot"],
   ])(
     "does not write the token of an interaction that Discord refused an answer to, %s",
-    async (_, message) => {
+    async (_, message, applicationId, shownId) => {
       refuseEverything({ message: "Unknown interaction" });
       const platform = PLATFORMS.find((p) => p.name === "discord")!;
       const discord = platform.createAdapter({
         ...CREDENTIALS["discord"]!,
-        applicationId: "998877665544332211",
+        applicationId,
       });
       const context = {
         channelId: "discord:@me:112233445566778899",
@@ -111,8 +113,8 @@ describe("a chat adapter's own log", () => {
       ).rejects.toThrow();
 
       expect(written).toContain("[discord] Discord interaction API error");
-      expect(written).toContain("/webhooks/(destination)/{token}/messages/@original");
-      expect(written).toContain("/webhooks/(destination)/{token}?wait=true");
+      expect(written).toContain(`/webhooks/${shownId}/{token}/messages/@original`);
+      expect(written).toContain(`/webhooks/${shownId}/{token}?wait=true`);
       expect(written).toContain("PATCH");
       expect(written).not.toContain("s3cret");
       expect(consoleLines).toEqual([]);

@@ -22,10 +22,6 @@
       "types": "./dist/alerts/parse-dispatch.d.ts",
       "default": "./dist/alerts/parse-dispatch.js"
     },
-    "./platform-tokens": {
-      "types": "./dist/lib/platform-tokens.d.ts",
-      "default": "./dist/lib/platform-tokens.js"
-    },
     "./thread-history": {
       "types": "./dist/lib/thread-history.d.ts",
       "default": "./dist/lib/thread-history.js"

@@ -14,12 +14,15 @@ import {
   CREDENTIAL_ROUTES,
   RETURN_ADDRESS_PARAMETERS,
 } from "@nocturne/api-client/credential-routes";
-import { withoutPlatformTokens } from "@nocturne/bot/platform-tokens";
 import { isWrappedToken } from "#lib/wrapped-host.js";
 
-/** A segment the route matches by name, any other value, or a credential that `holds` accepts. */
+/**
+ * A segment the route matches by name or by pattern, any other value, or a credential that `holds`
+ * accepts.
+ */
 type RouteSegment =
   | { literal: string }
+  | { pattern: RegExp }
   | { any: true }
   | { placeholder: string; holds: (value: string) => boolean };
 
@@ -34,15 +37,33 @@ function routeSegments(path: string, except: readonly string[]): RouteSegment[] 
   });
 }
 
+const token: RouteSegment = { placeholder: "{token}", holds: () => true };
+
+/** The `bot<id>:<token>` segment every Telegram address starts with. */
+const telegramBot: RouteSegment = {
+  placeholder: "{token}",
+  holds: (value) => /^bot\d+(:|%3a)/i.test(value),
+};
+const discordVersion: RouteSegment = { pattern: /^v\d+$/i };
+const discordId: RouteSegment = { pattern: /^\d+$/ };
+const slackHook: RouteSegment = { pattern: /^(actions|app|commands|services)$/i };
+const slackTeam: RouteSegment = { pattern: /^[TE][A-Z0-9]+$/ };
+
 /**
  * Every route whose path holds a credential, as the segments it starts with, first match wins.
  * After the API's comes the wrapped host's `/{token}`, which `reroute` maps to a page: only its
  * shape tells it from a page of the app, and it is matched in either case, since the API reads a
- * token in either case.
+ * token in either case. Last come the addresses of the chat platforms the bot calls.
  */
 const CAPABILITY_ROUTES: readonly (readonly RouteSegment[])[] = [
   ...CREDENTIAL_ROUTES.map(({ path, except }) => routeSegments(path, except)),
   [{ placeholder: "{token}", holds: (value) => isWrappedToken(value.toLowerCase()) }],
+  [telegramBot],
+  [{ literal: "file" }, telegramBot],
+  [{ literal: "api" }, discordVersion, { literal: "webhooks" }, discordId, token],
+  [{ literal: "api" }, { literal: "webhooks" }, discordId, token],
+  [{ literal: "api" }, discordVersion, { literal: "interactions" }, discordId, token],
+  [slackHook, slackTeam, { pattern: /^\w+$/ }, token],
 ];
 
 const byLowerCaseName = (names: readonly string[]) =>
@@ -79,9 +100,9 @@ export function redactShareHosts(text: string): string {
 }
 
 /**
- * `pathname` with its credential segment, or the token of a chat platform the bot calls, replaced,
- * or undefined when it holds none. Empty segments count for nothing, as the server's own routing
- * drops them, and are kept as written; an escaped route name is the name, as routing reads it.
+ * `pathname` with its credential segment replaced, or undefined when it holds none. Empty segments
+ * count for nothing, as the server's own routing drops them, and are kept as written; an escaped
+ * route name is the name, as routing reads it.
  */
 export function redactCapabilityPath(pathname: string): string | undefined {
   const parts = pathname.split("/");
@@ -92,13 +113,11 @@ export function redactCapabilityPath(pathname: string): string | undefined {
       candidate.every((expected, i) => {
         const segment = segments[i]!;
         if ("literal" in expected) return segment.toLowerCase() === expected.literal;
+        if ("pattern" in expected) return expected.pattern.test(segment);
         return "any" in expected || expected.holds(segment);
       })
   );
-  if (route === undefined) {
-    const redacted = withoutPlatformTokens(pathname);
-    return redacted === pathname ? undefined : redacted;
-  }
+  if (route === undefined) return undefined;
 
   let index = 0;
   return parts
