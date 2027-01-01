@@ -39,7 +39,8 @@ export default defineConfig({
       "@napi-rs/canvas",
       "osaid-compatibility-matrix",
     ],
-    entries: ["src/**/*.svelte.test.ts"],
+    // The crawl does not go on into another package, so the editor's own packages start from it.
+    entries: ["src/**/*.svelte.test.ts", "../cms/src/lib/components/edra/editor.ts"],
   },
   test: {
     include: ["src/**/*.svelte.test.ts"],
