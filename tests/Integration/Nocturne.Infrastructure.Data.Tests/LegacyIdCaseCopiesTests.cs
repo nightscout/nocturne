@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
 
@@ -118,7 +120,6 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
         (older.SyncIdentifier, older.Duration, older.Programmed, older.BolusType) = ("sync-1", 60, 4, "Square");
         (older.AdditionalPropertiesJson, later.AdditionalPropertiesJson) = ("""{"a":1,"b":1,"duration":60}""", """{"b":2}""");
         older.WrittenLive = true;
-        later.BolusType = "Normal";
         await StoreAsync(tenant, (older, later), (20, 1));
 
         await RunAsync(tenant);
@@ -126,7 +127,7 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
         await using var db = Context(tenant);
         var kept = await db.Boluses.AsNoTracking().SingleAsync();
         kept.Should().Match<BolusEntity>(b => b.Id == later.Id && b.SyncIdentifier == "sync-1" && b.Duration == 60 && b.Programmed == 4
-            && b.BolusType == "Normal" && b.WrittenLive);
+            && b.BolusType == "Square" && b.WrittenLive);
         kept.AdditionalPropertiesJson.Should().Be("""{"a": 1, "b": 2}""", "the length goes with the end of the row that has it");
     }
 
@@ -136,14 +137,15 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
     {
         var tenant = await TenantAsync();
         var (older, later) = (Bolus(tenant, 3), Bolus(tenant, 2));
-        (older.Programmed, older.Delivered, older.Duration) = (3, 3, 60);
+        (older.Programmed, older.Delivered, older.Duration, older.BolusType, older.ImmediateInsulin) = (3, 3, 60, "Dual", 1);
         await StoreAsync(tenant, (older, later), (20, 1));
 
         await RunAsync(tenant);
 
         await using var db = Context(tenant);
         (await db.Boluses.AsNoTracking().SingleAsync()).Should()
-            .Match<BolusEntity>(b => b.Insulin == 2 && b.Programmed == null && b.Delivered == null && b.Duration == 60);
+            .Match<BolusEntity>(b => b.Insulin == 2 && b.Programmed == null && b.Delivered == null && b.Duration == null
+                && b.BolusType == null && b.ImmediateInsulin == null);
     }
 
     [Fact]
@@ -159,6 +161,98 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
 
         await using var db = Context(tenant);
         (await db.Boluses.AsNoTracking().SingleAsync()).Should().Match<BolusEntity>(b => b.InsulinType == "new" && b.InsulinContextJson == null);
+    }
+
+    [Fact]
+    public async Task A_bolus_with_a_shape_of_its_own_takes_no_part_of_another()
+    {
+        var tenant = await TenantAsync();
+        var (older, later) = (Bolus(tenant, 3), Bolus(tenant, 3));
+        (older.Duration, older.BolusType, later.BolusType) = (60, "Square", "Normal");
+        await StoreAsync(tenant, (older, later), (20, 1));
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        (await db.Boluses.AsNoTracking().SingleAsync()).Should().Match<BolusEntity>(b => b.BolusType == "Normal" && b.Duration == null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_person_cleared_stays_cleared(bool marked)
+    {
+        var tenant = await TenantAsync();
+        var (edited, later) = (Bolus(tenant, 3), Bolus(tenant, 3));
+        (later.Programmed, later.Delivered) = (4, 4);
+        edited.EditedFields = marked ? [nameof(BolusEntity.Programmed)] : null;
+        await StoreAsync(tenant, (edited, later), (20, 1));
+        if (!marked)
+            await AuditAsync(tenant, edited.Id, """{"Programmed":{"old":4,"new":null}}""");
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        (await db.Boluses.AsNoTracking().SingleAsync()).Should()
+            .Match<BolusEntity>(b => b.Id == edited.Id && b.Programmed == null && b.Delivered == 4);
+    }
+
+    /// <summary>A running temp basal has no end, and a reading last sent as good has no status.</summary>
+    [Fact]
+    public async Task No_value_that_says_a_state_is_not_filled()
+    {
+        var tenant = await TenantAsync();
+        var (stopped, running) = (Temp(tenant, Day.AddHours(1)), Temp(tenant, null));
+        await StoreAsync(tenant, (stopped, running), (20, 1));
+        var (bad, good) = (Reading(tenant), Reading(tenant));
+        bad.SensorStatus = "failed";
+        await StoreAsync(tenant, (bad, good), (20, 1));
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        (await db.TempBasals.AsNoTracking().SingleAsync()).Should().Match<TempBasalEntity>(t => t.Id == running.Id && t.EndTimestamp == null);
+        (await db.SensorGlucose.AsNoTracking().SingleAsync()).Should().Match<SensorGlucoseEntity>(r => r.Id == good.Id && r.SensorStatus == null);
+    }
+
+    /// <summary>The copy and a dose of another source were one dose, which has to count once after it too.</summary>
+    [Fact]
+    public async Task A_dose_that_another_source_holds_too_counts_once()
+    {
+        var tenant = await TenantAsync();
+        var (older, later) = (Bolus(tenant, 3), Bolus(tenant, 3));
+        var other = Bolus(tenant, 3);
+        other.DataSource = "another";
+        await StoreAsync(tenant, (older, later), (20, 1), other);
+        await LinkAsync(tenant, older.Id, other.Id);
+        await LinkAsync(tenant, later.Id);
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        var live = await db.Boluses.AsNoTracking().ToListAsync();
+        live.Select(b => b.Id).Should().BeEquivalentTo([later.Id, other.Id]);
+        live.Count(b => !b.IsDuplicate).Should().Be(1);
+    }
+
+    /// <summary>A person edited the carbs of the first upload, and the bolus is the one of the second.</summary>
+    [Fact]
+    public async Task The_parts_of_a_meal_kept_from_two_uploads_stay_one_meal()
+    {
+        var tenant = await TenantAsync();
+        var (first, second) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (bolus, laterBolus, carbs, laterCarbs) = (Bolus(tenant, 3), Bolus(tenant, 2), Carbs(tenant, 30), Carbs(tenant, 45));
+        (bolus.CorrelationId, carbs.CorrelationId, laterBolus.CorrelationId, laterCarbs.CorrelationId) = (first, first, second, second);
+        carbs.EditedFields = [nameof(CarbIntakeEntity.Carbs)];
+        await StoreAsync(tenant, (bolus, laterBolus), (20, 1));
+        await StoreAsync(tenant, (carbs, laterCarbs), (20, 1));
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        var (keptBolus, keptCarbs) = (await db.Boluses.AsNoTracking().SingleAsync(), await db.CarbIntakes.AsNoTracking().SingleAsync());
+        (keptBolus.Insulin, keptCarbs.Carbs).Should().Be((2, 30));
+        keptBolus.CorrelationId.Should().NotBeNull().And.Be(keptCarbs.CorrelationId);
     }
 
     [Theory]
@@ -239,6 +333,12 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
     private static BolusCalculationEntity Calculation(Guid tenant) =>
         new() { Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Day, DataSource = "source" };
 
+    private static TempBasalEntity Temp(Guid tenant, DateTime? end) =>
+        new() { Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Day, EndTimestamp = end, Rate = 1, Origin = "Algorithm", DataSource = "source" };
+
+    private static SensorGlucoseEntity Reading(Guid tenant) =>
+        new() { Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Day, Mgdl = 100, DataSource = "source" };
+
     private static StateSpanEntity Span(Guid tenant, DateTime start, DateTime? end) => new()
     {
         Id = Guid.CreateVersion7(), TenantId = tenant, StartTimestamp = start, EndTimestamp = end, Source = "source",
@@ -271,6 +371,14 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
         }
     }
 
+    private async Task LinkAsync(Guid tenant, params Guid[] boluses)
+    {
+        await using var db = Context(tenant);
+        var rows = await db.Boluses.AsNoTracking().Where(b => boluses.Contains(b.Id)).ToListAsync();
+        await new DuplicateLinker(db.AsFactory(), NullLogger<DuplicateLinker>.Instance)
+            .DeduplicateBatchAsync(RecordType.Bolus, LinkedRecordTypes.InputsOf(RecordType.Bolus, rows));
+    }
+
     private async Task AuditAsync(Guid tenant, Guid bolus, string changes)
     {
         await using var db = Context(tenant);
@@ -285,7 +393,7 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
     private async Task RunAsync(Guid tenant)
     {
         await using var db = Context(tenant);
-        var backfill = new LegacyIdCaseBackfill(db.AsFactory(), 5_000, _log);
+        var backfill = new LegacyIdCaseBackfill(db.AsFactory(), 5_000, logger: _log);
         for (TableWalkPosition? position = TableWalkPosition.Start; position is not null;)
             position = (await backfill.RunAsync(LegacyIdCaseScope.Records, position)).Next;
     }
