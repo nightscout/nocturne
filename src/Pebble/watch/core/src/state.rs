@@ -415,7 +415,7 @@ pub struct GlucoseState {
     /// Each feeder's own, so that neither ends or hides what the other raised.
     prelude_alert: Alert,
     server_alert: Alert,
-    /// Watch time up to which the server's alerts are known; 0 when it sends none.
+    /// Watch time from which the server's alerts are no longer known; 0 when it sends none.
     alerts_until: i64,
     pub auth_code: Text<16>,
     pub auth_url: Text<96>,
@@ -495,7 +495,7 @@ impl GlucoseState {
     /// The person expects alerts from the server, and the phone has not read them in time.
     #[must_use]
     pub const fn alerts_not_working(&self, now: i64) -> bool {
-        self.alerts_until != 0 && now > self.alerts_until
+        self.alerts_until != 0 && now >= self.alerts_until
     }
 
     /// The server's alert as it is persisted, and whether the server sends alerts.
@@ -580,10 +580,11 @@ impl GlucoseState {
             let was_late = self.alerts_not_working(now);
             self.alerts_until = match seconds {
                 0 => 0,
-                seconds => now.saturating_add(i64::from(seconds)),
+                // A feeder that cannot read the alerts sends 1, which is over at once.
+                seconds => now.saturating_add(i64::from(seconds) - 1),
             };
             applied.persist_alert |= was_on != (self.alerts_until != 0);
-            applied.redraw |= was_on != (self.alerts_until != 0) || was_late;
+            applied.redraw |= was_late != self.alerts_not_working(now);
         }
 
         let Some(level) = message.uint(Key::AlertLevel).map(AlertLevel::from_wire) else {
@@ -1070,7 +1071,7 @@ mod tests {
         restarted.restore_server_alerts(alert, sends, 2_000);
         assert!(restarted.shown_alert(2_000).unwrap().is_last_known);
         assert!(!restarted.alerts_not_working(2_000));
-        assert!(restarted.alerts_not_working(2_001 + i64::from(ALERTS_START_SECONDS)));
+        assert!(restarted.alerts_not_working(2_000 + i64::from(ALERTS_START_SECONDS)));
         let confirmed = restarted.apply(&Fake(&low), 2_010);
         assert!(confirmed.buzz.is_none() && confirmed.redraw);
         assert!(!restarted.shown_alert(2_010).unwrap().is_last_known);
@@ -1081,12 +1082,18 @@ mod tests {
         let mut state = GlucoseState::new();
         assert!(!state.alerts_not_working(1_000), "nobody turned them on");
         state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 1_000);
-        assert!(!state.alerts_not_working(1_600));
-        assert!(state.alerts_not_working(1_601));
+        assert!(!state.alerts_not_working(1_598));
+        assert!(state.alerts_not_working(1_599));
         assert!(state.shown_alert(1_601).unwrap().is_last_known);
 
         let back = state.apply(&Fake(&server_alert(0, 0, b"")), 1_700);
         assert!(back.redraw && !state.alerts_not_working(1_700));
+        let unread = [
+            (Key::Source, Value::Int(1)),
+            (Key::AlertsFor, Value::Int(1)),
+        ];
+        let unread = state.apply(&Fake(&unread), 1_750);
+        assert!(unread.redraw && state.alerts_not_working(1_750));
         let off = [
             (Key::Source, Value::Int(1)),
             (Key::AlertsFor, Value::Int(0)),
