@@ -76,6 +76,9 @@ describe("the Samsung TV page", () => {
     show();
     expect(code()).toEqual(COMMANDS[system]);
     for (const words of OWN_WORDS[system]) expect(text()).toContain(words);
+    expect(text()).toContain(
+      "This folder contains the file global.json. If you extracted the source code into another folder, change the command."
+    );
     for (const other of SYSTEMS.filter((name) => name !== system)) {
       for (const words of OWN_WORDS[other]) expect(text()).not.toContain(words);
     }
