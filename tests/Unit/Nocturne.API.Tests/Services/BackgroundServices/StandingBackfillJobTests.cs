@@ -71,8 +71,6 @@ public class StandingBackfillJobTests
         [
             new WireHashBackfillJob(NullLogger<WireHashBackfillJob>.Instance),
             new TrioTargetBackfillJob(NullLogger<TrioTargetBackfillJob>.Instance),
-            new LegacyIdCaseBackfillJob(NullLogger<LegacyIdCaseBackfillJob>.Instance),
-            new LegacyIdCaseProfileBackfillJob(NullLogger<LegacyIdCaseProfileBackfillJob>.Instance),
         ];
 
         jobs.Should().OnlyContain(j => j.IsDueAtStart && j.MaxConcurrency == 1);

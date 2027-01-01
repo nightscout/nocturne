@@ -7,8 +7,7 @@ namespace Nocturne.Core.Contracts.V4;
 public interface IWireHashBackfill
 {
     /// <summary>
-    /// The <c>job_ledger</c> name of the per-tenant job that walks the tables twice and then reads what changed since. Its
-    /// cursor's page is the table, and negative once the first walk is done.
+    /// The <c>job_ledger</c> name of the per-tenant job, whose cursor's page is negative once the first walk is done.
     /// </summary>
     const string JobName = "wire-hash-backfill-v3";
 

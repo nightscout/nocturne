@@ -66,7 +66,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     /// <inheritdoc />
     public async Task<LegacyIdCaseBackfillStep> RunAsync(
-        LegacyIdCaseScope scope, TableWalkPosition position, CancellationToken ct = default)
+        LegacyIdCaseScope scope, LegacyIdCaseBackfillPosition position, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         var tables = Tables(db);
@@ -82,11 +82,10 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
 
     /// <summary>
     /// <paramref name="position"/> as the walk of <paramref name="table"/> takes it: the keyset a position saved belongs to
-    /// the table it names, so any other table starts at its first row. A position that names no row is a time, which holds
-    /// for each table.
+    /// the table it names, so any other table starts at its first row.
     /// </summary>
-    internal static TableWalkPosition ResumeAt(TableWalkPosition position, int table) =>
-        table == position.Table || position.After == Guid.Empty ? position with { Table = table } : TableWalkPosition.Start with { Table = table };
+    internal static LegacyIdCaseBackfillPosition ResumeAt(LegacyIdCaseBackfillPosition position, int table) =>
+        table == position.Table ? position : LegacyIdCaseBackfillPosition.Start with { Table = table };
 
     /// <summary>
     /// The index, from <paramref name="from"/> on, of the first of <paramref name="tables"/> that <paramref name="scope"/>
@@ -140,7 +139,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     ];
 
     private async Task<LegacyIdCaseBackfillStep> LowerRowsAsync(
-        NocturneDbContext db, TableWalkPosition position, Table table, CancellationToken ct)
+        NocturneDbContext db, LegacyIdCaseBackfillPosition position, Table table, CancellationToken ct)
     {
         var (_, name, column, arrival, pattern, documents) = table;
         var tenant = db.TenantId;
@@ -151,7 +150,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 tenant, position.At, position.After, rowsPerStep)
             .SingleOrDefaultAsync(ct);
         if (through is null)
-            return new LegacyIdCaseBackfillStep(TableWalkPosition.Start with { Table = position.Table + 1 }, 0, 0, 0);
+            return new LegacyIdCaseBackfillStep(LegacyIdCaseBackfillPosition.Start with { Table = position.Table + 1 }, 0, 0, 0);
 
         // Stryker disable once String : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
         var window = " tenant_id = {0} AND " + TenantHistoryKeyset.After(1, 2) + " AND " + TenantHistoryKeyset.Through(3, 4)
@@ -277,7 +276,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
         db.AuditedSoftDeleteAsync(db.Set<TEntity>().Where(e => ids.Contains(e.Id)), auditContext: null, RetiredScope, ct: ct);
 
     private async Task<LegacyIdCaseBackfillStep> LowerBlocksAsync(
-        NocturneDbContext db, LegacyIdCaseScope scope, TableWalkPosition position, CancellationToken ct)
+        NocturneDbContext db, LegacyIdCaseScope scope, LegacyIdCaseBackfillPosition position, CancellationToken ct)
     {
         var tenant = db.TenantId;
         // Stryker disable once Equality : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20270101051228_KeepIdCaseAndTargetBackfillsDue")]
-    partial class KeepIdCaseAndTargetBackfillsDue
+    [Migration("20270101051228_KeepTrioTargetBackfillDue")]
+    partial class KeepTrioTargetBackfillDue
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

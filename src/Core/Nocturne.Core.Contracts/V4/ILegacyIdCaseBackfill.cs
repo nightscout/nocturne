@@ -27,12 +27,20 @@ public interface ILegacyIdCaseBackfill
     /// the recreation blocks kept under a legacy id are lower-cased the same way, the extra blocks of an id dropped.
     /// </summary>
     Task<LegacyIdCaseBackfillStep> RunAsync(
-        LegacyIdCaseScope scope, TableWalkPosition position, CancellationToken ct = default);
+        LegacyIdCaseScope scope, LegacyIdCaseBackfillPosition position, CancellationToken ct = default);
+}
+
+/// <param name="Table">The index of the table the window is in; past the record tables, the recreation blocks.</param>
+/// <param name="At">The <c>sys_updated_at</c> of the row the window starts after.</param>
+/// <param name="After">The id of the row the window starts after.</param>
+public sealed record LegacyIdCaseBackfillPosition(int Table, DateTime At, Guid After)
+{
+    /// <summary>The start of the first table.</summary>
+    public static LegacyIdCaseBackfillPosition Start { get; } = new(0, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), Guid.Empty);
 }
 
 /// <param name="Next">Where the next window starts, or null once no uuid-shaped legacy id is left in another case.</param>
 /// <param name="Lowered">The rows and blocks whose legacy id was lower-cased.</param>
 /// <param name="Retired">The live rows soft-deleted because another live row held their id in another case.</param>
 /// <param name="Merged">The recreation blocks deleted because another block held their id in another case.</param>
-public sealed record LegacyIdCaseBackfillStep(TableWalkPosition? Next, int Lowered, int Retired, int Merged)
-    : TableWalkStep(Next, Lowered + Retired + Merged);
+public sealed record LegacyIdCaseBackfillStep(LegacyIdCaseBackfillPosition? Next, int Lowered, int Retired, int Merged);

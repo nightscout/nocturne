@@ -93,10 +93,10 @@ internal abstract class StandingBackfillJob<TStep>(int stepsPerRun, TimeSpan? pa
             if (step.Next is not { } next)
                 return JobOutcome.Resume(new JobCursor(At: run.StartedAt, Page: FirstWalkDone), run.StartedAt + Interval);
 
-            if (next.Table == position.Table)
-                await PauseAsync(step, ct);
-            else
+            if (next.After == Guid.Empty)
                 next = next with { At = from };
+            else
+                await PauseAsync(step, ct);
             position = next;
         }
     }

@@ -56,17 +56,9 @@ public class LegacyIdCaseBackfillProfileTests : ProfileDocumentCaseFixture
     [Fact]
     public void AKeysetBelongsToTheTableItWasSavedIn_AndAnyOtherTableStartsAtItsFirstRow()
     {
-        var saved = new TableWalkPosition(3, new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), Guid.Parse("0192f3a4-5b6c-7d8e-9fa0-b1c2d3e4f5a6"));
+        var saved = new LegacyIdCaseBackfillPosition(3, new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), Guid.Parse("0192f3a4-5b6c-7d8e-9fa0-b1c2d3e4f5a6"));
 
         LegacyIdCaseBackfill.ResumeAt(saved, 3).Should().Be(saved);
-        LegacyIdCaseBackfill.ResumeAt(saved, 7).Should().Be(TableWalkPosition.Start with { Table = 7 });
-    }
-
-    [Fact]
-    public void ATimeWithNoRow_HoldsForTheTableTheWalkStepsTo()
-    {
-        var since = TableWalkPosition.Start with { At = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc) };
-
-        LegacyIdCaseBackfill.ResumeAt(since, 7).Should().Be(since with { Table = 7 });
+        LegacyIdCaseBackfill.ResumeAt(saved, 7).Should().Be(LegacyIdCaseBackfillPosition.Start with { Table = 7 });
     }
 }
