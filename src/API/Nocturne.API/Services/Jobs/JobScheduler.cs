@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Jobs;
 /// <remarks>
 /// <para>
 /// The ledger holds every schedule and cursor, so a restart resumes where the last process stopped
-/// rather than replaying work: a row is due when its time has come, not when the process starts.
+/// rather than replaying work: a row is due when its time has come, not when the process starts, unless its job asks
+/// for that (<see cref="IScheduledJob.IsDueAtStart"/>).
 /// The claim leases a row for <see cref="LeaseLength"/>, renewed every <see cref="HeartbeatInterval"/> while
 /// the run lasts (<see cref="JobLeaseRenewal"/>), so replicas sharing the ledger never run one row at once,
 /// and a row whose holder died is claimable when its lease runs out. A run whose lease is lost is cancelled
@@ -117,6 +118,7 @@ public sealed class JobScheduler : BackgroundService
         // Detach from the sequential hosted-service startup chain before touching anything.
         await Task.Yield();
 
+        var broughtForward = false;
         var enrolledAt = DateTimeOffset.MinValue;
         try
         {
@@ -125,6 +127,13 @@ public sealed class JobScheduler : BackgroundService
                 var wake = Volatile.Read(ref _wake);
                 try
                 {
+                    if (!broughtForward)
+                    {
+                        foreach (var job in _jobs.Values.Where(j => j.IsDueAtStart))
+                            await _ledger.BringForwardAsync(job.Name, _time.GetUtcNow(), stoppingToken);
+                        broughtForward = true;
+                    }
+
                     if (_time.GetUtcNow() - enrolledAt >= EnrolInterval)
                     {
                         await EnrolAsync(stoppingToken);

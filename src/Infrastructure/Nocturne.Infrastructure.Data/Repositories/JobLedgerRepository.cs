@@ -128,6 +128,11 @@ public class JobLedgerRepository : IJobLedger
         ON CONFLICT DO NOTHING
         """;
 
+    private const string BringForwardSql = """
+        UPDATE job_ledger SET next_due_at = @now
+        WHERE job = @job AND next_due_at > @now AND (lease_until IS NULL OR lease_until < @now)
+        """;
+
     /// <remarks>
     /// The rule is <see cref="IJobLedger.RequestAsync(string, Guid?, TimeSpan, CancellationToken)"/>.
     /// A leased row's time marks a request for <see cref="CompleteSql"/> and <see cref="FailSql"/>,
@@ -283,6 +288,10 @@ public class JobLedgerRepository : IJobLedger
     /// <inheritdoc/>
     public Task EnrolPlatformAsync(string job, DateTimeOffset dueAt, CancellationToken ct) =>
         ExecuteAsync(EnrolPlatformSql, ct, Id(Guid.CreateVersion7()), Text("job", job), Timestamp("due", dueAt));
+
+    /// <inheritdoc/>
+    public Task BringForwardAsync(string job, DateTimeOffset now, CancellationToken ct) =>
+        ExecuteAsync(BringForwardSql, ct, Text("job", job), Timestamp("now", now));
 
     /// <inheritdoc/>
     public Task RequestAsync(string job, Guid? tenantId, TimeSpan after, CancellationToken ct) =>

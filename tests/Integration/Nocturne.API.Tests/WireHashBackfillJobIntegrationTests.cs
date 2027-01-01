@@ -24,7 +24,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-/// <summary>The <c>wire-hash-backfill-v2</c> job, over rows whose hash columns are emptied as an older version left them.</summary>
+/// <summary>The <c>wire-hash-backfill-v3</c> job, over rows whose hash columns are emptied as an older version left them.</summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
 public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -90,7 +90,9 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         var tenant = await TenantAsync();
         await SeedAsync(tenant);
         _clock.SetUtcNow(DateTimeOffset.UtcNow);
-        await ServeUntilAsync(async () => await WalkedTwiceAsync(tenant), step: TimeSpan.FromHours(1));
+        await ServeUntilAsync(() => HasWalkedAsync(tenant, twice: false));
+        _clock.Advance(TimeSpan.FromDays(1));
+        await ServeUntilAsync(() => HasWalkedAsync(tenant, twice: true));
 
         _clock.Advance(TimeSpan.FromHours(hours));
         var written = _clock.GetUtcNow().UtcDateTime.AddMinutes(-30);
@@ -108,8 +110,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LookedUpAsync(tenant, late)).Should().BeNull("no walk has reached it");
 
         await ServeUntilAsync(
-            async () => await LookedUpAsync(tenant, late) is not null && await LookedUpAsync(tenant, renamed) is not null,
-            step: JobScheduler.PollInterval);
+            async () => await LookedUpAsync(tenant, late) is not null && await LookedUpAsync(tenant, renamed) is not null);
 
         (await LookedUpAsync(tenant, Hashed)).Should().BeNull("no treatment has that id any more");
     }
@@ -117,7 +118,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
     private readonly FakeTimeProvider _clock = new();
 
     /// <summary>Starts a server's scheduler with this job alone, and stops it once <paramref name="reached"/> holds.</summary>
-    private async Task ServeUntilAsync(Func<Task<bool>> reached, TimeSpan step)
+    private async Task ServeUntilAsync(Func<Task<bool>> reached)
     {
         using var scheduler = new JobScheduler(
             [new WireHashBackfillJob(NullLogger<WireHashBackfillJob>.Instance)],
@@ -131,7 +132,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
                 if (await reached())
                     return;
                 await Task.Delay(100);
-                _clock.Advance(step);
+                _clock.Advance(JobScheduler.PollInterval);
             }
 
             Assert.Fail("The scheduler did not get there.");
@@ -142,11 +143,12 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         }
     }
 
-    private async Task<bool> WalkedTwiceAsync(TenantContext tenant)
+    private async Task<bool> HasWalkedAsync(TenantContext tenant, bool twice)
     {
         await using var db = await Fixture.Services.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
         var row = await db.JobLedger.AsNoTracking().FirstOrDefaultAsync(j => j.Job == WireHashBackfillJob.JobName && j.TenantId == tenant.TenantId);
-        return row is not null && (row.NextDueAt is null || (row.Cursor?.Contains("-1") == true && !row.Cursor.Contains("\"id\"")));
+        return row is not null
+            && (row.NextDueAt is null || (row.Cursor?.Contains("-1") == true && (!twice || !row.Cursor.Contains("\"id\""))));
     }
 
     private async Task<Bolus?> LookedUpAsync(TenantContext tenant, string legacyId)
@@ -279,11 +281,9 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
             var backfill = new WireHashBackfill(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), rowsPerStep: 2);
             var outcome = await job.RunAsync(
                 new JobRun(tenant, cursor, 0, new WithBackfill(scope.ServiceProvider, backfill), DateTimeOffset.UtcNow), default);
-            if (outcome is not JobOutcome.Resumed resumed)
-            {
-                outcome.Should().Be(JobOutcome.Done);
+            var resumed = outcome.Should().BeOfType<JobOutcome.Resumed>().Subject;
+            if (resumed.Cursor is { Page: < 0, Id: null })
                 return;
-            }
 
             if (between is not null)
                 await between(resumed);

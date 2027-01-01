@@ -62,7 +62,7 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
     [Theory]
     [InlineData(true, """{"page":-1}""", true)]
     [InlineData(false, """{"page":-1}""", true)]
-    [InlineData(true, null, false)]
+    [InlineData(true, """{"at":"2026-12-28T10:00:00+00:00","page":-1}""", true)]
     public async Task ATempBasalIsFoundOffTheIndexOfItsHash_OnceTheTenantIsHashed(bool columnAnalysed, string? cursor, bool due)
     {
         var tenant = await SeedTempBasalsAsync();
@@ -173,7 +173,7 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts, cursor)
-            VALUES (gen_random_uuid(), 'wire-hash-backfill-v2', @tid, CASE WHEN @due THEN now() END, 0, @cursor::jsonb)
+            VALUES (gen_random_uuid(), 'wire-hash-backfill-v3', @tid, CASE WHEN @due THEN now() END, 0, @cursor::jsonb)
             """;
         cmd.Parameters.AddWithValue("tid", tenant);
         cmd.Parameters.AddWithValue("due", due);

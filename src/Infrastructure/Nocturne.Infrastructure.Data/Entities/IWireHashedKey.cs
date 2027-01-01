@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </summary>
 /// <remarks>
 /// <see cref="NocturneDbContext.StampForSave"/> keeps it in step with the legacy id. A bulk update that writes the
-/// legacy id writes this beside it. A row stored before the column, or by an older version during an update, has none
+/// legacy id writes this beside it. A row stored before the column, or by an older version, has none
 /// until <see cref="Services.WireHashBackfill"/> reaches it.
 /// </remarks>
 public interface IWireHashedKey : ILegacyIdentified
