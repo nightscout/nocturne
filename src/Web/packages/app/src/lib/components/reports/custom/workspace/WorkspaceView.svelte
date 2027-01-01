@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { formatList } from "#lib/utils/formatting.js";
+  import { remToPx } from "#lib/utils/rem.js";
   import { lensLabel, lensDescription, eventShowLabel } from "./vocabulary-words.svelte.js";
   import { tick, untrack, type Snippet } from "svelte";
   import { readReport, type ReportPanel } from "@nocturne/charts/core";
@@ -44,7 +45,8 @@
   const ws = $derived(block.ws);
 
   let gridWidth = $state(0);
-  const narrow = $derived(gridWidth > 0 && gridWidth < 896);
+  /** Narrower than @4xl, where the rail goes under the chart. */
+  const narrow = $derived(gridWidth > 0 && gridWidth < remToPx(56));
   // svelte-ignore state_referenced_locally
   let railOpen = $state(block.ws.empty);
   let optionsOpen = $state(false);

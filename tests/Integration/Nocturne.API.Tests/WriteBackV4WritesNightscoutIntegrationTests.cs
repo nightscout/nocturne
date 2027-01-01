@@ -703,18 +703,45 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     [Fact]
     public async Task ANightscoutThatHangs_HoldsNoSaveForLong_AndGetsItLater()
     {
-        var released = new TaskCompletionSource();
-        _upstream.WhileWriting = _ => released.Task;
+        string bolus = "";
+        await HoldingTheSendAsync(
+            async () => bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20)), () => Task.CompletedTask);
 
-        var bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
-        released.Task.IsCompleted.Should().BeFalse();
-        released.SetResult();
-
-        // Sends go one at a time, so this one also waits for the first to be done with the database.
         await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(3.5));
 
         Sent.Select(w => Number(JsonNode.Parse(w.Body) is JsonArray sent ? sent[0]!.AsObject() : JsonNode.Parse(w.Body)!.AsObject(), "insulin"))
             .Should().Equal(2.5, 3.5);
+    }
+
+    /// <summary>The answer comes before Nightscout has the delete, and a pull between the two reads the old document.</summary>
+    [Fact]
+    public async Task ADeleteThatNightscoutIsSlowToTake_StillReachesIt()
+    {
+        var bolus = await CreateV4Async(Boluses, BolusOf(2.5));
+
+        await HoldingTheSendAsync(
+            () => DeleteAsync($"/api/v4/{Boluses}/{bolus}"),
+            async () =>
+            {
+                await SyncAsync();
+                (await HeldAsync()).Should().Equal((2.5, 0));
+                (await StoredAsync(Treatments)).Should().BeEmpty();
+            });
+
+        (await HeldAsync()).Should().BeEmpty();
+        await SyncAsync();
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+    }
+
+    /// <summary>A look at Nightscout after a write is a look at what the write sent, however long that took.</summary>
+    [Fact]
+    public async Task AWriteOfATest_HasReachedNightscout_WhenItReturns()
+    {
+        _upstream.WhileWriting = _ => Task.Delay(TimeSpan.FromSeconds(6));
+
+        await CreateV4Async(Boluses, BolusOf(2.5));
+
+        (await HeldAsync()).Should().Equal((2.5, 0));
     }
 
     [Fact]

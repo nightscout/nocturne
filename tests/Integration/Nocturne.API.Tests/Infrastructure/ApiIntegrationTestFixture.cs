@@ -168,7 +168,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             handler = new SecureCookieHandler(cookies.CookieContainer, CookieOrigin) { InnerHandler = cookies };
         }
 
-        var client = new HttpClient(handler) { BaseAddress = new Uri(ApiBaseUrl) };
+        var client = new HttpClient(AwaitingSends(handler)) { BaseAddress = new Uri(ApiBaseUrl) };
         client.DefaultRequestHeaders.Host = TenantHost;
         PresentNewClientAddress(client);
         return client;
@@ -213,10 +213,12 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             throw new ArgumentException($"Only {ServiceNames.NocturneApi} runs in this fixture, not {resourceName}.", nameof(resourceName));
         }
 
-        var client = new HttpClient { BaseAddress = new Uri(ApiBaseUrl) };
+        var client = new HttpClient(AwaitingSends(new HttpClientHandler())) { BaseAddress = new Uri(ApiBaseUrl) };
         PresentNewClientAddress(client);
         return client;
     }
+
+    private UpstreamSendsHandler AwaitingSends(HttpMessageHandler handler) => new(() => TenantId) { InnerHandler = handler };
 
     private int _clientAddressCount;
 
