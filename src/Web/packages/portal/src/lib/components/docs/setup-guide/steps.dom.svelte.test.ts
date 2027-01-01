@@ -7,7 +7,7 @@ import { screenAt } from "./app-screens.js";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { planFor, systemOptions, type ChapterId, type PlanStep } from "./plan.js";
-import { PRODUCTS, product } from "./products.js";
+import { MORE_SOURCES, PRODUCTS, product } from "./products.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import {
   alarmSources,
@@ -34,6 +34,7 @@ function everyStep(): { step: PlanStep; chapter: ChapterId }[] {
     places: [...PLACE_IDS],
     displays: Object.values(DISPLAYS).flat(),
     people: ["family", "clinic"],
+    more: [...MORE_SOURCES],
     insulin: ["pump"],
   };
   const devices: Answers[] = [

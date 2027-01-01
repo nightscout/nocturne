@@ -7,6 +7,7 @@ import {
   PRODUCTS,
   SENSOR_APPS,
   isUnlistedSystem,
+  product,
   type ProductId,
   type StepKind,
 } from "./products.js";
@@ -189,6 +190,9 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     steps.some(({ kind }) => kind === "make-alert-rule")
   );
   const chats = makesRules ? chatsOf(answers) : [];
+  const onServer = withoutChat.more.find((id) => product(id).ownerSetsUp);
+  // A site that is there needs the answer only for what the owner of a server turns on.
+  const asksHosting = !hasSite || chats.length > 0 || onServer !== undefined;
 
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,
@@ -198,7 +202,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     viewer: asksViewer,
     displays: places.length > 0,
     chat: makesRules,
-    hosting: !hasSite || chats.length > 0,
+    hosting: asksHosting,
     server: hosting === "self-hosted",
   };
   return {
@@ -217,14 +221,14 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       runner: answers.runner,
       knowsApps: known.length > 0,
       chats,
+      onServer,
       hasSite,
     },
     questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
     readers,
     selections: {
       ...withoutChat,
-      // A site that is there needs the answer only for the bot of a chat app.
-      hosting: chats.length > 0 ? answeredHosting : hosting,
+      hosting: asksHosting ? answeredHosting : hosting,
       products: [...withoutChat.products, ...chats],
     },
   };

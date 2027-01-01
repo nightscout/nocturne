@@ -73,6 +73,8 @@ export interface Asker {
   readonly knowsApps: boolean;
   /** The chat apps for alerts, the first one first. */
   readonly chats: readonly ProductId[];
+  /** Something else that only the owner of a server can turn on. */
+  readonly onServer?: ProductId;
   /** The site is there already. */
   readonly hasSite: boolean;
 }
@@ -746,7 +748,10 @@ export function question(id: QuestionId, asker: Asker): Question {
           id,
           topic: "hosting",
           title: "Where does your Nocturne run?",
-          lead: "The alerts in a chat app need a bot, and the answer says who sets it up.",
+          lead:
+            asker.chats.length > 0 || !asker.onServer
+              ? "The alerts in a chat app need a bot, and the answer says who sets it up."
+              : `The server must have ${product(asker.onServer).name} turned on, and the answer says who does that.`,
           options: [
             { id: "hosted", title: "A provider runs it", icon: Cloud, search: "managed cloud" },
             {
@@ -758,7 +763,9 @@ export function question(id: QuestionId, asker: Asker): Question {
           ],
           help: [
             "If you signed up on a website and installed nothing, a provider runs it.",
-            "Without an answer, the plan cannot say how the bot gets on the server.",
+            asker.chats.length > 0 || !asker.onServer
+              ? "Without an answer, the plan cannot say how the bot gets on the server."
+              : `Without an answer, the plan cannot say who turns on ${product(asker.onServer).name}.`,
           ],
         };
       }

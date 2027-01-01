@@ -40,6 +40,7 @@ function answer(more: Partial<Record<QuestionId, string[]>> = {}) {
     places: ["phone"],
     displays: ["loopfollow"],
     people: ["nobody"],
+    more: ["nothing"],
     hosting: ["hosted"],
     ...more,
   };

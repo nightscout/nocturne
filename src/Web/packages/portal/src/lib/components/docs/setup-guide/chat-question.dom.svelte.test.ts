@@ -23,6 +23,7 @@ const OWN: Answers = {
   places: ["phone"],
   displays: ["phone-browser"],
   people: ["nobody"],
+  more: ["nothing"],
   hosting: ["self-hosted"],
   server: ["linux"],
 };
@@ -65,7 +66,7 @@ describe("the question about a chat app", () => {
       guide.leaveOpen(id);
     }
     expect(seen).not.toContain("chat");
-    expect(guide.topics).toHaveLength(7);
+    expect(guide.topics).toHaveLength(8);
     guide.reachMap();
     expect(guide.questions).not.toContain("chat");
   });

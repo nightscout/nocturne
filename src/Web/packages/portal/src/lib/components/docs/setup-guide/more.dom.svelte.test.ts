@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { goto } from "$app/navigation";
+import { close, control, opened, press, show, text, type } from "#lib/test-stubs/guide-screen.js";
+import { guide } from "./guide.svelte.js";
+import OnePage from "./OnePage.svelte";
+import PlanMap from "./PlanMap.svelte";
+import { MORE_SOURCES, product, type ProductId } from "./products.js";
+import QuestionScreen from "./QuestionScreen.svelte";
+import StepScreen from "./StepScreen.svelte";
+import type { Answers, QuestionId } from "./types.js";
+
+const ANSWERS: Answers = {
+  who: ["self"],
+  start: ["new"],
+  glucose: ["dexcom-g7"],
+  phone: ["iphone"],
+  app: ["maker-app"],
+  insulin: ["none"],
+  places: ["bed"],
+  displays: ["clock"],
+  people: ["nobody"],
+  hosting: ["hosted"],
+};
+const answer = (more: Answers = {}) => {
+  for (const [id, options] of Object.entries({ ...ANSWERS, ...more })) {
+    guide.answer(id as QuestionId, options);
+  }
+};
+const ask = () => show(QuestionScreen, { id: "more" as QuestionId });
+const steps = () => guide.plan.chapters.flatMap(({ steps }) => steps.map(({ id }) => id));
+const showStep = (id: string) => show(StepScreen, { place: guide.find(id)!, stuck: false });
+const finishAll = () => {
+  for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+};
+
+beforeEach(() => {
+  guide.clear();
+  vi.mocked(goto).mockClear();
+});
+afterEach(close);
+
+describe("the question about what else a person uses", () => {
+  it("comes near the end, and is easy to leave without an answer", async () => {
+    answer();
+    const before = steps();
+    expect(guide.after("people")).toBe("more");
+    expect(guide.after("more")).toBe("hosting");
+    for (const leave of ["Skip", "Nothing else"]) {
+      ask();
+      await press(leave);
+      if (leave !== "Skip") await press("Continue");
+      expect(opened().at(-1)).toBe("hosting");
+      expect(steps()).toEqual(before);
+    }
+  });
+
+  it("has Nothing else first, which clears the others", async () => {
+    answer({ phone: ["android"] });
+    ask();
+    const names = [...document.querySelectorAll("label")].map((card) => card.textContent!.trim());
+    expect(names[0]).toMatch(/^Nothing else/);
+    expect(names).toHaveLength(MORE_SOURCES.length + 1);
+    await press("Oura");
+    await press("Tidepool");
+    expect(guide.answers.more).toEqual(["oura", "tidepool"]);
+    await press("Nothing else");
+    expect(guide.answers.more).toEqual(["nothing"]);
+    await press("Gluroo");
+    expect(guide.answers.more).toEqual(["gluroo"]);
+  });
+
+  it("leads a person who searches for mylife to Glooko, here and elsewhere", async () => {
+    answer();
+    for (const id of ["more", "glucose"] satisfies QuestionId[]) {
+      show(QuestionScreen, { id });
+      if (!document.querySelector("input[type=search]")) await press("Search");
+      await type("input[type=search]", "mylife");
+      expect(document.querySelector("[data-no-answer]")!.textContent).toContain("Glooko");
+      expect(text()).not.toMatch(/20\d\d/);
+    }
+  });
+
+  it("finds the app for another phone, and does not let a person select it", async () => {
+    answer();
+    ask();
+    expect(text()).toContain("This list has no Android apps.");
+    await type("input[type=search]", "uploader");
+    expect(document.querySelectorAll("label")).toHaveLength(0);
+    expect(text()).toContain("Nightscout Uploader is only for an Android phone.");
+  });
+
+  it("asks a person with a site who runs it, only for what a server must have", async () => {
+    answer({ start: ["nocturne"], more: ["oura"] });
+    expect(guide.questions).not.toContain("hosting");
+    guide.answer("more", ["googlehealth"]);
+    expect(guide.questions).toContain("hosting");
+    guide.reachMap();
+    guide.answer("hosting", []);
+    show(QuestionScreen, { id: "hosting" as QuestionId });
+    expect(text()).toContain("Google Health turned on");
+    expect(text()).not.toContain("bot");
+    expect(text()).not.toContain("Set up alerts");
+    await press("It runs on my own server");
+    await press("Save this answer");
+    expect(opened().at(-1)).toBe("map");
+    expect(steps()).toContain("googlehealth/set-up-on-server");
+  });
+});
+
+describe("a finished plan from before the question", () => {
+  it("stays complete, with the question open", () => {
+    answer();
+    guide.reachMap();
+    finishAll();
+    const { answers } = guide;
+    const done = [...guide.done];
+    guide.adopt({ answers, open: [], done, aside: [], mapped: true });
+    expect(guide.open).toEqual(["more"]);
+    expect(guide.complete).toBe(true);
+    expect(guide.done).toEqual(done);
+    // Another changed answer does not lead to it.
+    expect(guide.after("places")).toBeNull();
+  });
+});
+
+describe("the steps", () => {
+  const body = () => document.querySelector("main, body")!.textContent!.replace(/\s+/g, " ");
+
+  it("say what to turn off, and where that data comes from", () => {
+    answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] });
+    guide.answer("more", ["nocturneremote", "gluroo"]);
+    showStep("gluroo/enter-account");
+    expect(body()).toContain("“Sync glucose”, “Sync boluses”, and “Sync carb intake”");
+    expect(body()).toContain("Dexcom and Tandem Source");
+    showStep("nocturneremote/enter-account");
+    for (const name of ["“Sync temp basals”", "“Sync basal injections”"]) {
+      expect(body()).toContain(name);
+    }
+  });
+
+  it("say nothing of the kind when nothing else brings the data", () => {
+    answer({ glucose: [], more: ["gluroo"] });
+    showStep("gluroo/enter-account");
+    expect(body()).not.toContain("Turn these off");
+  });
+
+  it("say the name that Nocturne gives to the readings of Nightscout Uploader", () => {
+    answer({ phone: ["android"], glucose: [], more: ["nightscout-uploader"] });
+    showStep("nightscout-uploader/enter-site-in-app");
+    expect(body()).toContain("https://KEY@home.example.com/api/v1");
+    showStep("nightscout-uploader/check-active");
+    expect(body()).toContain("The word Active beside Dexcom.");
+  });
+
+  it("have no button to the person's own site for the token of another one", () => {
+    answer({ more: ["nocturneremote"] });
+    showStep("nocturneremote/create-read-token");
+    expect(body()).toContain("All health data");
+    expect(document.querySelector("a[href*='settings/connectors']")).toBeNull();
+  });
+});
+
+describe("the small words", () => {
+  const misfit = (more: Answers = {}) => {
+    answer({ more: ["nightscout-uploader"], phone: ["iphone"], ...more });
+    guide.reachMap();
+  };
+
+  it("name the phone for a screen reader when there is one note", () => {
+    misfit();
+    show(PlanMap, {});
+    expect(control("Change this answer")!.textContent!.replace(/\s+/g, " ").trim()).toBe(
+      "Change this answer: which phone shows the readings"
+    );
+  });
+
+  it("say it for one app and them for two, and that the steps are all there", () => {
+    misfit();
+    show(OnePage, {});
+    expect(text()).toContain("do not use it. Before");
+    expect(text()).not.toContain("does not have all the steps");
+    misfit({ places: ["phone"], displays: ["nightwatch"] });
+    show(OnePage, {});
+    expect(text()).toContain("do not use them. Before");
+  });
+
+  it.each(MORE_SOURCES.map((id) => [id] as [ProductId]))("say what %s adds", (id) => {
+    answer({ phone: ["android"] });
+    const option = guide.question("more").options.find((other) => other.id === id)!;
+    expect(option.title).toBe(product(id).name);
+    expect(option.description).toBeTruthy();
+  });
+});

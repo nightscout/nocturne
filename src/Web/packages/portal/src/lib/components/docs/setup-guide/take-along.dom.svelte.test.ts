@@ -30,6 +30,7 @@ const PLAN: Answers = {
   places: ["bed"],
   displays: ["clock"],
   people: ["family"],
+  more: ["nothing"],
   hosting: ["hosted"],
 };
 

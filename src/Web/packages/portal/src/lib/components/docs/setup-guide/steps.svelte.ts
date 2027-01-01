@@ -1162,7 +1162,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "import-file": ({ product }) => ({
     title: `Import the file from ${product.name}`,
     body: [
-      "Sign in at membership.ouraring.com/data-export and ask for an export of your data. Oura can need some hours to make it.",
+      "Sign in at membership.ouraring.com/data-export and ask for a data export. Oura can need some hours to make it.",
       "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”.",
       "Nocturne gets no new data by itself. To add newer days later, import a new export.",
     ],
@@ -1180,7 +1180,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "connect-google": () => ({
     title: "Connect Google Health",
     body: [
-      "Select “Connect Google Health”. Select your Google account, and allow Nocturne to read the data.",
+      "Select “Connect Google Health”. Select the Google account, and allow Nocturne to read the data.",
       "Then select the data that you want in Nocturne, and “Save selection and import”.",
       "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times.",
     ],

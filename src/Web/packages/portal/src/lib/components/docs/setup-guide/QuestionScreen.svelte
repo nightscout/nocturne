@@ -61,11 +61,14 @@
       current.options.some((option) => option.id === answer)
     )
   );
+  /** A person with a chat app says who runs their site, because that person sets up the bot. */
+  const isForBot = () =>
+    id === "hosting" && guide.reading.asker.hasSite && guide.reading.asker.chats.length > 0;
   /** The part asks it now, and nobody changes an old answer. */
   const asked = untrack(
     () =>
       (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
-      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+      (isForBot() && !guide.answered(id))
   );
   /** The phone of an earlier answer, for a question about apps. */
   const reasonFor = (question: QuestionId): PhoneReason | undefined => {
@@ -181,11 +184,7 @@
       open({ kind: "question", id: next });
       return;
     }
-    // A person with a site says who runs it only for the bot.
-    const step =
-      id === "chat" || (id === "hosting" && guide.reading.asker.hasSite)
-        ? guide.chatStep()
-        : undefined;
+    const step = id === "chat" || isForBot() ? guide.chatStep() : undefined;
     const alerts = guide.plan.chapters.find((chapter) => chapter.id === "alerts");
     if (step && addsSteps) open({ kind: "step", id: step.id, stuck: false });
     else if (asked && alerts && guide.finished(alerts)) endPart(alerts);

@@ -48,6 +48,8 @@ const listed = ({ access }: StepText) =>
 it("is a step for each app of the list, and each read step is for an app of the list", () => {
   expect(steps().map(({ id }) => id)).toEqual(expect.arrayContaining([...ids]));
   for (const { id, steps: kinds } of PRODUCTS) {
+    // The other site makes its token, so it has no box here.
+    if (id === "nocturneremote") continue;
     if ((kinds as readonly string[]).includes("create-read-token")) expect(ids).toContain(id);
   }
 });
