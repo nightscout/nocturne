@@ -22,8 +22,14 @@
 		const border = active ? '2px solid' : value === '' ? '1px solid' : '0 solid';
 		const text = tinted ? `color: ${value}; font-weight: ${active ? 800 : 400};` : 'font-weight: 400;';
 		// @wc-ignore
-		return `${text} background-color: ${value}50; border: ${border} ${value};`;
+		return `--swatch: ${value}; ${text} background-color: ${value}50; border: ${border} ${value};`;
 	}
+
+	// The author's colors are made for a light page, so with forced colors they bring their own ground.
+	const TILE =
+		'forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-[inherit]';
+	const TEXT_KEY = 'color-key forced-colors:bg-white';
+	const HIGHLIGHT_KEY = 'color-key forced-colors:bg-(--swatch) forced-colors:text-white';
 </script>
 
 <Popover.Root>
@@ -35,13 +41,20 @@
 						<span
 							class={cn(
 								'flex size-full items-center justify-center gap-0.5 rounded-md',
-								currentHighlight && 'color-key bg-(--highlight-tint) forced-colors:text-system-text'
+								currentColor && 'text-(--text-colour)',
+								currentHighlight && 'bg-(--highlight-tint)'
 							)}
 							style:--text-colour={currentColor}
 							style:--highlight-tint={currentHighlight && `${currentHighlight}75`}
 						>
-							<span class={cn(currentColor && 'color-key text-(--text-colour)')}
-								>{strings.toolbar.color.templateCharacter}</span
+							<span
+								class={cn(
+									'forced-colors:rounded-sm forced-colors:px-1',
+									currentHighlight && HIGHLIGHT_KEY,
+									currentColor && !currentHighlight && TEXT_KEY,
+									currentColor && 'forced-colors:text-(--text-colour)'
+								)}
+								style:--swatch={currentHighlight}>{strings.toolbar.color.templateCharacter}</span
 							>
 							<ChevronDown class="text-muted-foreground size-2!" />
 						</span>
@@ -73,7 +86,9 @@
 								.run();
 					}}
 				>
-					<span class={cn(color.value && 'color-key')}>{strings.toolbar.color.templateCharacter}</span>
+					<span class={cn(color.value && [TILE, TEXT_KEY])}
+						>{strings.toolbar.color.templateCharacter}</span
+					>
 				</Toggle>
 			{/each}
 		</div>
@@ -91,12 +106,8 @@
 							editor.chain().focus().unsetHighlight().run();
 						else editor.chain().focus().toggleHighlight({ color: color.value }).run();
 					}}
-				>
-					<span
-						class={cn(
-							color.value &&
-								'color-key forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-[inherit] forced-colors:bg-inherit forced-colors:text-system-text'
-						)}>{strings.toolbar.color.templateCharacter}</span
+					><span class={cn(color.value && [TILE, HIGHLIGHT_KEY])}
+						>{strings.toolbar.color.templateCharacter}</span
 					>
 				</Toggle>
 			{/each}

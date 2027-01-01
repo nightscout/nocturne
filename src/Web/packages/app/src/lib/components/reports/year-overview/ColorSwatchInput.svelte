@@ -23,7 +23,7 @@
 
 <span
   class={[
-    "relative inline-block size-5 shrink-0 rounded-full border-2 border-foreground/70 bg-(--swatch) after:absolute after:inset-0 after:rounded-full after:bg-(--swatch) after:color-key shadow-sm focus-within:ring-4 focus-within:ring-ring focus-within:outline-hidden",
+    "relative inline-block size-5 shrink-0 rounded-full border-2 border-foreground/70 bg-(--swatch) after:absolute after:inset-0 after:rounded-full after:color-key forced-colors:after:bg-(--swatch) shadow-sm focus-within:ring-4 focus-within:ring-ring focus-within:outline-hidden",
     className,
   ]}
   style:--swatch={color}

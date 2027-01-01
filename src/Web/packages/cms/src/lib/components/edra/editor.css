@@ -245,7 +245,7 @@ ul[data-type='taskList'] li[data-checked='true'] div {
 
 @media (forced-colors: active) {
 	.color::before {
-		border-color: CanvasText;
+		border: 1px solid CanvasText;
 	}
 }
 

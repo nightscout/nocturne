@@ -176,7 +176,7 @@
 									else editor.chain().setNodeSelection(currentNodePos).setColor(color.value).run();
 								}}
 							>
-								<span class={cn('text-(--swatch)', color.value && 'color-key')} style:--swatch={color.value}
+								<span class={cn('text-(--swatch)', color.value && 'color-key forced-colors:rounded-sm forced-colors:bg-white forced-colors:px-1')} style:--swatch={color.value}
 									>{strings.toolbar.color.templateCharacter}</span
 								>
 								<span class="capitalize">{color.label}</span>
@@ -201,7 +201,7 @@
 											.run();
 								}}
 							>
-								<span class={cn('size-4 rounded-full border bg-(--swatch)', color.value && 'color-key')} style:--swatch={color.value}
+								<span class={cn('size-4 rounded-full border bg-(--swatch)', color.value && 'color-key forced-colors:border-system-text')} style:--swatch={color.value}
 								></span>
 								<span class="capitalize">{color.label}</span>
 							</DropdownMenu.Item>

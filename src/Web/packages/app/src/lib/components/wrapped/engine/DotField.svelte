@@ -97,7 +97,8 @@
 
   function retarget() {
     if (!canvas) return;
-    paints = readPaints(canvas.parentElement ?? document.documentElement);
+    const host = canvas.parentElement ?? document.documentElement;
+    paints = readPaints(host, getComputedStyle(host).color);
     const reg = current;
     const box = reg?.el.getBoundingClientRect();
     let targets: (Target | null)[] = [];
