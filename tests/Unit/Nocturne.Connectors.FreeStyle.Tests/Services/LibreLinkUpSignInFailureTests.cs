@@ -116,7 +116,7 @@ public class LibreLinkUpSignInFailureTests
         using var authClient = new HttpClient(new FakeHttpHandler(answer));
         using var serviceClient = new HttpClient(new FakeHttpHandler(answer));
         var resolver = new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(
-            null, null, LibreLinkUpConstants.Endpoints.Eu);
+            null, null, LibreLinkUpConstants.ServerOf("EU"));
 
         using var provider = new LibreLinkAuthTokenProvider(
             authClient,
