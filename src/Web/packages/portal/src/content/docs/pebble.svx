@@ -95,18 +95,20 @@ the Nocturne watchface for this.
 | --- | --- | --- |
 | Phone | Android or iPhone | Android |
 | Data | Steps, heart rate and sleep | Steps and heart rate |
-| You need | A Google account, and a server with [Google Health](/docs/data-sources/google-health) enabled | Prelude, connected to your site |
+| You need | The Google account of an adult, and a server with [Google Health](/docs/data-sources/google-health) enabled | Prelude, connected to your site |
 
 Use Google Health if you have an iPhone, or if you want your sleep in Nocturne. Use Prelude if you
 already have it on your phone, or if you do not want to use a Google account.
 
-1. In the Pebble app, open the watch settings, and then **Health**.
+1. In the Pebble app, open **Settings > Phone > Health**, and turn on **Enable Health Tracking**.
 2. On an Android phone, turn on **Sync to Health Connect**. On an iPhone, turn on **Sync to Apple
-   Health**. Allow steps, heart rate and sleep.
+   Health**. Allow all the permissions that the phone shows. If one is missing, the Pebble app turns
+   the sync off.
 3. Connect one of these:
    - **Google Health:** in the Google Health app, connect Health Connect or Apple Health, and allow
-     the same data. Then [connect Google Health to Nocturne](/docs/data-sources/google-health).
-   - **Prelude:** in its settings, find **Health Connect**, and turn on steps and heart rate.
+     steps, heart rate and sleep. Then [connect Google Health to Nocturne](/docs/data-sources/google-health).
+   - **Prelude:** open the settings of its connection to Nocturne. Under **Health Connect**, turn on
+     steps and heart rate.
 
 In Nocturne, **Site settings > Connectors & apps > Add a connection > Pebble** shows the same steps.
 

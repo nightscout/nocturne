@@ -50,12 +50,16 @@
       <Card.Title>1. Turn on the sync in the Pebble app</Card.Title>
     </Card.Header>
     <Card.Content class="space-y-2">
-      <p>In the Pebble app, open the watch settings, and then Health.</p>
+      <p>In the Pebble app, open Settings, then Phone, then Health.</p>
       <ul class="list-disc space-y-1 pl-5">
+        <li>Turn on "Enable Health Tracking". The app shows the next setting only then.</li>
         <li>On an Android phone, turn on "Sync to Health Connect".</li>
         <li>On an iPhone, turn on "Sync to Apple Health".</li>
       </ul>
-      <p>Allow steps, heart rate and sleep when the phone shows the permissions.</p>
+      <p>
+        When the phone shows the permissions, allow all of them. If one is missing, the Pebble app
+        turns the sync off.
+      </p>
       <p class="text-muted-foreground">
         A Pebble without a heart rate sensor sends steps and sleep only.
       </p>
@@ -75,12 +79,15 @@
         </p>
       {:else}
         <ol class="list-decimal space-y-2 pl-5">
-          <li>Install the Google Health app on the same phone, and sign in.</li>
+          <li>
+            Install the Google Health app on the same phone, and sign in with the Google account of
+            an adult.
+          </li>
           <li>
             In its connections, connect Health Connect on an Android phone, or Apple Health on an
             iPhone. Allow steps, heart rate and sleep.
           </li>
-          <li>Connect the same Google account to Nocturne.</li>
+          <li>Connect the same Google account to Nocturne, select the data, and save.</li>
         </ol>
         {#if canConnect}
           <Button href={resolve("settings/connectors/google-health")}>Open Google Health</Button>
@@ -102,16 +109,16 @@
     </Card.Header>
     <Card.Content class="space-y-2">
       <p>
-        If you use Prelude, you do not need Google Health. In the settings of Prelude, find Health
-        Connect, and turn on steps and heart rate.
+        If Prelude is connected to this site, you do not need Google Health. In Prelude, open the
+        settings of the connection to Nocturne. Under Health Connect, turn on steps and heart rate.
       </p>
     </Card.Content>
   </Card.Root>
 
   <div class="space-y-2 text-sm text-muted-foreground">
     <p>
-      If the same steps arrive in more than one way, each day shows one source only. The steps do
-      not count two times.
+      If the same steps or heart rate arrive in more than one way, each day shows one source only.
+      The steps do not count two times.
     </p>
     <p>
       Steps and heart rate that come through Google Health have the source Google Health in
