@@ -22,8 +22,14 @@
 		const border = active ? '2px solid' : value === '' ? '1px solid' : '0 solid';
 		const text = tinted ? `color: ${value}; font-weight: ${active ? 800 : 400};` : 'font-weight: 400;';
 		// @wc-ignore
-		return `${text} background-color: ${value}50; border: ${border} ${value};`;
+		return `--swatch: ${value}; ${text} background-color: ${value}50; border: ${border} ${value};`;
 	}
+
+	// The author's colors are made for a light page, so with forced colors they bring their own ground.
+	const TILE =
+		'forced-colors:grid forced-colors:size-full forced-colors:place-items-center forced-colors:rounded-md';
+	const TEXT_KEY = 'color-key forced-colors:bg-white';
+	const HIGHLIGHT_KEY = 'color-key forced-colors:bg-white forced-colors:bg-linear-to-r forced-colors:from-(--swatch)/45 forced-colors:to-(--swatch)/45 forced-colors:text-black';
 </script>
 
 <Popover.Root>
@@ -41,7 +47,15 @@
 							style:--text-colour={currentColor}
 							style:--highlight-tint={currentHighlight && `${currentHighlight}75`}
 						>
-							<span>{strings.toolbar.color.templateCharacter}</span>
+							<span
+								class={cn(
+									'forced-colors:rounded-sm forced-colors:px-1',
+									currentHighlight && HIGHLIGHT_KEY,
+									currentColor && !currentHighlight && TEXT_KEY,
+									currentColor && 'forced-colors:text-(--text-colour)'
+								)}
+								style:--swatch={currentHighlight}>{strings.toolbar.color.templateCharacter}</span
+							>
 							<ChevronDown class="text-muted-foreground size-2!" />
 						</span>
 					</Button>
@@ -72,7 +86,9 @@
 								.run();
 					}}
 				>
-					{strings.toolbar.color.templateCharacter}
+					<span class={cn(color.value && [TILE, TEXT_KEY])}
+						>{strings.toolbar.color.templateCharacter}</span
+					>
 				</Toggle>
 			{/each}
 		</div>
@@ -90,7 +106,9 @@
 							editor.chain().focus().unsetHighlight().run();
 						else editor.chain().focus().toggleHighlight({ color: color.value }).run();
 					}}
-					>{strings.toolbar.color.templateCharacter}
+					><span class={cn(color.value && [TILE, HIGHLIGHT_KEY])}
+						>{strings.toolbar.color.templateCharacter}</span
+					>
 				</Toggle>
 			{/each}
 		</div>

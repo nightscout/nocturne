@@ -36,8 +36,14 @@ export const PAINT_SOURCES: Record<Paint, string | Rgb> = {
  * The theme's colour for each paint, read from `host`'s computed style through a 1x1 canvas, so any
  * CSS colour syntax a token uses comes back as RGB. The dot field and the share cards both read
  * their paints here, so a card's dots match the story's.
+ *
+ * `own` is what the dot field draws some paints in, as CSS colours, since forced colors take the
+ * story's sky away. A card keeps its sky, and its paints.
  */
-export function readPaints(host: Element): Record<Paint, Rgb> {
+export function readPaints(
+  host: Element,
+  own: Partial<Record<"white" | "accent" | "gold", string>> = {}
+): Record<Paint, Rgb> {
   const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const style = getComputedStyle(host);
   const read = (css: string): Rgb => {
@@ -61,8 +67,8 @@ export function readPaints(host: Element): Record<Paint, Rgb> {
     insulin: paint(s.insulin),
     carbs: paint(s.carbs),
     basal: paint(s.basal),
-    accent: paint(s.accent),
-    white: paint(s.white),
-    gold: paint(s.gold),
+    accent: own.accent ? read(own.accent) : paint(s.accent),
+    white: own.white ? read(own.white) : paint(s.white),
+    gold: own.gold ? read(own.gold) : paint(s.gold),
   };
 }

@@ -4225,7 +4225,7 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task ABackfillThatMovesTheEndOfAnotherSpan_NamesOnlyTheSpanItWrote()
+    public async Task ABackfillThatMovesTheEndOfAnotherSpan_NamesThatSpanAsSettled()
     {
         await SeedOverrideChainAsync();
         var (repository, changes) = AnnouncingRepository();
@@ -4234,8 +4234,9 @@ public class StateSpanRepositoryTests : IDisposable
 
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-new");
-        change.Updated.Should().BeEmpty();
-        change.Settled.Should().BeEmpty();
+        var settled = change.Updated.Cast<StateSpan>().Should().ContainSingle().Subject;
+        (settled.OriginalId, settled.EndTimestamp).Should().Be(("ov-a", (DateTime?)BatchDay.AddHours(9)));
+        change.Settled.Should().Equal(await RowIdAsync("ov-a"));
         (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
     }
 
@@ -4258,9 +4259,9 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(WriteOrigin.Live, true)]
-    [InlineData(WriteOrigin.Backfill, false)]
-    public async Task ReplaceBySourceAsync_AnnouncesTheEndItMovedOfAnotherSourcesSpan(WriteOrigin origin, bool announced)
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task ReplaceBySourceAsync_AnnouncesTheEndItMovedOfAnotherSourcesSpan(WriteOrigin origin)
     {
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-a"), WriteOrigin.Live);
         var seeded = Span(StateSpanCategory.Override, "Custom", 10, "ov-seed");
@@ -4274,8 +4275,8 @@ public class StateSpanRepositoryTests : IDisposable
 
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Select(s => (s.OriginalId, s.EndTimestamp))
-            .Should().Equal(announced ? [("ov-a", (DateTime?)BatchDay.AddHours(12))] : []);
-        change.Settled.Should().HaveCount(announced ? 1 : 0);
+            .Should().Equal(("ov-a", (DateTime?)BatchDay.AddHours(12)));
+        change.Settled.Should().ContainSingle();
     }
 
     /// <summary>A later step of the delete can delete a span an earlier step opened.</summary>

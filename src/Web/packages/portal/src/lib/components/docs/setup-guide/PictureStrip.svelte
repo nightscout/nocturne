@@ -2,19 +2,17 @@
   import { cubicOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
   import { guide } from "./guide.svelte.js";
+  import { pictureText, rowsOf } from "./picture.svelte.js";
   import NodeTile from "./NodeTile.svelte";
   import type { PictureNode } from "./types.js";
 
-  /** As many logos as a phone shows on each side without an overlap. The newest ones stay. */
-  const FITS = 3;
-  const newest = (nodes: readonly PictureNode[]) =>
-    nodes.length > FITS ? nodes.slice(1 - FITS) : nodes;
+  /** A phone shows this many logos without an overlap, and the whole way of the glucose. */
+  const SENDS = 4;
 
-  const sends = $derived([...guide.picture.through, ...guide.picture.sends]);
+  const sends = $derived(rowsOf(guide.picture.sends).map(({ node }) => node));
   const shows = $derived(guide.picture.shows);
-  const names = $derived(
-    [...sends, ...shows].filter((node) => !node.empty).map((node) => node.title)
-  );
+  const showsFit = $derived(sends.length < SENDS - 1 ? 3 : sends.length < SENDS ? 2 : 1);
+  const hasParts = $derived([...sends, ...shows].some((node) => !node.empty));
 
   /** The logo of a new answer goes one time from its card to its place in the picture. */
   function travel(tile: Element) {
@@ -34,18 +32,17 @@
   }
 </script>
 
+{#snippet more(count: number)}
+  {#if count > 0}<span class="px-0.5 text-xs text-muted-foreground">+{count}</span>{/if}
+{/snippet}
+
 {#snippet side(nodes: readonly PictureNode[])}
-  <span class="flex items-center gap-1 @max-[18rem]:flex-wrap">
-    {#if nodes.length > FITS}
-      <span class="px-0.5 text-xs text-muted-foreground">+{nodes.length - FITS + 1}</span>
-    {/if}
-    {#each newest(nodes) as node (`${node.id} ${node.title}`)}
-      <!-- The place is there before its logo arrives, so the row has no gap. -->
-      <span class="block rounded-lg bg-muted">
-        <span class="block" in:travel><NodeTile {node} size="sm" /></span>
-      </span>
-    {/each}
-  </span>
+  {#each nodes as node (`${node.id} ${node.title}`)}
+    <!-- The place is there before its logo arrives, so the row has no gap. -->
+    <span class="block rounded-lg bg-muted">
+      <span class="block" in:travel><NodeTile {node} size="sm" /></span>
+    </span>
+  {/each}
 {/snippet}
 
 <!-- The picture for a phone: the same parts from left to right, without their names. With very large
@@ -53,11 +50,20 @@ text, the row is wider than the phone. -->
 <div
   class="flex shrink-0 items-center gap-1 @max-[18rem]:shrink @max-[18rem]:flex-wrap"
   role="img"
-  aria-label={names.length > 0 ? `Your setup now: ${names.join(", ")}` : "Your setup is empty now"}
+  aria-label={
+    hasParts ? `Your setup now. ${pictureText(guide.picture)}` : "Your setup is empty now"
+  }
 >
-  {@render side(sends)}
+  <span class="flex items-center gap-1 @max-[18rem]:flex-wrap">
+    {@render side(sends.slice(0, SENDS))}
+    {@render more(sends.length - SENDS)}
+  </span>
   <span class="w-2 border-t-2 border-dashed border-muted-foreground/50 sm:w-5"></span>
   <NodeTile node={{ logo: "nocturne" }} size="sm" />
   <span class="w-2 border-t-2 border-dashed border-muted-foreground/50 sm:w-5"></span>
-  {@render side(shows)}
+  <span class="flex items-center gap-1 @max-[18rem]:flex-wrap">
+    <!-- The newest ones stay. -->
+    {@render more(shows.length - showsFit)}
+    {@render side(shows.slice(-showsFit))}
+  </span>
 </div>

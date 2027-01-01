@@ -61,6 +61,19 @@ describe("readPaints", () => {
     }
   });
 
+  it("draws a paint in the color it is given, in place of its own", () => {
+    stubDom({ "--chapter-accent": "#ff0000" });
+    const paints = readPaints(host, {
+      white: "rgb(0 128 0)",
+      accent: "oklch(0.7 0.1 250)",
+      gold: "",
+    });
+
+    expect(paints.white).toEqual([0, 128, 0]);
+    expect(paints.accent).toEqual([90, 160, 220]);
+    expect(paints.gold).toEqual(PAINT_SOURCES.gold);
+  });
+
   it("reads an unset or unreadable token as white, not as the paint read before it", () => {
     stubDom({ "--glucose-in-range": "#ff0000", "--glucose-high": "not a colour" });
     const paints = readPaints(host);

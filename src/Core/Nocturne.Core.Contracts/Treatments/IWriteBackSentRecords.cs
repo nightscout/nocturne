@@ -185,8 +185,23 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// </summary>
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Each live bolus and carb intake a person or an app gave, in the duplicate groups of <paramref name="rowIds"/>, that reads hide behind
+    /// a connector's. The connector's is not sent, so the document of the other is that of the dose reads show. None of a
+    /// group with a copy that the Nightscout connector pulled (<see cref="GetHeldCopyKeyAsync"/>), nor of one whose
+    /// connector's record has a document of its own, or one that stayed for it (<see cref="GetStayedDocumentsAsync"/>).
+    /// </summary>
+    /// <param name="rowIds">The rows.</param>
+    /// <param name="withTheirMeals">Whether the boluses and the carbs of the meals of <paramref name="rowIds"/> are asked for too.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool withTheirMeals = false, CancellationToken ct = default);
+
     /// <summary>The legacy id of the live treatment row <paramref name="rowId"/>, or null when it has none.</summary>
     Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default);
+
+    /// <summary>The live carb intakes in the meal of the bolus <paramref name="bolusId"/>.</summary>
+    Task<IReadOnlySet<Guid>> GetCarbsOfMealAsync(Guid bolusId, CancellationToken ct = default);
 
     /// <summary>The live treatment rows with <paramref name="key"/> as their legacy id, each with its kind of record.</summary>
     Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default);
@@ -213,6 +228,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// </param>
 public sealed record DeletedDocument(
     Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfHasNoOther = false);
+
+/// <param name="Shown">The connector's record, which reads show.</param>
+/// <param name="Copy">The record hidden behind it.</param>
+/// <param name="IsSent">Whether upstream accepted a send of <paramref name="Copy"/>.</param>
+public sealed record CopyBehindAConnectors(Guid Shown, Guid Copy, bool IsSent);
 
 /// <param name="Of">The row under the key.</param>
 /// <param name="Key">The key.</param>

@@ -161,10 +161,13 @@ public sealed class InsulinDeliveryReader(
 
     /// <summary>
     /// Says on <paramref name="statistics"/> what its basal leaves out. A split without the time left to a withheld
-    /// schedule would differ from the owner's, so it has no percentages.
+    /// schedule would differ from the owner's, so it has no percentages. A share gets no split of the basal into
+    /// scheduled and additional: over a short window inside one temp basal, it is the scheduled rate.
     /// </summary>
-    public static void Annotate(InsulinDeliveryStatistics statistics, DeliveredBasal basal)
+    public void Annotate(InsulinDeliveryStatistics statistics, DeliveredBasal basal)
     {
+        if (categoryReadContext.IsShare)
+            statistics.WithholdBasalSplit();
         statistics.IsBasalEstimated = basal.IsEstimated;
         statistics.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         statistics.BasalScheduleWithheldHours = basal.ScheduleWithheldHours;

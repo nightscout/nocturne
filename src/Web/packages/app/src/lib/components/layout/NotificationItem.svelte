@@ -108,7 +108,7 @@
     <Icon class="h-4 w-4" />
     {#if !isRead}
       <span
-        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
+        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary forced-colors:bg-system-text"
         aria-label="Unread"
       ></span>
     {/if}

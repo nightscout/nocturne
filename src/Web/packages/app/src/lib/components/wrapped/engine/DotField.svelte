@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
+  import { MediaQuery } from "svelte/reactivity";
   import {
     registry as sharedRegistry,
     type BuildContext,
@@ -54,6 +55,7 @@
     registry = sharedRegistry,
   }: Props = $props();
 
+  const forcedColors = new MediaQuery("forced-colors: active");
   let canvas: HTMLCanvasElement | undefined = $state();
 
   const stars = $derived(makeStars(dots.length, 2026));
@@ -97,7 +99,13 @@
 
   function retarget() {
     if (!canvas) return;
-    paints = readPaints(canvas.parentElement ?? document.documentElement);
+    const host = canvas.parentElement ?? document.documentElement;
+    const style = getComputedStyle(host);
+    paints = readPaints(host, {
+      white: style.color,
+      accent: style.getPropertyValue("--drawn-accent"),
+      gold: style.getPropertyValue("--drawn-gold"),
+    });
     const reg = current;
     const box = reg?.el.getBoundingClientRect();
     let targets: (Target | null)[] = [];
@@ -142,11 +150,12 @@
     wake();
   }
 
-  // A new registration for the entry, or the sky's light, sends the dots off again once the
+  // A new registration for the entry, the sky's light, or forced colors, sends the dots off again once the
   // entry's box is laid out and the fonts a digits formation measures have loaded.
   $effect(() => {
     void current;
     void light;
+    void forcedColors.current;
     void dots;
     let live = true;
     const frame = requestAnimationFrame(() => {

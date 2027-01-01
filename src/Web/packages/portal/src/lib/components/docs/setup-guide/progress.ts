@@ -37,15 +37,6 @@ const chapterOf = (plan: Plan, id: ChapterId) => plan.chapters.find((chapter) =>
 export const firstSource = (plan: Plan): ProductId | undefined =>
   chapterOf(plan, "first-reading")?.steps.find(({ kind }) => kind === "check-glucose")?.product;
 
-/** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
-export function sourcesOf(plan: Plan): { glucose?: ProductId; insulin?: ProductId } {
-  const inChapter = (id: ChapterId) =>
-    chapterOf(plan, id)?.steps.find(({ product }) => product && product !== "nightscout")?.product;
-  const first = firstSource(plan);
-  const glucose = inChapter("glucose") ?? (first === "nightscout" ? undefined : first);
-  return { glucose, insulin: inChapter("insulin") ?? chapterOf(plan, "insulin")?.coveredBy };
-}
-
 /** The parts that prepare a connection or look at it, and do not make it. */
 const AROUND: readonly ChapterId[] = [
   "get-ready",

@@ -41,6 +41,9 @@ public class LockOrderLoggingGuardTests
     [InlineData("class C { void M(IServiceCollection s) => s.AddPooledDbContextFactory<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M() { var b = new DbContextOptionsBuilder<NocturneDbContext>(); b.LogLocksOutOfOrder(l); } }", false)]
     [InlineData("class C { void M(DbContextOptionsBuilder<NocturneDbContext> b) { } }", false)]
+    [InlineData("class C { void M(DbContextOptions<NocturneDbContext> o) { var b = new DbContextOptionsBuilder<NocturneDbContext>(o); } }", false)]
+    [InlineData("class C { void M(DbContextOptions<NocturneDbContext> o) { DbContextOptionsBuilder<NocturneDbContext> b = new(o); } }", false)]
+    [InlineData("class C { void M() { var b = new DbContextOptionsBuilder<NocturneDbContext>(new DbContextOptions<NocturneDbContext>()); } }", true)]
     public void Detects_options_built_without_it(string source, bool expected) =>
         Silent(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(expected);
 
@@ -57,22 +60,25 @@ public class LockOrderLoggingGuardTests
     }
 
     /// <summary>
-    /// Each <c>new</c> of the options builder, and each <c>AddDbContext</c>, <c>AddDbContextFactory</c> or pooled
+    /// Each <c>new</c> of the options builder but one that copies options it was given, which keep what they say, and each <c>AddDbContext</c>, <c>AddDbContextFactory</c> or pooled
     /// registration of the context.
     /// </summary>
     private static IEnumerable<SyntaxNode> Builders(SyntaxTree tree)
     {
         var nodes = tree.GetRoot().DescendantNodes().ToList();
-        return nodes.OfType<ObjectCreationExpressionSyntax>().Where(creation => IsBuilder(creation.Type))
+        return nodes.OfType<ObjectCreationExpressionSyntax>().Where(creation => IsBuilder(creation.Type) && !CopiesOptions(creation))
             .Cast<SyntaxNode>()
             .Concat(nodes.OfType<ImplicitObjectCreationExpressionSyntax>().Where(creation =>
-                creation.Parent?.Parent?.Parent is VariableDeclarationSyntax declaration && IsBuilder(declaration.Type)))
+                creation.Parent?.Parent?.Parent is VariableDeclarationSyntax declaration && IsBuilder(declaration.Type) && !CopiesOptions(creation)))
             .Concat(nodes.OfType<InvocationExpressionSyntax>().Where(call =>
                 call.Expression is MemberAccessExpressionSyntax { Name: GenericNameSyntax name }
                 && name.Identifier.ValueText.StartsWith("Add", StringComparison.Ordinal)
                 && name.Identifier.ValueText.Contains("DbContext", StringComparison.Ordinal)
                 && OfTheContext(name)));
     }
+
+    private static bool CopiesOptions(BaseObjectCreationExpressionSyntax creation) =>
+        creation.ArgumentList?.Arguments is [{ Expression: IdentifierNameSyntax }];
 
     private static bool IsBuilder(TypeSyntax type) =>
         type is GenericNameSyntax { Identifier.ValueText: "DbContextOptionsBuilder" } generic && OfTheContext(generic);

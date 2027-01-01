@@ -34,7 +34,7 @@ public class DevicePublisherTests
     private readonly Mock<IUploaderSnapshotRepository> _mockUploaderSnapshotRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
     private readonly Mock<IPatientDeviceRepository> _mockPatientDeviceRepository;
-    private readonly Mock<ITreatmentService> _mockTreatments = new();
+    private readonly Mock<ITreatmentService> _mockTreatments = new Mock<ITreatmentService>().RunsConnectorWrites();
     private readonly DevicePublisher _publisher;
 
     public DevicePublisherTests()

@@ -131,8 +131,8 @@
       class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
       style:--d="1500ms"
     >
-      <span><i class="key walked"></i>After a walk</span>
-      <span><i class="key"></i>With no walk</span>
+      <span><i class="key walked color-key"></i>After a walk</span>
+      <span><i class="key color-key"></i>With no walk</span>
     </div>
     <p
       data-card-note
@@ -166,6 +166,9 @@
     right: 8%;
     background: color-mix(in oklab, var(--glucose-in-range) 14%, transparent);
     border-radius: 2px;
+    @media (forced-colors: active) {
+      border-block: 1px dashed;
+    }
   }
   .bolus {
     height: 260px;
@@ -239,6 +242,6 @@
     background: color-mix(in oklab, var(--story-ink) 50%, transparent);
   }
   .key.walked {
-    background: var(--chapter-accent);
+    background: var(--drawn-accent);
   }
 </style>

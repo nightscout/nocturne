@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { SetupGuide } from "./guide.svelte.js";
+import { rowsOf } from "./picture.svelte.js";
 import { copyFragment, readCopy } from "./plan-copy.js";
 import type { QuestionId } from "./types.js";
 
@@ -257,7 +258,7 @@ describe("a person without a phone", () => {
     expect(guide.unreadable).toBeUndefined();
   });
 
-  it("reads nothing about a missing way when Loop has one, and only the new owner is missing", () => {
+  it("reads nothing about a missing way when the pump has one, and only the new owner is missing", () => {
     const guide = without("dexcom-g7");
     guide.answer("who", ["helper"]);
     guide.answer("start", ["nightscout"]);
@@ -267,19 +268,20 @@ describe("a person without a phone", () => {
     expect(guide.unreadable).toBeDefined();
     expect(guide.picture.sends.find(({ id }) => id === "sensor")?.detail).toBeTruthy();
     guide.answer("insulin", ["pump"]);
-    guide.answer("pump", ["omnipod-dash"]);
-    guide.answer("runner", ["loop"]);
+    guide.answer("pump", ["tslim-x2"]);
+    guide.answer("runner", ["Control-IQ"]);
     expect(chapter(guide, "glucose").waitsFor).toEqual(["new-owner"]);
     expect(guide.unreadable).toBeUndefined();
-    const { through, sends } = guide.picture;
-    expect([...through, ...sends].filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
+    const nodes = rowsOf(guide.picture.sends).map(({ node }) => node);
+    expect(nodes.filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
   });
 
   it("is not asked about the app when each answer gives the same plan", () => {
     const guide = without("dexcom-g7");
     guide.answer("insulin", ["pump"]);
-    guide.answer("pump", ["omnipod-dash"]);
-    guide.answer("runner", ["loop"]);
+    guide.answer("pump", ["twiist"]);
+    guide.answer("glucose", ["libre3-plus"]);
+    guide.answer("runner", ["twiist Loop"]);
     guide.reachMap();
     expect(guide.answered("app")).toBe(false);
     expect(guide.asksForApp).toBe(false);
@@ -348,8 +350,9 @@ describe("a new place in a finished plan", () => {
 
 describe("the picture of the setup", () => {
   const titles = (guide: SetupGuide) => {
-    const { through, sends, shows } = guide.picture;
-    return [through, sends, shows].map((nodes) => nodes.map(({ id }) => id));
+    const { sends, shows } = guide.picture;
+    const behind = sends.flatMap((node) => node.behind ?? []);
+    return [behind, sends, shows].map((nodes) => nodes.map(({ id }) => id));
   };
 
   it("starts with an empty place on each side, and grows with each answer", () => {
@@ -371,11 +374,15 @@ describe("the picture of the setup", () => {
     expect(titles(guide)[2]).toEqual(["loopfollow", "clock"]);
   });
 
-  it.each(["loop", "rockit"])("puts the devices behind the app that runs the pump: %s", (app) => {
+  it.each([
+    // Loop takes the readings of the app, and nobody knows it for Rockit.
+    ["loop", "reader"],
+    ["rockit", "sensor"],
+  ])("puts the devices behind the app that runs the pump: %s", (app, first) => {
     const guide = answered();
-    expect(titles(guide).slice(0, 2)).toEqual([[], ["sensor", "pump"]]);
+    expect(titles(guide).slice(0, 2)).toEqual([["sensor"], ["reader", "pump"]]);
     guide.answer("runner", [app]);
-    expect(titles(guide).slice(0, 2)).toEqual([["sensor", "pump"], ["app"]]);
+    expect(titles(guide).slice(0, 2)).toEqual([[first, "pump"], ["app"]]);
   });
 
   it("says what a person enters", () => {

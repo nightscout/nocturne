@@ -506,7 +506,10 @@
                 <div class="font-medium tabular-nums">{timeFormatter.format(d.time)}</div>
                 {#if d.glucose}
                   <div class="flex items-center gap-1.5">
-                    <div class="size-2 rounded-full bg-(--dot)" style:--dot={d.glucose.color}></div>
+                    <div
+                      class="size-2 rounded-full bg-(--dot) color-key"
+                      style:--dot={d.glucose.color}
+                    ></div>
                     <span class="text-muted-foreground">Glucose</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
                       {d.glucose.text}
@@ -515,14 +518,17 @@
                 {/if}
                 {#if d.stageLane}
                   <div class="flex items-center gap-1.5">
-                    <div class="size-2 rounded-full bg-lane" data-lane={d.stageLane}></div>
+                    <div
+                      class="size-2 rounded-full bg-lane color-key"
+                      data-lane={d.stageLane}
+                    ></div>
                     <span class="text-muted-foreground">Stage</span>
                     <span class="ml-auto pl-3 font-medium">{sleepLaneLabel(d.stageLane)}</span>
                   </div>
                 {/if}
                 {#if d.extendedBolusRate != null}
                   <div class="flex items-center gap-1.5">
-                    <div class="size-2 rounded-full bg-insulin-extended-bolus"></div>
+                    <div class="size-2 rounded-full bg-insulin-extended-bolus color-key"></div>
                     <span class="text-muted-foreground">Extended bolus</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
                       {d.extendedBolusRate.toFixed(2)} U/h
@@ -539,7 +545,7 @@
                 {/if}
                 {#if d.basalRate != null && d.extendedBolusRate == null}
                   <div class="flex items-center gap-1.5">
-                    <div class="size-2 rounded-full bg-insulin-basal"></div>
+                    <div class="size-2 rounded-full bg-insulin-basal color-key"></div>
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
                       {d.basalRate.toFixed(2)} U/h
@@ -548,7 +554,7 @@
                 {/if}
                 {#if d.basalUnknown}
                   <div class="flex items-center gap-1.5">
-                    <div class="size-2 rounded-full bg-insulin-basal-unknown"></div>
+                    <div class="size-2 rounded-full bg-insulin-basal-unknown color-key"></div>
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium">
                       {noBasalScheduleLabel(basalMayBeHidden(page.data))}

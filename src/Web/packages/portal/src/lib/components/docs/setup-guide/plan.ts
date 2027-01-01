@@ -22,6 +22,7 @@ import {
   SYSTEM_PRODUCTS,
   UNLISTED_SYSTEMS,
   isOwnAutomation,
+  isUnlistedSystem,
   product,
   type LimitId,
   type NeedId,
@@ -55,12 +56,19 @@ export interface Selections {
   pump?: PumpId | "none";
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
   system?: SystemId;
+  /**
+   * The questions whose answer is an app for another phone. Until the person answers again, the
+   * glucose waits: another source in its place would be a choice that nobody made.
+   */
+  unfit?: readonly Extract<Question, "app" | "system">[];
+  /** The selected ways to look at the glucose that are for another phone. */
+  unfitViews?: readonly ProductId[];
   products?: readonly ProductId[];
   /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
 }
 
-export type Question = "hosting" | "sensor" | "pump" | "system";
+export type Question = "hosting" | "sensor" | "app" | "pump" | "system";
 
 export type { ChapterId };
 
@@ -131,6 +139,8 @@ export interface Plan {
     readonly what: ProductId | "sensor" | "pump";
     readonly by: ProductId;
   }[];
+  /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
+  readonly sources: { readonly glucose?: ProductId; readonly insulin?: ProductId };
   /** Shown with every plan, whatever the answers are. */
   readonly reminders: readonly ["keep-device-alarms"];
 }
@@ -143,10 +153,27 @@ export interface SystemOption {
   readonly status?: "yes" | "partial";
   readonly note?: string;
   readonly docs?: string;
+  /** The person selected it, and no source says that it runs this pump. */
+  readonly unchecked?: boolean;
 }
 
-/** The answers to "What runs your pump?", for the pump of the question before it. */
-export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): SystemOption[] {
+/**
+ * The answers to "What runs your pump?", for the pump of the question before it. An app that the
+ * person selected in an older guide stays without a source: a gap there is not a no.
+ */
+export function systemOptions(
+  pump: PumpId,
+  matrix: Matrix = pinnedMatrix,
+  selected: readonly string[] = []
+): SystemOption[] {
+  const open = matrix.systemsFor(pump);
+  const unlisted = Object.entries(UNLISTED_SYSTEMS).flatMap(([id, pumps]) => {
+    if (!isUnlistedSystem(id)) return [];
+    const runs = pumps.some((known) => known === pump);
+    // A pump that no open-source system runs was never offered with one.
+    if (!runs && !(open.length > 0 && selected.includes(id))) return [];
+    return [{ id, name: product(id).name, kind: "unlisted" as const, unchecked: !runs }];
+  });
   return [
     ...matrix
       .ownAutomationsOf(pump)
@@ -156,7 +183,7 @@ export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): Syst
         name,
         kind: "own-automation" as const,
       })),
-    ...matrix.systemsFor(pump).map(({ id, name, status, note, docs }) => ({
+    ...open.map(({ id, name, status, note, docs }) => ({
       id,
       name,
       kind: "open-source" as const,
@@ -164,29 +191,20 @@ export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): Syst
       note,
       docs,
     })),
-    // The matrix does not say which pumps these run. A pump that no open-source system runs is out.
-    ...(matrix.systemsFor(pump).length > 0 ? UNLISTED_SYSTEMS : []).map((id) => ({
-      id,
-      name: product(id).name,
-      kind: "unlisted" as const,
-    })),
+    ...unlisted,
     { id: "by-hand", kind: "by-hand" },
   ];
 }
 
-function isOpenSource(system: SystemId): system is AlgorithmId {
+export function isOpenSource(system: SystemId): system is AlgorithmId {
   return system in SYSTEM_PRODUCTS;
-}
-
-function isUnlisted(system: SystemId): system is UnlistedSystem {
-  return UNLISTED_SYSTEMS.some((id) => id === system);
 }
 
 /** What brings the data of a pump to Nocturne. It follows from the system, and not from the pump. */
 export function productOfSystem(pump: PumpId, system: SystemId): ProductId | null {
   if (system === "by-hand") return PUMP_ACCOUNT[pump];
   if (isOpenSource(system)) return SYSTEM_PRODUCTS[system];
-  if (isUnlisted(system)) return system;
+  if (isUnlistedSystem(system)) return system;
   return AUTOMATION_ACCOUNT[system];
 }
 
@@ -256,9 +274,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const retired = selected.filter((id) => product(id).leadsTo !== undefined);
   const withRole = (...roles: string[]) => inUse.filter((id) => roles.includes(product(id).role));
 
+  const asked = selections.system;
   const system =
-    pump && systemOptions(pump, matrix).some((option) => option.id === selections.system)
-      ? selections.system
+    pump && asked && systemOptions(pump, matrix, [asked]).some(({ id }) => id === asked)
+      ? asked
       : undefined;
   const ofSystem = pump && system ? productOfSystem(pump, system) : null;
   const ofSensor = sensor ? SENSOR_ACCOUNT[sensor] : null;
@@ -293,6 +312,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);
+  // What runs the pump can bring the glucose, whatever reads the sensor.
+  const unfit = (selections.unfit ?? []).filter(
+    (asks) => asks === "system" || ofSystem === null || glucose.by !== ofSystem
+  );
   const lateGlucose = glucose.by !== null && product(glucose.by).late;
 
   const devices = [
@@ -307,6 +330,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   function glucoseChapter(): Draft | null {
     const id = "glucose";
     if (onlyMeter) return null;
+    if (unfit.length > 0) return { id, status: "needs-answer", asks: unfit };
     const noLivePath = glucose.by === null || lateGlucose;
     const late = glucose.by === null ? [] : [glucose.by, ...glucose.alternatives];
     if (noLivePath && !sensor) {
@@ -357,7 +381,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       listedApps.includes(id) && !PRODUCTS.some((known) => known.id === id && known.role === "view")
   );
 
-  const followers = [...views, ...followerApps.map(ofApp)];
+  // A way that does not fit the phone can still read Nightscout.
+  const followers = [...views, ...(selections.unfitViews ?? []), ...followerApps.map(ofApp)];
 
   function followersChapter(): Draft | null {
     const steps = followerApps.flatMap((followerApp) =>
@@ -476,6 +501,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       hosting === "hosted"
         ? (["sign-up-provider", "open-site"] as const)
         : (["open-site"] as const);
+    if (unfit.length > 0 && !fromNightscout) {
+      // Only the source waits. The first person who opens a new server owns it, so that cannot wait.
+      const steps = create.map((kind) => step(kind, [hosting]));
+      return { id: "site", status: "needs-answer", asks: unfit, steps };
+    }
     // Each site has its own first-run setup.
     const about = [firstSource ?? (onlyMeter ? "meter" : "nocturne"), hosting];
     const ofSource = firstSource ? { product: firstSource } : {};
@@ -652,6 +682,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     })),
     safeToStopAfter,
     covered,
+    sources: {
+      glucose: glucoseBy ?? undefined,
+      insulin: insulinDraft?.coveredBy ?? insulinDraft?.steps?.find((s) => s.product)?.product,
+    },
     reminders: ["keep-device-alarms"],
   };
 }

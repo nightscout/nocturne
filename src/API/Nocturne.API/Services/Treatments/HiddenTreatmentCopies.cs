@@ -29,6 +29,12 @@ internal sealed record LinkedCopies(
     /// <summary>The records it deleted that v1 and v3 serve as treatments, or in one.</summary>
     public IReadOnlyList<V4TreatmentChanges.Row> DeletedRows { get; init; } = [];
 
+    /// <summary>
+    /// The state spans it changed of a category that v1 and v3 serve as treatments, those another span ended or released
+    /// included, each once.
+    /// </summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> ChangedSpans { get; init; } = [];
+
     /// <summary>The records it moved to another correlation id, each once, from the first it left (<see cref="RecordTypeChange.Regrouped"/>).</summary>
     public IReadOnlyList<RegroupedRecord> Regrouped { get; init; } = [];
 
@@ -51,6 +57,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<IV4Record> _resized = new();
 
     private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedRows = new();
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _changedSpans = new();
     private readonly ConcurrentQueue<RegroupedRecord> _regrouped = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
@@ -59,11 +66,17 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
-            // Upstream loses what a connector's first sync deletes too, which no client is told of.
+            // Upstream gets what a connector's first sync deletes and changes too, which no client is told of.
             if (LegacyTreatmentTables.Models.Contains(change.RecordType))
             {
                 foreach (var row in change.Deleted.Select(V4TreatmentChanges.DeletedRowOf).OfType<V4TreatmentChanges.Row>())
                     _deletedRows.Enqueue(row);
+            }
+
+            if (change.RecordType == typeof(StateSpan))
+            {
+                foreach (var row in change.Updated.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                    _changedSpans.Enqueue(row);
             }
 
             if (change.Origin == WriteOrigin.Live)
@@ -147,7 +160,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         Outranked = Ids(Drain(_outranked)),
         Dosed = Ids(Drain(_dosed)),
-        DeletedRows = DrainDeleted(),
+        DeletedRows = Drain(_deletedRows),
+        ChangedSpans = [.. Drain(_changedSpans).DistinctBy(row => row.Id)],
         Regrouped = DrainRegrouped(),
     };
 
@@ -159,10 +173,10 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         return [.. first.Values];
     }
 
-    private List<V4TreatmentChanges.Row> DrainDeleted()
+    private static List<V4TreatmentChanges.Row> Drain(ConcurrentQueue<V4TreatmentChanges.Row> kept)
     {
         var taken = new List<V4TreatmentChanges.Row>();
-        while (_deletedRows.TryDequeue(out var row))
+        while (kept.TryDequeue(out var row))
             taken.Add(row);
         return taken;
     }

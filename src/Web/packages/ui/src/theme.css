@@ -239,6 +239,18 @@
   --lane-color: var(--chart-5);
 }
 
+/* Keeps the color of a small mark that says something by its color alone, such as the key of a chart: forced
+   colors remove it from HTML and leave it in the SVG of the chart. Text, borders and the focus outline
+   on the same element keep the colors of the theme too: give them a system color, or the mark a part of its own. */
+@utility color-key {
+  forced-color-adjust: none;
+}
+
+/* LayerChart's own dot beside a value in a tooltip. */
+.lc-tooltip-item-color {
+  @apply color-key;
+}
+
 /* Marks what is pressed, chosen or open where forced colors remove the fill that says so. They remove
    a gradient too, and a fill in a system color would need words and icons that fit on it. */
 @utility system-mark {
@@ -254,7 +266,8 @@
   }
 }
 
-/* Marks the place where a dragged item lands. An outline moves nothing while the pointer is there. */
+/* Marks the place where a dragged item lands, and what is chosen where the mark goes from one to the
+   next. An outline moves nothing. */
 @utility drop-mark {
   @media (forced-colors: active) {
     outline: 3px solid CanvasText;

@@ -293,16 +293,19 @@
     {#each referenceRows as row (row.label)}
       <div class="space-y-1.5">
         <div class="flex items-center gap-2 text-sm">
-          <span class="size-2.5 shrink-0 rounded-full bg-lane" data-lane={row.lane}></span>
+          <span
+            class="size-2.5 shrink-0 rounded-full bg-lane color-key"
+            data-lane={row.lane}
+          ></span>
           <span class="font-medium">{row.label}</span>
           <span class="ml-auto tabular-nums font-medium">
             {row.meanPct != null ? wholePercent(row.meanPct) : "\u2014"}
           </span>
         </div>
         {#if row.band}
-          <div class="relative h-1.5 w-full rounded-full bg-muted">
+          <div class="relative h-1.5 w-full rounded-full bg-muted forced-colors:border">
             <div
-              class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25"
+              class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25 color-key forced-colors:bg-system-text/40"
               style:--band-left="{Math.min(row.band.min, 100)}%"
               style:--band-w="{Math.max(
                 Math.min(row.band.max, 100) - Math.min(row.band.min, 100),
@@ -311,7 +314,7 @@
             ></div>
             {#if row.meanPct != null}
               <div
-                class="absolute top-1/2 left-(--mean-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane"
+                class="absolute top-1/2 left-(--mean-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane forced-colors:bg-system-text"
                 data-lane={row.lane}
                 style:--mean-left="{Math.min(Math.max(row.meanPct, 0), 100)}%"
               ></div>

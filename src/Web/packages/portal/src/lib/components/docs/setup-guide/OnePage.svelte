@@ -10,6 +10,7 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
+  import SetupPicture from "./SetupPicture.svelte";
   import {
     alarmSources,
     chapterLimits,
@@ -19,7 +20,8 @@
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
-  import { chapterTitle, phoneText } from "./text.svelte.js";
+  import { misfitText } from "./phone-notes.js";
+  import { chapterTitle, legendText, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
   let sited = $state(false);
@@ -68,81 +70,112 @@
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
 
+  {#if guide.misfits.length > 0}
+    <p class="mt-4" data-misfit>
+      {misfitText(guide.misfits, asker.helps)}
+      {#if guide.misfits.some(({ question }) => question !== "displays")}
+        This page does not have all the steps yet. Open the guide, select again, and then print this
+        page.
+      {:else}
+        The steps on this page do not use them. Before you start, open the guide and select again.
+      {/if}
+    </p>
+  {/if}
   {#if guide.unreadable || guide.asksForApp}
     <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
   {/if}
 
-  <!-- Two columns, so that most plans are on one sheet. -->
-  <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:columns-2 print:gap-8 print:space-y-3">
-    {#each chapters as chapter (chapter.id)}
-      {@const reason = chapterReason(chapter, reader)}
-      <li>
-        <h2 class="break-after-avoid text-lg font-semibold print:text-base">
-          {chapterTitle(chapter.id, guide.moves)}
-          {#if isExtra(chapter)}
-            <span class="font-normal text-muted-foreground">(optional)</span>
+  <!-- On paper, the steps go beside the picture and then below it. With columns, a browser can leave
+    the first sheet almost empty. -->
+  <div class="mt-6 print:mt-4 print:flow-root">
+    <section
+      class="mb-8 break-inside-avoid print:float-left print:mb-4 print:mr-[3%] print:w-[47%]"
+      aria-labelledby="print-picture"
+    >
+      <h2 id="print-picture" class="mb-2 text-lg font-semibold print:text-base">
+        The picture of the setup
+      </h2>
+      <SetupPicture status asker={reader.asker} />
+      <p class="mt-2 text-xs text-muted-foreground">{legendText()}</p>
+    </section>
+    <ol class="list-none space-y-6 p-0 print:space-y-2">
+      {#each chapters as chapter (chapter.id)}
+        {@const reason = chapterReason(chapter, reader)}
+        <!-- A part stays together beside the picture. -->
+        <li class="print:flow-root">
+          <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+            {chapterTitle(chapter.id, guide.moves)}
+            {#if isExtra(chapter)}
+              <span class="font-normal text-muted-foreground">(optional)</span>
+            {/if}
+          </h2>
+          {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
+            <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">
+              You left this part for later.
+            </p>
           {/if}
-        </h2>
-        {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
-          <p class="break-after-avoid mt-1 text-sm print:text-xs">You left this part for later.</p>
-        {/if}
-        {#if reason}<p class="break-after-avoid mt-1 text-sm print:text-xs">{reason}</p>{/if}
-        {#each chapterLimits(chapter) as limit (limit)}
-          <p class="break-after-avoid mt-1 text-sm font-medium print:text-xs">{limit}</p>
-        {/each}
-        <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
-          {#each chapter.steps as step (step.id)}
-            {@const done = guide.isDone(step)}
-            {@const text = stepText(step, chapter.id, reader)}
-            <li class="flex break-inside-avoid gap-3">
-              <span
-                class="mt-1 flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/60 text-xs"
-                role="img"
-                aria-label={done ? "Done" : "Not done"}
-              >
-                <!-- A browser leaves out backgrounds when it prints, so the mark is a line. -->
-                {#if done}<Check class="size-3.5" strokeWidth={4} aria-hidden="true" />{/if}
-              </span>
-              <span class="min-w-0">
-                <span class="block print:text-sm">{text.title}</span>
-                <span class="block text-sm text-muted-foreground print:text-xs">
-                  {text.device === "here"
-                    ? "On a phone or a computer"
-                    : placeText(step, chapter.id, reader)}. You see:
-                  {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
-                </span>
-                {#if step.kind === "check-nobody-uses-nightscout"}
-                  <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
-                {/if}
-                {#if text.access}
-                  <span class="block text-sm print:text-xs">
-                    Permissions of the token:
-                    {formatList(
-                      text.access.rows.map(({ permission, level }) => `${permission} (${level})`)
-                    )}. No other permission.
-                  </span>
-                {/if}
-                {#if text.asked}
-                  <span class="mt-1 block text-sm print:text-xs">
-                    {#each text.asked as { asks, answer, permanent } (asks)}
-                      <span class="block">
-                        <span class="text-muted-foreground">{asks}</span>
-                        {answer}
-                        {#if permanent}<strong>{permanent}</strong>{/if}
-                      </span>
-                    {/each}
-                  </span>
-                {/if}
-              </span>
-            </li>
+          {#if reason}
+            <p class="break-after-avoid mt-1 text-sm print:flow-root print:text-xs">{reason}</p>
+          {/if}
+          {#each chapterLimits(chapter) as limit (limit)}
+            <p class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs">
+              {limit}
+            </p>
           {/each}
-        </ol>
-        {#if chapter.id === "first-reading"}
-          <p class="mt-2 text-sm font-medium print:text-xs">
-            {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
-          </p>
-        {/if}
-      </li>
-    {/each}
-  </ol>
+          <ol class="mt-2 list-none space-y-2 p-0 print:mt-1 print:space-y-0.5">
+            {#each chapter.steps as step (step.id)}
+              {@const done = guide.isDone(step)}
+              {@const text = stepText(step, chapter.id, reader)}
+              <li class="flex break-inside-avoid gap-3">
+                <span
+                  class="mt-1 flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/60 text-xs"
+                  role="img"
+                  aria-label={done ? "Done" : "Not done"}
+                >
+                  <!-- A browser leaves out backgrounds when it prints, so the mark is a line. -->
+                  {#if done}<Check class="size-3.5" strokeWidth={4} aria-hidden="true" />{/if}
+                </span>
+                <span class="min-w-0">
+                  <span class="block print:text-sm">{text.title}</span>
+                  <span class="block text-sm text-muted-foreground print:text-xs">
+                    {text.device === "here"
+                      ? "On a phone or a computer"
+                      : placeText(step, chapter.id, reader)}. You see:
+                    {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
+                  </span>
+                  {#if step.kind === "check-nobody-uses-nightscout"}
+                    <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
+                  {/if}
+                  {#if text.access}
+                    <span class="block text-sm print:text-xs">
+                      Permissions of the token:
+                      {formatList(
+                        text.access.rows.map(({ permission, level }) => `${permission} (${level})`)
+                      )}. No other permission.
+                    </span>
+                  {/if}
+                  {#if text.asked}
+                    <span class="mt-1 block text-sm print:text-xs">
+                      {#each text.asked as { asks, answer, permanent } (asks)}
+                        <span class="block">
+                          <span class="text-muted-foreground">{asks}</span>
+                          {answer}
+                          {#if permanent}<strong>{permanent}</strong>{/if}
+                        </span>
+                      {/each}
+                    </span>
+                  {/if}
+                </span>
+              </li>
+            {/each}
+          </ol>
+          {#if chapter.id === "first-reading"}
+            <p class="mt-2 text-sm font-medium print:text-xs">
+              {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
+            </p>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  </div>
 </div>

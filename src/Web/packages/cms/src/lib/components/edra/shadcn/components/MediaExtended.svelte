@@ -135,7 +135,7 @@
 <NodeViewWrapper
 	class={cn(
 		'relative my-4! flex w-(--media-width) flex-col rounded-md border border-transparent',
-		selected && 'ring-1',
+		selected && 'ring-1 forced-colors:outline-3',
 		node.attrs.align === 'left' && 'left-0 translate-x-0',
 		node.attrs.align === 'center' && 'left-1/2 -translate-x-1/2',
 		node.attrs.align === 'right' && 'left-full -translate-x-full'

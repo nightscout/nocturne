@@ -348,7 +348,10 @@
         >
           {#snippet tooltipValue({ point })}
             {@const span = sleepSpanOf(point)}
-            <div class="size-2 rounded-full bg-lane" data-lane={laneForStage(span.state)}></div>
+            <div
+              class="size-2 rounded-full bg-lane color-key"
+              data-lane={laneForStage(span.state)}
+            ></div>
             <span class="text-muted-foreground">Sleep</span>
             <span class="ml-auto font-medium">{actogramLaneLabel(laneForStage(span.state))}</span>
           {/snippet}

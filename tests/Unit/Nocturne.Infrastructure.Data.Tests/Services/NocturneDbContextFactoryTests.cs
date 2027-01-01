@@ -1,4 +1,6 @@
 using Nocturne.Tests.Shared.Infrastructure;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -88,6 +90,23 @@ public class NocturneDbContextFactoryTests : IAsyncDisposable
         context.VisibleCategories.Should().Be("glucose.read");
         context.HistoryClamped.Should().BeTrue("a share without full history is clamped");
         context.AuditContext.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IAuditContext>());
+    }
+
+    /// <summary>With an interceptor of rows EF Core allocates for each row of every read, for every reader.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task No_context_has_an_interceptor_of_rows(bool share)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        Resolve(scope, ScopeTenant);
+        if (share)
+            MarkShare(scope, "glucose.read", clamp: true);
+
+        await using var context = await Factory(scope).CreateForTenantAsync(ScopeTenant);
+
+        (context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()!.Interceptors ?? [])
+            .OfType<IMaterializationInterceptor>().Should().BeEmpty();
     }
 
     [Fact]

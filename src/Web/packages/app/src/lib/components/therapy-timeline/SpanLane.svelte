@@ -51,7 +51,7 @@
       {@const left = fractionOf(span.startMills, xDomain[0], xDomain[1])}
       {@const right = fractionOf(span.endMills, xDomain[0], xDomain[1])}
       <div
-        class="absolute inset-y-1 overflow-hidden rounded-sm border border-(--span-color)/60 bg-(--span-color)/25 px-1 text-2xs leading-4.5 whitespace-nowrap text-foreground left-(--span-left) w-(--span-width) min-w-0.5"
+        class="absolute inset-y-1 overflow-hidden rounded-sm border border-(--span-color)/60 bg-(--span-color)/25 color-key forced-colors:border-system-text forced-colors:text-system-text px-1 text-2xs leading-4.5 whitespace-nowrap text-foreground left-(--span-left) w-(--span-width) min-w-0.5"
         style:--span-color={span.color}
         style:--span-left="{left * 100}%"
         style:--span-width="{(right - left) * 100}%"

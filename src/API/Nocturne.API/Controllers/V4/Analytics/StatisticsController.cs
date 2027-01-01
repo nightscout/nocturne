@@ -771,7 +771,7 @@ public class StatisticsController : ControllerBase
             if (!recorded)
                 statistics.InsulinDelivery = null;
             else if (statistics.InsulinDelivery is { } delivery)
-                InsulinDeliveryReader.Annotate(delivery, basal);
+                _insulinDelivery.Annotate(delivery, basal);
             periodResults.Add((days, statistics));
         }
 

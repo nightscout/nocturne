@@ -1,4 +1,4 @@
-import { planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
+import { misfits, planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
 import { earlierIds } from "./earlier-steps.js";
 import { planFor } from "./plan.js";
 import { APP_NOT_SURE, NO_PHONE } from "./questions.svelte.js";
@@ -43,8 +43,10 @@ export function endOf(parameters: URLSearchParams): string {
 /** Only what the guide offers, so no text that somebody put into the storage or a link gets out. */
 function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answers" | "open"> {
   const reading = readAnswers(answers);
+  const otherPhone = misfits(reading, answers);
   const chosen = reading.questions.map((id) => {
     const ids = selectedOptions(reading, answers, id).map((option) => option.id);
+    ids.push(...otherPhone.filter((m) => m.question === id).map(({ option }) => option.id));
     // The order of the person says which chat app is the first one.
     if (id === "app" && reading.asker.phone === NO_PHONE) ids.push(APP_NOT_SURE);
     return [id, [...new Set(answers[id])].filter((answer) => ids.includes(answer))] as const;
@@ -58,9 +60,11 @@ function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answe
 /** Each step that can count for these answers, also after the first-run setup of the site. */
 function stepsFor(answers: Answers): string[] {
   const { selections } = readAnswers(answers);
+  // The steps of an app that does not fit the phone stay finished, for when the phone changes back.
+  const everyPhone = readAnswers({ ...answers, phone: [], viewer: [] }).selections;
   // The link does not say what domain the person has, and one of their own adds steps.
-  const plans = [{}, { ownDomain: true }, { hasSite: true }].map((more) =>
-    planFor({ ...selections, ...more })
+  const plans = [{}, { ownDomain: true }, { hasSite: true }].flatMap((more) =>
+    [selections, everyPhone].map((each) => planFor({ ...each, ...more }))
   );
   return [
     ...plans.flatMap(({ chapters }) => chapters.flatMap(({ steps }) => steps.map(({ id }) => id))),

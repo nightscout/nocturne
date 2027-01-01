@@ -1009,6 +1009,74 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithASentCopyAsync([row.Id])).Contains(row.Id).Should().Be(sent);
     }
 
+    /// <param name="group">What is special in the duplicate group of the pump's dose and the app's.</param>
+    /// <param name="isSent">Whether the app's was sent; null when it is not one behind the pump's.</param>
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("the app's was not sent", false)]
+    [InlineData("the app's went in the document of its meal", true)]
+    [InlineData("the app's is shown", null)]
+    [InlineData("the pump's has a document", null)]
+    [InlineData("the app's is deleted", null)]
+    [InlineData("a pulled copy", null)]
+    public async Task A_dose_is_hidden_behind_a_connectors(string group, bool? isSent)
+    {
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: group == "the pump's has a document" ? Sent : null);
+        var app = (BolusEntity)BolusFrom("app", "app-1", kept: group switch
+        {
+            "the app's was not sent" => null,
+            "the app's went in the document of its meal" => WriteBackFingerprint.OnlyCarried + Sent,
+            _ => Sent,
+        });
+        var third = (BolusEntity)BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
+        await StoreAsync(pump, app, third);
+        await LinkAsync("bolus", [.. group == "the app's is shown" ? new[] { app, pump } : [pump, app], .. group == "a pulled copy" ? new[] { third } : []]);
+        await using (var db = Context())
+        {
+            foreach (var row in new[] { pump, app, third })
+                await db.LinkedRecords.Where(l => l.RecordId == row.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, row.DataSource!));
+        }
+
+        if (group == "the app's is deleted")
+            await DeleteAsync(app, byPerson: true);
+
+        var copies = await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesBehindConnectorsAsync([app.Id]);
+
+        copies.Should().Equal(isSent is { } sent ? [new CopyBehindAConnectors(pump.Id, app.Id, sent)] : []);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_of_a_meal_is_found_behind_a_connectors_by_the_other_half(bool withTheirMeals)
+    {
+        var meal = Guid.CreateVersion7();
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: null);
+        var app = (BolusEntity)BolusFrom("app", "app-1");
+        app.CorrelationId = meal;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = meal };
+        await StoreAsync(pump, app, carbs);
+        await LinkAsync("bolus", pump, app);
+        await using (var db = Context())
+            await db.LinkedRecords.Where(l => l.RecordId == pump.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, pump.DataSource!));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesBehindConnectorsAsync([carbs.Id], withTheirMeals))
+            .Select(copy => copy.Copy).Should().Equal(withTheirMeals ? [app.Id] : []);
+    }
+
+    [Fact]
+    public async Task The_live_carbs_of_a_meal_are_those_of_its_group()
+    {
+        var (meal, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var bolus = new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Insulin = 2, CorrelationId = meal };
+        CarbIntakeEntity Carbs(Guid? group) => new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
+        var (own, gone) = (Carbs(meal), Carbs(meal));
+        gone.DeletedAt = Now.UtcDateTime;
+        await StoreAsync(bolus, own, gone, Carbs(other), Carbs(null));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCarbsOfMealAsync(bolus.Id)).Should().Equal(own.Id);
+    }
+
     [Fact]
     public async Task The_live_rows_under_a_key_come_with_their_kind()
     {

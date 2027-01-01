@@ -20,6 +20,7 @@ export const QUESTION_IDS = [
   "pump",
   "runner",
   "places",
+  "viewer",
   "displays",
   "people",
   "chat",
@@ -63,6 +64,11 @@ export interface Question {
   readonly lead?: string;
   readonly several?: boolean;
   readonly options: readonly Option[];
+  /**
+   * Apps that do not fit the phone of an earlier answer. A search finds them, and nobody can select
+   * them.
+   */
+  readonly otherPhone?: readonly Option[];
   /** Shown for "I'm not sure": how to find the answer, and what the guide does without it. */
   readonly help: readonly string[];
 }
@@ -73,13 +79,17 @@ export interface PictureNode extends Look {
   readonly detail?: string;
   /** A place that a later question fills. */
   readonly empty?: boolean;
+  /** A person enters its values, or nothing gets them, so it sends no data. */
+  readonly silent?: boolean;
+  /** Its data has no way to Nocturne, so no line joins it. */
+  readonly apart?: boolean;
+  /** The parts whose data gets to Nocturne through this one. Only the first of a row has some. */
+  readonly behind?: readonly PictureNode[];
   /** Its line is solid when each of these is connected. */
   readonly needs?: readonly Connection[];
 }
 
 export interface SetupPictureModel {
-  /** Reach Nocturne through the first node of `sends`. */
-  readonly through: readonly PictureNode[];
   readonly sends: readonly PictureNode[];
   readonly shows: readonly PictureNode[];
 }

@@ -58,7 +58,7 @@
               <p class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
                 <span class="inline-flex items-center gap-1.5 text-foreground">
                   <span
-                    class="size-2 shrink-0 rounded-full {veryLow
+                    class="size-2 shrink-0 rounded-full color-key {veryLow
                       ? 'bg-glucose-very-low'
                       : 'bg-glucose-low'}"
                     aria-hidden="true"

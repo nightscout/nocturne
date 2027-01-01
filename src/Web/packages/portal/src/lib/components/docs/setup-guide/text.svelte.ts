@@ -1,6 +1,6 @@
 import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 import type { Chapter, ChapterId } from "./plan.js";
-import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
+import type { LimitId, NeedId, OwnProductId, Phone, Support } from "./products.js";
 
 /*
  * The labels of the plan. What a step says is in steps.svelte.ts. No test depends on the wording.
@@ -102,6 +102,14 @@ export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
 }
 
+/** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
+export const noWayDetail = (fromNightscout: boolean) =>
+  fromNightscout ? "Only through Nightscout" : "No way to Nocturne yet";
+
+/** What the lines and the words of the picture mean. */
+export const legendText = () =>
+  "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";
+
 /** Why a chapter has nothing to do now. */
 export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
   if (status === "needs-answer") return "It needs an answer first.";
@@ -139,6 +147,59 @@ export function noAppText(
     "Do not expect glucose from this sensor. You can enter single values by hand in the Treatment log, as a BG check.",
   ].join(" ");
 }
+
+/** `about` is the question that has the phone, and `phone` is its answer. */
+export interface PhoneReason {
+  readonly about: "phone" | "viewer";
+  readonly phone: Phone | "none";
+  /** The person sets it up for somebody else, who looks at the glucose. */
+  readonly helps?: boolean;
+}
+
+/** Which phone it is, as the person said it. */
+export function phoneReason({ about, phone, helps }: PhoneReason): string {
+  if (phone === "none") return "No phone shows the readings.";
+  const isIphone = phone === "iphone";
+  if (about === "phone") {
+    return isIphone ? "An iPhone shows the readings." : "An Android phone shows the readings.";
+  }
+  if (helps) {
+    return isIphone
+      ? "That person will see the glucose on an iPhone."
+      : "That person will see the glucose on an Android phone.";
+  }
+  return isIphone
+    ? "You want to see the glucose on an iPhone."
+    : "You want to see the glucose on an Android phone.";
+}
+
+/** The phone that these apps need, when it is not the one of the answer. `many` is for two or more. */
+export function otherPhoneText(names: string, many: boolean, { phone }: PhoneReason): string {
+  if (phone === "none") return many ? `${names} need a phone.` : `${names} needs a phone.`;
+  if (phone === "iphone") {
+    return many
+      ? `${names} are only for an Android phone.`
+      : `${names} is only for an Android phone.`;
+  }
+  return many ? `${names} are only for an iPhone.` : `${names} is only for an iPhone.`;
+}
+
+/** What a list leaves out because of the phone. */
+export function shortListText({ phone }: PhoneReason): string {
+  if (phone === "none") return "This list has no phone apps.";
+  return phone === "iphone" ? "This list has no Android apps." : "This list has no iPhone apps.";
+}
+
+/**
+ * For a plan where what runs the pump is an app for another phone. The guide never asks to change
+ * it.
+ */
+export const keepRunnerText = () =>
+  "Select what runs the pump now. Do not change what runs the pump because of this guide. Talk to the care team first.";
+
+/** For a plan with an app that is for another phone than the one that the person selected. */
+export const misfitTitle = (many: boolean) =>
+  many ? "The apps and the phone do not match" : "The app and the phone do not match";
 
 /** What to say about a plan that can need a phone, while the person has none. */
 export const phoneText = () =>
