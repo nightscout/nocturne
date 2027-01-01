@@ -45,31 +45,11 @@ export const itemVariants = tv({
       variant: ["default", "outline", "ghost", "row"],
       class: "hover:not-disabled:bg-accent/50",
     },
-    {
-      interactive: true,
-      variant: "outline",
-      class: "hover:not-disabled:border-primary/50",
-    },
-    {
-      interactive: true,
-      variant: "muted",
-      class: "hover:not-disabled:bg-muted/80",
-    },
-    {
-      interactive: true,
-      variant: "success",
-      class: "hover:not-disabled:bg-success/10",
-    },
-    {
-      interactive: true,
-      variant: "destructive",
-      class: "hover:not-disabled:bg-destructive/10",
-    },
-    {
-      interactive: true,
-      variant: "demo",
-      class: "hover:not-disabled:bg-demo/10",
-    },
+    { interactive: true, variant: "outline", class: "hover:not-disabled:border-primary/50" },
+    { interactive: true, variant: "muted", class: "hover:not-disabled:bg-muted/80" },
+    { interactive: true, variant: "success", class: "hover:not-disabled:bg-success/10" },
+    { interactive: true, variant: "destructive", class: "hover:not-disabled:bg-destructive/10" },
+    { interactive: true, variant: "demo", class: "hover:not-disabled:bg-demo/10" },
     {
       interactive: true,
       variant: "dashed",

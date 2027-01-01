@@ -7,7 +7,7 @@ import MenuHarness from "./MenuHarness.test.svelte";
 import SelectedHarness from "./SelectedHarness.test.svelte";
 
 /** Their mark is one pixel wide, or reaches around a part of them only. */
-const THIN = ["badge", "scroll-area", "resizable-handle", "input-otp", "command-input"];
+const THIN = ["badge", "scroll-area", "resizable-handle", "input-otp"];
 
 const still = Object.assign(document.createElement("style"), {
   textContent:
@@ -121,7 +121,10 @@ describe("with forced colors", () => {
       const on = await painted();
 
       const same = controls()
-        .filter(([, control]) => markAround(control, off, on, 0) < 0.2)
+        // Only the middle of the dot: the border of the chosen card moves all of it a little.
+        .filter(
+          ([name, control]) => markAround(control, off, on, name.endsWith("dot") ? -6 : 0) < 0.2
+        )
         .map(([name]) => name);
       expect(same).toEqual([]);
     }
