@@ -1,0 +1,65 @@
+diff --git a/dist/utilities/use-search-params/use-search-params.svelte.js b/dist/utilities/use-search-params/use-search-params.svelte.js
+index 8ec9366..11b24f2 100644
+--- a/dist/utilities/use-search-params/use-search-params.svelte.js
++++ b/dist/utilities/use-search-params/use-search-params.svelte.js
+@@ -7,6 +7,8 @@ import { page } from "$app/state";
+ import { IsMounted } from "../is-mounted/is-mounted.svelte.js";
+ import { BROWSER } from "esm-env";
+ import { untrack } from "svelte";
++// Shallow routing sets page.shallow.url and leaves page.url as the last navigation set it.
++const shownUrl = () => page.shallow?.url ?? page.url;
+ /**
+  * Serialize a value to a URL-compatible string representation
+  * @param value The value to serialize
+@@ -420,7 +422,7 @@ class SearchParams {
+         // only initialize from URL if updateURL is true and we're in browser
+         if (!this.#options.updateURL || !BROWSER || building)
+             return;
+-        const urlParams = page.url.searchParams;
++        const urlParams = shownUrl().searchParams;
+         const compressedParamName = this.#options.compressedParamName || "_data";
+         // Handle compressed mode
+         if (this.#options.compress && urlParams.has(compressedParamName)) {
+@@ -1376,7 +1378,7 @@ export function useSearchParams(schema, options = {}) {
+         // Remove incorrect params on initialization (only after hydration, only once)
+         if (!hasInitialized && options.updateURL !== false) {
+             const schemaInfo = extractSchemaInfo(schema);
+-            const currentParams = extractParamValues(page.url.searchParams, {
++            const currentParams = extractParamValues(shownUrl().searchParams, {
+                 numberFields: schemaInfo.numberFields,
+                 dateFields: schemaInfo.dateFields,
+                 codecFields: schemaInfo.codecFields,
+@@ -1392,7 +1394,7 @@ export function useSearchParams(schema, options = {}) {
+                     .map((issue) => Array.isArray(issue.path) && issue.path.length > 0 ? issue.path[0] : null)
+                     .filter(Boolean);
+                 if (invalidKeys.length > 0) {
+-                    const newSearchParams = new URLSearchParams(page.url.searchParams.toString());
++                    const newSearchParams = new URLSearchParams(shownUrl().searchParams.toString());
+                     for (const key of invalidKeys) {
+                         newSearchParams.delete(String(key));
+                     }
+@@ -1419,13 +1421,13 @@ export function useSearchParams(schema, options = {}) {
+                 }
+                 else {
+                     // For non-compressed mode, manually build the URL
+-                    const currentParams = extractParamValues(page.url.searchParams, {
++                    const currentParams = extractParamValues(shownUrl().searchParams, {
+                         numberFields: schemaInfo.numberFields,
+                         dateFields: schemaInfo.dateFields,
+                         codecFields: schemaInfo.codecFields,
+                         arrayFields: schemaInfo.arrayFields,
+                     });
+-                    const newSearchParams = new URLSearchParams(page.url.searchParams.toString());
++                    const newSearchParams = new URLSearchParams(shownUrl().searchParams.toString());
+                     let needsUpdate = false;
+                     // For each default value, add it to the URL if not already present
+                     for (const [key, defaultValue] of Object.entries(schemaInfo.defaultValues)) {
+@@ -1457,7 +1459,7 @@ export function useSearchParams(schema, options = {}) {
+         if (!isMounted.current || building || options.updateURL === false)
+             return;
+         // Access page.url.searchParams to create reactivity dependency
+-        const urlParams = page.url.searchParams;
++        const urlParams = shownUrl().searchParams;
+         // Don't sync if this is during initial mount (before cache is even initialized)
+         if (!hasInitialized)
+             return;

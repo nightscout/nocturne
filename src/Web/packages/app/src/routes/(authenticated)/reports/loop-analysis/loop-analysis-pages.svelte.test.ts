@@ -150,6 +150,7 @@ async function open(name: PageName, search = "", data: Record<string, unknown> =
   pageState.url = new URL(
     `http://localhost/reports/loop-analysis/${name}${search}`
   ) as typeof pageState.url;
+  pageState.shallow = null;
   for (const key of Object.keys(pageState.data)) delete pageState.data[key];
   Object.assign(pageState.data, {
     effectivePermissions: ALL_SCOPES,
@@ -410,6 +411,57 @@ describe("Loop Analysis pages", () => {
     expect(url.searchParams.has("excludeOpenLoop")).toBe(false);
     expect(url.searchParams.get("excludeIllness")).toBe("false");
     expect(options).toMatchObject({ replace: true });
+  });
+
+  describe("on an address that shallow routing changed", () => {
+    const DROPPED = "?days=14&coach=tour";
+    const shown = (name: string, search: string) => {
+      pageState.shallow = {
+        params: null,
+        route: null,
+        url: new URL(`http://localhost/reports/loop-analysis/${name}${search}`),
+      };
+    };
+    const asShown = (url: URL) =>
+      expect([url.searchParams.has("coach"), url.searchParams.get("days")]).toEqual([false, "30"]);
+
+    it("links the other pages under the address that is shown", async () => {
+      await open("loop-health", DROPPED);
+      shown("loop-health", "?days=30");
+
+      const link = switcher().getByRole("link", { name: "Daily profile" });
+      await expect.poll(() => hrefOf(link).search).toBe("?days=30");
+    });
+
+    it("opens the evidence of a page under it", async () => {
+      await open("loop-health", DROPPED);
+      shown("loop-health", "?days=30&weekdays=6");
+
+      await expect.poll(() => calls.fetched.envelope.at(-1)).toMatchObject({ days: [6] });
+    });
+
+    it("drops a filter the viewer cannot use from it", async () => {
+      envelope = profileResponse({
+        scopes: ["glucose.read", "treatments.read", "therapy.read", "reports.read"],
+      });
+      await open("daily-profile", DROPPED);
+      shown("daily-profile", "?days=30&excludeOpenLoop=true");
+
+      await expect.poll(() => calls.goto.length).toBeGreaterThan(0);
+      asShown(lastGoto().url);
+    });
+
+    it("drops a cohort the viewer cannot read from it", async () => {
+      events = {
+        ...eventResponse(),
+        unavailableAnchors: [{ anchor: EventAnchorKind.Meal, requiredScope: "treatments.read" }],
+      };
+      await open("meals-and-events", DROPPED);
+      shown("meals-and-events", "?days=30&anchor1=Meal&anchor2=SensorStart");
+
+      await expect.poll(() => calls.goto.at(-1)?.[0] ?? "").toContain("anchor1=SensorStart");
+      asShown(lastGoto().url);
+    });
   });
 
   it("leaves a URL alone when every filter it sets is usable", async () => {

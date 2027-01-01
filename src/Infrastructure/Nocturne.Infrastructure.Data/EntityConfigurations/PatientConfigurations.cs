@@ -21,6 +21,12 @@ internal sealed class DeviceEntityConfiguration : IEntityTypeConfiguration<Devic
             .HasDatabaseName("ix_devices_category_type_serial")
             .IsUnique()
             .HasFilter("deleted_at IS NULL");
+
+        // The nightly purge of deleted rows runs once for each tenant, and no other index holds them. The same holds for the patient records.
+        entity
+            .HasIndex(e => new { e.TenantId, e.DeletedAt })
+            .HasDatabaseName("ix_devices_tenant_deleted_at")
+            .HasFilter("deleted_at IS NOT NULL");
     }
 }
 
@@ -34,6 +40,11 @@ internal sealed class PatientRecordEntityConfiguration : IEntityTypeConfiguratio
             .HasDatabaseName("ix_patient_records_tenant_id")
             .IsUnique()
             .HasFilter("deleted_at IS NULL");
+
+        entity
+            .HasIndex(e => new { e.TenantId, e.DeletedAt })
+            .HasDatabaseName("ix_patient_records_tenant_deleted_at")
+            .HasFilter("deleted_at IS NOT NULL");
     }
 }
 

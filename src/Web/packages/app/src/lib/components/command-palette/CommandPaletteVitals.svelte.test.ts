@@ -13,9 +13,7 @@ const store = vi.hoisted(() => {
       outsideSensorRange?: string;
     },
     direction: "Flat",
-    lastUpdated: now,
     now,
-    timeSinceReading: "2m ago",
     connectionUnavailable: false,
     glucoseFailed: false,
     glucosePending: false,
@@ -39,7 +37,9 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () =>
-    remoteQuery(() => ({ current: { mills: store.now, sgv: 123, status: "InRange", delta: 5 } })),
+    remoteQuery(() => ({
+      current: { mills: store.currentEntry.mills, sgv: 123, status: "InRange", delta: 5 },
+    })),
 }));
 
 import CommandPaletteVitals from "./CommandPaletteVitals.svelte";
@@ -48,7 +48,6 @@ describe("CommandPaletteVitals", () => {
   beforeEach(() => {
     store.currentBG = 123;
     store.currentEntry = { mills: store.now, sgv: 123 };
-    store.lastUpdated = store.now;
     store.connectionUnavailable = false;
     store.glucoseFailed = false;
     store.glucosePending = false;
@@ -56,6 +55,7 @@ describe("CommandPaletteVitals", () => {
   });
 
   it("shows the time since the last reading while connected", async () => {
+    store.currentEntry.mills = store.now - 2 * 60_000;
     await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("123")).toBeVisible();
@@ -82,7 +82,7 @@ describe("CommandPaletteVitals", () => {
     [12, "1"],
     [13, "0.5"],
   ])("shows a reading %i minutes old at opacity %s", async (minutes, opacity) => {
-    store.lastUpdated = store.now - minutes * 60_000;
+    store.currentEntry.mills = store.now - minutes * 60_000;
 
     await render(CommandPaletteVitals);
 
@@ -97,16 +97,12 @@ describe("CommandPaletteVitals", () => {
   ])(
     "shows the arrow and the change of a %s reading only while it is current",
     async (_name, minutes, shown) => {
-      store.lastUpdated = store.now - minutes * 60_000;
-      try {
-        const { container } = await render(CommandPaletteVitals);
+      store.currentEntry.mills = store.now - minutes * 60_000;
+      const { container } = await render(CommandPaletteVitals);
 
-        await expect.element(page.getByText("123")).toBeVisible();
-        expect(container.querySelectorAll("svg")).toHaveLength(shown);
-        expect(page.getByText("+5").elements()).toHaveLength(shown);
-      } finally {
-        store.lastUpdated = store.now;
-      }
+      await expect.element(page.getByText("123")).toBeVisible();
+      expect(container.querySelectorAll("svg")).toHaveLength(shown);
+      expect(page.getByText("+5").elements()).toHaveLength(shown);
     }
   );
 

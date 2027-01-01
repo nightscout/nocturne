@@ -607,6 +607,23 @@ describe("authenticated layout", () => {
       expect(document.title).toBe("Nocturne - 110 - (13m ago)");
     });
 
+    it("keeps an old reading old, with its own age, while it is held for a newer one without a status", async () => {
+      const store = await mountStore();
+      show(store, 110, GlucoseStatus.InRange);
+      store.now = BASE + 14 * 60_000;
+      flushSync();
+      expect(document.title).toBe("Nocturne - 110 - (14m ago)");
+
+      store.entries = [
+        { _id: "a", type: "sgv", mills: BASE + 9 * 60_000, sgv: 130, direction: "Flat" },
+      ];
+      store.currentReadingLoaded = true;
+      flushSync();
+
+      expect(store.currentEntry?.sgv).toBe(130);
+      expect(document.title).toBe("Nocturne - 110 - (14m ago)");
+    });
+
     it("keeps the title of the page when there is no reading", async () => {
       const store = await mountStore();
 

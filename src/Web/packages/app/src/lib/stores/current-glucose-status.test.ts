@@ -3,7 +3,7 @@ import { GlucoseStatus } from "@nocturne/api-client";
 import {
   currentGlucoseChange,
   currentGlucoseStatus,
-  isCurrentReadingStale,
+  isShownReadingStale,
 } from "./current-glucose-status.svelte";
 import { sensorGlucoseToEntry } from "./realtime-store.svelte";
 import { readServerClock } from "./server-clock.svelte";
@@ -97,14 +97,11 @@ describe("the reading the summary describes", () => {
   });
 });
 
-describe("isCurrentReadingStale", () => {
+describe("isShownReadingStale", () => {
   const MINUTE = 60_000;
   const NOW = 1_000 * MINUTE;
-  const aged = (ageMs: number) => ({
-    currentEntry: { mills: NOW - ageMs },
-    lastUpdated: NOW - ageMs,
-    now: NOW,
-  });
+  const shown = (mills: number | undefined, status?: GlucoseStatus) => ({ mills, status });
+  const store = { currentEntry: { mills: NOW }, now: NOW };
 
   beforeEach(() => {
     summary.current = undefined;
@@ -117,7 +114,7 @@ describe("isCurrentReadingStale", () => {
     [12 * MINUTE + 1, true],
     [25 * MINUTE, true],
   ])("before the server has answered, a reading %d ms old is stale: %s", (age, stale) => {
-    expect(isCurrentReadingStale(aged(age))).toBe(stale);
+    expect(isShownReadingStale(store, shown(NOW - age))).toBe(stale);
   });
 
   it.each([
@@ -126,7 +123,7 @@ describe("isCurrentReadingStale", () => {
   ])("follows the age the server serves: %d ms old is stale: %s", (age, stale) => {
     summary.current = { staleAfterMills: 20 * MINUTE };
 
-    expect(isCurrentReadingStale(aged(age))).toBe(stale);
+    expect(isShownReadingStale(store, shown(NOW - age))).toBe(stale);
   });
 
   describe("on a device whose clock is wrong", () => {
@@ -135,10 +132,7 @@ describe("isCurrentReadingStale", () => {
       readServerClock(asked + ms, asked);
     };
     /** A reading `ageMs` old by the server's clock, which is `ahead` of the device's. */
-    const agedByServer = (ageMs: number, ahead: number) => {
-      const mills = NOW + ahead - ageMs;
-      return { currentEntry: { mills }, lastUpdated: mills, now: NOW };
-    };
+    const agedByServer = (ageMs: number, ahead: number) => shown(NOW + ahead - ageMs);
 
     afterEach(() => serverAhead(0));
 
@@ -148,21 +142,25 @@ describe("isCurrentReadingStale", () => {
     ])("follows the server's clock: %s", (_name, ahead) => {
       serverAhead(ahead);
 
-      expect(isCurrentReadingStale(agedByServer(MINUTE, ahead))).toBe(false);
-      expect(isCurrentReadingStale(agedByServer(12 * MINUTE, ahead))).toBe(false);
-      expect(isCurrentReadingStale(agedByServer(20 * MINUTE, ahead))).toBe(true);
+      expect(isShownReadingStale(store, agedByServer(MINUTE, ahead))).toBe(false);
+      expect(isShownReadingStale(store, agedByServer(12 * MINUTE, ahead))).toBe(false);
+      expect(isShownReadingStale(store, agedByServer(20 * MINUTE, ahead))).toBe(true);
     });
   });
 
+  it("is stale when the server says so, whatever its age", () => {
+    expect(isShownReadingStale(store, shown(NOW, GlucoseStatus.Stale))).toBe(true);
+  });
+
   it("is not stale with no reading", () => {
-    expect(isCurrentReadingStale({ currentEntry: null, lastUpdated: null, now: NOW })).toBe(false);
+    expect(isShownReadingStale({ currentEntry: null, now: NOW }, shown(undefined))).toBe(false);
   });
 
   it("is stale with a reading that carries no time", () => {
-    expect(isCurrentReadingStale({ currentEntry: {}, lastUpdated: null, now: NOW })).toBe(true);
+    expect(isShownReadingStale({ currentEntry: {}, now: NOW }, shown(undefined))).toBe(true);
   });
 
   it("is stale with no store", () => {
-    expect(isCurrentReadingStale(null)).toBe(true);
+    expect(isShownReadingStale(null, shown(NOW))).toBe(true);
   });
 });
