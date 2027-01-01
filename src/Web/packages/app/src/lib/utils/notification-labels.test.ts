@@ -149,16 +149,20 @@ describe("resolveNotificationLabel", () => {
     });
 
     it("words a key found in old records for the person who can replace it", () => {
-      const subtitle = NotificationLabel.ApiKeyInRecordsSubtitle;
+      const own = NotificationLabel.ApiKeyInRecordsSubtitle;
       const member = NotificationLabel.ApiKeyInRecordsMemberSubtitle;
-      expect(text(subtitle, { keyName: "xDrip" })).toContain("The API key xDrip was in");
-      expect(text(subtitle, {})).toContain("An API key was in");
-      expect(text(member, { keyName: "xDrip" })).toContain("The API key xDrip of a member was in");
-      expect(text(member, {})).toContain("The API key of a member was in");
-      for (const metadata of [{ keyName: "xDrip" }, {}]) {
-        expect(text(subtitle, metadata)).toContain("there. Make a new key");
-        expect(text(member, metadata)).toContain("there. Tell the member to make a new key");
-      }
+      expect(text(own, { keyName: "xDrip" })).toBe(
+        "The API key xDrip was in the text of old records. Nocturne removed it there. Make a new key and delete this one."
+      );
+      expect(text(own, {})).toBe(
+        "An API key was in the text of old records. Nocturne removed it there. Make a new key and delete the old one."
+      );
+      expect(text(member, { keyName: "xDrip" })).toBe(
+        "The API key xDrip of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete this one."
+      );
+      expect(text(member, {})).toBe(
+        "The API key of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete the old one."
+      );
     });
 
     it("tells the reader to check the API tokens of a key with full access only, also when the key is of a member", () => {

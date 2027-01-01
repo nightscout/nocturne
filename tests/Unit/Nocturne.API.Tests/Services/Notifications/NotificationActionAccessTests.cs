@@ -163,6 +163,8 @@ public class NotificationActionAccessTests
     [InlineData("system.instance_key_changed", "open_alerts", NotificationDestination.Alerts)]
     [InlineData("system.instance_key_changed_platform", "open_platform_settings", NotificationDestination.PlatformSettings)]
     [InlineData("api-key-rotation", "manage-keys", NotificationDestination.ApiKeys)]
+    [InlineData("api-key-stored-in-records", "manage-keys", NotificationDestination.ApiKeys)]
+    [InlineData("api-key-refused", "manage-keys", NotificationDestination.ApiKeys)]
     [InlineData("connector.sourceEnding", "open_connectors", NotificationDestination.Connector)]
     [InlineData("alerts.channelNotSending", "open_rule", NotificationDestination.AlertRule)]
     [InlineData("team.staff_waiting", "open_team", NotificationDestination.Team)]
