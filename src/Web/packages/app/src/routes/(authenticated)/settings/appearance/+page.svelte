@@ -275,23 +275,27 @@
             <p class="text-sm text-muted-foreground">Custom palette designed for Nocturne</p>
             <div class="flex gap-1 mt-2">
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: oklch(0.6 0.118 184.704)"
                 title="In range"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: oklch(0.646 0.222 41.116)"
                 title="Low"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: oklch(0.577 0.245 27.325)"
                 title="Very low"
               ></div>
-              <div class="h-4 w-4 rounded-full" style="background: #7928ca" title="High"></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #7928ca"
+                title="High"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
                 style="background: oklch(0.769 0.188 70.08)"
                 title="Carbs"
               ></div>
@@ -307,27 +311,27 @@
             <p class="text-sm text-muted-foreground">Match the Trio iOS app color scheme</p>
             <div class="flex gap-1 mt-2">
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: rgb(111, 207, 151)"
                 title="LoopGreen"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: rgb(255, 193, 69)"
                 title="LoopYellow"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: rgb(235, 87, 87)"
                 title="LoopRed"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: rgb(30, 150, 252)"
                 title="Insulin"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: rgb(255, 240, 23)"
                 title="Carbs"
               ></div>
@@ -343,18 +347,30 @@
             <p class="text-sm text-muted-foreground">Match the AndroidAPS color scheme</p>
             <div class="flex gap-1 mt-2">
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: #006493"
                 title="Primary blue"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: #006A5F"
                 title="Teal secondary"
               ></div>
-              <div class="h-4 w-4 rounded-full" style="background: #00FF00" title="In range"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #FFFF00" title="Warning"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #40bbaa" title="Accent"></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #00FF00"
+                title="In range"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #FFFF00"
+                title="Warning"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #40bbaa"
+                title="Accent"
+              ></div>
             </div>
           </RadioGroup.Card>
 
@@ -367,19 +383,27 @@
             <p class="text-sm text-muted-foreground">Legacy Nightscout dark theme</p>
             <div class="flex gap-1 mt-2">
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: #000000"
                 title="Black background"
               ></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
                 style="background: #4cff00"
                 title="Neon green"
               ></div>
-              <div class="h-4 w-4 rounded-full" style="background: #808080" title="Pill gray"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #bdbdbd" title="Text gray"></div>
               <div
-                class="h-4 w-4 rounded-full"
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #808080"
+                title="Pill gray"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #bdbdbd"
+                title="Text gray"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
                 style="background: #0099ff"
                 title="Classic blue"
               ></div>
@@ -396,11 +420,31 @@
               Use the Nightscout dashboard layout, pills, and chart
             </p>
             <div class="flex gap-1 mt-2">
-              <div class="h-4 w-4 rounded-full" style="background: #4cff00" title="In range"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #ffff00" title="Warning"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #ff0000" title="Urgent"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #0099ff" title="Insulin"></div>
-              <div class="h-4 w-4 rounded-full" style="background: #ff00ff" title="Forecast"></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #4cff00"
+                title="In range"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #ffff00"
+                title="Warning"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #ff0000"
+                title="Urgent"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #0099ff"
+                title="Insulin"
+              ></div>
+              <div
+                class="h-4 w-4 rounded-full color-key"
+                style="background: #ff00ff"
+                title="Forecast"
+              ></div>
             </div>
           </RadioGroup.Card>
         </RadioGroup.Root>

@@ -78,7 +78,8 @@
             {#each columns as column (column.minutes)}
               {@const cell = cellAt(hour.hour ?? 0, column.minutes)}
               <td
-                class="rounded-sm bg-(--tint) px-2 py-0.5 text-right {cell?.error?.sparse
+                class="color-key rounded-sm bg-(--tint) px-2 py-0.5 text-right forced-colors:text-system-text {cell
+                  ?.error?.sparse
                   ? 'italic'
                   : ''}"
                 style:--tint={tintOf(cell) ?? "transparent"}
@@ -93,7 +94,7 @@
   </div>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground">
     <span class="flex items-center gap-1.5">
-      <span class="swatch-low inline-block size-3 rounded-sm"></span>
+      <span class="swatch-low color-key inline-block size-3 rounded-sm"></span>
       Predicted too low
     </span>
     <span class="flex items-center gap-1.5">
@@ -101,7 +102,7 @@
       Near zero
     </span>
     <span class="flex items-center gap-1.5">
-      <span class="swatch-high inline-block size-3 rounded-sm"></span>
+      <span class="swatch-high color-key inline-block size-3 rounded-sm"></span>
       Predicted too high
     </span>
     <span><span class="italic">Italic</span> and faded: too few days to show a pattern</span>

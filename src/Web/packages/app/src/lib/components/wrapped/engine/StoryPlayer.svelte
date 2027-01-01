@@ -359,6 +359,9 @@
 <style>
   .wrapped-story {
     --story-ink: #f8fafc;
+    @media (forced-colors: active) {
+      --story-ink: CanvasText;
+    }
     position: fixed;
     inset: 0;
     overflow: hidden;

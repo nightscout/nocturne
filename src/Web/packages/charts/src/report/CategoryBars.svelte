@@ -180,7 +180,10 @@
       {#each layout.fields as field (field.name)}
         {@const swatch = layout.segments.find((s) => s.field.name === field.name)?.color}
         <li class="flex items-center gap-1">
-          <span class="inline-block size-2 rounded-sm bg-(--swatch)" style:--swatch={swatch}></span>
+          <span
+            class="inline-block size-2 rounded-sm bg-(--swatch) color-key"
+            style:--swatch={swatch}
+          ></span>
           {field.label}{field.unit ? ` (${field.unit})` : ""}
         </li>
       {/each}

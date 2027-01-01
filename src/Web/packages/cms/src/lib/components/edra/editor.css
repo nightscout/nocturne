@@ -240,6 +240,13 @@ ul[data-type='taskList'] li[data-checked='true'] div {
 	background-color: var(--color);
 	border: 1px solid var(--border-color);
 	border-radius: 0.25rem;
+	forced-color-adjust: none;
+}
+
+@media (forced-colors: active) {
+	.color::before {
+		border: 1px solid CanvasText;
+	}
 }
 
 /* Code Block Styling */

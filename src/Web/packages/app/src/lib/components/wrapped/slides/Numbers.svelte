@@ -233,8 +233,8 @@
       class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
       style:--d="1600ms"
     >
-      <span><i class="key loop-key"></i>Your loop</span>
-      <span><i class="key you-key"></i>You</span>
+      <span><i class="key loop-key color-key"></i>Your loop</span>
+      <span><i class="key you-key color-key"></i>You</span>
     </div>
     <p
       data-card-note

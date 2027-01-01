@@ -137,7 +137,7 @@
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
         <span
-          class="h-2 w-2 shrink-0 rounded-full {severity(h.severity, 'dot')}"
+          class="h-2 w-2 shrink-0 rounded-full color-key {severity(h.severity, 'dot')}"
           aria-hidden="true"
         ></span>
         <span class="text-sm font-semibold truncate">{h.ruleName ?? "Alert"}</span>

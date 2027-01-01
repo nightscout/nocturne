@@ -308,27 +308,27 @@
           {/if}
           <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-glucose-very-high"></span>
+              <span class="w-2 h-2 rounded-full bg-glucose-very-high color-key"></span>
               <span class="text-muted-foreground">Very high:</span>
             </div>
             <span class="font-medium">{onePlacePercent(stats.veryHighPercent)}</span>
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-glucose-high"></span>
+              <span class="w-2 h-2 rounded-full bg-glucose-high color-key"></span>
               <span class="text-muted-foreground">High:</span>
             </div>
             <span class="font-medium">{onePlacePercent(stats.highPercent)}</span>
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-glucose-in-range"></span>
+              <span class="w-2 h-2 rounded-full bg-glucose-in-range color-key"></span>
               <span class="text-muted-foreground">In range:</span>
             </div>
             <span class="font-medium">{onePlacePercent(stats.inRangePercent)}</span>
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-glucose-low"></span>
+              <span class="w-2 h-2 rounded-full bg-glucose-low color-key"></span>
               <span class="text-muted-foreground">Low:</span>
             </div>
             <span class="font-medium">{onePlacePercent(stats.lowPercent)}</span>
             <div class="flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-glucose-very-low"></span>
+              <span class="w-2 h-2 rounded-full bg-glucose-very-low color-key"></span>
               <span class="text-muted-foreground">Very low:</span>
             </div>
             <span class="font-medium">{onePlacePercent(stats.veryLowPercent)}</span>

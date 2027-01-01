@@ -56,7 +56,7 @@
     {#if head !== "dashed"}
       <span
         class="mt-0.5 size-2.5 shrink-0 rounded-full border-2 border-foreground
-          {head === 'filled' ? 'bg-foreground' : 'bg-background'}"
+          {head === 'filled' ? 'bg-foreground forced-colors:bg-system-text' : 'bg-background'}"
         aria-hidden="true"
       ></span>
     {:else}
