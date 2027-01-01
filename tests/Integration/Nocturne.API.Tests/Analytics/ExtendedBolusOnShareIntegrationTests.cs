@@ -198,11 +198,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     }
 
     /// <summary>
-    /// A cancel in percent, with no profile in force to give it a rate, beside a temp basal of another source: only its
-    /// percentage tells that it delivers nothing, so a share link needs it to have the owner's total.
+    /// A cancel in percent as older versions stored it, without a rate, beside a temp basal of another source: a share link
+    /// gets no rate made up for it, and its percentage, which alone tells that it delivers nothing.
     /// </summary>
     [Fact]
-    public async Task A_share_link_gets_the_basal_total_of_a_temp_basal_that_stops_the_delivery()
+    public async Task A_share_link_is_told_of_a_temp_basal_that_stops_the_delivery()
     {
         await SeedAsync();
         var before = _start.AddDays(-5);
@@ -213,6 +213,13 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["percent"] = -100,
             ["duration"] = 60,
         }));
+        await using (var conn = await OpenPostgresAsync())
+        await using (var forget = conn.CreateCommand())
+        {
+            forget.CommandText = "UPDATE temp_basals SET rate = NULL WHERE percent = -100";
+            (await forget.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
         await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
         {
             ["timestamp"] = before.AddMinutes(-30).ToString("O"),
@@ -223,7 +230,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         });
         using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
         string Window(string from, string to) =>
-            $"{from}={before.UtcDateTime.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&{to}={before.UtcDateTime.AddHours(2):yyyy-MM-ddTHH:mm:ssZ}";
+            $"{from}={before.UtcDateTime.AddMinutes(-30):yyyy-MM-ddTHH:mm:ssZ}&{to}={before.UtcDateTime.AddMinutes(60):yyyy-MM-ddTHH:mm:ssZ}";
         async Task<double> Basal(HttpClient client)
         {
             ClearCaches();
