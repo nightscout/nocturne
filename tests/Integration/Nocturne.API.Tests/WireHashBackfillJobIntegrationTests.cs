@@ -2,6 +2,8 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -72,6 +74,85 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
 
         emptied.Should().BeTrue();
         (await ResolvedAsync(tenant, Elsewhere)).Should().BeEquivalentTo(Expected);
+    }
+
+    /// <summary>
+    /// An older version that ran for a while after both walks, as after a rollback, stored a treatment with no hash and gave
+    /// another one a new id beside the hash of its old one.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(24 * 10)]
+    public async Task What_an_older_version_wrote_after_both_walks_is_found_once_this_one_starts_again(int hours)
+    {
+        const string late = "pump-history-77";
+        const string renamed = "pump-history-78";
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant);
+        _clock.SetUtcNow(DateTimeOffset.UtcNow);
+        await ServeUntilAsync(async () => await WalkedTwiceAsync(tenant), step: TimeSpan.FromHours(1));
+
+        _clock.Advance(TimeSpan.FromHours(hours));
+        var written = _clock.GetUtcNow().UtcDateTime.AddMinutes(-30);
+        await using (var scope = Scope(tenant))
+        {
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>()
+                .CreateAsync(new Bolus { Timestamp = At.AddHours(1), Insulin = 2, LegacyId = late }, WriteOrigin.Live);
+            await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+            await db.Boluses.Where(b => b.LegacyId == late).ExecuteUpdateAsync(
+                s => s.SetProperty(b => b.LegacyIdHash, (string?)null).SetProperty(b => b.SysUpdatedAt, written));
+            await db.Boluses.Where(b => b.LegacyId == Hashed).ExecuteUpdateAsync(
+                s => s.SetProperty(b => b.LegacyId, renamed).SetProperty(b => b.SysUpdatedAt, written));
+        }
+
+        (await LookedUpAsync(tenant, late)).Should().BeNull("no walk has reached it");
+
+        await ServeUntilAsync(
+            async () => await LookedUpAsync(tenant, late) is not null && await LookedUpAsync(tenant, renamed) is not null,
+            step: JobScheduler.PollInterval);
+
+        (await LookedUpAsync(tenant, Hashed)).Should().BeNull("no treatment has that id any more");
+    }
+
+    private readonly FakeTimeProvider _clock = new();
+
+    /// <summary>Starts a server's scheduler with this job alone, and stops it once <paramref name="reached"/> holds.</summary>
+    private async Task ServeUntilAsync(Func<Task<bool>> reached, TimeSpan step)
+    {
+        using var scheduler = new JobScheduler(
+            [new WireHashBackfillJob(NullLogger<WireHashBackfillJob>.Instance)],
+            new JobLedgerRepository(Fixture.Services.GetRequiredService<INocturneDbContextFactory>(), _clock), Fixture.Services, _clock,
+            Fixture.Services.GetRequiredService<JobMetrics>(), Options.Create(new JobSchedulerOptions()), NullLogger<JobScheduler>.Instance);
+        await scheduler.StartAsync(default);
+        try
+        {
+            for (var polls = 0; polls < 100; polls++)
+            {
+                if (await reached())
+                    return;
+                await Task.Delay(100);
+                _clock.Advance(step);
+            }
+
+            Assert.Fail("The scheduler did not get there.");
+        }
+        finally
+        {
+            await scheduler.StopAsync(default);
+        }
+    }
+
+    private async Task<bool> WalkedTwiceAsync(TenantContext tenant)
+    {
+        await using var db = await Fixture.Services.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
+        var row = await db.JobLedger.AsNoTracking().FirstOrDefaultAsync(j => j.Job == WireHashBackfillJob.JobName && j.TenantId == tenant.TenantId);
+        return row is not null && (row.NextDueAt is null || (row.Cursor?.Contains("-1") == true && !row.Cursor.Contains("\"id\"")));
+    }
+
+    private async Task<Bolus?> LookedUpAsync(TenantContext tenant, string legacyId)
+    {
+        await using var scope = Scope(tenant);
+        return await scope.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdHashAsync(MongoObjectId.Coerce(legacyId)!);
     }
 
     /// <summary>A treatment erased by an older version left a block of its own id alone, and no row to find that id by.</summary>
