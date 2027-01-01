@@ -32,7 +32,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         {
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("GitHub API error fetching {Path}: {StatusCode} {Error}",
-                LogText.Sanitize(path), response.StatusCode, LogText.Sanitize(error));
+                path, response.StatusCode, error);
             throw new InvalidOperationException($"GitHub API error: {response.StatusCode}");
         }
 
@@ -62,7 +62,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         {
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("GitHub API error creating branch: {StatusCode} {Error}",
-                response.StatusCode, LogText.Sanitize(error));
+                response.StatusCode, error);
             throw new InvalidOperationException($"GitHub API error: {response.StatusCode}");
         }
     }
@@ -86,7 +86,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         {
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("GitHub API error committing {Path}: {StatusCode} {Error}",
-                LogText.Sanitize(path), response.StatusCode, LogText.Sanitize(error));
+                path, response.StatusCode, error);
             throw new InvalidOperationException($"GitHub API error: {response.StatusCode}");
         }
     }
@@ -110,7 +110,7 @@ public class GitHubPrClient(IHttpClientFactory httpClientFactory, ILogger<GitHub
         {
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("GitHub API error opening PR: {StatusCode} {Error}",
-                response.StatusCode, LogText.Sanitize(error));
+                response.StatusCode, error);
             throw new InvalidOperationException($"GitHub API error: {response.StatusCode}");
         }
 

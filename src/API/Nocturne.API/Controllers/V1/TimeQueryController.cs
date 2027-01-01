@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.API.Extensions;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;

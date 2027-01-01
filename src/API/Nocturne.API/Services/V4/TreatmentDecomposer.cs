@@ -3894,7 +3894,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             else
             {
                 Unsupported++;
-                _eventTypes.Add(treatment.EventType);
+                _eventTypes.Add(treatment.EventType ?? "(none)");
             }
         }
 

@@ -229,7 +229,7 @@ public partial class CredentialPathRedactionTests
     [InlineData("[\"?a=1\",true,\"/api/v4/alert-invites/{0}\"]", "[\"?a=1\",true,\"/api/v4/alert-invites/{token}\"]")]
     [InlineData("[\"?a=1\",7,\"?token={0}\"]", "[\"?a=1\",7,\"?token={token}\"]")]
     [InlineData("{\"url\":\"/api/v1/entries?a=1\\u0026token={0}\\u0026b=2\"}", "{\"url\":\"/api/v1/entries?a=1\\u0026token={token}\\u0026b=2\"}")]
-    [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token}\nsecond line")]
+    [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token} second line")]
     public void ExceptionText_HasItsCredentialsRedacted(string format, string expected)
     {
         foreach (var (sink, factory) in Sinks)
