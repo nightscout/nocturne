@@ -9,7 +9,7 @@ namespace Nocturne.API.Tests.Controllers.V1;
 
 /// <summary>
 /// v1 status answers 401 to a credential that did not sign the request in, which LoopFollow shows as an invalid token,
-/// and 200 to a request with none. Every v1 401 has the body of Nightscout's <c>sendJSONStatus</c>.
+/// and to an empty one, for which it asks for a token. A request that names none gets 200. Every v1 401 has the body of Nightscout's <c>sendJSONStatus</c>.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.Name)]
 [Trait("Category", "Unit")]
@@ -45,6 +45,19 @@ public sealed class V1CredentialTests(AuthenticationTestFactory factory) : IClas
     [InlineData("", "authorization", "bearer wrong")]
     [InlineData("", "Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln")]
     [InlineData("?token=wrong", "Cookie", "nocturne-test=old")]
+    [InlineData("?token=", null, null)]
+    [InlineData("?token", null, null)]
+    [InlineData("?token=%20%20", null, null)]
+    [InlineData("?token=&token=wrong", null, null)]
+    [InlineData("?secret=", null, null)]
+    [InlineData("?secret=%20", null, null)]
+    [InlineData("", "api-secret", "")]
+    [InlineData("", "api-secret", "  ")]
+    [InlineData("", "api_secret", "")]
+    [InlineData("", "Authorization", "Bearer")]
+    [InlineData("", "Authorization", "Bearer ")]
+    [InlineData("", "authorization", "bearer")]
+    [InlineData("?token=", "Cookie", "nocturne-test=old")]
     public async Task Status_RefusesACredentialThatDoesNotSignIn(string query, string? header, string? value)
     {
         var response = await SendAsync("/api/v1/status.json" + query, headers: header is null ? [] : [(header, value!)]);
@@ -55,19 +68,19 @@ public sealed class V1CredentialTests(AuthenticationTestFactory factory) : IClas
 
     [Theory]
     [InlineData("", null, null)]
-    [InlineData("?token=", null, null)]
-    [InlineData("?secret=", null, null)]
-    [InlineData("", "api-secret", "")]
-    [InlineData("", "Authorization", "Bearer ")]
+    [InlineData("?now=1", null, null)]
+    [InlineData("", "Authorization", "")]
     [InlineData("", "Authorization", "Basic d3Jvbmc6d3Jvbmc=")]
     [InlineData("", "X-Instance-Key", "wrong")]
     public async Task Status_AnswersARequestWithNoCredentialOfItsOwn(string query, string? header, string? value) =>
         (await SendAsync("/api/v1/status.json" + query, headers: header is null ? [] : [(header, value!)]))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-    [Fact]
-    public async Task Status_IgnoresAWrongTokenBesideAValidSecret() =>
-        (await SendAsync("/api/v1/status.json?token=wrong", headers: ("api-secret", Secret)))
+    [Theory]
+    [InlineData("wrong")]
+    [InlineData("")]
+    public async Task Status_IgnoresAWrongOrEmptyTokenBesideAValidSecret(string token) =>
+        (await SendAsync($"/api/v1/status.json?token={token}", headers: ("api-secret", Secret)))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
     [Theory]
@@ -82,8 +95,12 @@ public sealed class V1CredentialTests(AuthenticationTestFactory factory) : IClas
     [InlineData("/api/v1/status.tsv")]
     [InlineData("/api/v2/status")]
     [InlineData("/api/v2/status.json")]
-    public async Task Status_RefusesInEveryFormat(string path) =>
+    public async Task Status_RefusesInEveryFormat(string path)
+    {
         await ShouldBeNightscouts401(await SendAsync(path + "?token=wrong"));
+        await ShouldBeNightscouts401(await SendAsync(path + "?token="));
+        (await SendAsync(path)).StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Redirect);
+    }
 
     /// <summary>A route the authorization policy challenges, one only its scope filter refuses, one for superusers, and Alexa.</summary>
     [Theory]

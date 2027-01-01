@@ -118,7 +118,12 @@ public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
     [InlineData("?secret=not-a-secret", null, null)]
     [InlineData("", "api-secret", "not-a-secret")]
     [InlineData("", "Authorization", "Bearer not-a-token")]
-    public async Task ARefusedCredential_Answers401(string query, string? header, string? value)
+    [InlineData("?token=", null, null)]
+    [InlineData("?token=%20", null, null)]
+    [InlineData("?secret=", null, null)]
+    [InlineData("", "api-secret", "")]
+    [InlineData("", "Authorization", "Bearer ")]
+    public async Task ARefusedOrEmptyCredential_Answers401(string query, string? header, string? value)
     {
         using var anonymous = Anonymous();
         if (header is not null)
@@ -139,8 +144,15 @@ public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>A public share host reads no credential, so it refuses none.</summary>
-    [Fact]
-    public async Task AWrongTokenOnAShareHost_AnswersTheNormalStatus()
+    [Theory]
+    [InlineData("", null, null)]
+    [InlineData("?token=", null, null)]
+    [InlineData("?token=%20", null, null)]
+    [InlineData("?token=not-a-token", null, null)]
+    [InlineData("?secret=", null, null)]
+    [InlineData("", "api-secret", "")]
+    [InlineData("", "Authorization", "Bearer ")]
+    public async Task AShareHost_AnswersTheNormalStatusToAnyToken(string query, string? header, string? value)
     {
         using var sharer = AuthTestHelpers.CreateBearerClient(
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, _subjectId));
@@ -153,7 +165,9 @@ public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
             using var share = Anonymous();
             share.DefaultRequestHeaders.Remove("X-Forwarded-Host");
             share.DefaultRequestHeaders.Add("X-Forwarded-Host", new Uri(url).Authority);
-            (await AuthorizedAsync(share, "/api/v1/status.json?token=not-a-token")).ValueKind.Should().Be(JsonValueKind.Null);
+            if (header is not null)
+                share.DefaultRequestHeaders.TryAddWithoutValidation(header, value);
+            (await AuthorizedAsync(share, "/api/v1/status.json" + query)).ValueKind.Should().Be(JsonValueKind.Null);
         }
         finally
         {
@@ -162,14 +176,12 @@ public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
         }
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("?token=")]
-    public async Task AnAbsentToken_AnswersTheNormalStatusWithAuthorizedNull(string query)
+    [Fact]
+    public async Task AnAbsentToken_AnswersTheNormalStatusWithAuthorizedNull()
     {
         using var anonymous = Anonymous();
 
-        (await AuthorizedAsync(anonymous, "/api/v1/status.json" + query))
+        (await AuthorizedAsync(anonymous, "/api/v1/status.json"))
             .ValueKind.Should().Be(JsonValueKind.Null);
     }
 

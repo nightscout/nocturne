@@ -148,9 +148,12 @@ LoopFollow only reads. Set **All health data** to **No access** first, and then 
 - **Device status**
 - **Therapy settings**
 
-The first setup of LoopFollow asks only for the address of your site.
-After it, open **Menu**, then **Settings**, and select **Nightscout**. Enter the token as **Access Token**.
-LoopFollow says "OK" or "Connected" also when the token is missing. Make sure that it shows a glucose number.
+In the first setup, enter the address of your site. LoopFollow then shows **Add a token**.
+Select **I have a token**, and enter the token.
+
+**Create one for me** makes a token from a key with **All permissions**. You do not need it when you have a token.
+
+If LoopFollow is already in use, open **Menu**, then **Settings**, and select **Nightscout**. Enter the token as **Access Token**.
 
 ## Apps that make their own token
 
