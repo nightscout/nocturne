@@ -48,11 +48,11 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// the four-day window. The edit is PUT under that <c>_id</c>, which every version saves by it, with
 /// the identifier the copy holds if it has one: a PUT replaces the whole document, and a v3 client
 /// such as AAPS matches its records by it.</item>
-/// <item>Failing that, for a legacy id that is not an ObjectId, under <c>_id</c> = that legacy id as
-/// a string, as the original of a record a Nightscout migration imported from an uploader that sent
-/// its own id is. It is asked as <c>find[_id][$in]</c>, which no version casts to an ObjectId when
-/// the value is not 24-hex (15.0.6 casts only a plain <c>find[_id]</c>, and refuses a non-hex one),
-/// and which skips the four-day window as well. The edit is POSTed under that <c>_id</c>, with the
+/// <item>Failing that, under <c>_id</c> = the legacy id as a string, as a document an uploader sent with
+/// its own id is. It is asked as <c>find[_id][$in]</c>, which up to 15.0.6 is not cast to an ObjectId and
+/// no version casts when the value is not 24-hex (15.0.6 casts only a plain <c>find[_id]</c>, and refuses a
+/// non-hex one), and which skips the four-day window as well. One of 24-hex is then rewritten as the
+/// string of item 1 is. For any other the edit is POSTed under that <c>_id</c>, with the
 /// identifier the original holds, else the legacy id: up to 15.0.6 the POST matches it by
 /// <c>created_at</c> and <c>eventType</c> and keeps its <c>_id</c>, and 15.0.7 and later match its
 /// string <c>_id</c> through the identifier's <c>$or</c>. The create's <c>_id</c> would be an
