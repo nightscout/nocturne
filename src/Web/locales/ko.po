@@ -72564,10 +72564,8 @@ msgstr ""
 msgid "Tell the guide what you use now. It makes a plan for you and shows you each step."
 msgstr ""
 
-#. 0: names.join(", ")
-#: ../portal/src/lib/components/docs/setup-guide/PictureStrip.svelte
-msgid "Your setup now: {0}"
-msgstr ""
+#~ msgid "Your setup now: {0}"
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/PictureStrip.svelte
 msgid "Your setup is empty now"
@@ -73247,7 +73245,7 @@ msgstr ""
 msgid "<0/> Waiting"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet."
 msgstr ""
 
@@ -79695,4 +79693,70 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "For both kinds of phone, continue without an answer. The guide then shows the apps for both."
+msgstr ""
+
+#: src/lib/components/reports/InsulinDonutChart.svelte
+msgid "This link does not show scheduled and additional basal."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "The picture of the setup"
+msgstr ""
+
+#. 0: pictureText(guide.picture)
+#: ../portal/src/lib/components/docs/setup-guide/PictureStrip.svelte
+msgid "Your setup now. {0}"
+msgstr ""
+
+#. 0: to
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "Sends to {0}"
+msgstr ""
+
+#. 0: at
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "{0} top-[calc(50%+0.75rem)] bottom-0 border-l-2"
+msgstr ""
+
+#. 0: at
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "{0} inset-y-0 border-l-2"
+msgstr ""
+
+#. 0: at; 1: BRANCH[depth - 1]
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "{0} top-1/2 h-3 {1} rounded-tl-xl border-l-2 border-t-2"
+msgstr ""
+
+#. 0: makerApp
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "{0} app"
+msgstr ""
+
+#. 0: sensorMaker
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "App from {0}"
+msgstr ""
+
+#. 0: way; 1: node.title
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "{0}, then {1}"
+msgstr ""
+
+#. 0: way
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "{0}, then Nocturne."
+msgstr ""
+
+#. 0: after.join(", ")
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "After Nocturne: {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Only through Nightscout"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "No way to Nocturne yet"
 msgstr ""

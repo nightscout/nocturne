@@ -40,6 +40,6 @@
     <h2 id="finished-setup" class="px-6 pt-4 text-xl font-semibold wrap-anywhere">
       {voice(asker, "Your Nocturne", `${asker.name}'s Nocturne`, "Their Nocturne")}
     </h2>
-    <div class="px-6 pb-8 pt-4 sm:[zoom:1.15]"><SetupPicture status {lit} sequence /></div>
+    <div class="px-3 pb-8 pt-4 sm:px-6 sm:[zoom:1.15]"><SetupPicture status {lit} sequence /></div>
   </section>
 </div>

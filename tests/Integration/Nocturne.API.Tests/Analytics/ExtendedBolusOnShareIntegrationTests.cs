@@ -34,6 +34,12 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     private const double Extended = 2.5;
     private const string ProfileName = "ZebraProfile";
 
+    /// <summary>What temp basals are set to, in percent over the schedule: with the rate beside it, it is the schedule.</summary>
+    private const double InPercent = -37.25;
+
+    /// <summary>The insulin an oref algorithm asks for: with the temp it sets, it is the schedule.</summary>
+    private const double Asked = 0.3131;
+
     /// <summary>A whole hour 6 to 9 hours ago, so that the bolus is within one day in UTC and over by now.</summary>
     private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow);
 
@@ -70,6 +76,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     {
         var temp = await SeedAsync();
         await SeedOtherKindsAsync();
+        await SeedUploadsThatTellTheScheduleAsync();
         using var share = await CreateShareClientAsync([.. ShareDataCategories.GoverningScopes, Scope.ReportsRead], fullHistory);
         var day = _start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         string Mills(DateTimeOffset at) => at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
@@ -126,6 +133,17 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             answered.Should().Contain(url => url.StartsWith(read, StringComparison.OrdinalIgnoreCase), read);
 
         ClearCaches();
+        await using var conn = await OpenPostgresAsync();
+        using var member = await AuthTestHelpers.CreateTokenClientAsync(
+            Fixture, conn, "Member without therapy settings", [.. ShareDataCategories.GoverningScopes, Scope.ReportsRead]);
+        foreach (var (url, served) in ReadsOfTheUploads)
+        {
+            ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty($"the owner is served it at {url}");
+            ScheduleIn(await member.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty($"a member is served it at {url}");
+            (await share.GetStringAsync(url)).Should().ContainAll(served);
+        }
+
+        ClearCaches();
         var summary = await share.GetFromJsonAsync<JsonNode>("/api/v4/summary");
         ((double)summary!["basal"]!["rate"]!).Should().BeApproximately(Under + Extended, 1e-9, "an extended bolus runs now");
         foreach (var url in byId)
@@ -134,6 +152,98 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             (served as JsonArray ?? served!["result"]!.AsArray()).Should().ContainSingle(url);
             ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
         }
+    }
+
+    /// <summary>
+    /// One hour inside a temp basal whose record holds a scheduled rate: the split of its basal is that rate. The total is
+    /// the same for everyone.
+    /// </summary>
+    [Fact]
+    public async Task A_share_link_gets_the_basal_total_without_its_scheduled_and_additional_parts()
+    {
+        await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
+        {
+            ["timestamp"] = _start.ToString("O"),
+            ["rate"] = 2.2,
+            ["scheduledRate"] = OnTheRecord,
+            ["durationMinutes"] = 120,
+            ["utcOffset"] = 0,
+        });
+        await using var conn = await OpenPostgresAsync();
+        using var member = await AuthTestHelpers.CreateTokenClientAsync(
+            Fixture, conn, "Reports member", Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
+        using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
+        async Task<JsonObject> Insulin(HttpClient client)
+        {
+            ClearCaches();
+            return (await client.GetFromJsonAsync<JsonObject>(
+                $"/api/v4/statistics/insulin-delivery-stats?startDate={_start.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}&endDate={_start.UtcDateTime.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}"))!;
+        }
+
+        foreach (var reader in new[] { AuthenticatedClient, member })
+        {
+            var seen = await Insulin(reader);
+            ((double?)seen["scheduledBasal"]).Should().Be(OnTheRecord);
+            ((double?)seen["additionalBasal"]).Should().BeApproximately(2.2 - OnTheRecord, 1e-9);
+            ((double)seen["totalBasal"]!).Should().Be(2.2);
+            ((bool)seen["basalSplitWithheld"]!).Should().BeFalse();
+        }
+
+        var shared = await Insulin(share);
+        shared["scheduledBasal"].Should().BeNull();
+        shared["additionalBasal"].Should().BeNull();
+        shared["scheduledBasalPerDay"].Should().BeNull();
+        ((double)shared["totalBasal"]!).Should().Be(2.2);
+        ((bool)shared["basalSplitWithheld"]!).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A cancel in percent as it is stored where no profile gives it a rate, beside a temp basal of another source: a share link
+    /// gets no rate made up for it, and its percentage, which alone tells that it delivers nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_share_link_is_told_of_a_temp_basal_that_stops_the_delivery()
+    {
+        await SeedAsync();
+        var before = _start.AddDays(-5);
+        await PostAsync("/api/v1/treatments", new JsonArray(new JsonObject
+        {
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = before.ToString("O"),
+            ["percent"] = -100,
+            ["duration"] = 60,
+        }));
+        await using (var conn = await OpenPostgresAsync())
+        await using (var forget = conn.CreateCommand())
+        {
+            forget.CommandText = "UPDATE temp_basals SET rate = NULL WHERE percent = -100";
+            (await forget.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
+        {
+            ["timestamp"] = before.AddMinutes(-30).ToString("O"),
+            ["rate"] = 2.2,
+            ["durationMinutes"] = 120,
+            ["utcOffset"] = 0,
+            ["dataSource"] = "glooko-connector",
+        });
+        using var share = await CreateShareClientAsync([Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]);
+        string Window(string from, string to) =>
+            $"{from}={before.UtcDateTime.AddMinutes(-30):yyyy-MM-ddTHH:mm:ssZ}&{to}={before.UtcDateTime.AddMinutes(60):yyyy-MM-ddTHH:mm:ssZ}";
+        async Task<double> Basal(HttpClient client)
+        {
+            ClearCaches();
+            return (double)(await client.GetFromJsonAsync<JsonObject>(
+                $"/api/v4/statistics/insulin-delivery-stats?{Window("startDate", "endDate")}"))!["totalBasal"]!;
+        }
+
+        var temps = (await share.GetFromJsonAsync<JsonObject>($"/api/v4/insulin/temp-basals?limit=100&{Window("from", "to")}"))!["data"]!.AsArray();
+        var cancel = temps.Should().ContainSingle(temp => (double?)temp!["percent"] == -100).Subject!;
+        cancel["rate"].Should().BeNull();
+        var owner = await Basal(AuthenticatedClient);
+        owner.Should().BeGreaterThan(0);
+        (await Basal(share)).Should().Be(owner);
     }
 
     /// <summary>
@@ -183,6 +293,24 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         (await share.GetAsync($"{Route}/{temp}")).StatusCode.Should().Be(HttpStatusCode.OK, "the link itself works, and the record is still there");
     }
 
+    /// <summary>
+    /// Reads that serve the owner and a member what an upload of <see cref="SeedUploadsThatTellTheScheduleAsync"/> tells,
+    /// and what a share is served there still.
+    /// </summary>
+    private static readonly (string Url, string[] Served)[] ReadsOfTheUploads =
+    [
+        ("/api/v1/devicestatus.json?count=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90"]),
+        ("/api/v3/devicestatus?limit=100", ["TempBasalAbsoluteRate", "0.8597", "\"Closed Loop\"", "\"reservoir\":90"]),
+        ("/api/v2/ddata", ["TempBasalAbsoluteRate", "0.8597", "4.44"]),
+        ("/api/v4/device-status/pump?limit=100", ["TempBasalAbsoluteRate", "\"Closed Loop\""]),
+        ("/api/v4/device-status/aps?limit=100", ["0.8597", "\"currentBg\":140"]),
+        ("/api/v4/observations/device-events?limit=100", ["\"ProfileSwitch\"", "\"Cannula\""]),
+        ("/api/v4/insulin/temp-basals?limit=100", ["0.8597"]),
+        ("/api/v1/treatments.json?count=100", ["0.8597", "4.44"]),
+        ("/api/v3/treatments?limit=100", ["0.8597", "4.44"]),
+        ("/api/v4/insulin/boluses?limit=100", ["4.44"]),
+    ];
+
     /// <summary>Reads that must have answered for the search to mean anything.</summary>
     private static readonly string[] ReadsOfADose =
     [
@@ -193,6 +321,8 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         "/api/v4/Retrospective/basal-timeline", "/api/v4/Statistics/basal-analysis", "/api/v4/Statistics/insulin-delivery-stats",
         "/api/v4/Statistics/hourly-insulin-delivery", "/api/v4/Statistics/daily-basal-bolus-ratios", "/api/v4/Statistics/periods",
         "/api/v4/Statistics/punch-card", "/api/v4/Statistics/period-comparison", "/api/v4/loop-analysis/daily-profile",
+        "/api/v1/devicestatus", "/api/v3/devicestatus?", "/api/v3/devicestatus/history", "/api/v4/device-status/pump?", "/api/v4/device-status/aps?",
+        "/api/v4/device-status/uploader?", "/api/v4/observations/device-events?", "/api/v4/insulin/boluses?", "/api/v4/insulin/calculations?",
         "/api/v4/year-overview/daily-summary", "/api/v4/year-overview/summary", "/api/v4/reports/custom/templates/",
     ];
 
@@ -244,7 +374,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                     yield return $"{path} = {text}";
                 break;
             case JsonValue value when value.TryGetValue<double>(out var number):
-                if (new[] { Elsewhere, OnTheRecord }.Any(rate => Math.Abs(number - rate) < 1e-9))
+                if (new[] { Elsewhere, OnTheRecord, InPercent, 100 + InPercent, Asked }.Any(rate => Math.Abs(number - rate) < 1e-9))
                     yield return $"{path} = {number}";
                 break;
         }
@@ -390,6 +520,107 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["durationMinutes"] = 60,
             ["utcOffset"] = 0,
         });
+    }
+
+    /// <summary>
+    /// What apps upload that tells the scheduled rate or the profile in a field of their own, and the same in fields that
+    /// no app sends yet.
+    /// </summary>
+    private async Task SeedUploadsThatTellTheScheduleAsync()
+    {
+        JsonObject Later() => new() { ["programRate"] = Elsewhere, ["program"] = ProfileName };
+        var at = DateTimeOffset.UtcNow.AddMinutes(-4);
+        string Iso(int minutes) => at.AddMinutes(minutes).ToString("O");
+        JsonObject Oref(int minutes) => new()
+        {
+            ["bg"] = 140,
+            ["temp"] = "absolute",
+            ["rate"] = 0.8597,
+            ["insulinReq"] = Asked,
+            ["duration"] = 30,
+            ["timestamp"] = Iso(minutes),
+            ["deliverAt"] = Iso(minutes),
+            ["reason"] = $"COB: 0; maxBasal 3; setting current basal of {Elsewhere.ToString(CultureInfo.InvariantCulture)} as temp. ",
+            ["consoleLog"] = new JsonArray($"Basal unchanged: {Elsewhere.ToString(CultureInfo.InvariantCulture)}"),
+            ["later"] = Later(),
+        };
+        await PostAsync("/api/v3/devicestatus", new JsonObject
+        {
+            ["app"] = "AAPS",
+            ["device"] = "openaps://phone",
+            ["date"] = at.ToUnixTimeMilliseconds(),
+            ["utcOffset"] = 0,
+            ["openaps"] = new JsonObject { ["suggested"] = Oref(0), ["enacted"] = Oref(0), ["iob"] = new JsonObject { ["iob"] = 1.1, ["later"] = Later() } },
+            ["pump"] = new JsonObject
+            {
+                ["clock"] = Iso(0),
+                ["reservoir"] = 90,
+                ["status"] = new JsonObject { ["status"] = "Closed Loop", ["timestamp"] = Iso(0), ["later"] = Later() },
+                ["extended"] = new JsonObject
+                {
+                    ["Version"] = "3.4",
+                    ["TempBasalAbsoluteRate"] = 0.8597,
+                    ["TempBasalPercent"] = 100 + InPercent,
+                    ["BaseBasalRate"] = Elsewhere,
+                    ["ActiveProfile"] = ProfileName,
+                    ["LaterRate"] = Elsewhere,
+                },
+                ["later"] = Later(),
+            },
+            ["configuration"] = new JsonObject { ["syncedPrefs"] = new JsonObject { ["profile"] = ProfileName } },
+            ["later"] = Later(),
+        });
+        await PostAsync("/api/v1/devicestatus", new JsonArray(new JsonObject
+        {
+            ["device"] = "loop://phone",
+            ["created_at"] = Iso(1),
+            ["loop"] = new JsonObject
+            {
+                ["name"] = "Loop",
+                ["version"] = "3.8",
+                ["timestamp"] = Iso(1),
+                ["enacted"] = new JsonObject { ["rate"] = 0.8597, ["duration"] = 30, ["timestamp"] = Iso(1), ["received"] = true },
+                ["testingDetails"] = Later(),
+            },
+            ["override"] = new JsonObject { ["active"] = false, ["timestamp"] = Iso(1), ["later"] = Later() },
+            ["uploader"] = new JsonObject { ["name"] = "phone", ["battery"] = 80, ["later"] = Later() },
+            ["preferences"] = new JsonObject { ["current_basal"] = Elsewhere },
+        }));
+        await PostAsync("/api/v4/observations/device-events", new JsonObject
+        {
+            ["timestamp"] = _start.AddHours(2).ToString("O"),
+            ["eventType"] = "ProfileSwitch",
+            ["notes"] = $"Profile: {ProfileName}",
+            ["utcOffset"] = 0,
+        });
+        await PostAsync("/api/v4/observations/device-events", new JsonObject
+        {
+            ["timestamp"] = _start.AddHours(2).ToString("O"),
+            ["eventType"] = "CannulaChange",
+            ["notes"] = "Cannula",
+            ["utcOffset"] = 0,
+        });
+        await PostAsync("/api/v1/treatments", new JsonArray(
+            new JsonObject
+            {
+                ["eventType"] = "Temp Basal",
+                ["created_at"] = _start.AddHours(3).AddMinutes(40).ToString("O"),
+                ["percent"] = InPercent,
+                ["rate"] = 0.8597,
+                ["duration"] = 15,
+                ["raw_rate"] = new JsonObject { ["temp"] = "percent", ["rate"] = 100 + InPercent },
+            },
+            new JsonObject { ["eventType"] = "Temp Basal", ["created_at"] = _start.AddHours(4).ToString("O"), ["percent"] = InPercent, ["duration"] = 15 },
+            new JsonObject
+            {
+                ["eventType"] = "Meal Bolus",
+                ["created_at"] = _start.AddHours(3).AddMinutes(50).ToString("O"),
+                ["insulin"] = 4.44,
+                ["carbs"] = 20,
+                ["boluscalc"] = new JsonObject { ["insulin"] = 4.44, ["profile"] = ProfileName },
+                ["bolusCalculatorResult"] = new JsonObject { ["ic"] = 10, ["profileName"] = ProfileName, ["superbolusInsulin"] = 2 * Elsewhere }.ToJsonString(),
+                ["later"] = Later(),
+            }));
     }
 
     /// <summary>An extended bolus as AAPS sends it: a temp basal at the schedule and the bolus together.</summary>

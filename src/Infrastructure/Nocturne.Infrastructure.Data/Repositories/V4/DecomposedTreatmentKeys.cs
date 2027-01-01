@@ -1116,6 +1116,48 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool withTheirMeals = false, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyList<CopyBehindAConnectors>>(
+            async token =>
+            {
+                Guid[] ids = [.. rowIds];
+                if (withTheirMeals)
+                {
+                    var halves = db.Boluses.Select(b => new { b.Id, b.CorrelationId }).Concat(db.CarbIntakes.Select(c => new { c.Id, c.CorrelationId }));
+                    var meals = halves.Where(half => ids.Contains(half.Id)).Select(half => half.CorrelationId);
+                    ids = [.. ids.Union(await halves.Where(half => half.CorrelationId != null && meals.Contains(half.CorrelationId)).Select(half => half.Id).ToListAsync(token))];
+                }
+
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, [RecordType.Bolus, RecordType.CarbIntake], ids, token);
+                if (links.Count == 0)
+                    return [];
+
+                var live = await LiveAmongAsync(db, links, token);
+                var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
+                var stayed = await StayedKeysAsync(db, [.. live], token, leftBehind: false);
+                return
+                [
+                    .. from @group in links.Where(link => live.Contains(link.RecordId)).GroupBy(link => link.CanonicalId)
+                    where !@group.Any(IsPulled)
+                    from shown in @group
+                    where shown.IsPrimary && DataSources.IsConnector(shown.DataSource)
+                        && !stayed.ContainsKey(shown.RecordId) && !sends[shown.RecordId].Any(WriteBackFingerprint.OwnSendAccepted)
+                    from copy in @group
+                    where !DataSources.IsConnector(copy.DataSource)
+                    select new CopyBehindAConnectors(shown.RecordId, copy.RecordId, sends[copy.RecordId].Any(WriteBackFingerprint.SendAccepted)),
+                ];
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

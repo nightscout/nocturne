@@ -647,7 +647,7 @@
       {#each visibleChanges as change (change.mills)}
         {@const selected = selectedChange === change.mills}
         <div
-          class="absolute inset-y-0 left-(--mark-left) w-px {selected
+          class="absolute inset-y-0 left-(--mark-left) w-px forced-colors:bg-system-text {selected
             ? 'bg-foreground'
             : 'bg-foreground/35'}"
           style:--mark-left="{fractionOf(change.mills ?? 0, from, to) * 100}%"
@@ -674,7 +674,7 @@
       {/each}
       {#if readingAt !== null}
         <div
-          class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60"
+          class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60 forced-colors:bg-system-text"
           style:--hover-left="{fractionOf(readingAt, from, to) * 100}%"
         ></div>
       {/if}

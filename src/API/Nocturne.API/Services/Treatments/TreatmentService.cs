@@ -861,7 +861,10 @@ internal class TreatmentService : ITreatmentService
 
         var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
             && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
-        var apart = await SendMealsApartAsync(distinct, linked, byRow: t => doseTookCarbs && LacksItsCarbs(t));
+        var withCarbs = stored.Where(s => s.Records.Any(r => r is Core.Models.V4.CarbIntake))
+            .SelectMany(s => s.Records.OfType<Core.Models.V4.Bolus>()).Select(bolus => bolus.Id).ToHashSet();
+        var apart = await SendMealsApartAsync(
+            distinct, linked, byRow: t => LacksItsCarbs(t) && (doseTookCarbs || (t.RecordId is { } bolus && withCarbs.Contains(bolus))));
         inserted.RemoveAll(apart.Contains);
         var groups = GroupsByRow(told);
         foreach (var treatment in unread)
@@ -1826,6 +1829,10 @@ internal class TreatmentService : ITreatmentService
         var document = written;
         try
         {
+            if (copies is not null && !IsFromASource && written is { Insulin: not null } or { Carbs: not null }
+                && await _store.AreInTheDocumentOfAHiddenCopyAsync([.. RowsOf(written)], CancellationToken.None)
+                && (await SendMealsApartAsync([written], copies, gone, _ => true)).Count > 0)
+                return (null, true);
             if (await ReadingForUpstreamAsync(store => store.GetUpstreamDocumentAsync(written, CancellationToken.None)) is { } upstream)
                 document = upstream.Treatment;
         }
@@ -1963,7 +1970,11 @@ internal class TreatmentService : ITreatmentService
         var copies = WrittenCopies();
         await _told.TellWriteAsync(ToldChanges.None, deletion.Served is { } gone ? [gone] : [], copies, began);
         if (deletion.Served is null)
+        {
+            if (_meals is not null && copies?.DeletedRows.Any(row => HiddenTreatmentCopies.IsDose(row.Record)) == true)
+                await _meals.SendMealsAsync([], copies, copies.DeletedRows);
             return true;
+        }
 
         await _events.OnDeletedAsync(deletion.Served, CancellationToken.None);
         Guid[] rows = [.. (copies?.Deleted.SelectMany(ids => ids) ?? []).Union(RowsOf(deletion.Served))];
@@ -1971,6 +1982,11 @@ internal class TreatmentService : ITreatmentService
         var (back, wentAlone) = await RemoveUpstreamAsync(deletion.Served, rows);
         if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
+
+        // A copy hidden behind what was deleted went with it, and can have been in the document of a meal.
+        if (_meals is not null && copies is not null
+            && copies.DeletedRows.Where(row => copies.DeletedCopies.Contains(row.Id) && row.CorrelationId is not null).ToList() is { Count: > 0 } hidden)
+            await _meals.SendMealsAsync([], copies, hidden);
 
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Beside carbs that went
         // alone, a hidden bolus is sent only when no other document holds its dose.

@@ -281,7 +281,7 @@
   }
   .golden {
     fill: none;
-    stroke: #ffd278;
+    stroke: var(--drawn-gold);
     stroke-width: 1.6;
     stroke-linecap: round;
   }

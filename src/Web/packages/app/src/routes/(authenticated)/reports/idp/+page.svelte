@@ -226,15 +226,15 @@
               </span>
             </div>
             {#if basalPct != null && bolusPct != null}
-              <div class="flex h-4 rounded-full overflow-hidden">
+              <div class="flex h-4 rounded-full overflow-hidden forced-colors:border">
                 <div
-                  class="w-(--share) bg-basal {bgPatternClass(
+                  class="w-(--share) bg-basal color-key {bgPatternClass(
                     'insulin-scheduled-basal'
                   )} transition-all"
                   style:--share="{basalPct}%"
                 ></div>
                 <div
-                  class="w-(--share) bg-insulin-bolus {bgPatternClass(
+                  class="w-(--share) bg-insulin-bolus color-key {bgPatternClass(
                     'insulin-bolus'
                   )} transition-all"
                   style:--share="{bolusPct}%"

@@ -2,69 +2,130 @@ import Droplet from "@lucide/svelte/icons/droplet";
 import Laptop from "@lucide/svelte/icons/laptop";
 import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
 import Pen from "@lucide/svelte/icons/pen";
+import Smartphone from "@lucide/svelte/icons/smartphone";
 import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
-import { productOfSystem, type Plan } from "./plan.js";
-import { CHAT_APPS, product } from "./products.js";
-import { lacksGlucose, sourcesOf, type Connection } from "./progress.js";
-import { DISPLAYS, NO_APP, PLACE_IDS, wayInOf } from "./questions.svelte.js";
+import { matrix } from "./matrix.js";
+import { isOpenSource, productOfSystem, type Plan } from "./plan.js";
+import { CHAT_APPS, PUMP_ACCOUNT, SENSOR_ACCOUNT, SENSOR_ROUTE, product } from "./products.js";
+import { lacksGlucose, type Connection } from "./progress.js";
+import { DISPLAYS, MAKER_APP, NO_APP, PLACE_IDS, wayInOf } from "./questions.svelte.js";
+import { noWayDetail } from "./text.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
 export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
-  const sources = sourcesOf(plan);
-  const saysNoApp = selected("app").some(({ id }) => id === NO_APP);
+  const { sources } = plan;
   const node = (
     id: string,
     option: Option,
     needs: readonly (Connection | undefined)[],
-    detail?: string
+    more: Partial<PictureNode> = {}
   ): PictureNode => ({
     id,
     needs: needs.filter((need) => need !== undefined),
     title: option.title,
-    detail,
     logo: option.logo,
     icon: option.icon,
+    ...more,
   });
 
-  const [sensor] = selected("glucose");
-  const [pump] = selected("pump");
-  // The app of the sensor stands for the sensor itself.
-  const [app] = selected("app").filter(({ id }) => id === sources.glucose);
-  const [runner] = selected("runner");
-  const devices = [
-    ...(sensor
+  const [measures] = selected("glucose");
+  const [pumpOption] = selected("pump");
+  const [app] = selected("app");
+  const { pump, sensor } = reading.asker;
+  const { system } = reading.selections;
+  // The account of the pump has its data before a person says what runs it.
+  const by = pump ? (system ? productOfSystem(pump, system) : PUMP_ACCOUNT[pump]) : null;
+  /** An app on the phone sends the data of the devices behind it. */
+  const hub = by && product(by).role === "app" ? by : undefined;
+  /** The pump gets the glucose from the sensor, and its account has both. */
+  const pumpReads =
+    !hub && by !== null && sources.glucose === by && matrix.pumpReads(pump!, sensor!);
+
+  function readerOf(): PictureNode | undefined {
+    if (!app || app.id === NO_APP || pumpReads) return undefined;
+    const route =
+      hub && sensor && system && isOpenSource(system) ? SENSOR_ROUTE[system][sensor] : undefined;
+    if (route === "itself") return undefined;
+    const reader = node("reader", app, [sources.glucose], { behind: sensors });
+    if (app.id !== MAKER_APP) return reader;
+    const { makerApp, sensorMaker } = reading.asker;
+    const passesOn = hub
+      ? route === "maker-app"
+      : sensor && sources.glucose && sources.glucose === SENSOR_ACCOUNT[sensor];
+    if (!passesOn) return undefined;
+    // The sensor beside it has the logo of the maker.
+    return {
+      ...reader,
+      title: makerApp ? `${makerApp} app` : `App from ${sensorMaker}`,
+      logo: undefined,
+      icon: Smartphone,
+    };
+  }
+
+  const meter: PictureNode[] =
+    measures?.id === "meter"
+      ? [node("sensor", measures, ["meter"], { detail: "You enter the values", silent: true })]
+      : [];
+  const hasNoSource = lacksGlucose(plan);
+  const fromNightscout = reading.selections.start === "nightscout";
+  const noWay = { detail: noWayDetail(fromNightscout), silent: true, apart: true };
+  const sensors: PictureNode[] =
+    measures && meter.length === 0
       ? [
-          sensor.id === "meter"
-            ? node("sensor", sensor, ["meter"], "You enter the values")
-            : node(
-                "sensor",
-                sensor,
-                [sources.glucose],
-                saysNoApp && lacksGlucose(plan) ? "Does not send to Nocturne" : undefined
-              ),
+          node(
+            "sensor",
+            measures,
+            [sources.glucose],
+            !hasNoSource
+              ? {}
+              : app?.id === NO_APP
+                ? { detail: "Does not send to Nocturne", silent: true, apart: true }
+                : noWay
+          ),
+        ]
+      : [];
+  const reader = readerOf();
+  const glucose: PictureNode[] = reader
+    ? [reader]
+    : sensors.length + meter.length > 0
+      ? sensors
+      : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }];
+  const insulin = plan.chapters.find(({ id }) => id === "insulin");
+  const pumpHasNoWay = insulin?.status === "not-yet" && insulin.waitsFor.length === 0;
+  const pumps = pumpOption
+    ? [
+        node(
+          "pump",
+          pumpOption,
+          [sources.insulin ?? (pumpReads ? sources.glucose : undefined)],
+          pumpHasNoWay ? noWay : {}
+        ),
+      ]
+    : [];
+  const [runner] = selected("runner");
+
+  const sends: PictureNode[] = [
+    ...(hub
+      ? [node("app", runner, [hub], { behind: [...glucose, ...pumps] })]
+      : pumpReads
+        ? pumps.map((each) => ({ ...each, behind: glucose }))
+        : [...glucose, ...pumps]),
+    ...meter,
+    ...(selected("insulin").some(({ id }) => id === "pen")
+      ? [
+          {
+            id: "pen",
+            title: "Pen or syringe",
+            detail: "You enter the doses",
+            icon: Pen,
+            silent: true,
+          },
         ]
       : []),
-    ...(pump ? [node("pump", pump, [sources.insulin])] : []),
-  ];
-  // An app on the phone sends the data of the devices behind it.
-  const { system } = reading.selections;
-  const by = reading.asker.pump && system ? productOfSystem(reading.asker.pump, system) : null;
-  const hub = by && product(by).role === "app" ? runner : undefined;
-  const sends: PictureNode[] = [
-    ...(sensor || app ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
-    ...(hub
-      ? [node("app", hub, [by ?? undefined])]
-      : app
-        ? [node("app", app, [sources.glucose])]
-        : devices),
-    ...(app && !hub && pump ? [node("pump", pump, [sources.insulin])] : []),
-    ...(selected("insulin").some(({ id }) => id === "pen")
-      ? [{ id: "pen", title: "Pen or syringe", detail: "You enter the doses", icon: Pen }]
-      : []),
-    ...(reading.selections.start === "nightscout"
+    ...(fromNightscout
       ? [
           {
             id: "nightscout",
@@ -76,7 +137,6 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
         ]
       : []),
   ];
-  const through = hub ? devices : app && sensor ? [node("sensor", sensor, [sources.glucose])] : [];
 
   const displays = selected("displays");
   const shows: PictureNode[] = selected("places").flatMap((place) => {
@@ -85,7 +145,9 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     // A place where nothing is selected shows the site in the browser.
     return there.length > 0
       ? there.map((option) =>
-          node(option.id, option, [DISPLAYS[id!].find((d) => d === option.id)], place.title)
+          node(option.id, option, [DISPLAYS[id!].find((d) => d === option.id)], {
+            detail: place.title,
+          })
         )
       : [{ ...node(`place-${place.id}`, place, ["nocturne"]), icon: place.icon ?? Laptop }];
   });
@@ -101,7 +163,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   }
   for (const app of selected("chat")) {
     const id = CHAT_APPS.find((known) => known === app.id);
-    if (id) shows.push(node(id, app, [id], "Alerts"));
+    if (id) shows.push(node(id, app, [id], { detail: "Alerts" }));
   }
   if (shows.length === 0) {
     shows.push({
@@ -111,5 +173,40 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       empty: true,
     });
   }
-  return { through, sends, shows };
+  return { sends, shows };
+}
+
+/** One part that sends data, in the order of the picture: what is behind a part comes before it. */
+export interface PictureRow {
+  readonly node: PictureNode;
+  /** 1 for a part that sends to Nocturne itself. */
+  readonly depth: number;
+  /** The parts beside it, with itself. */
+  readonly beside: readonly PictureNode[];
+  /** The part that gets its data. Missing for Nocturne. */
+  readonly to?: PictureNode;
+}
+
+export const rowsOf = (nodes: readonly PictureNode[], to?: PictureNode, depth = 1): PictureRow[] =>
+  nodes.flatMap((node) => [
+    ...rowsOf(node.behind ?? [], node, depth + 1),
+    { node, depth, beside: nodes, to },
+  ]);
+
+/** The same picture in words: the way of each sensor and pump to Nocturne, and what comes after. */
+export function pictureText({ sends, shows }: SetupPictureModel): string {
+  const waysOf = (node: PictureNode): string[] => {
+    const behind = (node.behind ?? []).filter(({ empty }) => !empty);
+    if (behind.length === 0) return [node.title];
+    return behind.flatMap(waysOf).map((way) => `${way}, then ${node.title}`);
+  };
+  const ways = sends
+    .filter(({ empty }) => !empty)
+    .flatMap((node) =>
+      node.silent
+        ? [`${node.title}: ${node.detail}.`]
+        : waysOf(node).map((way) => `${way}, then Nocturne.`)
+    );
+  const after = shows.filter(({ empty }) => !empty).map(({ title }) => title);
+  return [...ways, ...(after.length > 0 ? [`After Nocturne: ${after.join(", ")}.`] : [])].join(" ");
 }
