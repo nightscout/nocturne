@@ -3,6 +3,7 @@
   import { replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { exchangeLoginCode } from "#lib/api/generated/index.js";
   import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import { DeadEndCard } from "#lib/components/shared/index.js";
@@ -18,7 +19,7 @@
   let retryReason = $state<string | null>(null);
 
   onMount(() => {
-    exchange = readHandoffExchange(page.url);
+    exchange = readHandoffExchange(shownAddress());
     replaceState(resolve("/(unauthenticated)/auth/handoff"), page.state);
     void signIn();
   });
