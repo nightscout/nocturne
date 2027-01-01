@@ -222,14 +222,14 @@ public interface ICarbIntakeRepository
     /// </summary>
     /// <param name="fromId">The intake that has the foods.</param>
     /// <param name="toId">The intake that gets them.</param>
-    /// <param name="lines">The food lines to give, each with the entry of its id, or null for all.</param>
+    /// <param name="foods">The foods to give, or null for all.</param>
     /// <param name="ct">Cancels the write.</param>
-    Task HandOverFoodsAsync(Guid fromId, Guid toId, IReadOnlyCollection<Guid>? lines = null, CancellationToken ct = default);
+    Task HandOverFoodsAsync(Guid fromId, Guid toId, IReadOnlyCollection<MealFood>? foods = null, CancellationToken ct = default);
 
     /// <summary>
     /// The foods of deleted intakes of <paramref name="dataSource"/> that an intake it stored again can have: one of the
     /// same time and carbs, stored after the delete, that has no food yet. A food whose intake has none goes to one of
-    /// its own carbs at that time, for a source that gives the foods of a meal as one intake or as several.
+    /// its own carbs at that time, for a source that gives a meal as one intake in one way and each of its foods in another.
     /// </summary>
     /// <remarks>
     /// The foods of an intake that a person deleted stay with it. Of several intakes of one time and carbs each gets
@@ -249,8 +249,13 @@ public interface ICarbIntakeRepository
 /// <summary>Foods of a deleted carb intake that a live one can have.</summary>
 /// <param name="From">The deleted intake.</param>
 /// <param name="To">The live intake.</param>
-/// <param name="Lines">The food lines, or null for all the foods of the deleted intake.</param>
-public sealed record FoodHandOver(CarbIntake From, CarbIntake To, IReadOnlyList<Guid>? Lines);
+/// <param name="Foods">The foods, or null for all those of the deleted intake.</param>
+public sealed record FoodHandOver(CarbIntake From, CarbIntake To, IReadOnlyList<MealFood>? Foods);
+
+/// <summary>A food of a carb intake.</summary>
+/// <param name="LineId">Its food line.</param>
+/// <param name="EntryId">The food entry it was made from, or null for none.</param>
+public sealed record MealFood(Guid LineId, Guid? EntryId);
 
 /// <summary>A served food log intake that a held one replaced.</summary>
 /// <param name="Held">The held intake, or null when a person deleted it or the caller's history clamp hides it.</param>

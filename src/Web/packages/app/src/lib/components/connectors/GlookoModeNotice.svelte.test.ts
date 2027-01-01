@@ -297,6 +297,15 @@ describe("the sync mode of Glooko", () => {
     await expect.poll(() => server.log).toEqual(["confirm v3", "sync"]);
   });
 
+  it("warns about a delete that stopped also while its types are off", async () => {
+    server.stored = { ...inV3, deleteStopped: true };
+    await open();
+
+    const notice = page.getByTestId("glooko-mode-stopped");
+    await expect.element(notice).toMatchTextContent(/WARNING: .* turn them on again/);
+    await expect.element(page.getByTestId("glooko-mode-review")).not.toBeInTheDocument();
+  });
+
   it("keeps the setup open when the change was not made", async () => {
     server.outcome = GlookoModeChangeOutcome.SignInFailed;
     const onComplete = vi.fn();

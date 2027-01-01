@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -27,6 +28,7 @@ public class GlookoReturnedFoodsTests
                     """,
             },
         };
+        account.State.Vendor[ConnectorVendorStateKeys.ReadMode] = state.ToJson();
         account.Config.GoOnReading(state);
         return account;
     }
@@ -49,6 +51,23 @@ public class GlookoReturnedFoodsTests
         returnsBeforeALink.Should().BePositive();
         account.FoodReturns.SkipLast(1).Should().NotBeEmpty().And.OnlyContain(complete => !complete);
         account.FoodReturns[^1].Should().BeTrue();
+
+        account.FoodReturns.Clear();
+        account.Config.GoOnReading(GlookoReadState.Read(account.State.Vendor[ConnectorVendorStateKeys.ReadMode])!);
+        account.Config.ReadState.Should().BeEquivalentTo(new { Importing = false, FoodsReturned = true });
+        await account.SyncAsync(new SyncRequest());
+        account.FoodReturns.Should().BeEmpty("a person can have changed the foods since");
+    }
+
+    /// <summary>A change from before foods were returned left some on deleted carbs.</summary>
+    [Fact]
+    public async Task A_change_that_ended_before_gets_its_foods_returned_once()
+    {
+        var account = Account(new GlookoReadState(GlookoReadMode.Ssv2));
+
+        await account.SyncAsync(new SyncRequest());
+
+        account.FoodReturns.Should().Equal(true);
     }
 
     /// <summary>A match made now would take the place of the food that is not returned yet.</summary>
@@ -67,15 +86,19 @@ public class GlookoReturnedFoodsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Carbs_can_still_come_back_while_the_delete_is_stopped_or_they_are_off(bool stopped)
+    [InlineData(null, true, false)]
+    [InlineData("CarbIntake", true, false)]
+    [InlineData("BGCheck", true, true)]
+    [InlineData("BGCheck", false, false)]
+    public async Task Carbs_can_still_come_back_while_the_delete_of_them_is_stopped_or_they_are_off(
+        string? stoppedKind, bool carbsOn, bool released)
     {
-        var account = Account(new GlookoReadState(GlookoReadMode.V2, Importing: !stopped, DeleteStopped: stopped));
-        account.Config.SyncCarbIntake = stopped;
+        var account = Account(new GlookoReadState(
+            GlookoReadMode.V2, Importing: true, DeleteStopped: true, StoppedKinds: stoppedKind is null ? null : [stoppedKind]));
+        account.Config.SyncCarbIntake = carbsOn;
 
         (await account.SyncAsync(new SyncRequest())).Success.Should().BeTrue();
 
-        account.FoodReturns.Should().NotBeEmpty().And.OnlyContain(complete => !complete);
+        account.FoodReturns.Contains(true).Should().Be(released);
     }
 }

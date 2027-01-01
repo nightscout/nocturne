@@ -362,7 +362,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         async Task<int> WriteAsync()
         {
             foreach (var foods in given)
-                await _repositories.CarbIntakes.HandOverFoodsAsync(foods.From.Id, foods.To.Id, foods.Lines, cancellationToken);
+                await _repositories.CarbIntakes.HandOverFoodsAsync(foods.From.Id, foods.To.Id, foods.Foods, cancellationToken);
             return given.Count;
         }
     }

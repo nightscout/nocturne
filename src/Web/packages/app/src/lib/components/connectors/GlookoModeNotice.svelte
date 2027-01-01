@@ -205,7 +205,14 @@
         carbs on board can be too low. Do not use them for treatment decisions until the change is
         complete.
       </p>
-      {@render reviewAction("Review the change")}
+      {#if status.needsConfirmation}
+        {@render reviewAction("Review the change")}
+      {:else}
+        <p>
+          The change was about types of data that are off now. To complete it, turn them on again,
+          and then confirm the change.
+        </p>
+      {/if}
     </Alert.Description>
   </Alert.Root>
 {:else if status?.importing}

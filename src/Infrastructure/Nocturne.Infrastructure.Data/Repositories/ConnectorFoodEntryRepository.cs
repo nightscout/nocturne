@@ -1110,12 +1110,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             // by the row now, so an entry that an accept links meanwhile is among the matched ones read next.
             var ids = stored.Select(e => e.Id).ToList();
             var purged = db.ConnectorFoodEntries.Where(e => ids.Contains(e.Id));
+            var lines = db.EntryLinesOf(purged);
             await db.ReadPlannedForAsync(
                 ids.Count,
                 t => db.TreatmentFoods.PurgeAsync(
-                    // A purge reads soft-deleted rows, in this inner test too.
-                    line => ids.Contains(line.Id)
-                        && !db.CarbIntakes.Any(intake => intake.Id == line.CarbIntakeId && intake.DeletedAt == null), t),
+                    line => lines.Any(own => own.LineId == line.Id)
+                        && db.CarbIntakes.Any(intake => intake.Id == line.CarbIntakeId && intake.DataSource == connectorSource
+                            && intake.DeletedAt != null && !EF.Property<bool>(intake, NocturneDbContext.DeletedByUserProperty)), t),
                 token);
             await db.ReadPlannedForAsync(
                 ids.Count, t => purged.Where(e => e.MatchedCarbIntakeId == null).ExecuteDeleteAsync(t), token);

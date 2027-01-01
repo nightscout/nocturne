@@ -197,6 +197,23 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         (await Service().ConnectorHoldsDataAsync("MyFitnessPal")).Should().BeFalse();
     }
 
+    /// <summary>A person can restore the meal, and no import brings its food then.</summary>
+    [Theory]
+    [InlineData("xdrip", false)]
+    [InlineData("xdrip", true)]
+    [InlineData(MyFitnessPal, true)]
+    public async Task A_deleted_carb_entry_keeps_its_food_line(string dataSource, bool byPerson)
+    {
+        await MatchedMealAsync(await ImportAsync(Rice("a")), carbs: 40, dataSource);
+        await _context.CarbIntakes.ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.DeletedAt, Now.UtcDateTime)
+            .SetProperty(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty), byPerson));
+
+        await DeleteAsync("MyFitnessPal", allowReimport: false, expected: 1);
+
+        (await _context.TreatmentFoods.CountAsync()).Should().Be(1);
+    }
+
     [Fact]
     public async Task What_is_left_of_a_matched_entry_is_no_more_than_what_finds_its_line()
     {

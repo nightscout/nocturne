@@ -159,7 +159,10 @@ public static class GlookoModeKinds
     }
 
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
-    /// <remarks>The food goes with the carbs: an entry stays matched to the deleted row, and a sync matches only an entry without a match.</remarks>
+    /// <remarks>
+    ///     The food goes with the carbs, so each meal comes back with the food that Glooko has for it now. What stopped of
+    ///     other kinds, which are off, stays stopped.
+    /// </remarks>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
         GlookoConnectorConfiguration settings, GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now,
         IReadOnlyList<string> appCarbs)
@@ -178,15 +181,18 @@ public static class GlookoModeKinds
         }
 
         var names = kinds.Select(kind => kind.Name).ToHashSet();
+        List<string> left = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))];
+        List<string> stopped = state.DeleteStopped ? [.. (state.StoppedKinds ?? []).Where(left.Contains)] : [];
         return (
             new SourcePart(from, ReadBy(state.Mode, appCarbs).Where(read => kinds.Contains(read.Key)).ToDictionary()),
             state with
             {
                 NotBefore = notBefore,
-                NotReadAgain = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))],
+                NotReadAgain = left,
                 Importing = true,
-                DeleteStopped = false,
-                StoppedKinds = null,
+                DeleteStopped = stopped.Count > 0,
+                StoppedKinds = stopped.Count > 0 ? stopped : null,
+                FoodsReturned = false,
             });
     }
 

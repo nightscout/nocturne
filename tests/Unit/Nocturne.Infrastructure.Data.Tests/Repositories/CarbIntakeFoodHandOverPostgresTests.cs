@@ -77,12 +77,15 @@ public class CarbIntakeFoodHandOverPostgresTests(CarbIntakeFoodHandOverPostgresT
         return id;
     }
 
-    /// <summary>Gives the carbs a food, from the food log of <paramref name="log"/> or by hand.</summary>
-    private async Task<Guid> FoodAsync(Guid carbs, decimal amount, string? log = Source, Guid? tenant = null)
+    /// <summary>
+    /// Gives the carbs a food, from the food log of <paramref name="log"/> or by hand. An <paramref name="older"/> line has
+    /// an id of its own.
+    /// </summary>
+    private async Task<Guid> FoodAsync(Guid carbs, decimal amount, string? log = Source, Guid? tenant = null, bool older = false)
     {
         await using var db = Context(tenant);
         var id = Guid.CreateVersion7();
-        db.TreatmentFoods.Add(new TreatmentFoodEntity { Id = id, TenantId = tenant ?? _tenant, CarbIntakeId = carbs, Carbs = amount, Portions = 1 });
+        db.TreatmentFoods.Add(new TreatmentFoodEntity { Id = older ? Guid.CreateVersion7() : id, TenantId = tenant ?? _tenant, CarbIntakeId = carbs, Carbs = amount, Portions = 1 });
         if (log is not null)
             db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
             {
@@ -102,7 +105,7 @@ public class CarbIntakeFoodHandOverPostgresTests(CarbIntakeFoodHandOverPostgresT
     private async Task GiveAsync()
     {
         foreach (var foods in await Repository().FindFoodHandOversAsync(Source))
-            await Repository().HandOverFoodsAsync(foods.From.Id, foods.To.Id, foods.Lines);
+            await Repository().HandOverFoodsAsync(foods.From.Id, foods.To.Id, foods.Foods);
     }
 
     /// <summary>The carbs that hold the food, by its line and by its entry, which is null when it has none or waits.</summary>
@@ -167,6 +170,28 @@ public class CarbIntakeFoodHandOverPostgresTests(CarbIntakeFoodHandOverPostgresT
         await GiveAsync();
 
         ((await HolderAsync(first)).Entry, (await HolderAsync(second)).Entry).Should().Be((again, other));
+    }
+
+    private async Task<List<decimal>> LinesOnAsync(Guid carbs)
+    {
+        await using var db = Context();
+        return await db.TreatmentFoods.Where(line => line.CarbIntakeId == carbs).Select(line => line.Carbs).ToListAsync();
+    }
+
+    [Fact]
+    public async Task An_older_line_goes_with_its_entry()
+    {
+        var meal = await CarbsAsync(60, deleted: true);
+        var (rice, beans) = (await FoodAsync(meal, 40, older: true), await FoodAsync(meal, 15, older: true));
+        var ofRice = await CarbsAsync(40);
+
+        await GiveAsync();
+        (await HolderAsync(rice)).Entry.Should().Be(ofRice);
+        (await LinesOnAsync(ofRice)).Should().Equal(40);
+        (await Repository().ReleaseFoodsOfDeletedAsync(Source)).Should().Be(1);
+
+        (await HolderAsync(beans)).Entry.Should().BeNull();
+        (await LinesOnAsync(meal)).Should().BeEmpty();
     }
 
     /// <summary>V3 gives a meal as one intake, and V2 each of its foods as one.</summary>

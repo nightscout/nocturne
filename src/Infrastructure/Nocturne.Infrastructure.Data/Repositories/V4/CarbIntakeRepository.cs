@@ -91,20 +91,18 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
     /// <inheritdoc />
     /// <remarks>
-    /// A food line has the id of the food entry it was made from. An older one has an id of its own, and is known by the
-    /// food and the carbs of an entry matched to the intake. Any other line, or one more than there are such entries, is
-    /// food a person put there or that of another source.
+    /// Any line but that of an entry of the source, or one more than there are such entries, is food a person put there or
+    /// that of another source.
     /// </remarks>
     protected override IQueryable<CarbIntakeEntity> WithoutAdditions(
-        NocturneDbContext ctx, IQueryable<CarbIntakeEntity> rows, string dataSource) =>
-        rows.Where(e =>
-            !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id
-                && !ctx.ConnectorFoodEntries.Any(entry => entry.ConnectorSource == dataSource
-                    && (entry.Id == line.Id
-                        || (entry.MatchedCarbIntakeId == e.Id && entry.FoodId == line.FoodId
-                            && !line.CarbsUnknown && entry.Carbs == line.Carbs))))
+        NocturneDbContext ctx, IQueryable<CarbIntakeEntity> rows, string dataSource)
+    {
+        var own = ctx.EntryLinesOf(ctx.ConnectorFoodEntries.Where(entry => entry.ConnectorSource == dataSource));
+        return rows.Where(e =>
+            !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id && !own.Any(known => known.LineId == line.Id))
             && ctx.TreatmentFoods.Count(line => line.CarbIntakeId == e.Id)
                 <= ctx.ConnectorFoodEntries.Count(entry => entry.ConnectorSource == dataSource && entry.MatchedCarbIntakeId == e.Id));
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -482,14 +480,17 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     }
 
     /// <inheritdoc />
-    public async Task HandOverFoodsAsync(Guid fromId, Guid toId, IReadOnlyCollection<Guid>? lines = null, CancellationToken ct = default)
+    public async Task HandOverFoodsAsync(
+        Guid fromId, Guid toId, IReadOnlyCollection<MealFood>? foods = null, CancellationToken ct = default)
     {
+        var lines = foods?.Select(food => food.LineId).ToList();
+        var entries = foods?.Select(food => food.EntryId).OfType<Guid>().ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         await ctx.ExecuteInTransactionJudgedByCommitAsync(
             token => ctx.WriteWithHistoryClampLiftedAsync(
                 inner => ctx.MoveFoodsAsync(
                     ctx.TreatmentFoods.Where(line => line.CarbIntakeId == fromId && (lines == null || lines.Contains(line.Id))),
-                    ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == fromId && (lines == null || lines.Contains(entry.Id))),
+                    ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == fromId && (entries == null || entries.Contains(entry.Id))),
                     toId, inner),
                 token),
             standsWithoutCheck: _ => false,
@@ -546,20 +547,24 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             var ids = left.Select(e => e.Id).ToList();
             var lines = (await ctx.ReadPlannedForAsync(ids.Count, token => ctx.TreatmentFoods.AsNoTracking()
                     .Where(line => ids.Contains(line.CarbIntakeId) && !line.CarbsUnknown)
-                    .OrderBy(line => line.Id).ToListAsync(token), ct))
+                    .OrderBy(line => line.Id)
+                    .ToListAsync(token), ct))
                 .ToLookup(line => line.CarbIntakeId);
+            var entries = ctx.ConnectorFoodEntries.Where(entry => ids.Contains(entry.MatchedCarbIntakeId!.Value));
+            var entryOf = (await ctx.ReadPlannedForAsync(ids.Count, token => ctx.EntryLinesOf(entries).ToListAsync(token), ct))
+                .GroupBy(made => made.LineId).ToDictionary(made => made.Key, made => made.Min(one => one.EntryId));
             foreach (var from in left)
             foreach (var line in lines[from.Id])
             {
                 if (Take(from, (double)line.Carbs) is { } to)
-                    Give(from, to, [line.Id]);
+                    Give(from, to, [new MealFood(line.Id, entryOf.TryGetValue(line.Id, out var entry) ? entry : null)]);
             }
         }
 
         return given;
 
-        void Give(CarbIntakeEntity from, CarbIntakeEntity to, IReadOnlyList<Guid>? lines) =>
-            given.Add(new FoodHandOver(CarbIntakeMapper.ToDomainModel(from), CarbIntakeMapper.ToDomainModel(to), lines));
+        void Give(CarbIntakeEntity from, CarbIntakeEntity to, IReadOnlyList<MealFood>? foods) =>
+            given.Add(new FoodHandOver(CarbIntakeMapper.ToDomainModel(from), CarbIntakeMapper.ToDomainModel(to), foods));
     }
 
     /// <summary>Two ways to read one amount of carbs can end in another last digit.</summary>
@@ -580,7 +585,8 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                     return 0;
 
                 await ctx.PlanForEachArrayAsync(ids.Count, token);
-                await ctx.TreatmentFoods.PurgeAsync(line => ids.Contains(line.Id), token);
+                var lines = ctx.EntryLinesOf(ctx.ConnectorFoodEntries.Where(entry => ids.Contains(entry.Id)));
+                await ctx.TreatmentFoods.PurgeAsync(line => lines.Any(own => own.LineId == line.Id), token);
                 var now = ctx.Clock.GetUtcNow();
                 return await ctx.ConnectorFoodEntries
                     .Where(entry => ids.Contains(entry.Id))

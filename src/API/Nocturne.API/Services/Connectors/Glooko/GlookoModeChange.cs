@@ -34,7 +34,10 @@ namespace Nocturne.API.Services.Connectors.Glooko;
 /// The types that were turned off at the last change, when they held records of the mode before it, and are on now.
 /// </param>
 /// <param name="OnlyTurnedOn">Whether a confirmed change is about types of <paramref name="TurnedOn"/> alone.</param>
-/// <param name="DeleteStopped">Whether a confirmed change stopped before it was complete, so records are missing.</param>
+/// <param name="DeleteStopped">
+/// Whether a confirmed change stopped before it was complete, so records are missing. Nothing waits for a confirmation
+/// while the types it was about are off.
+/// </param>
 /// <param name="Importing">Whether no full read has succeeded since the last change, so records can be missing.</param>
 /// <param name="DeletesFrom">From when on a change deletes records and reads them again, or null for all dates.</param>
 /// <param name="DeletesTypes">The types whose records a change deletes. A confirmation names them, and deletes no others.</param>
@@ -163,14 +166,14 @@ internal sealed class GlookoModeChange(
             ? await records.PersonChangesAsync(RecordSelector.ForSource(Registration.DataSourceId, change.Part), ct)
             : new PersonChanges(0, 0);
         var mealsWithFood = waiting.Change is { } deletes
-            ? await records.MealsWithOtherFoodAsync(Registration.DataSourceId, deletes.Part, ct) : 0;
+            ? await records.MealsWithOtherFoodAsync(Registration.DataSourceId, deletes.Part, withDeleted: waiting.Stopped, ct) : 0;
         return new GlookoModeStatus(
-            waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0 || waiting.Stopped,
+            waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0 || (waiting.Stopped && waiting.Change is not null),
             TypesOf(waiting.TurnedOn), waiting.OnlyTurnedOn,
             waiting.Stopped, state?.Importing == true,
             waiting.Change?.Part.From, TypesOf(waiting.Change?.Part.Kinds.Keys ?? []), changes.Edited, changes.Deleted,
             mealsWithFood,
-            twice.Days.Count > 0, twice.Repaired, TypesOf(twice.NotImported), twice.BeforeImport,
+            twice.Days.Count > 0, twice.Repaired && (waiting.Change is not { } repair || twice.Days.Keys.All(repair.Part.Kinds.ContainsKey)), TypesOf(twice.NotImported), twice.BeforeImport,
             TypesOf(waiting.Change is { } reading ? twice.RepairedBy(reading.Part) : []), state?.From);
     }
 
@@ -198,7 +201,8 @@ internal sealed class GlookoModeChange(
         if (!configuration.Enabled)
             return GlookoModeChangeOutcome.ConnectorOff;
         var inUse = await StateAsync(ct) ?? new GlookoReadState(configuration.ReadMode());
-        if (configuration.ReadMode() != mode || (await WaitingAsync(configuration, inUse, ct)).Change is not { } change
+        var waiting = await WaitingAsync(configuration, inUse, ct);
+        if (configuration.ReadMode() != mode || waiting.Change is not { } change
             || !TypesOf(change.Part.Kinds.Keys).ToHashSet().SetEquals(types))
             return GlookoModeChangeOutcome.NotWaiting;
 
@@ -230,7 +234,9 @@ internal sealed class GlookoModeChange(
             starting: () => StoreAsync(inUse with
             {
                 DeleteStopped = true,
-                StoppedKinds = [.. part.Kinds.Keys.Select(kind => kind.Name)],
+                // What stopped before an import of other kinds is still missing.
+                StoppedKinds = [.. part.Kinds.Keys.Select(kind => kind.Name)
+                    .Union(waiting.OnlyTurnedOn ? inUse.StoppedKinds ?? [] : [])],
             }),
             releasing: () => TakeBackAsync([.. written.Where(row => sentRows.Contains(row.Id))]),
             deleted: () => StoreAsync(state),
@@ -280,7 +286,7 @@ internal sealed class GlookoModeChange(
     /// <param name="OtherMode">Whether that is another mode than the stored records are of.</param>
     /// <param name="TurnedOn">The kinds that are turned on since the last change, which left records of theirs.</param>
     /// <param name="OnlyTurnedOn">Whether the change is about some of these alone.</param>
-    /// <param name="Stopped">Whether the change stopped before it was complete, and is offered again.</param>
+    /// <param name="Stopped">Whether a change stopped before it was complete. It is offered again once its types are on.</param>
     /// <param name="Twice">What two modes stored on the same days.</param>
     /// <param name="Change">What is deleted and the state after it, or null when there is nothing to confirm.</param>
     private sealed record Waiting(
@@ -315,10 +321,12 @@ internal sealed class GlookoModeChange(
         var days = await DaysStoredTwiceAsync(state, ct);
         var turnedOn = state?.Mode == asked ? GlookoModeKinds.TurnedOnSince(configuration, state) : [];
         var stoppedImport = stopped && !otherMode ? GlookoModeKinds.StoppedImport(state!, turnedOn) : null;
-        if (stoppedImport is { Count: 0 })
-            (stopped, stoppedImport) = (false, null);
-        if (!otherMode && !stopped && days.Count == 0 && turnedOn.Count == 0)
-            return new Waiting(asked, false, turnedOn, false, false, new(days, new(null, new Dictionary<Type, KeptIds>())), null);
+        // The types it was about are off, so nothing reads their records again until they are on.
+        var stoppedIsOff = stoppedImport is { Count: 0 };
+        if (stoppedIsOff)
+            stoppedImport = null;
+        if (!otherMode && (!stopped || stoppedIsOff) && days.Count == 0 && turnedOn.Count == 0)
+            return new Waiting(asked, false, turnedOn, false, stopped, new(days, new(null, new Dictionary<Type, KeptIds>())), null);
 
         var now = clock.GetUtcNow().UtcDateTime;
         IReadOnlyList<string> staying = asked is GlookoReadMode.V2
@@ -332,7 +340,7 @@ internal sealed class GlookoModeChange(
         // The last change left the turned-on kinds and read the others again, so when only some of those it left are
         // stored twice, their import ends that.
         var repairsOthers = twice.Repaired && !days.Keys.All(turnedOn.Contains);
-        if (otherMode || (stopped && stoppedImport is null)
+        if (otherMode || (stopped && !stoppedIsOff && stoppedImport is null)
             || (repairsOthers && (stoppedImport is null || state!.StoppedKinds is null)))
             return new Waiting(asked, otherMode, turnedOn, false, stopped, twice, readAgain);
         var import = stoppedImport ?? turnedOn;

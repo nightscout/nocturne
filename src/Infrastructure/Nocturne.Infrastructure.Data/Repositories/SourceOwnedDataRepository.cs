@@ -428,18 +428,20 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> MealsWithOtherFoodAsync(string source, SourcePart part, CancellationToken ct)
+    public virtual async Task<int> MealsWithOtherFoodAsync(string source, SourcePart part, bool withDeleted, CancellationToken ct)
     {
         if (!part.Kinds.ContainsKey(typeof(CarbIntake)))
             return 0;
 
         await using var db = await _contexts.CreateAsync(ct);
         var meals = V4RecordTables.All.OfType<V4RecordTable<CarbIntakeEntity>>().Single().Selected(db, RecordSelector.ForSource(source, part));
+        if (withDeleted)
+            meals = meals.IncludingDeleted()
+                .Where(meal => meal.DeletedAt == null || !EF.Property<bool>(meal, NocturneDbContext.DeletedByUserProperty));
         var readsFood = part.Kinds.ContainsKey(typeof(ConnectorFoodEntry));
+        var readAgain = db.EntryLinesOf(db.ConnectorFoodEntries.Where(entry => readsFood && entry.ConnectorSource == source));
         return await meals.CountAsync(
-            meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id
-                && !(readsFood && db.ConnectorFoodEntries.Any(entry => entry.Id == line.Id && entry.ConnectorSource == source))),
-            ct);
+            meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id && !readAgain.Any(own => own.LineId == line.Id)), ct);
     }
 
     private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>
