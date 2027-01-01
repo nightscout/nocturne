@@ -255,7 +255,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await UploadAsync("v1 POST", Uploaded(2, carbs: 30, isValid: false));
 
-        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 60d)]);
+        // Up to 15.0.6 Nightscout holds one document of a time and type, and the edit gave the other app's that of the meal.
+        (await HeldAsync()).Should().BeEquivalentTo(IsOldest ? [(2d, 60d)] : new[] { (2d, 0d), (2d, 60d) });
     }
 
     /// <summary>Nightscout never got the bolus, so the take-back leaves only the other app's document of it.</summary>
