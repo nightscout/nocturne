@@ -272,17 +272,33 @@ describe("the steps", () => {
       more: ["nightscout-uploader"],
     });
     show(OnePage, {});
-    const waits = [...document.querySelectorAll("[data-waits]")].map((line) =>
-      line.textContent!.replace(/\s+/g, " ").trim()
-    );
-    expect(waits).toEqual([
+    const waits = () =>
+      [...document.querySelectorAll("[data-waits]")].map((line) =>
+        line.textContent!.replace(/\s+/g, " ").trim()
+      );
+    expect(waits()).toEqual([
       "It waits for a way to get this glucose into Nocturne.",
-      "Nocturne may not get this data. You do not need to do anything.",
+      "Nocturne may not get this data, so do not expect it in Nocturne.",
     ]);
     // Nightscout Uploader can send the glucose, so the person needs no other app.
     const doubt = document.querySelector("[data-unreadable]")!.textContent!;
     expect(doubt).toContain("If no other app or account sends");
     expect(doubt).not.toContain("Select an app");
+    // Nightscout has this data now.
+    guide.answer("start", ["nightscout"]);
+    show(OnePage, {});
+    expect(waits()).toContain(
+      "Nocturne gets this data only through Nightscout for now, so keep Nightscout on."
+    );
+    // The app shows data and brings none.
+    answer({ places: ["computer"], displays: ["windows-tray"] });
+    show(OnePage, {});
+    expect(waits()).toEqual([
+      "Nocturne has no way for the Windows tray app yet. The other parts work without it.",
+    ]);
+    guide.answer("displays", ["windows-tray", "browser"]);
+    show(OnePage, {});
+    expect(waits()).toHaveLength(1);
   });
 
   it("are open again after each change of the switches", () => {

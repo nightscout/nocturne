@@ -118,8 +118,11 @@ export const endingText = ({ name, instead }: { name: string; instead: string })
 export const legendText = () =>
   "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";
 
-/** Why a chapter has nothing to do now. */
-export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
+/** Why a chapter has nothing to do now. During a move, Nightscout still has all the data. */
+export function waitText(
+  { status, waitsFor }: Pick<Chapter, "status" | "waitsFor">,
+  fromNightscout = false
+): string {
   if (status === "needs-answer") return "It needs an answer first.";
   const texts: Record<Chapter["waitsFor"][number], string> = {
     glucose: "It waits for a way to get this glucose into Nocturne.",
@@ -129,9 +132,10 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
     alerts: "It waits, because an alert can come only from Nightscout for now.",
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
-  return waitsFor[0]
-    ? texts[waitsFor[0]]
-    : "Nocturne may not get this data. You do not need to do anything.";
+  if (waitsFor[0]) return texts[waitsFor[0]];
+  return fromNightscout
+    ? "Nocturne gets this data only through Nightscout for now, so keep Nightscout on."
+    : "Nocturne may not get this data, so do not expect it in Nocturne.";
 }
 
 /**

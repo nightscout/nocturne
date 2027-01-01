@@ -154,12 +154,12 @@
               You left this part for later.
             </p>
           {/if}
-          {#if chapter.asks.length > 0 || chapter.status === "not-yet"}
+          {#if chapter.asks.length > 0 || chapter.status === "not-yet" || chapter.notYet.length > 0}
             <p
               class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
               data-waits
             >
-              {chapterWait(chapter)}
+              {chapterWait(chapter, guide.moves)}
               {#if chapter.asks.length > 0}{@render answerFirst(chapter.asks)}{/if}
             </p>
           {/if}

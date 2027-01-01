@@ -32,7 +32,7 @@ export function endingOf(guide: SetupGuide): Ending {
     // The line above says it for the glucose.
     if (guide.unreadable && (chapter.id === "first-reading" || chapter.id === "glucose")) continue;
     if (chapter.status === "not-yet" && chapter.notYet.length === 0) {
-      lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter)}`);
+      lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter, moves)}`);
     }
     for (const id of chapter.notYet) {
       lines.push(`${product(id).name}: Nocturne has no way for it yet.`);

@@ -195,6 +195,8 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
       return "the Windows 11 widget";
     case "samsung-tv":
       return "the Samsung TV app";
+    case "windows-tray":
+      return "the Windows tray app";
     default:
       return name;
   }
@@ -2244,13 +2246,24 @@ export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefi
   steps.find((step) => startsProduct(step, steps));
 
 /** Why a chapter has nothing to do now, or not all of it. It names the accounts that wait. */
-export function chapterWait(chapter: Pick<Chapter, "status" | "waitsFor" | "waiting">): string {
-  const { waiting } = chapter;
-  if (waiting.length === 0) return waitText(chapter);
-  const names = formatList(waiting.map((id) => productOf(id).name));
-  return waiting.length === 1
-    ? `${names} needs an answer first.`
-    : `${names} need an answer first.`;
+export function chapterWait(
+  chapter: Pick<Chapter, "status" | "waitsFor" | "waiting" | "notYet">,
+  fromNightscout: boolean
+): string {
+  const { waiting, waitsFor, notYet } = chapter;
+  const names = (ids: readonly ProductId[]) =>
+    formatList(ids.map((id) => inSentence(productOf(id))));
+  if (waiting.length > 0) {
+    return waiting.length === 1
+      ? `${names(waiting)} needs an answer first.`
+      : `${names(waiting)} need an answer first.`;
+  }
+  if (notYet.length > 0 && waitsFor.length === 0) {
+    return notYet.length === 1
+      ? `Nocturne has no way for ${names(notYet)} yet. The other parts work without it.`
+      : `Nocturne has no way for ${names(notYet)} yet. The other parts work without them.`;
+  }
+  return waitText(chapter, fromNightscout);
 }
 
 /** What is true after the preparation of one need. */
