@@ -365,15 +365,14 @@ To see the full graph of one person, select the person and press **OK**.
 
 <Callout type="warning" title="Test the TV before you use it as one of your alarms">
 
-  In these situations, alerts may not come up on your TV. [Send a test alert](/docs/alerts/building-rules#testing-a-rule)
-  in each of them:
+  Alerts may not come up on your TV in the situations below.
+  [Send a test alert](/docs/alerts/building-rules#testing-a-rule) in each of them. The TV shows a
+  test alert only if the rule has the channel **Device** with **TV** selected, and for a maximum
+  of 90 seconds.
 
   - With HDMI: while a console or a set-top box is playing.
   - For a whole night: in the morning, before you open the app again.
   - After a power cut: when the TV has its power again.
-
-  The TV shows a test alert only if the rule has the channel **Device** with **TV** selected.
-  It shows it for a maximum of 90 seconds.
 
 </Callout>
 

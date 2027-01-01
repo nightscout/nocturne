@@ -148,7 +148,7 @@ describe("the Samsung TV page", () => {
       "/docs/alerts/building-rules#testing-a-rule",
     ]);
     expect(text()).toContain(
-      "The TV shows a test alert only if the rule has the channel Device with TV selected."
+      "The TV shows a test alert only if the rule has the channel Device with TV selected"
     );
   });
 
@@ -160,7 +160,7 @@ describe("the Samsung TV page", () => {
       "Nocturne never counts an alert on a TV as an alert that reached a person",
       "It may not work on every model.",
       "Before you use the TV as one of your alarms, test it: with HDMI, for a whole night, and after a power cut.",
-      "In these situations, alerts may not come up on your TV.",
+      "Alerts may not come up on your TV in the situations below.",
       "The app may stop when the certificate expires. Write down the date, and renew it in time. Do not depend on the TV.",
       "After a power cut, open Nocturne once and make sure that it shows the glucose.",
     ]) {
