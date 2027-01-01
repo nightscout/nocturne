@@ -198,7 +198,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     }
 
     /// <summary>
-    /// A cancel in percent as older versions stored it, without a rate, beside a temp basal of another source: a share link
+    /// A cancel in percent as it is stored where no profile gives it a rate, beside a temp basal of another source: a share link
     /// gets no rate made up for it, and its percentage, which alone tells that it delivers nothing.
     /// </summary>
     [Fact]
