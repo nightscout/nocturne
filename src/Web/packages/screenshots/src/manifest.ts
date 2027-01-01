@@ -35,7 +35,7 @@ async function settledPublicLink(page: Page): Promise<void> {
 }
 
 async function inviteAGuest({ fetch }: ArrangeContext): Promise<Record<string, string>> {
-  await fetch("/api/v4/guest-links", { method: "POST", body: { label: "School nurse" } });
+  await fetch("/api/v4/guest-links", { method: "POST", body: { label: "Clinic visit" } });
   return {};
 }
 
@@ -1107,7 +1107,7 @@ export const definitions: ScreenshotDefinition[] = [
     scenario: "patient",
     arrange: inviteAGuest,
     clip: '[data-testid="guest-links"]',
-    alt: "The Temporary Guest Links section, with one link made for a school nurse. It is marked Pending because nobody has used the code yet, and shows when it was created, when it expires, and a Revoke button.",
+    alt: "The Temporary Guest Links section, with one link labeled Clinic visit. It is marked Pending because nobody has used the code yet, and shows when it was created, when it expires, and a Revoke button.",
   },
   {
     id: "guest-code-entry",
@@ -1115,7 +1115,7 @@ export const definitions: ScreenshotDefinition[] = [
     scenario: "first-run",
     session: "anonymous",
     clip: '[data-testid="guest-code-card"]',
-    alt: "The guest code page. Someone you have sent a code to types it into a single box and presses Access Data; the page explains the code works once and keeps that device signed in for 48 hours.",
+    alt: "The guest code page. Someone you have sent a code to types it into a single box and presses Access Data; the page says that the code works once and that access stops 48 hours after the code was made.",
   },
   {
     id: "clock-list",

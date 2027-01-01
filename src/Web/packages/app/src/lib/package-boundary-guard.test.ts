@@ -24,6 +24,7 @@ const SCANS_EVERY_PACKAGE =
 const ALLOWED = new Map([
   ["src/lib/context-keys.test.ts", SCANS_EVERY_PACKAGE],
   ["src/lib/components/ui/menu-height-guard.test.ts", SCANS_EVERY_PACKAGE],
+  ["src/lib/utils/focus-outline-guard.test.ts", SCANS_EVERY_PACKAGE],
   ["src/lib/utils/glucose-text-class-guard.test.ts", SCANS_EVERY_PACKAGE],
   ["src/lib/utils/key-literal-guard.test.ts", SCANS_EVERY_PACKAGE],
 ]);
