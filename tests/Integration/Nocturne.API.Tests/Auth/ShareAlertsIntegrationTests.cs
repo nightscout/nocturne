@@ -87,6 +87,28 @@ public class ShareAlertsIntegrationTests : ApiIntegrationTestBase
         excursion["acknowledgementGivenAt"].Should().BeNull();
     }
 
+    /// <summary>The carbs a loop asks for follow from the sensitivity, the carb ratio and the target.</summary>
+    [Fact]
+    public async Task AShare_IsToldTheForecastThatMetAnAlarm_AndNotTheCarbsTheLoopAskedFor()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        const string MetBy = """[{"leafId":0,"kind":"eventual_glucose","value":61},{"leafId":1,"kind":"carbs_required","value":25}]""";
+        await conn.ExecuteAsync($"""
+            INSERT INTO alert_instances (id, tenant_id, alert_excursion_id, status, triggered_at, snooze_count, renotify_count, renotify_level, met_by, is_test)
+            VALUES ('{Guid.CreateVersion7()}', '{Fixture.TenantId}', '{_excursionId}', 'triggered', now(), 0, 0, 0, '{MetBy}', false);
+            """);
+        var share = await EnableShareAsync("glucose.read", "treatments.read", "alerts.read");
+
+        (await MetKindsAsync(_admin)).Should().Equal("eventual_glucose", "carbs_required");
+        (await MetKindsAsync(share)).Should().Equal("eventual_glucose");
+
+        async Task<IEnumerable<string>> MetKindsAsync(HttpClient client) =>
+            JsonNode.Parse(await client.GetStringAsync("/api/v4/alerts/active"))!.AsArray()
+                .Single(e => e!["id"]!.GetValue<string>() == _excursionId.ToString())!["metBy"]!.AsArray()
+                .Select(point => point!["kind"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task AMemberIsGivenTheAppAndTheTimeOfAnAcknowledgement_WhileItIsOpenAndInTheHistory()
     {

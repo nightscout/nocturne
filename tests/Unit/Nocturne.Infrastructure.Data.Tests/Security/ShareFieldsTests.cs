@@ -48,7 +48,7 @@ public class ShareFieldsTests
              "temp":"absolute","bg":120,"reservoir":100,"ISF":50,"CR":10,"timestamp":"2026-01-01T10:00:00Z","TDD":30,
              "current_target":100,"minDelta":1,"expectedDelta":1,"minGuardBG":90,"minPredBG":90,"threshold":70,"received":true}
             """,
-            ["reason", "insulinReq", "carbsReq", "ISF", "CR", "current_target", "expectedDelta", "threshold"]
+            ["reason", "insulinReq", "carbsReq", "ISF", "CR", "current_target", "expectedDelta", "threshold", "TDD"]
         },
         {
             "Trio status",
@@ -132,7 +132,7 @@ public class ShareFieldsTests
         var served = JsonNode.Parse(bolus.AdditionalPropertiesJson!)!;
         Missing(JsonNode.Parse(Sent), served).Should().BeEquivalentTo(
             "boluscalc.profile", "uploadedRest.fields.raw_rate", "uploadedRest.fields.rawRate", "uploadedRest.fields.profile",
-            "boluscalc.isf", "boluscalc.ic", "boluscalc.insulincarbs", "boluscalc.insulinbg", "boluscalc.bgdiff", "boluscalc.insulincob",
+            "boluscalc.isf", "boluscalc.ic", "boluscalc.insulincarbs", "boluscalc.insulinbg", "boluscalc.bgdiff", "boluscalc.insulincob", "boluscalc.insulin",
             "uploadedRest.fields.bolusCalculatorResult");
         ((string)served["uploadedRest"]!["fields"]!["bolusCalculatorResult"]!).Should().Be("""{"bolusIOB":0.5,"note":"n"}""");
     }
@@ -167,8 +167,8 @@ public class ShareFieldsTests
     [InlineData("ISF CR variable_sens isfMgdlForCarbs isf ic sens carb_ratio carbRatio sensitivity")]
     [InlineData("targetBG target_bg current_target threshold targetBGLow targetBGHigh min_bg max_bg targetTop targetBottom")]
     [InlineData("currentCorrectionRange minValue maxValue")]
-    [InlineData("BGI deviation expectedDelta snoozeBG carbsReq carbsReqWithin insulinReq insulinForManualBolus recommendedBolus mealAssist")]
-    [InlineData("glucoseDifference glucoseInsulin trendInsulin cobInsulin carbsInsulin totalInsulin superbolusInsulin")]
+    [InlineData("BGI deviation expectedDelta snoozeBG carbsReq carbsReqWithin insulinReq insulinForManualBolus recommendedBolus mealAssist TDD")]
+    [InlineData("glucoseDifference glucoseInsulin trendInsulin cobInsulin carbsInsulin totalInsulin superbolusInsulin insulin")]
     [InlineData("insulincob insulinbg bgdiff insulincarbs carbsneeded roundingcorrection")]
     public void A_share_gets_no_therapy_setting_by_any_name(string names)
     {
@@ -275,9 +275,9 @@ public class ShareFieldsTests
         // Readings of glucose
         "SensorGlucoseEntity.AdditionalPropertiesJson", "MeterGlucoseEntity.AdditionalPropertiesJson", "CalibrationEntity.AdditionalPropertiesJson",
         "FoodEntity.AdditionalPropertiesJson", "ConnectorFoodEntryEntity.Nutrients",
-        // What a person set an alert to, and the facts that met it
+        // What a person set an alert to
         "AlertRuleEntity.ConditionParams", "AlertRuleEntity.AutoResolveParams", "AlertRuleEntity.ClientConfiguration",
-        "AlertRuleEntity.Renotify", "AlertRuleEntity.PreRepair", "AlertInstanceEntity.MetBy",
+        "AlertRuleEntity.Renotify", "AlertRuleEntity.PreRepair",
     ];
 
     /// <summary>A new JSON column of a table a share reads has to be filtered, or named in <see cref="Whole"/>.</summary>
@@ -294,7 +294,7 @@ public class ShareFieldsTests
             var row = Activator.CreateInstance(entity)!;
             property.SetValue(row, Later);
             ShareFields.Withhold(row);
-            if ((string?)property.GetValue(row) != "{}")
+            if (property.GetValue(row) is not (null or "{}"))
                 whole.Add($"{entity.Name}.{property.Name}");
         }
 
@@ -308,7 +308,7 @@ public class ShareFieldsTests
         "TempBasalEntity.Rate", "TempBasalEntity.ExtendedBolusRate", "ApsSnapshotEntity.EnactedRate", "ApsSnapshotEntity.BasalIob",
         // Taken off where a record is served, see the remarks on ShareFields
         "TempBasalEntity.ScheduledRate",
-        // How far the algorithm is from the sensitivity that is set, and not that sensitivity
+        // How far the algorithm is from the sensitivity that is set, see the remarks on ShareFields
         "ApsSnapshotEntity.SensitivityRatio",
         // No insulin at all
         "PumpSnapshotEntity.BatteryPercent", "SensorStateReportEntity.TransmitterBatteryPercent", "SensorGlucoseEntity.TrendRate",

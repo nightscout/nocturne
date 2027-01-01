@@ -47,6 +47,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
 
     /// <summary>What an app computes from those, as it is on a record.</summary>
     private const double Computed = 3.1713;
+    private const int ComputedCarbs = 313;
 
     /// <summary>A whole hour 6 to 9 hours ago, so that the bolus is within one day in UTC and over by now.</summary>
     private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow);
@@ -421,7 +422,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
     private static bool IsTheRangeOfTheSite(JsonNode value) =>
         value is JsonValue edge && edge.TryGetValue<double>(out var mgdl) && mgdl is 70 or 180;
 
-    private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed];
+    private static readonly double[] Settings = [Ratio, Sensitivity, TargetLow, TargetHigh, Computed, ComputedCarbs];
 
     private static readonly Regex SettingNames = new(
         "^(isf|ic|cr|sens|sensitivity|variable_sens|isfMgdl.*|insulinSensitivity|carbs?Ratio|target_?bg(low|high)?|current_target|target_?(low|high)|current_?correction_?range)$",
@@ -604,6 +605,8 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["deviation"] = Computed,
             ["expectedDelta"] = Computed,
             ["insulinForManualBolus"] = Computed,
+            ["carbsReq"] = ComputedCarbs,
+            ["TDD"] = Computed,
             ["eventualBG"] = 131,
             ["COB"] = 7,
             ["later"] = Later(),

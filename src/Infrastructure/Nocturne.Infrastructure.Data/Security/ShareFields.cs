@@ -4,15 +4,18 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
 namespace Nocturne.Infrastructure.Data.Security;
 
 /// <summary>
 /// Takes off a stored record what a public share may not have of it, a therapy setting: the scheduled basal rate, the
-/// insulin sensitivity, the carb ratio, the glucose target and the name of a profile. <see cref="ShareRlsPolicy"/> decides which rows a share reads, and this what it gets of each, so every
-/// read serves a share the same (<see cref="Interceptors.ShareFieldInterceptor"/>).
+/// insulin sensitivity, the carb ratio, the glucose target and the name of a profile. <see cref="ShareRlsPolicy"/>
+/// decides which rows a share reads, and this what it gets of each, so every read serves a share the same
+/// (<see cref="Interceptors.ShareFieldInterceptor"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,11 +26,13 @@ namespace Nocturne.Infrastructure.Data.Security;
 /// twice that; the preferences OpenAPS and AAPS send along; a raw pump value, which can be a percentage; and a
 /// superbolus, which is two hours of the scheduled rate. What an algorithm or a bolus calculator works out from a
 /// sensitivity, a ratio or a target goes with it, since the one follows from the other: <c>BGI</c>, <c>deviation</c>,
-/// <c>expectedDelta</c>, <c>snoozeBG</c>, <c>carbsReq</c>, a recommended bolus and the parts of a calculation.
+/// <c>expectedDelta</c>, <c>snoozeBG</c>, <c>carbsReq</c> (also where it met an alert), a recommended bolus, and the parts
+/// and the total of a calculation. So does the <c>TDD</c>, from which Trio's dynamic sensitivity follows.
 /// </para>
 /// <para>
-/// An estimate stays possible from what a share is meant to see: the temp an algorithm set for a given forecast and
-/// target, or a bolus that is larger than the parts of its calculation.
+/// An estimate stays possible from what a share is meant to see: carbs and the bolus given for them tell the ratio, the
+/// forecast and the insulin activity the sensitivity, the temp set for a forecast the scheduled rate, and under a
+/// temporary target the <c>sensitivityRatio</c> can tell that target.
 /// </para>
 /// <para>
 /// The <see cref="TempBasal.ScheduledRate"/> stays on the record, since the division of an extended bolus needs it. Who
@@ -58,7 +63,7 @@ public static class ShareFields
         firmwareVersion RSSI pumpRSSI RileyLinkBatteryVoltage
 
         suggested algorithm runningDynamicIsf bg tick temp units smb eventualBG
-        deliverAt sensitivityRatio smbAllowed predBGs COB IOB ZT UAM aCOB TDD minDelta minGuardBG minPredBG
+        deliverAt sensitivityRatio smbAllowed predBGs COB IOB ZT UAM aCOB minDelta minGuardBG minPredBG
         activity bolussnooze netbasalinsulin bolusinsulin hightempinsulin netInsulin extendedBolusInsulin
         iobWithZeroTemp lastBolusTime lastTemp started_at id dosingMode iobForecast watchBattery scanDetails setFreq usedDefault
 
@@ -81,7 +86,7 @@ public static class ShareFields
         app device enteredBy isReadOnly isValid utcOffset subject modifiedBy notes note
         pumpId pumpType pumpSerial endId duration durationInMilliseconds originalDuration reason automatic type isBasalInsulin isSMB
         enteredinsulin splitNow splitExt relative isEmulatingTempBasal extendedEmulated rate absolute
-        insulin insulinType insulinInjections programmed unabsorbed bolusOrigin amount rawDuration raw_duration bolus
+        insulinType insulinInjections programmed unabsorbed bolusOrigin amount rawDuration raw_duration bolus
         isProgrammedByPumpUI isExternal isNonPumpInsulin temp
         carbs protein fat fpuID foodType absorptionTime userEnteredAt userLastModifiedAt preBolus
         glucose glucoseType units isAnnouncement location arrow sensorCode transmitterId mode
@@ -123,6 +128,10 @@ public static class ShareFields
                 break;
             case DeviceStatusExtrasEntity status:
                 status.ExtrasJson = Served(status.ExtrasJson, OfStatus);
+                break;
+            case AlertInstanceEntity alert:
+                alert.MetBy = AlertMetPoints.ToJson(
+                    [.. AlertMetPoints.Read(alert.MetBy).Where(point => point.Kind != AlertConditionType.CarbsRequired)])?.GetRawText();
                 break;
             case SensorGlucoseEntity or MeterGlucoseEntity or CalibrationEntity:
                 break;
