@@ -250,10 +250,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         mode.DescribeAsync(asked is null ? null : asked is GlookoReadMode.V3, asked is null ? null : asked is GlookoReadMode.Ssv2, CancellationToken.None));
 
     /// <param name="mode">The mode the person was asked about, or null for the one of the settings.</param>
-    private async Task<GlookoModeChangeOutcome> ConfirmAsync(GlookoReadMode? mode = null)
+    /// <param name="question">What the person was asked, or null for what waits now.</param>
+    private async Task<GlookoModeChangeOutcome> ConfirmAsync(GlookoReadMode? mode = null, GlookoModeStatus? question = null)
     {
-        var confirmed = mode ?? (await DescribeAsync()).Asked;
-        return await ModeAsync(change => change.ConfirmAsync(confirmed, CancellationToken.None));
+        question ??= await DescribeAsync();
+        return await ModeAsync(change => change.ConfirmAsync(mode ?? question.Asked, question.DeletesTypes, CancellationToken.None));
     }
 
     private async Task ChangeToAsync(GlookoReadMode mode)
@@ -819,6 +820,100 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             new { InUse = asked, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = false });
     }
 
+    /// <summary>Leaves the blood glucose checks, and the glucose when asked, as two modes stored them, and every other record stored once.</summary>
+    private async Task LeaveDoubledAsync(bool glucoseToo)
+    {
+        _days.Remove(Old);
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.V3, settings => Off(settings, glucoseToo));
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await LiveAsync("check recent")).Should().Be(2);
+        (await LiveAsync("glucose recent")).Should().Be(glucoseToo ? 2 : 1);
+        (await LiveAsync("meal recent")).Should().Be(1);
+
+        static void Off(JsonObject settings, bool glucoseToo)
+        {
+            settings["syncManualBG"] = false;
+            settings["v3IncludeCgmBackfill"] = !glucoseToo;
+        }
+    }
+
+    [Fact]
+    public async Task The_import_of_a_turned_on_type_alone_repairs_it_when_no_other_is_doubled()
+    {
+        await LeaveDoubledAsync(glucoseToo: false);
+        await ConfigureAsync(GlookoReadMode.V3);
+        var doses = await LiveIdsAsync();
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            NeedsConfirmation = true,
+            OnlyTurnedOn = true,
+            TurnedOn = new[] { SyncDataType.ManualBG },
+            StoredTwice = true,
+            RepairsStoredTwice = true,
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await LiveIdsAsync()).Should().BeEquivalentTo(doses);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("check recent");
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+    }
+
+    [Fact]
+    public async Task The_import_of_a_turned_on_type_names_what_it_repairs_beside_a_type_that_stays_doubled()
+    {
+        await LeaveDoubledAsync(glucoseToo: true);
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["v3IncludeCgmBackfill"] = false);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            OnlyTurnedOn = true,
+            RepairsStoredTwice = false,
+            DeletesTypes = new[] { SyncDataType.ManualBG },
+            NotImportedTwice = new[] { SyncDataType.Glucose },
+            RepairedTwice = new[] { SyncDataType.ManualBG },
+        });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await LiveAsync("check recent")).Should().Be(1);
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            NeedsConfirmation = false,
+            StoredTwice = true,
+            NotImportedTwice = new[] { SyncDataType.Glucose },
+            RepairedTwice = Array.Empty<SyncDataType>(),
+        });
+    }
+
+    /// <summary>Another person turns a type on while the question is open, and the change that waits then deletes the doses.</summary>
+    [Fact]
+    public async Task An_answer_deletes_no_type_that_its_question_did_not_name()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await StateAsync(new GlookoReadState(GlookoReadMode.Ssv2, NotReadAgain: [nameof(DeviceEvent)]));
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncManualBG"] = false);
+        var question = await DescribeAsync();
+        question.OnlyTurnedOn.Should().BeTrue();
+        var stored = await StoredAsync();
+
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        (await ConfirmAsync(question: question)).Should().Be(GlookoModeChangeOutcome.NotWaiting);
+
+        (await StoredAsync()).Should().BeEquivalentTo(stored);
+    }
+
     /// <summary>The repair deletes the doses too, which is more than a doubled marker asks for.</summary>
     [Fact]
     public async Task An_alarm_that_two_modes_stored_alone_asks_for_no_repair()
@@ -938,6 +1033,6 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         var described = await owner.GetFromJsonAsync<JsonNode>("/api/v4/connectors/glooko/mode?useSsv2Sync=true");
         described!["asked"]!.GetValue<string>().Should().Be("ssv2");
         described["inUse"]!.GetValue<string>().Should().Be("v3");
-        (await reader.PostAsJsonAsync("/api/v4/connectors/glooko/mode/confirm", new { mode = "ssv2" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await reader.PostAsJsonAsync("/api/v4/connectors/glooko/mode/confirm", new { mode = "ssv2", types = Array.Empty<string>() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
