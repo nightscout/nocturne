@@ -296,10 +296,14 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
  */
 export function planOf(reading: Reading, done: readonly string[]): Plan {
   const plan = planWithSite(reading, done);
-  // Nothing holds these accounts back after Nightscout, and the plan has their steps.
-  return done.includes(NIGHTSCOUT_OFF)
-    ? { ...plan, leftOut: plan.leftOut.filter(({ later }) => !later) }
-    : plan;
+  if (!done.includes(NIGHTSCOUT_OFF)) return plan;
+  // Nightscout brings no doses any more, also when a later answer makes its last part wait.
+  const { dosesBy, dosesAfterNightscout, leftOut } = plan;
+  return {
+    ...plan,
+    dosesBy: dosesBy === "nightscout" ? dosesAfterNightscout : dosesBy,
+    leftOut: leftOut.filter(({ doses }) => doses !== "nightscout"),
+  };
 }
 
 function planWithSite({ selections }: Reading, done: readonly string[]): Plan {

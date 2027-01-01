@@ -12,9 +12,8 @@
   const ending = $derived(endingOf(guide));
   const misfit = $derived(guide.blockers[0]);
   const question = $derived(guide.mapped ? (misfit?.question ?? null) : guide.firstUnanswered());
-  const next = $derived(
-    guide.mapped && !misfit && guide.stillOn.length === 0 ? guide.next : undefined
-  );
+  const turnOffFirst = $derived(guide.stillOn.some(({ glucose }) => glucose === undefined));
+  const next = $derived(guide.mapped && !misfit && !turnOffFirst ? guide.next : undefined);
   // A part that asks something opens on the map, which has the question.
   const step = $derived(next && next.asks.length === 0 ? guide.nextStep(next) : undefined);
   const text = $derived(next && step && stepText(step, next.id, guide.stepReader));
@@ -43,7 +42,7 @@
         Your answers are still here. You can continue with the next question.
       {:else if !guide.mapped}
         Your answers are still here, and your plan is ready.
-      {:else if guide.stillOn.length > 0}
+      {:else if turnOffFirst}
         Your plan is still here. It starts with something to turn off in Nocturne.
       {:else if !next && !guide.complete}
         Your plan is still here, with the parts that you left for later.

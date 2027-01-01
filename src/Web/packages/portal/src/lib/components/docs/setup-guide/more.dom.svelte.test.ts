@@ -204,6 +204,7 @@ describe("the steps", () => {
     answer({ start: ["nightscout"], more: ["nocturneremote"] });
     showStep(`nocturneremote${LATER}`);
     expect(body()).toContain("what to turn on again");
+    expect(body()).toContain("If Nightscout does not have this data, do not expect it");
     expect(body()).toContain(
       "is off already, turn off only “Sync glucose”, and leave all the others on."
     );
@@ -252,7 +253,7 @@ describe("the steps", () => {
         "Dexcom and Tandem Source send the glucose, the insulin and the carbs."
       );
       expect(note).toContain("Do not connect Gluroo.");
-      expect(note).toContain("no meter values or notes");
+      expect(note).toContain("The meter values and the notes of Gluroo then do not come");
       expect(note).toContain("turn it off before you connect Tandem Source. With both on,");
       expect(note).not.toContain("therapy settings");
     }
@@ -321,6 +322,57 @@ describe("the steps", () => {
     finishAll();
     guide.answer("more", ["nothing"]);
     expect(guide.stillOn).toEqual([]);
+  });
+
+  it("do not stop the only glucose", () => {
+    const names = ["add-connector", "enter-account", "turn-on-connector", "check-active"];
+    answer({ ...TANDEM, more: ["gluroo"] });
+    guide.reachMap();
+    guide.done = names.map((kind) => `gluroo/${kind}`);
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain(
+      "after Dexcom is connected, and before you connect Tandem Source"
+    );
+    expect(card()!.textContent).toContain("So connect Dexcom first");
+    finishAll();
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Do this now");
+    expect(card()!.textContent).not.toContain("connect Dexcom");
+    // Its last step had the glucose off.
+    guide.done = names.map((kind) =>
+      kind === "enter-account" ? `gluroo/${kind}/glucose` : `gluroo/${kind}`
+    );
+    show(PlanMap, {});
+    expect(card()!.textContent).toContain("Do this before you connect Tandem Source");
+  });
+
+  it.each<[string, Answers, boolean]>([
+    ["another sensor", { glucose: ["dexcom-one-plus"] }, false],
+    ["a pump without a way", { insulin: ["pump"], pump: ["equil"], runner: ["by-hand"] }, false],
+    ["no other source", { more: ["nothing"] }, false],
+    ["Tidepool in its place", { more: ["tidepool"] }, true],
+    ["a pump with an account", TANDEM, true],
+  ])("do not count Nightscout after a move, with %s", (_name, change, isOn) => {
+    answer({ start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    for (const [id, options] of Object.entries(change)) guide.answer(id as QuestionId, options);
+    show(PlanMap, {});
+    expect(card() !== null).toBe(isOn);
+    if (!isOn) expect(notes()).toBe(0);
+  });
+
+  it("know the last form of the step only", () => {
+    answer({ ...TANDEM, glucose: ["dexcom-one-plus"], more: ["gluroo"] });
+    finishAll();
+    guide.answer("insulin", ["pen"]);
+    guide.answer("glucose", ["dexcom-g7"]);
+    guide.answer("start", ["nightscout"]);
+    finishAll();
+    answer(TANDEM);
+    guide.answer("start", ["nightscout"]);
+    guide.answer("more", ["gluroo"]);
+    expect(guide.stillOn.map(({ what }) => what)).toEqual(["gluroo"]);
   });
 
   it("say nothing of the kind after a move that is complete", () => {

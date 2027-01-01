@@ -71,6 +71,8 @@
   const leftAccounts = $derived(
     plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
+  /** An account that is the only one with glucose stays on until another one has it. */
+  const turnOffFirst = $derived(guide.stillOn.some(({ glucose }) => glucose === undefined));
   const connectLater = $derived(leftAccounts.filter(({ later }) => later));
   const coveredAccounts = $derived(leftAccounts.filter(({ later }) => !later));
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
@@ -269,6 +271,7 @@
         <div class="mt-5">
           <SiteButton
             {...connectorAction(product(account.what))}
+            variant={turnOffFirst ? "default" : "outline"}
             field={account === guide.stillOn[0]}
           />
         </div>
@@ -362,7 +365,7 @@
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               size="cta"
-              variant={guide.stillOn.length > 0 ? "outline" : "default"}
+              variant={turnOffFirst ? "outline" : "default"}
               onclick={() => go(next)}
             >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}

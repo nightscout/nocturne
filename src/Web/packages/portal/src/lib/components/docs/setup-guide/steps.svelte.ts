@@ -39,6 +39,7 @@ import {
   type Product,
   type StepKind,
 } from "./products.js";
+import type { StillOn } from "./guide.svelte.js";
 import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText, waitText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
@@ -293,7 +294,7 @@ export function leftOutText({ what, by, doses, later }: Plan["leftOut"][number])
   const { name } = productOf(what);
   if (later) {
     return [
-      `Nightscout sends this data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
+      `Nightscout can send the same data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
       `Is ${name} on in Nocturne already? Then turn it off until that step. ${TWICE()}`,
     ];
   }
@@ -302,7 +303,7 @@ export function leftOutText({ what, by, doses, later }: Plan["leftOut"][number])
     by.length === 1
       ? `In this plan, ${names} sends the glucose, the insulin and the carbs. Do not connect ${name}.`
       : `In this plan, ${names} send the glucose, the insulin and the carbs. Do not connect ${name}.`,
-    `Nocturne then gets no data from ${name}, and also no meter values or notes.`,
+    `The meter values and the notes of ${name} then do not come to Nocturne.`,
     ...noTherapyText(doses),
     `Is ${name} on in Nocturne already? Then turn it off before you connect ${productOf(doses).name}. ${TWICE()}`,
   ];
@@ -310,27 +311,36 @@ export function leftOutText({ what, by, doses, later }: Plan["leftOut"][number])
 
 /** For an account that the person turned on and that this plan does not use. */
 export function stillOnText(
-  { what, doses }: { what: ProductId; doses?: ProductId },
+  { what, doses, glucose }: StillOn,
   dosesAreOn: boolean,
   reader: StepReader
 ): { lead: string; lines: string[] } {
   const { name } = productOf(what);
-  if (!doses) {
-    return {
-      lead: "Do this now",
-      lines: [`${name} is not in your answers now, and another source has the doses. ${TWICE()}`],
-    };
-  }
-  const other = productOf(doses).name;
+  const other = doses && productOf(doses).name;
+  const first = glucose && productOf(glucose).name;
+  const waits = other !== undefined && !dosesAreOn;
+  const lead = first
+    ? waits && first !== other
+      ? `Do this after ${first} is connected, and before you connect ${other}`
+      : `Do this directly after ${first} is connected`
+    : waits
+      ? `Do this before you connect ${other}`
+      : "Do this now";
   return {
-    lead: dosesAreOn ? "Do this now" : `Do this before you connect ${other}`,
+    lead,
     lines: [
-      `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`,
-      ...(dosesAreOn
-        ? []
-        : [
-            `When ${name} is off, Nocturne gets no doses until ${other} is connected. Keep the alarms of ${alarmSources(reader)} on.`,
-          ]),
+      other
+        ? `You turned ${name} on before. In this plan, the doses come from ${other}. ${TWICE()}`
+        : `${name} is not in your answers now, and another source has the doses. ${TWICE()}`,
+      ...(first
+        ? [
+            `When ${name} is off, Nocturne gets no glucose from it. So connect ${first} first, and look for the first reading.`,
+          ]
+        : []),
+      ...(waits && first !== other
+        ? [`When ${name} is off, Nocturne gets no doses until ${other} is connected.`]
+        : []),
+      ...(first || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
     ],
   };
 }
@@ -365,6 +375,7 @@ function withoutNightscoutText(product: ProductId | undefined, leavesOff: Leaves
       ? `turn off only ${switchesOf(product, goesWithOne(stays))}, and leave all the others on.`
       : "leave all the switches that start with “Sync” on.";
   return [
+    "If Nightscout does not have this data, do not expect it in Nocturne until Nightscout is off.",
     `Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, ${then}`,
   ];
 }
@@ -430,7 +441,7 @@ const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
     const but =
       staysOff.length > 0 ? `, but leave ${switchesOf(product, goesWithOne(staysOff))} off` : "";
     return [
-      `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data came from Nightscout.`,
+      `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data could come only from Nightscout.`,
       ...(kinds.includes("insulin")
         ? [
             hasType(product, "Profiles")

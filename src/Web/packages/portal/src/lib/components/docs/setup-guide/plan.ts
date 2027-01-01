@@ -177,6 +177,8 @@ export interface Plan {
   }[];
   /** Who brings the insulin to Nocturne now, also when that is an account beside the main plan. */
   readonly dosesBy?: ProductId;
+  /** The account beside the main plan that brings it after Nightscout. */
+  readonly dosesAfterNightscout?: ProductId;
   /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
   readonly sources: { readonly glucose?: ProductId; readonly insulin?: ProductId };
   /** Shown with every plan, whatever the answers are. */
@@ -494,6 +496,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   /** What an account takes over from Nightscout. */
   const taken = new Set<DataKind>();
   const leftOut: Plan["leftOut"][number][] = [];
+  let dosesAfterNightscout: ProductId | undefined;
   let afterNightscout: { id: ProductId; steps: PlanStep[] } | undefined;
 
   /** What `id` must not bring, and who does. */
@@ -532,6 +535,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       const waits = treatments.every(isFromNightscout);
       if (waits) {
         for (const { kind } of others) taken.add(kind);
+        dosesAfterNightscout = id;
         // Another id than without Nightscout: a person who adds Nightscout later turns it off first.
         const rest = others.filter(({ by }) => by !== "nightscout");
         afterNightscout = { id, steps: stepsWithout(id, rest, [id, "nightscout"]) };
@@ -552,6 +556,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       others.map((other) => {
         if (!isFromNightscout(other)) return other;
         taken.add(other.kind);
+        if (other.kind === "insulin") dosesAfterNightscout = id;
         return { ...other, untilNightscoutIsOff: true as const };
       })
     );
@@ -878,6 +883,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     safeToStopAfter,
     covered,
     dosesBy: brings.get("insulin"),
+    dosesAfterNightscout,
     leftOut: leftOut.map((each) => ({ ...each, later: each.later && connectsLater })),
     sources: {
       glucose: glucoseBy ?? undefined,
