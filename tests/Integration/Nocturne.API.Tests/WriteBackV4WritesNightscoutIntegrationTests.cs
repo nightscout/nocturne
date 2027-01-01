@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.WriteBack;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
@@ -705,6 +706,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     {
         var released = new TaskCompletionSource();
         _upstream.WhileWriting = _ => released.Task;
+        UpstreamSendsHandler.TakeAnswersAsTheyCome();
 
         var bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
         released.Task.IsCompleted.Should().BeFalse();
@@ -715,6 +717,48 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         Sent.Select(w => Number(JsonNode.Parse(w.Body) is JsonArray sent ? sent[0]!.AsObject() : JsonNode.Parse(w.Body)!.AsObject(), "insulin"))
             .Should().Equal(2.5, 3.5);
+    }
+
+    /// <summary>The answer comes before Nightscout has the delete, and a pull between the two reads the old document.</summary>
+    [Fact]
+    public async Task ADeleteThatNightscoutIsSlowToTake_StillReachesIt()
+    {
+        var bolus = await CreateV4Async(Boluses, BolusOf(2.5));
+        var (taken, released) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _upstream.WhileWriting = _ =>
+        {
+            taken.TrySetResult();
+            return released.Task;
+        };
+
+        await DeleteLeavingTheSendAsync();
+        await taken.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await SyncAsync();
+        (await HeldAsync()).Should().Equal((2.5, 0));
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        released.SetResult();
+        await DetachedUpstreamSend.EndedAsync(Fixture.TenantId);
+
+        (await HeldAsync()).Should().BeEmpty();
+        await SyncAsync();
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+
+        async Task DeleteLeavingTheSendAsync()
+        {
+            UpstreamSendsHandler.TakeAnswersAsTheyCome();
+            await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+        }
+    }
+
+    /// <summary>A look at Nightscout after a write is a look at what the write sent, however long that took.</summary>
+    [Fact]
+    public async Task AWriteOfATest_HasReachedNightscout_WhenItReturns()
+    {
+        _upstream.WhileWriting = _ => Task.Delay(TimeSpan.FromSeconds(6));
+
+        await CreateV4Async(Boluses, BolusOf(2.5));
+
+        (await HeldAsync()).Should().Equal((2.5, 0));
     }
 
     [Fact]

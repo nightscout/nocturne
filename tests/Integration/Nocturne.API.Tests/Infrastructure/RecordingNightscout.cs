@@ -68,7 +68,11 @@ public sealed class RecordingNightscout : IAsyncDisposable
 
             _writes.Enqueue(write);
             if (WhileWriting is { } during)
+            {
+                // What it asks of the API cannot wait for the send that waits for it.
+                UpstreamSendsHandler.TakeAnswersAsTheyCome();
                 await during(write);
+            }
         }
 
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), path);
