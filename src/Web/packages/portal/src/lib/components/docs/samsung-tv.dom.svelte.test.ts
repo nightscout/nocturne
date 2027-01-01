@@ -55,7 +55,7 @@ const code = () => all("pre code").map((el) => el.textContent);
 const text = () => document.body.textContent!.replace(/\s+/g, " ");
 
 beforeEach(() => {
-  window.plausible = vi.fn();
+  window.plausible = () => {};
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   computer.started = false;
   computer.current = null;

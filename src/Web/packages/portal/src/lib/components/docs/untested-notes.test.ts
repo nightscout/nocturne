@@ -60,6 +60,8 @@ describe("untestedNotes", () => {
     "Nobody, so far, tried it.",
     "Nobody can say if it works.",
     "We could not check this.",
+    "Nobody could try it.",
+    "Nobody knows which TVs work.",
   ])("finds %j", (text) => {
     expect(untestedNotes(text)).not.toEqual([]);
   });
