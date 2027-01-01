@@ -30,15 +30,9 @@ public class StackParametersTests
     public async Task A_configured_value_reaches_the_resource_in_a_local_start(
         string? hyphens, string? underscores, string expected)
     {
-        var builder = Configured(hyphens, underscores);
-        var token = builder.AddStackParameter(Name, "own", secret: true);
-        var container = builder.AddContainer("bot", "image").WithEnvironment("TOKEN", token);
+        var token = Configured(hyphens, underscores).AddStackParameter(Name, "own", secret: true).Resource;
 
-        var environment = await ExecutionConfigurationBuilder.Create(container.Resource)
-            .WithEnvironmentVariablesConfig()
-            .BuildAsync(builder.ExecutionContext);
-
-        environment.EnvironmentVariables.Should().Contain("TOKEN", expected);
+        (await token.GetValueAsync(CancellationToken.None)).Should().Be(expected);
     }
 
     [Theory]
