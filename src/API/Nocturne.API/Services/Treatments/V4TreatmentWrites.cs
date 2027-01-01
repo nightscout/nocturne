@@ -973,6 +973,10 @@ internal sealed class V4TreatmentWrites(
         {
             var bolus = rows[i];
             changes.OnItsOwnDocument.TryRemove(bolus.Id, out _);
+            // A hidden bolus reads back by its id with carbs of another time, which read back alone as well.
+            if (whole[i] is { CarbsRecordId: { } apart } && rows[i].Id != apart
+                && Enumerable.Range(0, rows.Count).Any(at => rows[at].Id == apart && whole[at]?.RecordId == apart))
+                whole[i] = null;
             if (bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id)
                 || (whole[i] is { } read && !(rows.Any(IsCarbsOfItsId) && rows.Any(row => row.Id == read.CarbsRecordId && !IsCarbsOfItsId(row)))))
                 continue;

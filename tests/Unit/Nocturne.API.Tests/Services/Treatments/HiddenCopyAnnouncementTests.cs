@@ -1525,6 +1525,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("delete", 2.35, 0, false)]
     [InlineData("delete", 2.35, 0, true)]
     [InlineData("edit", 4.35, 0, false)]
+    [InlineData("v1 edit", 4.35, 0, false)]
+    [InlineData("upload", 4.35, 24, false)]
     [InlineData("patch", 4.35, 24, false)]
     public async Task A_write_of_a_meal_with_the_carbs_of_a_hidden_bolus_leaves_that_dose(
         string write, double insulin, double carbs, bool wizard)
@@ -1562,6 +1564,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             await Service.DeleteTreatmentAsync(id);
         else if (write == "edit")
             await Service.UpdateTreatmentAsync(id, sent);
+        else if (write == "v1 edit")
+            await Service.UpdateV1TreatmentAsync(id, sent);
+        else if (write == "upload")
+            await Service.ReplaceV1TreatmentAsync(id, sent);
         else
             await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { insulin = 2 }));
 
