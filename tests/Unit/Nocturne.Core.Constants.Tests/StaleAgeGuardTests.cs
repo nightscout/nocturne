@@ -56,6 +56,8 @@ public partial class StaleAgeGuardTests
         ("src/API/Nocturne.API/Services/Relay/RelayHealth.cs", "StaleReport", Process),
         ("src/API/Nocturne.API/Controllers/V4/PlatformAdmin/TenantUsageController.cs", "DefaultStaleMinutes",
             "The time since a connector last synced."),
+        ("src/Tv/Nocturne.Tv.Core/Alerts/AlertScreen.cs", "StaleAfter",
+            "The time since a TV last reached its site."),
         ("src/API/Nocturne.API/Services/Connectors/DataSourceService.cs", "defaultStale",
             "The time since a data source last sent anything."),
         ("src/Connectors/Nocturne.Connectors.CareLink/Configurations/CareLinkConstants.cs", "StaleDataThresholdMinutes",
