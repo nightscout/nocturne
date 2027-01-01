@@ -45,6 +45,7 @@ const ring = () =>
     .getByTestId("glucose-plot")
     .element()
     .querySelector<SVGPathElement>("[data-testid=unsmoothed-points]");
+const radius = () => Number(/a([\d.]+),/.exec(ring()?.getAttribute("d") ?? "")?.[1]);
 /** The left and the middle of each ring. */
 const points = () =>
   [...(ring()?.getAttribute("d") ?? "").matchAll(/M([-\d.]+),([-\d.]+)/g)].map(([, x, y]) => ({
@@ -125,6 +126,22 @@ describe("the unsmoothed values on the chart", () => {
 
     await expect.poll(() => points().length).toBe(0);
     expect(lines()).toEqual(withPoints);
+  });
+
+  it.each([
+    ["as large as they are for a few readings", 13, 2.4],
+    ["smaller for more readings than the plot has room for", 721, 0.9],
+  ])("are %s", async (_, count, expected) => {
+    await chart(
+      Array.from({ length: count }, (_, i) => ({
+        time: start + (i * 60 * MINUTE) / (count - 1),
+        sgv: 120,
+        unsmoothedBehindMgdl: 150,
+      }))
+    );
+
+    await expect.poll(radius).toBeCloseTo(expected);
+    expect(points()).toHaveLength(count);
   });
 
   it("are drawn in the Nightscout theme's chart too", async () => {

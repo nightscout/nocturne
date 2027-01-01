@@ -167,8 +167,9 @@ public class SensorGlucose : V4RecordBase, IDeviceAttributed, IPersonEditable, I
 
     /// <summary>
     /// What the sensor read, in mg/dL, when <see cref="Mgdl"/> is the smoothed value in its place: what a chart draws
-    /// behind the line. <c>null</c> for a reading that has one value only, or that shows another one than the smoothed.
+    /// behind the line. <c>null</c> for a reading that has one value only, that shows another one than the smoothed, or
+    /// whose two values are equal.
     /// </summary>
     public double? UnsmoothedBehindMgdl =>
-        SmoothedMgdl is { } smoothed && smoothed == Mgdl ? UnsmoothedMgdl : null;
+        SmoothedMgdl == Mgdl && UnsmoothedMgdl != Mgdl ? UnsmoothedMgdl : null;
 }

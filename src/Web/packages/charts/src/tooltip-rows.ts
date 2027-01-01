@@ -53,7 +53,7 @@ export function unsmoothedTooltipRow(
   if (chart.view.finders.isInvalidReading(hovered)) return;
   return {
     label: chart.labels.unsmoothed,
-    value: readingValue(chart, { sgv: hovered.unsmoothed }),
+    value: readingValue(chart, { ...hovered, sgv: hovered.unsmoothed }),
     color: "var(--muted-foreground)",
   };
 }

@@ -108,8 +108,9 @@
     axisTicks,
   }: Props = $props();
 
-  /** The size of an unsmoothed point, as a part of a shown one's. */
+  /** The size of an unsmoothed point, as a part of a shown one's, and where points do not fit. */
   const UNSMOOTHED_SHARE = 0.8;
+  const UNSMOOTHED_CROWDED_SHARE = 0.3;
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -155,9 +156,13 @@
   /** One ring for each unsmoothed value, each begun with a move, so that nothing joins them. */
   const unsmoothedRings = $derived.by(() => {
     if (!ctx.legend?.unsmoothed) return "";
-    const r = pointRadius * UNSMOOTHED_SHARE;
+    const readings = inWindow(glucoseData);
+    const share = pointsFit(readings.length, chartCtx.width)
+      ? UNSMOOTHED_SHARE
+      : UNSMOOTHED_CROWDED_SHARE;
+    const r = pointRadius * share;
     const half = `a${r},${r} 0 1,0`;
-    return drawnData
+    return readings
       .flatMap(({ time, unsmoothed }) => {
         if (unsmoothed === undefined) return [];
         const left = (chartCtx.xScale(time) - r).toFixed(1);
@@ -263,7 +268,7 @@
 <ChartClipPath>
   {#if unsmoothedRings}
     <!-- Behind the line and hollow, so that a shown value is told from it without color. One mark for
-         all of them: a mark for each doubles the time a day of readings a minute apart takes. -->
+         all of them, for the reason that the points below are one. -->
     <Path
       pathData={unsmoothedRings}
       data-testid="unsmoothed-points"
