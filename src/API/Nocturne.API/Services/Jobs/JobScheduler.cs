@@ -34,7 +34,8 @@ namespace Nocturne.API.Services.Jobs;
 /// <para>
 /// A claim that fills every free slot, or all the room a group's <see cref="IScheduledJob.MaxConcurrency"/>
 /// left it, may have left due rows behind, so until a claim comes back short of both each finished run
-/// claims again at once. So does one whose group was at its cap, as the claims made meanwhile left that group out; an idle ledger is read every <see cref="PollInterval"/>.
+/// claims again at once. So does one whose group was at its cap, as the claims made meanwhile left that
+/// group out. An idle ledger is read every <see cref="PollInterval"/>.
 /// </para>
 /// </remarks>
 public sealed class JobScheduler : BackgroundService
