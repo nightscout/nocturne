@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Tv.Core.Alerts;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
@@ -74,7 +73,7 @@ internal sealed class AlertOverlay
         if (_holdsRemote && !view.HoldsRemote)
             HoldRemote(false);
 
-        var shown = string.Join("\n", view.Cards.Select(c => $"{c} {Started(c.Alert)}").Concat(view.Pills.Select(p => p.ToString())));
+        var shown = string.Join("\n", view.Cards.Select(c => $"{c} {AlertWords.Started(c.Alert, DateTimeOffset.UtcNow)}").Concat(view.Pills.Select(p => p.ToString())));
         shown += string.Join("\n", view.Ended.Select(name => $"\nEnded {name}"));
         if (shown != _shown || now >= _drawAgainAt)
         {
@@ -147,7 +146,7 @@ internal sealed class AlertOverlay
             if (y + SmallCardHeight > Height)
                 break;
             whole &= TvApp.Guard("Notice", () => y = Place(
-                SmallCard($"No more alerts for {name}", "Open the Nocturne app to reconnect", Look.Warning, Look.Muted), y));
+                SmallCard(AlertWords.Ended(name), AlertWords.OpenToReconnect, Look.Warning, Look.Muted), y));
         }
 
         if (y == 0)
@@ -179,7 +178,7 @@ internal sealed class AlertOverlay
 
         view.Add(Look.Line(card.Alert.RuleName, 44, y, Width - 80, 64, card.PersonName is null ? 52 : 42, Look.Text, card.PersonName is null ? Weight.Bold : Weight.Regular));
         y += 68;
-        view.Add(Look.Line(Detail(card), 44, y, Width - 80, 44, 30, card.AcknowledgeFailed || card.Stale ? Look.Warning : Look.Muted));
+        view.Add(Look.Line(AlertWords.Detail(card, DateTimeOffset.UtcNow), 44, y, Width - 80, 44, 30, card.AcknowledgeFailed || card.Stale ? Look.Warning : Look.Muted));
 
         if (card.Selected is { } selected)
         {
@@ -193,7 +192,7 @@ internal sealed class AlertOverlay
     }
 
     private static View SmallCard(AlertCard card) => SmallCard(
-        Heading(card.PersonName, card.Alert), Detail(card), ColorOf(card.Alert), card.Stale ? Look.Warning : Look.Muted);
+        AlertWords.Heading(card.PersonName, card.Alert), AlertWords.Detail(card, DateTimeOffset.UtcNow), ColorOf(card.Alert), card.Stale ? Look.Warning : Look.Muted);
 
     private static View SmallCard(string heading, string detail, Color color, Color detailColor)
     {
@@ -208,7 +207,7 @@ internal sealed class AlertOverlay
     {
         var view = Look.Box(0, 0, 460, PillHeight, Look.Card, 36);
         view.Add(Look.Box(28, 26, 20, 20, pill.Stale ? Look.Muted : ColorOf(pill.Alert), 10));
-        view.Add(Look.Line(Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, Weight.Bold));
+        view.Add(Look.Line(AlertWords.Heading(pill.PersonName, pill.Alert), 68, 10, 364, 52, 32, pill.Stale ? Look.Muted : Look.Text, Weight.Bold));
         return view;
     }
 
@@ -217,28 +216,6 @@ internal sealed class AlertOverlay
         var button = Look.Box(x, y, width, 68, selected ? Look.Selected : Look.Row, 34);
         button.Add(Look.Line(text, 0, 0, width, 68, 32, selected ? Look.OnSelected : Look.Text, selected ? Weight.Bold : Weight.Regular, centered: true));
         return button;
-    }
-
-    private static string Heading(string? person, TvAlert alert) =>
-        person is null ? alert.RuleName : $"{person}: {alert.RuleName}";
-
-    private static string Detail(AlertCard card)
-    {
-        if (card.AcknowledgeFailed)
-            return "Could not acknowledge. The alert is still active.";
-        return card.Stale ? "No contact with Nocturne. This can be out of date." : Started(card.Alert);
-    }
-
-    private static string Started(TvAlert alert)
-    {
-        // The time of the site, so not the clock the screen runs on.
-        var minutes = (int)(DateTimeOffset.UtcNow - alert.StartedAt).TotalMinutes;
-        return minutes switch
-        {
-            < 1 => "Started just now",
-            < 60 => $"Started {minutes.ToString(CultureInfo.InvariantCulture)} min ago",
-            _ => $"Started {(minutes / 60).ToString(CultureInfo.InvariantCulture)} h ago",
-        };
     }
 
     private static Color ColorOf(TvAlert alert) => alert.Severity switch

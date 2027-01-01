@@ -20,7 +20,10 @@ internal sealed class SetupWindow
     private Theme _theme = Theme.Nocturne;
     private bool _open;
 
-    public SetupWindow(Window window, SetupScreen setup)
+    /// <param name="window">The main window of the app.</param>
+    /// <param name="setup">What it shows.</param>
+    /// <param name="onPress">Called with each key it takes, before that does something.</param>
+    public SetupWindow(Window window, SetupScreen setup, Action<RemoteKey> onPress)
     {
         (_window, _setup) = (window, setup);
         _window.SetTransparency(true);
@@ -28,12 +31,17 @@ internal sealed class SetupWindow
         _window.Add(_main.View);
         _window.KeyEvent += (_, e) =>
         {
-            if (_open && Remote.IsPress(e.Key))
-                TvApp.Guard("Setup key", () => OnRemote(Remote.KeyOf(e.Key)));
+            if (!_open || !Remote.IsPress(e.Key))
+                return;
+            TvApp.Guard("Spoken key", () => onPress(Remote.KeyOf(e.Key)));
+            TvApp.Guard("Setup key", () => OnRemote(Remote.KeyOf(e.Key)));
         };
     }
 
     public bool IsOpen => _open;
+
+    /// <summary>What was drawn last, or null while the screen is closed.</summary>
+    public SetupView? View { get; private set; }
 
     /// <summary>Whose full chart is on the screen.</summary>
     public Guid? Charted { get; private set; }
@@ -54,7 +62,7 @@ internal sealed class SetupWindow
     {
         if (!_open)
             return;
-        var view = _setup.View;
+        var view = View = _setup.View;
         Charted = (view as SetupMain)?.Chart?.Person;
         if (view is SetupMain main)
         {
@@ -112,7 +120,7 @@ internal sealed class SetupWindow
     /// </summary>
     private void Leave()
     {
-        _open = false;
+        (_open, View) = (false, null);
         _content.Hide();
         _main.View.Hide();
         _main.Rest();

@@ -4,6 +4,7 @@ using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Charts;
 using Nocturne.Tv.Core.Setup;
 using Nocturne.Tv.Core.Sites;
+using Nocturne.Tv.Core.Speech;
 using Tizen.NUI;
 using Tizen.System;
 using Timer = Tizen.NUI.Timer;
@@ -30,6 +31,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private static readonly TimeSpan ReadGlucoseAtMostEvery = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentQueue<Action> _posted = new();
+    private readonly ScreenSpeech _speech = new();
+    private readonly Speaker _speaker = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private TvStorage _storage = null!;
@@ -44,6 +47,9 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private DateTimeOffset _glucoseReadAt;
     private Guid? _charted;
     private bool _displayOn = true;
+    private ScreenView _shown = new([], []);
+    private bool _speaks;
+    private bool _saysAgain;
 
     /// <summary>Whether the stored links are followed. They are not yet when the storage failed as the app started.</summary>
     private bool _followsStored;
@@ -65,8 +71,13 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         _storage = new TvStorage(Tizen.Applications.Application.Current.DirectoryInfo.Data);
         _alerts = new AlertScreen(_storage.Settings);
         _follower = new AlertFollower(_alerts, _storage, () => Now, _posted.Enqueue);
-        _overlay = new AlertOverlay(key => _alerts.Press(key, Now), key => _alerts.Release(key, Now), _alerts.Drawn);
-        _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue));
+        _overlay = new AlertOverlay(
+            key =>
+            {
+                AskAgain(key);
+                _alerts.Press(key, Now);
+            }, key => _alerts.Release(key, Now), _alerts.Drawn);
+        _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue), AskAgain);
         FollowStored();
         _setup.Open();
 
@@ -99,7 +110,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             Guard("Posted", action);
         Guard("Overlay", () =>
         {
-            var view = _alerts.View(Now);
+            var view = _shown = _alerts.View(Now);
             _overlay.Draw(view, Now);
             if (view.Cards.Count > 0 && Now >= _checkArtAt)
             {
@@ -108,9 +119,16 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             }
         });
         foreach (var request in _alerts.TakeRequests())
+        {
+            if (request is PlaySound)
+                _speaker.WaitUntil(Now + AlertSound.Length);
             Guard("Request", () => Do(request));
+        }
+
         Guard("Keyboard", _setup.WatchKeyboard);
         Guard("Setup", () => _setup.Draw(Now, _alerts.Theme));
+        // Last, as nothing else may wait for a voice.
+        Guard("Speech", Speak);
         if (Now >= _saveAgainAt)
         {
             _saveAgainAt = Now + SaveAgainEvery;
@@ -133,6 +151,30 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             Guard("Glucose", () => _ = _follower.ReadGlucoseAsync(_charted));
         }
     }
+
+    /// <summary>Reads aloud what changed on the screen, while the Voice Guide of the TV is on.</summary>
+    private void Speak()
+    {
+        var again = _saysAgain;
+        _saysAgain = false;
+        var speaks = _displayOn && _speaker.IsOn(Now);
+        if (!speaks)
+        {
+            if (_speaks)
+                _speaker.Stop();
+            _speaks = false;
+            return;
+        }
+
+        if (!_speaks)
+            _speech.Forget();
+        _speaks = true;
+        foreach (var utterance in _speech.Next(_setup.View, _shown, DateTimeOffset.UtcNow, again))
+            _speaker.Say(utterance, Now);
+        _speaker.Speak(Now);
+    }
+
+    private void AskAgain(RemoteKey key) => _saysAgain |= key is RemoteKey.Up or RemoteKey.Down;
 
     private void SaveAgain()
     {
@@ -313,5 +355,9 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     void ISetupActions.Switch(Guid person, ChartPart part) => _storage.Switch(person, part);
 
-    private static void Main(string[] args) => new TvApp().Run(args);
+    private static void Main(string[] args)
+    {
+        Speaker.TakeOver();
+        new TvApp().Run(args);
+    }
 }

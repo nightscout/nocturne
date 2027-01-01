@@ -46,6 +46,7 @@ Nobody tried these things yet on a real TV:
 - If alerts come up over a device on an HDMI input, such as a console or a set-top box
 - If the app still runs after a whole night
 - If the app starts again by itself after a power cut
+- If the app speaks when Voice Guide is on
 
 TVs from other brands cannot use the app. To show glucose on them, open a
 [clock](/docs/sharing/clock) in the browser of the TV.
@@ -330,6 +331,29 @@ not show it.
   insulin that nobody entered. Do not use it to decide about treatment.
 
 </Callout>
+
+## Read aloud with Voice Guide
+
+Voice Guide is the setting of a Samsung TV that reads the screen aloud, for people who cannot
+see it well. When it is on, Nocturne also speaks. The voice is in English. To turn it on, look
+for **Voice Guide** in the accessibility settings of the TV.
+
+Nocturne then says:
+
+- **In the app:** the current glucose, its unit, the range, the trend, the change and the age of
+  the reading. When you move with the remote, it says what you are on, such as a setting, and if
+  it is on or off.
+- **For an alert:** how serious it is, whose alert it is, its name and when it started. For a
+  critical alert, it also says which buttons you can use. This also works over a film.
+- **When the range changes** while the app is open, for example from in range to low. It does
+  not say each new reading.
+
+To hear the whole screen again, press **Up** or **Down** until nothing else changes. For one
+person, this is when you are on **Settings**.
+
+Voice Guide does not describe the graph, and it does not read the forecast, the insulin or the
+carbs. It also speaks for warnings, which make no sound without it, and while **Sound for
+critical alerts** is off. Other people in the room can hear what it says.
 
 ## Settings
 
