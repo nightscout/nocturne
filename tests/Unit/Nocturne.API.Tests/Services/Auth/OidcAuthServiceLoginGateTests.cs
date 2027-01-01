@@ -107,7 +107,7 @@ public class OidcAuthServiceLoginGateTests
         _subjectService
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
         return subject;
     }
@@ -691,7 +691,7 @@ public class OidcAuthServiceLoginGateTests
         _subjectService.Verify(
             s => s.FindOrCreateFromOidcAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
         _sessionService.Verify(
@@ -816,16 +816,15 @@ public class OidcAuthServiceLoginGateTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task CompleteLoginAsync_ForAnUnseenIdentityWithAValidJoinLink_CreatesItsSubjectWithTheProvidersDefaultRoles()
+    public async Task CompleteLoginAsync_ForAnUnseenIdentityWithAValidJoinLink_CreatesItsSubject()
     {
         SetupFirstTimeIdentity();
         var created = new Subject { Id = Guid.NewGuid(), Name = "Invitee" };
         var provider = Provider();
-        provider.DefaultRoles = ["provider-default"];
         _subjectService
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 provider.Id, Claims().Sub, provider.IssuerUrl,
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), provider.DefaultRoles))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(created);
         var tenantId = Guid.NewGuid();
         _memberInviteService
@@ -854,17 +853,16 @@ public class OidcAuthServiceLoginGateTests
         ShareTokenHash: null, ShareTokenEncrypted: null, ShareTokenSetAt: null, ShareLastAccessedAt: null,
         SysCreatedAt: DateTime.UtcNow, SysUpdatedAt: DateTime.UtcNow, DemoConfig: null);
 
-    /// <summary>A first-time identity whose subject the sign-in creates, with the provider's default roles.</summary>
+    /// <summary>A first-time identity whose subject the sign-in creates.</summary>
     private (OidcProvider Provider, Subject Created) SetupCreatableFirstTimeIdentity()
     {
         SetupFirstTimeIdentity();
         var provider = Provider();
-        provider.DefaultRoles = ["provider-default"];
         var created = new Subject { Id = Guid.NewGuid(), Name = "Newcomer" };
         _subjectService
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 provider.Id, Claims().Sub, provider.IssuerUrl,
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), provider.DefaultRoles))
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(created);
         SetupSessionIssuance();
         return (provider, created);
@@ -899,7 +897,7 @@ public class OidcAuthServiceLoginGateTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task CompleteLoginAsync_OnTheApexForAnUnseenIdentityWithAUsableTenantCreationLink_CreatesItsSubjectWithTheProvidersDefaultRoles()
+    public async Task CompleteLoginAsync_OnTheApexForAnUnseenIdentityWithAUsableTenantCreationLink_CreatesItsSubject()
     {
         var (provider, created) = SetupCreatableFirstTimeIdentity();
         _tenantCreationInvites

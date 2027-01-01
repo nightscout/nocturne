@@ -41,7 +41,6 @@ public interface ISubjectService
     /// </param>
     /// <param name="emailVerified">Whether the provider asserted <paramref name="email"/> as verified.</param>
     /// <param name="name">Name from OIDC claims</param>
-    /// <param name="defaultRoles">Default roles to assign if creating</param>
     /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
     /// <param name="upstreamProvider">For Nocturne Relay, the account provider it signed the person in with.</param>
     /// <returns>Found or created subject</returns>
@@ -52,7 +51,6 @@ public interface ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null,
         OidcAccountName? accountName = null,
         string? upstreamProvider = null);
 
