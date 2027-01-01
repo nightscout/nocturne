@@ -47,7 +47,8 @@ public class AlertScreenTests
         Range = GlucoseField.InRange, Trend = new TrendArrow(45, 1), Detail = "Rising slowly, +0.4",
     };
 
-    private static GlucosePanel Without(string state) => new(null, GlucoseField.None, "\u2013", null, null, state, null, null, null);
+    private static GlucosePanel Without(string state) =>
+        new(null, GlucoseField.None, "\u2013", null, null, state, state == "No connection" ? "The TV keeps trying." : null, null, null);
 
     [Fact]
     public void After_a_pause_a_person_has_neither_contact_nor_glucose_until_the_site_says_them_again()
@@ -90,7 +91,7 @@ public class AlertScreenTests
         Panel().Should().Be(old);
 
         After(128 * 60);
-        Panel().Should().Be(old with { State = "No connection", Age = "2 h ago" });
+        Panel().Should().Be(old with { State = "No connection", Detail = "The TV keeps trying.", Age = "2 h ago" });
     }
 
     [Theory]

@@ -105,33 +105,35 @@ public sealed record Glucose(string Value, string? Unit, DateTimeOffset At, Time
     }
 }
 
-/// <summary>What the field of someone shows, above the graph of the last hours.</summary>
+/// <summary>What the field of someone shows, beside the graph of the last hours.</summary>
 /// <param name="Name">Whose it is, or null when the TV follows nobody else.</param>
 /// <param name="Field">What the field stands for.</param>
 /// <param name="Value">The glucose, or a dash when there is none.</param>
 /// <param name="Unit">Its unit, or null when it is not a number.</param>
 /// <param name="Trend">Its arrow, or null when it has none or is not current.</param>
 /// <param name="State">The range in words, or why there is none.</param>
-/// <param name="Detail">The trend and the change in words, or null when there is nothing to say.</param>
+/// <param name="Detail">The trend and the change in words, or what the TV does about the state. Null when there is nothing to say.</param>
 /// <param name="Age">How old the glucose is, or null when there is none.</param>
 /// <param name="History">What the graph shows, or null when there is nothing to draw.</param>
 public sealed record GlucosePanel(
     string? Name, GlucoseField Field, string Value, string? Unit, TrendArrow? Trend, string State, string? Detail, string? Age,
     GlucoseHistory? History)
 {
+    private const string Trying = "The TV keeps trying.";
+
     /// <summary>What the graph shows besides the glucose, or null for the glucose alone.</summary>
     public TreatmentChart? Chart { get; init; }
 
     public static GlucosePanel Of(string? name, Glucose? glucose, bool inContact, DateTimeOffset now)
     {
         if (glucose is null)
-            return new GlucosePanel(name, GlucoseField.None, "\u2013", null, null, inContact ? "No reading" : "No connection", null, null, null);
+            return new GlucosePanel(name, GlucoseField.None, "\u2013", null, null, inContact ? "No reading" : "No connection", inContact ? null : Trying, null, null);
         var age = now - glucose.At;
         // Without contact nobody knows whether it is still so, however new it is.
         if (!inContact || age > glucose.StaleAfter)
         {
             return new GlucosePanel(
-                name, GlucoseField.Old, glucose.Value, glucose.Unit, null, inContact ? "Old reading" : "No connection", null, Ago(age), glucose.History)
+                name, GlucoseField.Old, glucose.Value, glucose.Unit, null, inContact ? "Old reading" : "No connection", inContact ? null : Trying, Ago(age), glucose.History)
             { Chart = glucose.Chart };
         }
 

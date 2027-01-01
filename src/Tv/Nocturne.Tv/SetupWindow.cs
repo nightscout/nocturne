@@ -13,10 +13,10 @@ internal sealed class SetupWindow
     private readonly Window _window;
     private readonly SetupScreen _setup;
     private readonly View _content = Look.Box(0, 0, 1920, 1080, Look.Of(Theme.Nocturne.Page));
-    private readonly GlucoseView _glucose = new();
+    private readonly MainView _main = new();
     private TextField? _field;
     private bool _keyboardWasOpen;
-    private string _shown = "";
+    private string? _shown;
     private Theme _theme = Theme.Nocturne;
     private bool _open;
 
@@ -25,7 +25,7 @@ internal sealed class SetupWindow
         (_window, _setup) = (window, setup);
         _window.SetTransparency(true);
         _window.Add(_content);
-        _window.Add(_glucose.View);
+        _window.Add(_main.View);
         _window.KeyEvent += (_, e) =>
         {
             if (_open && Remote.IsPress(e.Key))
@@ -43,7 +43,7 @@ internal sealed class SetupWindow
     {
         _open = true;
         _content.Show();
-        _glucose.View.Show();
+        _main.View.Show();
         _window.SetOpaqueState(true);
         _window.SetAcceptFocus(true);
         _window.Raise();
@@ -54,16 +54,31 @@ internal sealed class SetupWindow
     {
         if (!_open)
             return;
-        var page = _setup.View;
-        Charted = page.Chart?.Person;
-        _glucose.Draw(page.Panels, page.Chart, now, theme);
-        var shown = $"{page.Panels.Count > 0}\n{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{HintFor(page.Chart)}\n{string.Join("\n", page.Rows)}";
+        var view = _setup.View;
+        Charted = (view as SetupMain)?.Chart?.Person;
+        if (view is SetupMain main)
+        {
+            _content.BackgroundColor = Look.Of(theme.Page);
+            if (_shown is not null)
+            {
+                (_field, _shown) = (null, null);
+                Look.Empty(_content);
+            }
+
+            _main.Draw(main, now, theme);
+            _main.View.Show();
+            return;
+        }
+
+        var page = (SetupPage)view;
+        var shown = $"{page.Title}\n{page.Text}\n{page.LogIn}\n{page.Field}\n{page.Typing}\n{page.Selected}\n{string.Join("\n", page.Rows)}";
         // Drawing the page again would lose what someone is typing.
         if (shown == _shown && (theme == _theme || _field is not null))
             return;
         _theme = theme;
         _content.BackgroundColor = Look.Of(theme.Page);
         Rebuild(page);
+        _main.View.Hide();
         _shown = shown;
     }
 
@@ -82,11 +97,6 @@ internal sealed class SetupWindow
             StopTyping(field);
     }
 
-    private static string? HintFor(SetupChart? chart) =>
-        chart is not { Legend.Count: > 0 } ? null
-        : chart.Selected is null ? "Press Right to choose what the graph shows."
-        : "Press OK to show or hide it. Press Back to return here.";
-
     private void StopTyping(TextField field)
     {
         _field = null;
@@ -103,7 +113,7 @@ internal sealed class SetupWindow
     {
         _open = false;
         _content.Hide();
-        _glucose.View.Hide();
+        _main.View.Hide();
         _window.BackgroundColor = Color.Transparent;
         _window.SetOpaqueState(false);
         _window.SetAcceptFocus(false);
@@ -121,22 +131,11 @@ internal sealed class SetupWindow
     private void Rebuild(SetupPage page)
     {
         (_field, _keyboardWasOpen) = (null, false);
-        while (_content.ChildCount > 0)
-        {
-            var old = _content.GetChildAt(0);
-            _content.Remove(old);
-            old.Dispose();
-        }
+        Look.Empty(_content);
 
         if (page.LogIn is { } logIn)
         {
             AddLogIn(page.Title, logIn);
-            return;
-        }
-
-        if (page.Panels.Count > 0)
-        {
-            AddSide(page);
             return;
         }
 
@@ -160,27 +159,6 @@ internal sealed class SetupWindow
 
         for (var i = 0; i < page.Rows.Count; i++, y += 104)
             _content.Add(Row(page.Rows[i], 160, y, 1100, 88, 38, i == page.Selected));
-    }
-
-    /// <summary>The page as a column beside the glucose, as the web app has its navigation.</summary>
-    private void AddSide(SetupPage page)
-    {
-        const int Edge = 36;
-        const int Width = GlucoseView.Left - (2 * Edge);
-        _content.Add(Look.Box(0, 0, GlucoseView.Left, 1080, Look.Of(_theme.Side)));
-        _content.Add(new ImageView(Tizen.Applications.Application.Current.DirectoryInfo.SharedResource + "nocturne-tv.png")
-        {
-            Position2D = new Position2D(Edge, 40),
-            Size2D = new Size2D(80, 80),
-            CornerRadius = 20,
-        });
-        _content.Add(Look.Line(page.Title, Edge + 100, 40, Width - 100, 80, 48, Look.Of(_theme.Text), Weight.Bold));
-        if (page.Text is { } text)
-            _content.Add(Look.Words(text, Edge, 152, Width, 120, 30, Look.Of(_theme.Muted)));
-        for (var i = 0; i < page.Rows.Count; i++)
-            _content.Add(Row(page.Rows[i], Edge, 288 + (i * 92), Width, 80, 32, i == page.Selected && page.Chart?.Selected is null));
-        if (HintFor(page.Chart) is { } hint)
-            _content.Add(Look.Words(hint, Edge, 968, Width, 90, 28, Look.Of(_theme.Muted)));
     }
 
     private TextField Field(string text)
@@ -242,17 +220,9 @@ internal sealed class SetupWindow
     {
         const int Edge = 28;
         var view = Look.Box(x, y, width, height, selected ? Look.Of(_theme.Selected) : Look.Of(_theme.Row), 16);
-        var forLabel = width - (2 * Edge);
-        if (row.Value is { } value)
-        {
-            var label = Look.Line(value, Edge, 0, forLabel, height, pixels - 4, selected ? Look.Of(_theme.OnSelected) : Look.Of(_theme.Muted));
-            label.HorizontalAlignment = HorizontalAlignment.End;
-            view.Add(label);
-            // The value gets what it needs, and the label the rest.
-            forLabel -= label.NaturalSize2D.Width + 16;
-        }
-
-        view.Add(Look.Line(row.Label, Edge, 0, forLabel, height, pixels, selected ? Look.Of(_theme.OnSelected) : Look.Of(_theme.Text), selected ? Weight.Bold : Weight.SemiBold));
+        view.Add(Look.Line(
+            row.Label, Edge, 0, width - (2 * Edge), height, pixels, selected ? Look.Of(_theme.OnSelected) : Look.Of(_theme.Text),
+            selected ? Weight.Bold : Weight.SemiBold));
         return view;
     }
 }

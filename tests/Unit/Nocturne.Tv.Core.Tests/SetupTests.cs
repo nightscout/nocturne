@@ -25,28 +25,68 @@ public class SetupTests : IDisposable
     private static SiteLink LinkTo(string name) =>
         new(Guid.NewGuid(), name, new Uri($"https://{name}.example.test"), "client-1", "refresh-0", "install-1");
 
+    private SetupPage Page => (SetupPage)_setup.View;
+
+    private SetupMain Main => (SetupMain)_setup.View;
+
+    private List<SetupRow> Settings => [.. Main.Panel!.Groups.SelectMany(g => g.Rows)];
+
+    private string On => Main.Focus switch
+    {
+        SetupFocus.Panel => Settings[Main.Panel!.Selected].Label,
+        SetupFocus.Person => Main.People.Single(p => p.Person == Main.Focused).Panel.Name!,
+        SetupFocus.Legend => TreatmentChart.NameOf(Main.Chart!.Selected!.Value),
+        SetupFocus.Button => Main.Start?.Button ?? Main.Chart!.Ask!,
+        var other => other.ToString(),
+    };
+
+    private void Press(params RemoteKey[] keys)
+    {
+        foreach (var key in keys)
+            _setup.Press(key).Should().BeTrue();
+    }
+
+    /// <summary>Goes to a row of the page or of the settings, or to a person, and presses OK.</summary>
     private void Choose(string label)
     {
-        var rows = _setup.View.Rows;
-        var index = rows.ToList().FindIndex(r => r.Label == label);
-        index.Should().BeGreaterThanOrEqualTo(0, $"'{label}' is on the page '{_setup.View.Title}'");
-        while (_setup.View.Selected > index)
-            _setup.Press(RemoteKey.Up);
-        while (_setup.View.Selected < index)
-            _setup.Press(RemoteKey.Down);
-        _setup.Press(RemoteKey.Ok).Should().BeTrue();
+        if (_setup.View is SetupPage page)
+        {
+            var index = page.Rows.ToList().FindIndex(r => r.Label == label);
+            index.Should().BeGreaterThanOrEqualTo(0, $"'{label}' is on the page '{page.Title}'");
+            while (Page.Selected > index)
+                Press(RemoteKey.Up);
+            while (Page.Selected < index)
+                Press(RemoteKey.Down);
+        }
+        else
+        {
+            for (var i = 0; i < 9; i++)
+                Press(RemoteKey.Up);
+            for (var i = 0; i < 9 && On != label; i++)
+                Press(RemoteKey.Down);
+            On.Should().Be(label);
+        }
+
+        Press(RemoteKey.Ok);
+    }
+
+    private void OpenSettings()
+    {
+        while (Main.Focus != SetupFocus.Settings)
+            Press(RemoteKey.Left);
+        Press(RemoteKey.Ok);
     }
 
     private void Enter(string text, string button = "Connect")
     {
-        _setup.View.Typing.Should().BeTrue();
+        Page.Typing.Should().BeTrue();
         _setup.Typed(text);
         Choose(button);
     }
 
     private void RunUntil(string title)
     {
-        while (_setup.View.Title != title)
+        while (_setup.View is not SetupPage page || page.Title != title)
         {
             _posted.TryTake(out var action, TimeSpan.FromSeconds(20)).Should().BeTrue($"'{title}' was to show by now");
             action!();
@@ -56,30 +96,102 @@ public class SetupTests : IDisposable
     private static FollowedPerson Followed(Guid person, string name, bool inContact = true) =>
         new(person, name, inContact, GlucosePanel.Of(name, null, inContact, DateTimeOffset.UtcNow));
 
-    [Theory]
-    [InlineData(true, "Connected")]
-    [InlineData(false, "No connection")]
-    public void A_person_is_listed_with_whether_their_site_answers(bool inContact, string shown)
-    {
-        _actions.Followed.Add(Followed(Guid.NewGuid(), "Alex", inContact));
+    private void FollowPeople(params string[] names) => _actions.Followed.AddRange(names.Select(n => Charted(Guid.NewGuid(), n)));
 
-        _setup.View.Rows.Should().Contain(r => r.Label == "Alex" && r.Value == shown);
+    [Fact]
+    public void The_remote_goes_over_the_people_and_to_the_chart_of_one_and_back_to_them()
+    {
+        FollowPeople("Alex", "Sam", "Robin");
+        Main.People.Select(p => p.Panel.Name).Should().Equal("Alex", "Sam", "Robin");
+        On.Should().Be("Alex");
+        Main.Chart.Should().BeNull();
+
+        Press(RemoteKey.Up);
+        On.Should().Be("Alex");
+        Press(RemoteKey.Down, RemoteKey.Down, RemoteKey.Down, RemoteKey.Right);
+        On.Should().Be("Robin");
+        Press(RemoteKey.Left);
+        On.Should().Be("Settings");
+        Press(RemoteKey.Right, RemoteKey.Up, RemoteKey.Ok);
+
+        Main.People.Should().ContainSingle().Which.Panel.Name.Should().Be("Sam");
+        On.Should().Be("Settings", "a second press of OK would hide a part of the chart");
+        Press(RemoteKey.Back);
+        On.Should().Be("Sam");
+        _setup.Press(RemoteKey.Back).Should().BeFalse();
     }
 
     [Fact]
-    public void Everyone_has_their_glucose_beside_the_rows_and_the_page_of_a_person_only_theirs()
+    public void The_remote_stays_on_a_person_and_goes_to_who_takes_their_place()
     {
-        IEnumerable<string?> Shown() => _setup.View.Panels.Select(p => p.Name);
-        Shown().Should().BeEmpty();
-        _actions.Followed.Add(Followed(Guid.NewGuid(), "Alex"));
-        _actions.Followed.Add(Followed(Guid.NewGuid(), "Sam"));
+        FollowPeople("Alex", "Sam", "Robin");
+        Press(RemoteKey.Down);
 
-        Shown().Should().Equal("Alex", "Sam");
+        _actions.Followed.RemoveAt(0);
+        On.Should().Be("Sam");
+        _actions.Followed.RemoveAt(0);
+        (On, Main.People.Count).Should().Be(("Settings", 1), "the only one has the whole screen");
+        FollowPeople("Kim");
+        Press(RemoteKey.Right);
+        On.Should().Be("Robin");
+    }
 
+    [Theory]
+    [InlineData(0, "Critical, Warning and critical, Sound for critical alerts")]
+    [InlineData(1, "Critical, Warning and critical, Sound for critical alerts, Change name, Disconnect, Add a person")]
+    [InlineData(2, "Critical, Warning and critical, Sound for critical alerts, Add a person")]
+    [InlineData(4, "Critical, Warning and critical, Sound for critical alerts")]
+    public void The_settings_have_what_can_be_set_for_so_many_people(int people, string rows)
+    {
+        FollowPeople([.. new[] { "Alex", "Sam", "Robin", "Kim" }.Take(people)]);
+
+        OpenSettings();
+
+        string.Join(", ", Settings.Select(r => r.Label)).Should().Be(rows);
+        On.Should().Be("Critical");
+        Main.People.Should().HaveCount(people, "every glucose stays in sight");
+    }
+
+    [Fact]
+    public void The_page_of_a_person_has_their_settings_and_not_those_of_the_TV()
+    {
+        FollowPeople("Alex", "Sam");
         Choose("Sam");
-        Shown().Should().Equal("Sam");
-        Choose("Change name");
-        Shown().Should().BeEmpty("the keyboard needs the room");
+
+        OpenSettings();
+
+        Main.Panel!.Title.Should().Be("Sam");
+        Settings.Select(r => r.Label).Should().Equal("Change name", "Disconnect");
+    }
+
+    [Fact]
+    public void Back_and_Right_close_the_settings()
+    {
+        FollowPeople("Alex", "Sam");
+        OpenSettings();
+
+        Press(RemoteKey.Left);
+        On.Should().Be("Critical");
+        Press(RemoteKey.Back);
+        On.Should().Be("Settings");
+        Press(RemoteKey.Ok, RemoteKey.Right);
+        On.Should().Be("Alex");
+        Main.Panel.Should().BeNull();
+    }
+
+    [Fact]
+    public void Settings_of_someone_who_goes_do_not_turn_into_those_of_another()
+    {
+        FollowPeople("Alex", "Sam");
+        Choose("Sam");
+        OpenSettings();
+        Choose("Disconnect");
+
+        _actions.Followed.RemoveAt(1);
+
+        Main.Panel.Should().BeNull();
+        Press(RemoteKey.Ok, RemoteKey.Back);
+        _actions.Followed.Should().ContainSingle();
     }
 
     private static FollowedPerson Charted(Guid person, string name)
@@ -89,59 +201,58 @@ public class SetupTests : IDisposable
         return followed with { Panel = followed.Panel with { Chart = chart } };
     }
 
-    private ChartPart? Press(params RemoteKey[] keys)
+    private string OnAfter(params RemoteKey[] keys)
     {
-        foreach (var key in keys)
-            _setup.Press(key).Should().BeTrue();
-        return _setup.View.Chart!.Selected;
+        Press(keys);
+        return On;
     }
 
     [Fact]
-    public void The_remote_goes_through_the_legend_and_back_to_the_rows()
+    public void The_remote_goes_through_the_legend_and_back_to_the_settings()
     {
-        _actions.Followed.Add(Charted(Guid.NewGuid(), "Alex"));
-        _setup.View.Chart!.Legend.Select(i => i.Name).Should()
-            .Equal("Glucose", "Basal", "IOB", "COB", "Bolus", "Carbs", "Pump mode", "Profile");
+        FollowPeople("Alex");
+        Main.Chart!.Legend.Select(i => i.Name).Should().Equal("Glucose", "Basal", "IOB", "COB", "Bolus", "Carbs", "Pump mode", "Profile");
 
-        Press(RemoteKey.Right).Should().Be(ChartPart.Glucose);
-        Press(RemoteKey.Right, RemoteKey.Right).Should().Be(ChartPart.Iob);
-        Press(RemoteKey.Down).Should().Be(ChartPart.Profiles, "the last line is shorter");
-        Press(RemoteKey.Down, RemoteKey.Right).Should().Be(ChartPart.Profiles);
-        Press(RemoteKey.Up).Should().Be(ChartPart.Basal);
-        Press(RemoteKey.Left, RemoteKey.Left).Should().BeNull();
-        Press(RemoteKey.Right, RemoteKey.Back).Should().BeNull("Back leaves the legend before the page");
-        _setup.View.Selected.Should().Be(0);
+        OnAfter(RemoteKey.Right).Should().Be("Glucose");
+        OnAfter(RemoteKey.Right, RemoteKey.Right, RemoteKey.Right).Should().Be("IOB");
+        OnAfter(RemoteKey.Down).Should().Be("Carbs");
+        OnAfter(RemoteKey.Down).Should().Be("Profile", "the last line is shorter");
+        OnAfter(RemoteKey.Down, RemoteKey.Right).Should().Be("Profile");
+        OnAfter(RemoteKey.Up).Should().Be("Bolus");
+        OnAfter(RemoteKey.Left, RemoteKey.Left).Should().Be("Settings");
+        OnAfter(RemoteKey.Right).Should().Be("COB", "it is where it was last");
+        OnAfter(RemoteKey.Back).Should().Be("Settings", "Back leaves the legend before the page");
         _setup.Press(RemoteKey.Back).Should().BeFalse();
     }
 
     [Fact]
     public void A_part_is_shown_and_hidden_for_one_person_only()
     {
-        _actions.Followed.Add(Charted(Guid.NewGuid(), "Alex"));
-        _actions.Followed.Add(Charted(Guid.NewGuid(), "Sam"));
-        bool[] Shown() => [.. _setup.View.Chart!.Legend.Take(3).Select(i => i.Shown)];
-        _setup.View.Chart.Should().BeNull("the chart of two people has no legend");
+        FollowPeople("Alex", "Sam");
+        bool[] Shown() => [.. Main.Chart!.Legend.Take(3).Select(i => i.Shown)];
 
         Choose("Sam");
-        Press(RemoteKey.Right, RemoteKey.Right, RemoteKey.Ok).Should().Be(ChartPart.Basal);
+        OnAfter(RemoteKey.Right, RemoteKey.Right, RemoteKey.Ok).Should().Be("Basal");
         Shown().Should().Equal(true, false, true);
-        Press(RemoteKey.Back).Should().BeNull();
-        _setup.Press(RemoteKey.Back);
+        Press(RemoteKey.Back, RemoteKey.Back);
         Choose("Alex");
 
         Shown().Should().Equal(true, true, true);
+        OnAfter(RemoteKey.Right).Should().Be("Glucose", "where the remote was belongs to the other chart");
     }
 
     [Fact]
-    public void The_remote_is_back_on_the_rows_when_the_part_it_is_on_has_no_data_any_more()
+    public void The_remote_leaves_the_legend_when_the_part_it_is_on_has_no_data_any_more()
     {
         var person = Guid.NewGuid();
         _actions.Followed.Add(Charted(person, "Alex"));
-        Press(RemoteKey.Right, RemoteKey.Down).Should().Be(ChartPart.PumpModes);
+        OnAfter(RemoteKey.Right, RemoteKey.Down, RemoteKey.Down).Should().Be("Pump mode");
 
         _actions.Followed[0] = Followed(person, "Alex");
 
-        _setup.View.Chart.Should().BeEquivalentTo(new SetupChart(person, [], null), "the chart is still asked for");
+        On.Should().Be("Settings");
+        Main.Chart.Should().BeEquivalentTo(new SetupChart(person, [], null), "the chart is still asked for");
+        OnAfter(RemoteKey.Right).Should().Be("Settings", "there is nothing to go to");
     }
 
     [Theory]
@@ -156,13 +267,15 @@ public class SetupTests : IDisposable
         _actions.Answer = $$"""{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"{{granted}}"}""";
         _actions.Approved.SetResult();
 
-        Choose("Alexandra");
-        Choose("Show insulin and carbs");
+        OnAfter(RemoteKey.Right).Should().Be("Show insulin and carbs");
+        Press(RemoteKey.Ok);
         RunUntil(title);
 
         _actions.AskedToAcknowledge.Should().BeTrue("the TV keeps what it may do");
         _actions.Replaced.Should().ContainSingle().Which.Should().Match<SiteLink>(l => l.Person == link.Person && l.Name == "Alexandra" && l.RefreshToken == "r");
         _actions.Linked.Should().HaveCount(1);
+        Choose("OK");
+        On.Should().Be("Settings");
     }
 
     [Fact]
@@ -266,12 +379,12 @@ public class SetupTests : IDisposable
     [InlineData("http://192.168.1.5:1612", "http://192.168.1.5:1612/")]
     public void An_approved_code_connects_the_site_at_the_typed_address(string typed, string address)
     {
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter(typed);
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
-        _setup.View.LogIn!.Code.Should().Be("ABCD-EFGH");
-        _setup.View.LogIn.Scan.Should().Be("https://alex.example.test/device");
+        Page.LogIn!.Code.Should().Be("ABCD-EFGH");
+        Page.LogIn.Scan.Should().Be("https://alex.example.test/device");
         _actions.Linked.Should().BeEmpty("nobody approved it yet");
 
         _actions.Approved.SetResult();
@@ -280,15 +393,15 @@ public class SetupTests : IDisposable
         _actions.Linked.Should().ContainSingle().Which.Address.Should().Be(new Uri(address));
         _actions.AskedToAcknowledge.Should().BeFalse();
         Choose("OK");
-        _setup.View.Rows.Should().Contain(r => r.Label == _actions.Linked[0].Name && r.Value == "Connected");
+        Main.People.Should().ContainSingle().Which.Person.Should().Be(_actions.Linked[0].Person);
     }
 
     [Fact]
     public void Acknowledging_is_asked_for_only_when_chosen_and_is_not_the_first_choice()
     {
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
-        _setup.View.Rows[_setup.View.Selected].Label.Should().Be("No, only hide alerts here");
+        Page.Rows[Page.Selected].Label.Should().Be("No, only hide alerts here");
 
         Choose("Yes, allow it");
         RunUntil("Scan to log in");
@@ -302,72 +415,72 @@ public class SetupTests : IDisposable
     [InlineData("ftp://alex.example.test")]
     public void Text_that_is_no_web_address_is_asked_for_again_with_what_was_typed(string typed)
     {
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
 
         Enter(typed);
 
-        _setup.View.Should().BeEquivalentTo(new { Title = "Nocturne address", Field = typed });
-        _setup.View.Text.Should().StartWith("That is not a web address");
+        Page.Should().BeEquivalentTo(new { Title = "Nocturne address", Field = typed });
+        Page.Text.Should().StartWith("That is not a web address");
     }
 
     [Fact]
     public void Closing_the_keyboard_goes_on_to_the_button_and_the_address_can_still_be_changed()
     {
-        Choose("Connect to Nocturne");
-        _setup.View.Should().BeEquivalentTo(new { Typing = true, Selected = SetupScreen.OnField });
+        Press(RemoteKey.Ok);
+        Page.Should().BeEquivalentTo(new { Typing = true, Selected = SetupScreen.OnField });
 
         _setup.Typed("alex.exmple.test");
-        _setup.View.Should().BeEquivalentTo(new { Typing = false, Field = "alex.exmple.test", Selected = 0 });
-        _setup.View.Rows[0].Label.Should().Be("Connect");
+        Page.Should().BeEquivalentTo(new { Typing = false, Field = "alex.exmple.test", Selected = 0 });
+        Page.Rows[0].Label.Should().Be("Connect");
 
         _setup.Press(RemoteKey.Up);
-        _setup.View.Selected.Should().Be(SetupScreen.OnField);
+        Page.Selected.Should().Be(SetupScreen.OnField);
         _setup.Press(RemoteKey.Ok);
-        _setup.View.Should().BeEquivalentTo(new { Typing = true, Field = "alex.exmple.test" });
+        Page.Should().BeEquivalentTo(new { Typing = true, Field = "alex.exmple.test" });
 
         Enter("alex.example.test");
-        _setup.View.Title.Should().Be("Acknowledge from this TV?");
+        Page.Title.Should().Be("Acknowledge from this TV?");
     }
 
     [Fact]
     public void A_site_that_does_not_answer_brings_the_address_back()
     {
         _actions.SiteDown = true;
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
 
         RunUntil("Nocturne address");
 
-        _setup.View.Field.Should().Be("alex.example.test");
-        _setup.View.Text.Should().StartWith("Could not connect to alex.example.test");
+        Page.Field.Should().Be("alex.example.test");
+        Page.Text.Should().StartWith("Could not connect to alex.example.test");
     }
 
     [Fact]
     public void A_site_that_was_asked_too_often_says_to_wait()
     {
         _actions.Registering = HttpStatusCode.TooManyRequests;
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
 
         RunUntil("Not connected");
 
-        _setup.View.Text.Should().StartWith("There were too many tries");
+        Page.Text.Should().StartWith("There were too many tries");
     }
 
     [Fact]
     public void An_approval_by_someone_who_may_not_see_alerts_connects_nothing_and_says_why()
     {
         _actions.Answer = """{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"glucose.read device.notify"}""";
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
         _actions.Approved.SetResult();
 
         RunUntil("Not connected");
 
-        _setup.View.Text.Should().StartWith("The person who approved this TV may not see alerts");
+        Page.Text.Should().StartWith("The person who approved this TV may not see alerts");
         _actions.Linked.Should().BeEmpty();
     }
 
@@ -400,7 +513,7 @@ public class SetupTests : IDisposable
     public void A_refused_code_connects_nothing()
     {
         _actions.Answer = """{"error":"access_denied"}""";
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
         _actions.Approved.SetResult();
@@ -413,7 +526,7 @@ public class SetupTests : IDisposable
     [Fact]
     public void Leaving_the_code_page_stops_the_pairing()
     {
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
@@ -423,7 +536,7 @@ public class SetupTests : IDisposable
 
         _posted.TryTake(out var late, TimeSpan.FromMilliseconds(300));
         late?.Invoke();
-        _setup.View.Title.Should().Be("Nocturne");
+        On.Should().Be("Connect to Nocturne");
         _actions.Linked.Should().BeEmpty();
         _actions.Abandoned.Should().BeEmpty("it asked the site for nothing any more");
     }
@@ -432,7 +545,7 @@ public class SetupTests : IDisposable
     public void A_link_that_comes_after_someone_left_the_page_is_ended()
     {
         _actions.AnswersAfterLeaving = true;
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("No, only hide alerts here");
         RunUntil("Scan to log in");
@@ -444,7 +557,7 @@ public class SetupTests : IDisposable
 
         _actions.Abandoned.Should().ContainSingle().Which.RefreshToken.Should().Be("r");
         _actions.Linked.Should().BeEmpty();
-        _setup.View.Title.Should().Be("Nocturne");
+        On.Should().Be("Connect to Nocturne");
     }
 
     [Fact]
@@ -460,7 +573,7 @@ public class SetupTests : IDisposable
         storage.Saved.Should().BeFalse();
         storage.Links.Should().Equal(link);
         _actions.Saved = storage.Saved;
-        _setup.View.Text.Should().StartWith("This TV could not store its connections");
+        Main.Notice.Should().StartWith("This TV could not store its connections");
 
         Directory.Delete(blocked);
         storage.SaveAgain();
@@ -472,19 +585,44 @@ public class SetupTests : IDisposable
     public void A_person_can_be_renamed_and_disconnecting_asks_first()
     {
         _actions.Follow(LinkTo("alex"));
-        Choose("alex");
+        OpenSettings();
         Choose("Change name");
         Enter("  Alex B  ", "Save");
-        _setup.View.Title.Should().Be("Alex B");
+        (On, Settings[3].Value).Should().Be(("Change name", "Alex B"), "the settings are as they were");
 
         Choose("Disconnect");
-        _setup.Press(RemoteKey.Ok);
-        _actions.Followed.Should().ContainSingle("Cancel is selected first");
+        Main.Panel.Should().BeEquivalentTo(new { Title = "Disconnect Alex B?", IsQuestion = true });
+        On.Should().Be("Cancel");
+        Press(RemoteKey.Ok);
+        (On, _actions.Followed.Count).Should().Be(("Disconnect", 1));
 
-        Choose("Disconnect");
+        Press(RemoteKey.Ok, RemoteKey.Back);
+        On.Should().Be("Disconnect");
+        Press(RemoteKey.Ok);
         Choose("Disconnect");
         _actions.Followed.Should().BeEmpty();
-        _setup.View.Title.Should().Be("Nocturne");
+        On.Should().Be("Connect to Nocturne");
+        Main.Panel.Should().BeNull();
+    }
+
+    [Fact]
+    public void Another_person_is_added_from_the_settings_and_has_the_remote_then()
+    {
+        FollowPeople("Sam");
+        OpenSettings();
+        Choose("Add a person");
+        Press(RemoteKey.Back);
+        On.Should().Be("Add a person");
+
+        Press(RemoteKey.Ok);
+        Enter("alex.example.test");
+        Choose("No, only hide alerts here");
+        _actions.Approved.SetResult();
+        RunUntil("Connected");
+        Choose("OK");
+
+        Main.Focused.Should().Be(_actions.Linked[0].Person);
+        Main.Panel.Should().BeNull();
     }
 
     [Theory]
@@ -493,32 +631,32 @@ public class SetupTests : IDisposable
     public void A_TV_that_was_to_acknowledge_but_may_not_says_so(string scope, bool said)
     {
         _actions.Answer = $$"""{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"{{scope}}"}""";
-        Choose("Connect to Nocturne");
+        Press(RemoteKey.Ok);
         Enter("alex.example.test");
         Choose("Yes, allow it");
         RunUntil("Scan to log in");
         _actions.Approved.SetResult();
         RunUntil("Connected");
 
-        _setup.View.Text!.Contains("cannot acknowledge").Should().Be(said);
+        Page.Text!.Contains("cannot acknowledge").Should().Be(said);
     }
 
     [Fact]
-    public void A_fifth_person_cannot_be_added()
+    public void The_settings_of_the_TV_change_in_place_and_a_silent_TV_says_so()
     {
-        foreach (var name in new[] { "a", "b", "c", "d" })
-            _actions.Follow(LinkTo(name));
+        bool[] Ons() => [.. Settings.Take(3).Select(r => r.On)];
+        Main.SoundOff.Should().BeFalse();
+        OpenSettings();
+        Ons().Should().Equal(false, true, true);
 
-        _setup.View.Rows.Select(r => r.Label).Should().NotContain("Add a person").And.Contain("a").And.Contain("d");
-    }
-
-    [Fact]
-    public void Settings_change_in_place_and_Back_on_the_first_page_leaves_the_app()
-    {
+        Choose("Critical");
         Choose("Sound for critical alerts");
-        Choose("Alerts to show");
 
+        Ons().Should().Equal(true, false, false);
+        On.Should().Be("Sound for critical alerts");
         _actions.Settings.Should().Be(new AlertScreenSettings(AlertSeverity.Critical, Sound: false));
+        Main.SoundOff.Should().BeTrue();
+        Press(RemoteKey.Back);
         _setup.Press(RemoteKey.Back).Should().BeFalse();
     }
 
@@ -597,14 +735,14 @@ public class SetupTests : IDisposable
     {
         _actions.WasRead = false;
 
-        _setup.View.Text.Should().StartWith("This TV cannot read its connections");
-        _setup.View.Rows.Should().BeEmpty();
+        Main.Should().BeEquivalentTo(new { Focus = SetupFocus.None, CanSet = false });
+        Main.Start!.Text.Should().StartWith("It cannot read its connections");
         _setup.Press(RemoteKey.Down);
         _setup.Press(RemoteKey.Ok).Should().BeTrue();
         _setup.Press(RemoteKey.Back).Should().BeFalse();
 
         _actions.WasRead = true;
-        _setup.View.Rows.Should().Contain(r => r.Label == "Connect to Nocturne");
+        On.Should().Be("Connect to Nocturne");
     }
 
     [Fact]

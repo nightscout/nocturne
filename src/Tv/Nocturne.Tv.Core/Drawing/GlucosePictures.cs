@@ -10,6 +10,9 @@ public readonly record struct Plot(int Left, int Top, int Right, int Bottom)
     public double Down(double y) => Top + (y * (Bottom - Top));
 }
 
+/// <summary>The left side of the field beside a graph, without the round corners, in pixels of the picture.</summary>
+public readonly record struct FieldSide(double X, double Top, double Bottom);
+
 /// <summary>Draws the graph and the arrow of the web app's glucose field.</summary>
 public static class GlucosePictures
 {
@@ -17,38 +20,44 @@ public static class GlucosePictures
     private const int MostDots = 120;
 
     /// <summary>
-    /// The graph under a field. The color of the field runs down from its lower edge, which is the top of the
-    /// picture, into a line to the newest glucose. To an old one the line is dotted.
+    /// The graph beside a field. The color of the field runs from its left side, as high as the newest glucose, into a
+    /// line to it. To an old one the line is dotted.
     /// </summary>
-    /// <param name="graph">The graph.</param>
-    /// <param name="field">The field above it.</param>
+    /// <param name="graph">The graph, or null when there is none to draw.</param>
+    /// <param name="field">The field.</param>
     /// <param name="width">How wide the picture is.</param>
     /// <param name="height">How high it is.</param>
     /// <param name="plot">Where the graph is in it.</param>
+    /// <param name="side">Where the field is.</param>
     /// <param name="scale">How many pixels of the TV stand for one of the web app.</param>
     /// <param name="theme">The colors.</param>
-    public static Picture Graph(GlucoseGraph graph, GlucoseField field, int width, int height, Plot plot, double scale, Theme theme)
+    public static Picture Graph(
+        GlucoseGraph? graph, GlucoseField field, int width, int height, Plot plot, FieldSide side, double scale, Theme theme)
     {
         var picture = new Picture(width, height, theme.Page.Rgb);
-        Add(picture, graph, field, plot, scale, theme);
+        if (graph is null)
+            AddUnknown(picture, plot.Left, 0.3, plot, scale, theme);
+        else
+            Add(picture, graph, field, plot, side, scale, theme);
         return picture;
     }
 
     /// <inheritdoc cref="Graph"/>
-    /// <param name="drop">How wide the line to the newest glucose is where it leaves the field, in pixels of the web app.</param>
-    internal static void Add(Picture picture, GlucoseGraph graph, GlucoseField field, Plot plot, double scale, Theme theme, double drop = 60)
+    internal static void Add(Picture picture, GlucoseGraph graph, GlucoseField field, Plot plot, FieldSide side, double scale, Theme theme)
     {
         AddLimit(picture, graph.Low, theme.Ranges.Low.Rgb, plot, scale);
         AddLimit(picture, graph.High, theme.Ranges.High.Rgb, plot, scale);
         if (graph.Dots.Count == 0)
+        {
+            AddUnknown(picture, plot.Left, 0.3, plot, scale, theme);
             return;
+        }
 
         var places = graph.Dots.Select(d => new Place(plot.Across(d.X), plot.Down(d.Y))).ToList();
         var newest = places[places.Count - 1];
         var old = field is GlucoseField.Old or GlucoseField.None;
-        // Of the time since an old one nothing is known.
         if (old)
-            picture.Hatch(newest.X, plot.Top, plot.Right, plot.Bottom, 7 * scale, scale / 2, new Ink(theme.Muted.Rgb, 0.4));
+            AddUnknown(picture, newest.X, 0.4, plot, scale, theme);
 
         var dot = (graph.Dots.Count > MostDots ? 1.25 : 2.5) * scale;
         for (var i = 0; i < places.Count; i++)
@@ -58,10 +67,13 @@ public static class GlucosePictures
             picture.Disc(places[i], dot, graph.Dots[i].Color);
         }
 
+        // As high as the glucose, or as near to it as the field goes. From there the line turns to it.
+        var half = 1.25 * scale;
+        var level = Math.Max(side.Top + half, Math.Min(side.Bottom - half, newest.Y));
         if (old)
-            AddOld(picture, newest, scale, theme);
+            AddOld(picture, newest, level, side, scale, theme);
         else
-            AddNewest(picture, newest, field, drop, scale, theme);
+            AddNewest(picture, newest, level, field, side, scale, theme);
     }
 
     /// <summary>The arrow of a trend, or the two or three of them for a faster one.</summary>
@@ -109,38 +121,45 @@ public static class GlucosePictures
         picture.Dashes(new Place(plot.Left, y), new Place(plot.Right, y), 4 * scale, 4 * scale, scale, new Ink(color, 0.6));
     }
 
-    private static void AddOld(Picture picture, Place newest, double scale, Theme theme)
+    /// <summary>A time of which nothing is known.</summary>
+    private static void AddUnknown(Picture picture, double from, double opacity, Plot plot, double scale, Theme theme) =>
+        picture.Hatch(from, plot.Top, plot.Right, plot.Bottom, 7 * scale, scale / 2, new Ink(theme.Muted.Rgb, opacity));
+
+    private static void AddOld(Picture picture, Place newest, double level, FieldSide side, double scale, Theme theme)
     {
         var color = theme.OnField(GlucoseField.Old).Rgb;
-        for (double y = 0; y < newest.Y - (5 * scale); y += 5 * scale)
-            picture.Line(new Place(newest.X, y), new Place(newest.X, y + (2 * scale)), 1.5 * scale, color);
+        void Dots(Place from, Place to) => picture.Dashes(from, to, 2 * scale, 3 * scale, 1.5 * scale, new Ink(color));
+        Dots(newest with { Y = level }, new Place(side.X, level));
+        Dots(newest with { Y = Math.Min(level, newest.Y) }, newest with { Y = Math.Max(level, newest.Y) });
         picture.Disc(newest, 6.5 * scale, color);
         picture.Disc(newest, 4.5 * scale, theme.Page.Rgb);
     }
 
-    private static void AddNewest(Picture picture, Place newest, GlucoseField field, double drop, double scale, Theme theme)
+    private static void AddNewest(
+        Picture picture, Place newest, double level, GlucoseField field, FieldSide side, double scale, Theme theme)
     {
         var (from, to) = (theme.Field(field).Rgb, theme.Newest(field).Rgb);
-        Rgb ColorOf(int row) => from.Towards(to, row / newest.Y);
         var half = 1.25 * scale;
-        if (newest.Y > half * 2)
+        var length = side.X - newest.X;
+        if (length > half * 2)
         {
-            var side = Math.Min(drop / 2 * scale, Math.Min(newest.X, picture.Width - newest.X));
-            var end = Math.Min(34 * scale, newest.Y * 0.75);
+            var wide = Math.Max(half, Math.Min(30 * scale, Math.Min(level - side.Top, side.Bottom - level)));
+            var end = Math.Min(34 * scale, length * 0.75);
             picture.Fill(
             [
-                .. Curve(side, half, end).Select(p => new Place(newest.X + p.X, p.Y)),
-                new Place(newest.X + half, newest.Y), new Place(newest.X - half, newest.Y),
-                .. Curve(side, half, end).Reverse().Select(p => new Place(newest.X - p.X, p.Y)),
-            ], ColorOf);
+                .. Curve(wide, half, end).Select(p => new Place(side.X - p.Y, level - p.X)),
+                new Place(newest.X - half, level - half), new Place(newest.X - half, level + half),
+                .. Curve(wide, half, end).Reverse().Select(p => new Place(side.X - p.Y, level + p.X)),
+            ], column => to.Towards(from, (column + 1 - newest.X) / length));
         }
 
+        picture.Line(newest with { Y = level }, newest, half * 2, to);
         picture.Disc(newest, 10 * scale, theme.Page.Rgb);
         picture.Disc(newest, 10 * scale, to, 0.22);
         picture.Disc(newest, 6.5 * scale, to);
     }
 
-    /// <summary>One side of the drop: from the edge of the field inwards and down to the line.</summary>
+    /// <summary>One side of the drop: from the side of the field inwards and along to the line.</summary>
     private static IEnumerable<Place> Curve(double side, double half, double end)
     {
         const int Steps = 24;

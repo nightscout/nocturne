@@ -40,13 +40,14 @@ public static class ChartPictures
     /// <param name="width">How wide the picture is.</param>
     /// <param name="height">How high it is.</param>
     /// <param name="plot">Where the chart is in it.</param>
+    /// <param name="side">Where the field is.</param>
     /// <param name="scale">How many pixels of the TV stand for one of the web app.</param>
     /// <param name="theme">The colors.</param>
     public static ChartDrawing Draw(
         GlucosePanel panel, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, int width, int height,
-        Plot plot, double scale, Theme theme)
+        Plot plot, FieldSide side, double scale, Theme theme)
     {
-        var drawer = new Drawer(new Picture(width, height, theme.Page.Rgb), chart, shown, now, plot, scale, theme);
+        var drawer = new Drawer(new Picture(width, height, theme.Page.Rgb), chart, shown, now, plot, side, scale, theme);
         drawer.Draw(panel);
         return new ChartDrawing(drawer.Picture, drawer.Texts);
     }
@@ -134,11 +135,12 @@ public static class ChartPictures
 
     /// <summary>One chart as it is drawn.</summary>
     private sealed class Drawer(
-        Picture picture, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, Plot plot, double scale, Theme theme)
+        Picture picture, TreatmentChart chart, IReadOnlyCollection<ChartPart> shown, DateTimeOffset now, Plot plot,
+        FieldSide side, double scale, Theme theme)
     {
-        private const int LaneHeight = 32;
+        private const int LaneHeight = 36;
         private const int Between = 12;
-        private const int Small = 24;
+        private const int Small = 26;
         private const double CarbsPerUnit = 15;
 
         /// <summary>How long ago the pump may have told what it did and its basal still count as known.</summary>
@@ -216,9 +218,8 @@ public static class ChartPictures
                 return;
 
             foreach (var limit in new[] { graph.Low, graph.High }.OfType<GraphLine>())
-                Write(limit.Label, plot.Left - 20, track.Down(limit.Y), TextSide.End, theme.Muted, 30);
-            // A wide drop would cover the newest basal, which is right under the field.
-            GlucosePictures.Add(picture, graph, panel.Field, track, scale, theme, drop: 16);
+                Write(limit.Label, plot.Left - 20, track.Down(limit.Y), TextSide.End, theme.Muted, 28);
+            GlucosePictures.Add(picture, graph, panel.Field, track, side, scale, theme);
             foreach (var stick in chart.FingerSticks.Where(s => IsInside(s.At)))
             {
                 var place = new Place(X(stick.At), track.Down(graph.Top(stick.Mgdl)));
@@ -268,7 +269,7 @@ public static class ChartPictures
             double Y(double rate) => top + (rate / most * (bottom - top));
             Name("Basal", top, bottom);
             if (highest > 0)
-                Write($"{TreatmentChart.Number(highest, 2)} U/h", plot.Right + 12, Y(highest), TextSide.Start, theme.Muted, 22);
+                Write($"{TreatmentChart.Number(highest, 2)} U/h", plot.Right + 8, Y(highest), TextSide.Start, theme.Muted, 24);
 
             for (var i = 0; i < chart.Basal.Count; i++)
             {
@@ -385,7 +386,7 @@ public static class ChartPictures
                     AddArea(chart.Iob, Y, Y(0), theme.Chart.Iob with { Opacity = theme.Chart.Iob.Opacity * 0.6 }, theme.Chart.Bolus);
                     var highest = chart.Iob.Where(v => IsInside(v.At)).Select(v => v.Value ?? 0).DefaultIfEmpty().Max();
                     if (highest > 0)
-                        Write($"{TreatmentChart.Number(highest, 1)} U", plot.Right + 12, Y(highest), TextSide.Start, theme.Muted, 22);
+                        Write($"{TreatmentChart.Number(highest, 1)} U", plot.Right + 8, Y(highest), TextSide.Start, theme.Muted, 24);
                 }
 
                 Name(Shows(ChartPart.Iob) ? Shows(ChartPart.Cob) ? "IOB/COB" : "IOB" : "COB", top, bottom);

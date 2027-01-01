@@ -110,7 +110,7 @@ public sealed class Picture
 
     /// <summary>Fills a shape. What is outside the picture is left out.</summary>
     /// <param name="corners">The corners of the shape, in order.</param>
-    /// <param name="colorOf">The color of each row of pixels.</param>
+    /// <param name="colorOf">The color of each column of pixels.</param>
     /// <param name="opacity">From 0 to 1.</param>
     public void Fill(IReadOnlyList<Place> corners, Func<int, Rgb> colorOf, double opacity = 1)
     {
@@ -132,11 +132,10 @@ public sealed class Picture
                     Cover(Math.Max(left, crossings[i]), Math.Min(right + 1, crossings[i + 1]));
             }
 
-            var color = colorOf(row);
             for (var x = left; x <= right; x++)
             {
                 if (_covered[x] > 0)
-                    Blend(x, row, color, Math.Min(1, _covered[x] / Samples) * opacity);
+                    Blend(x, row, colorOf(x), Math.Min(1, _covered[x] / Samples) * opacity);
             }
         }
     }

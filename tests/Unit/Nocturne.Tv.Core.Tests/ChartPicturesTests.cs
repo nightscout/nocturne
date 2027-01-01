@@ -21,7 +21,7 @@ public class ChartPicturesTests
     private static DateTimeOffset Ago(double hours) => Now.AddHours(-hours);
 
     private static ChartDrawing Draw(TreatmentChart chart, params ChartPart[] shown) =>
-        ChartPictures.Draw(Panel, chart, shown, Now, 800, 600, Plot, 1, Colors);
+        ChartPictures.Draw(Panel, chart, shown, Now, 800, 600, Plot, new FieldSide(800, 0, 600), 1, Colors);
 
     private static IEnumerable<string> Texts(ChartDrawing drawing) => drawing.Texts.Select(t => t.Text);
 

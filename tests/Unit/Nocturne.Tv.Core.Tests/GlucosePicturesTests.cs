@@ -36,25 +36,59 @@ public class GlucosePicturesTests
     }
 
     [Fact]
-    public void The_color_of_the_field_runs_down_into_the_newest_glucose()
+    public void The_color_of_the_field_runs_along_into_the_newest_glucose()
     {
         var picture = Draw(GlucoseField.InRange);
+        var field = Colors.Field(GlucoseField.InRange).Rgb;
 
-        picture.At(150, 0).Should().Be(Colors.Field(GlucoseField.InRange).Rgb);
+        picture.At(299, 100).Should().Be(field);
         picture.At(150, 100).Should().Be(Colors.Newest(GlucoseField.InRange).Rgb);
-        picture.At(150, 50).Should().NotBe(Colors.Page.Rgb);
-        picture.At(140, 50).Should().Be(Colors.Page.Rgb, "the line is thin there");
-        picture.At(130, 0).Should().Be(Colors.Field(GlucoseField.InRange).Rgb, "it is wide where it leaves the field");
+        picture.At(220, 100).Should().NotBe(Colors.Page.Rgb);
+        picture.At(220, 110).Should().Be(Colors.Page.Rgb, "the line is thin there");
+        picture.At(299, 120).Should().Be(field, "it is wide where it leaves the field");
     }
 
     [Fact]
-    public void An_old_glucose_is_an_open_circle()
+    public void The_line_to_a_glucose_lower_than_the_field_leaves_it_at_its_end_and_turns_down()
+    {
+        var picture = Draw(GlucoseField.InRange, fieldBottom: 60);
+
+        picture.At(220, 100).Should().Be(Colors.Page.Rgb);
+        picture.At(220, 58).Should().NotBe(Colors.Page.Rgb);
+        picture.At(150, 75).Should().Be(Colors.Newest(GlucoseField.InRange).Rgb);
+        picture.At(299, 62).Should().Be(Colors.Page.Rgb);
+    }
+
+    [Fact]
+    public void An_old_glucose_is_an_open_circle_and_nothing_is_known_after_it()
     {
         var picture = Draw(GlucoseField.Old);
 
         picture.At(150, 100).Should().Be(Colors.Page.Rgb);
         picture.At(155, 100).Should().Be(Colors.OnField(GlucoseField.Old).Rgb);
+        Columns(picture).Should().Contain(x => x > 200).And.NotContain(x => x < 140);
     }
+
+    [Fact]
+    public void Without_any_glucose_nothing_is_known_of_the_whole_time()
+    {
+        var picture = GlucosePictures.Graph(null, GlucoseField.None, 300, 200, new Plot(20, 0, 280, 200), new FieldSide(300, 0, 200), scale: 1, Colors);
+
+        Columns(picture).Should().Contain(x => x < 40).And.Contain(x => x > 260);
+    }
+
+    [Fact]
+    public void Each_icon_has_its_own_picture()
+    {
+        var icons = Enum.GetValues<Icon>().Select(i => IconPictures.Draw(i, 48, Colors.Text, Colors.Page).Pixels).ToList();
+
+        icons.Add(new Picture(48, 48, Colors.Page.Rgb).Pixels);
+        icons.Select(Convert.ToBase64String).Should().OnlyHaveUniqueItems();
+    }
+
+    /// <summary>The columns in which something is drawn near the top.</summary>
+    private static List<int> Columns(Picture picture) =>
+        [.. Enumerable.Range(0, picture.Width).Where(x => Enumerable.Range(0, 40).Any(y => picture.At(x, y) != Colors.Page.Rgb))];
 
     [Theory]
     [InlineData(1, 48)]
@@ -77,7 +111,8 @@ public class GlucosePicturesTests
         GlucosePictures.Arrow(new TrendArrow(degrees, 1), 48, GlucoseField.Low, Colors).At(x, y).Should().Be(Colors.OnField(GlucoseField.Low).Rgb);
     }
 
-    private static Picture Draw(GlucoseField field) =>
+    private static Picture Draw(GlucoseField field, int fieldBottom = 200) =>
         GlucosePictures.Graph(
-            new GlucoseGraph([new GraphDot(0.5, 0.5, White, AfterGap: false)], null, null), field, 300, 200, new Plot(0, 0, 300, 200), scale: 1, Colors);
+            new GlucoseGraph([new GraphDot(0.5, 0.5, White, AfterGap: false)], null, null), field, 300, 200, new Plot(0, 0, 300, 200),
+            new FieldSide(300, 0, fieldBottom), scale: 1, Colors);
 }
