@@ -85,6 +85,16 @@ public class ValuelessGlucoseIntegrationTests(ApiIntegrationTestFixture fixture,
     }
 
     [Fact]
+    public async Task The_count_of_the_statistics_leaves_them_out()
+    {
+        var window = $"startDate={_now.AddHours(-3).UtcDateTime:O}&endDate={_now.UtcDateTime:O}";
+
+        var analytics = await GetAsync($"/api/v4/statistics/range-analytics?{window}");
+
+        analytics.GetProperty("analysis").GetProperty("basicStats").GetProperty("count").GetInt32().Should().Be(2 * Each);
+    }
+
+    [Fact]
     public async Task A_custom_report_has_no_row_and_no_count_for_them()
     {
         object Table(string dataset) => new { kind = "table", dataset = new { name = dataset }, range = new { hours = 3 } };

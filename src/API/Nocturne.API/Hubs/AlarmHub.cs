@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Notifications;
@@ -178,7 +179,7 @@ public class AlarmHub : TenantAwareHub
             _logger.LogInformation(
                 "Alarm ack received: level={Level}, group={Group}, silenceTime={SilenceTime}",
                 level,
-                group,
+                LogText.Sanitize(group),
                 silenceTime
             );
 
@@ -189,7 +190,7 @@ public class AlarmHub : TenantAwareHub
                 _logger.LogInformation(
                     "Successfully acknowledged alarm via SignalR - level: {Level}, group: {Group}",
                     level,
-                    group
+                    LogText.Sanitize(group)
                 );
 
                 // Send acknowledgment confirmation back to the client
@@ -225,8 +226,8 @@ public class AlarmHub : TenantAwareHub
                 _logger.LogWarning(
                     "Failed to acknowledge alarm via SignalR - level: {Level}, group: {Group}, error: {Error}",
                     level,
-                    group,
-                    ackResult.Message
+                    LogText.Sanitize(group),
+                    LogText.Sanitize(ackResult.Message)
                 );
 
                 // Send error response back to the client

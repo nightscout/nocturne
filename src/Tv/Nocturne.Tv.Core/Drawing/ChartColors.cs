@@ -1,3 +1,5 @@
+using Nocturne.Tv.Core.Charts;
+
 namespace Nocturne.Tv.Core.Drawing;
 
 /// <summary>A color that what is behind it can show through.</summary>
@@ -14,6 +16,19 @@ public sealed record PumpModeColors(
 
 /// <summary>The colors of the alarms of a pump, by how serious they are.</summary>
 public sealed record AlarmColors(Ink Alarm, Ink Hazard, Ink Warning, Ink Info);
+
+/// <summary>The colors of the lines of the forecast.</summary>
+public sealed record ForecastColors(Ink Main, Ink Iob, Ink ZeroTemp, Ink Uam, Ink Cob)
+{
+    public Ink Of(ForecastCurve curve) => curve switch
+    {
+        ForecastCurve.Iob => Iob,
+        ForecastCurve.ZeroTemp => ZeroTemp,
+        ForecastCurve.Uam => Uam,
+        ForecastCurve.Cob => Cob,
+        _ => Main,
+    };
+}
 
 /// <summary>The colors of the insulin, the carbs and the events on the chart.</summary>
 public sealed record ChartColors
@@ -32,6 +47,7 @@ public sealed record ChartColors
     public required Ink Override { get; init; }
     public required PumpModeColors Modes { get; init; }
     public required AlarmColors Alarms { get; init; }
+    public required ForecastColors Forecast { get; init; }
 
     // No theme has its own of these.
     public Ink ExtendedBolus { get; } = new Oklch(0.68, 0.16, 288);

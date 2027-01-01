@@ -23,7 +23,6 @@ import {
 import { getAll as getLabResults } from "#lib/api/generated/labHbA1cs.generated.remote.js";
 import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
 import { getRejectedUploads } from "#lib/api/generated/rejectedUploads.generated.remote.js";
-import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
 import { getSingleNightByDate } from "#lib/api/generated/sleepReports.generated.remote.js";
 import {
   getAidSystemMetrics,
@@ -43,7 +42,6 @@ import {
   getGlucoseGapsReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
-  getReadingCount,
   getReportDays,
   getReportRange,
   getReportsToday,
@@ -108,7 +106,6 @@ interface ReportReads {
 
 const RANGE_SUMMARY: ReportReads = {
   defaultDays: 14,
-  range: (send, input) => send("getReadingCount", getReadingCount, input),
   window: (send, window) => send("getRangeAnalytics", getRangeAnalytics, window),
 };
 
@@ -195,12 +192,6 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
     rangeBy: "default",
     window: (send, window) => {
       const between = { from: window.startDate, to: window.endDate };
-      send("getSensorGlucose", getSensorGlucose, {
-        ...between,
-        limit: 1,
-        offset: 0,
-        includeTotal: true,
-      });
       send("getHourlyInsulinDelivery", getHourlyInsulinDelivery, window);
       send("getInsulinDeliveryStatistics", getInsulinDeliveryStatistics, window);
       send("getActiveSchedules", getActiveSchedules, between);

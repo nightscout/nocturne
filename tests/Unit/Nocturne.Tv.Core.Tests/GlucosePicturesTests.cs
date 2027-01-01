@@ -24,6 +24,42 @@ public class GlucosePicturesTests
     }
 
     [Fact]
+    public void The_pieces_of_a_line_go_on_around_its_corners()
+    {
+        var picture = new Picture(12, 12, Black);
+
+        picture.Dashes([new Place(0, 1.5), new Place(5, 1.5), new Place(5, 1.5), new Place(9, 1.5)], 3, 3, 1, new Ink(White));
+        picture.Dashes([new Place(4, 6.5)], 3, 3, 1, new Ink(White));
+
+        string.Concat(Enumerable.Range(0, 12).Select(x => picture.At(x, 1) == White ? '#' : '.')).Should().Be("###...###...");
+        Enumerable.Range(0, 12).Select(x => picture.At(x, 6)).Should().OnlyContain(c => c == Black);
+    }
+
+    [Fact]
+    public async Task A_line_in_pieces_ends_however_uneven_its_places_are()
+    {
+        // A forecast of an hour on the scale of the TV: with these the rest of a piece can be too small to add to where it is.
+        var random = new Random(1);
+        var drawing = Task.Run(() =>
+        {
+            var picture = new Picture(1, 1, Black);
+            for (var line = 0; line < 2_000; line++)
+            {
+                var mgdl = 150;
+                Place[] places =
+                [
+                    .. Enumerable.Range(0, 13).Select(i => new Place(
+                        144 + (910 * (6 + (i / 12.0)) / 7), 250 + (540 * (1 - ((mgdl += random.Next(-12, 13)) / 300.0))))),
+                ];
+                picture.Dashes(places, 12, 6, 1, new Ink(White));
+                picture.Dashes(places, 8, 4, 1, new Ink(White));
+            }
+        });
+
+        await drawing.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
     public void A_shape_that_reaches_outside_is_cut_at_the_edges()
     {
         var picture = new Picture(4, 4, Black);
@@ -98,8 +134,9 @@ public class GlucosePicturesTests
         var picture = GlucosePictures.Arrow(new TrendArrow(0, count), 48, GlucoseField.Low, Colors);
 
         picture.Width.Should().Be(width);
-        Enumerable.Range(0, count).Should().OnlyContain(i => picture.At(24 + (i * 36), 24) == Colors.OnField(GlucoseField.Low).Rgb);
-        picture.At(2, 2).Should().Be(Colors.Field(GlucoseField.Low).Rgb);
+        Enumerable.Range(0, count).Should().OnlyContain(i => OpacityAt(picture, 24 + (i * 36), 24) == 255);
+        OpacityAt(picture, 2, 2).Should().Be(0);
+        picture.At(24, 24).Should().Be(Colors.OnField(GlucoseField.Low).Rgb);
     }
 
     [Theory]
@@ -108,8 +145,10 @@ public class GlucosePicturesTests
     [InlineData(180, 24, 42)]
     public void The_arrow_points_where_the_glucose_goes(int degrees, int x, int y)
     {
-        GlucosePictures.Arrow(new TrendArrow(degrees, 1), 48, GlucoseField.Low, Colors).At(x, y).Should().Be(Colors.OnField(GlucoseField.Low).Rgb);
+        OpacityAt(GlucosePictures.Arrow(new TrendArrow(degrees, 1), 48, GlucoseField.Low, Colors), x, y).Should().Be(255);
     }
+
+    private static byte OpacityAt(Picture picture, int x, int y) => picture.Pixels[(((y * picture.Width) + x) * 4) + 3];
 
     private static Picture Draw(GlucoseField field, int fieldBottom = 200) =>
         GlucosePictures.Graph(

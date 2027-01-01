@@ -1084,11 +1084,25 @@ public class Treatment : ProcessableDocumentBase
     public bool StaysUnderItsId { get; set; }
 
     /// <summary>
-    /// Whether it goes whole to the document of its own legacy id, a new one if upstream has none, also when another app's
-    /// document holds its dose or its carbs.
+    /// Whether it goes to the document of its own legacy id, a new one if upstream has none, also when another app's
+    /// document holds its insulin.
     /// </summary>
     [JsonIgnore]
     public bool GoesUnderItsId { get; set; }
+
+    /// <summary>
+    /// Whether a document under the id of its own row (<see cref="RecordId"/>) is not the one it goes to, so that it is
+    /// looked for under its legacy id alone.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsNotUnderItsRow { get; set; }
+
+    /// <summary>
+    /// What stays as it is in the document it is written onto, when that is another app's and Nocturne stores more of it
+    /// than this holds. Null when it goes to a document of its own.
+    /// </summary>
+    [JsonIgnore]
+    public LeftInDocument? LeavesThere { get; set; }
 
     /// <summary>
     /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
@@ -1159,3 +1173,6 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("insulinContext")]
     public TreatmentInsulinContext? InsulinContext { get; set; }
 }
+
+/// <summary>Which parts of another app's document an edit leaves in it (<see cref="Treatment.LeavesThere"/>).</summary>
+public sealed record LeftInDocument(bool Insulin, bool Carbs, bool Notes);

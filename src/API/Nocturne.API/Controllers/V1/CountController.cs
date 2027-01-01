@@ -106,8 +106,8 @@ public class CountController : ControllerBase
     {
         _logger.LogDebug(
             "Count entries endpoint requested with find: {Find}, type: {Type} from {RemoteIpAddress}",
-            find,
-            type,
+            LogText.Sanitize(find),
+            LogText.Sanitize(type),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -135,7 +135,7 @@ public class CountController : ControllerBase
     {
         _logger.LogDebug(
             "Count treatments endpoint requested with find: {Find} from {RemoteIpAddress}",
-            find,
+            LogText.Sanitize(find),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -163,7 +163,7 @@ public class CountController : ControllerBase
     {
         _logger.LogDebug(
             "Count device status endpoint requested with find: {Find} from {RemoteIpAddress}",
-            find,
+            LogText.Sanitize(find),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -203,7 +203,7 @@ public class CountController : ControllerBase
 
         _logger.LogDebug(
             "Count activity endpoint requested with find: {Find} from {RemoteIpAddress}",
-            find,
+            LogText.Sanitize(find),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -251,7 +251,7 @@ public class CountController : ControllerBase
         // that holds nothing to count is a mistake in the request, so it is refused with 400.
         if (!CountableStorage.Contains(storage, StringComparer.OrdinalIgnoreCase))
         {
-            _logger.LogWarning("Invalid storage type requested: {Storage}", storage);
+            _logger.LogWarning("Invalid storage type requested: {Storage}", LogText.Sanitize(storage));
             return BadRequest(
                 new
                 {
@@ -272,9 +272,9 @@ public class CountController : ControllerBase
 
         _logger.LogDebug(
             "Generic count endpoint requested for storage: {Storage}, find: {Find}, type: {Type} from {RemoteIpAddress}",
-            storage,
-            find,
-            type,
+            LogText.Sanitize(storage),
+            LogText.Sanitize(find),
+            LogText.Sanitize(type),
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
@@ -319,7 +319,7 @@ public class CountController : ControllerBase
                 );
         }
 
-        _logger.LogDebug("Found {Count} {Storage} records matching criteria", count, storage);
+        _logger.LogDebug("Found {Count} {Storage} records matching criteria", count, LogText.Sanitize(storage));
         return LegacyCountResult.For(count);
     }
 

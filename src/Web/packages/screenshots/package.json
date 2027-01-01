@@ -17,6 +17,7 @@
     "check-refs": "tsx src/check-refs.ts",
     "check-embeds": "tsx src/check-embeds.ts",
     "check": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "lint": "eslint . && oxfmt --check .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
     "format": "oxfmt ."
