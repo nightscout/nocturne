@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data.Services;
 using Moq;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -16,7 +18,8 @@ internal static class TestLegacyRepositories
         ITempBasalRepository? tempBasals = null,
         IBolusCalculationRepository? bolusCalculations = null,
         IProfileActivationRepository? profileActivations = null,
-        ISitePlacementRepository? sitePlacements = null) =>
+        ISitePlacementRepository? sitePlacements = null,
+        ICategoryReadContext? reader = null) =>
         new(
             boluses ?? Mock.Of<IBolusRepository>(),
             carbIntakes ?? Mock.Of<ICarbIntakeRepository>(),
@@ -26,7 +29,8 @@ internal static class TestLegacyRepositories
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             bolusCalculations ?? Mock.Of<IBolusCalculationRepository>(),
             profileActivations ?? Mock.Of<IProfileActivationRepository>(),
-            sitePlacements ?? NoSitePlacements());
+            sitePlacements ?? NoSitePlacements(),
+            reader ?? new CategoryReadContext());
 
     private static ISitePlacementRepository NoSitePlacements()
     {

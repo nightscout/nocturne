@@ -1118,6 +1118,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IChartDataService, ChartDataService>();
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
+        services.AddScoped<IExtendedBolusSchedule, ExtendedBolusSchedule>();
         services.AddScoped<TenantClockResolver>();
         services.AddScoped<ExerciseTimeReader>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();

@@ -133,7 +133,7 @@ public class V4TreatmentWritesTests
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, bgChecks.Object, notes.Object, deviceEvents.Object,
                 tempBasals.Object, calculations.Object, Holding<IProfileActivationRepository, ProfileActivation>().Object,
-                Mock.Of<ISitePlacementRepository>()),
+                Mock.Of<ISitePlacementRepository>(), new Nocturne.Infrastructure.Data.Services.CategoryReadContext()),
             _sent.Object,
             Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant),
             _upstream.Object,

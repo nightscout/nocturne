@@ -68,10 +68,19 @@ public static class TempBasalToTreatmentMapper
         treatment.AdditionalProperties[TempBasalOriginProvenance.EvidenceField] =
             TempBasalOriginProvenance.EvidenceOf(tempBasal).ToString();
         if (tempBasal.ScheduledRate.HasValue)
-            treatment.AdditionalProperties["scheduledRate"] = tempBasal.ScheduledRate.Value;
+            treatment.AdditionalProperties[ScheduledRateField] = tempBasal.ScheduledRate.Value;
 
         return treatment;
     }
+
+    private const string ScheduledRateField = "scheduledRate";
+
+    /// <summary>
+    /// Takes the scheduled rate off a treatment served to a public share: it is a therapy setting, and no share is given
+    /// those, though the record of a temp basal can hold it.
+    /// </summary>
+    public static void WithholdScheduledRate(Treatment? treatment) =>
+        treatment?.AdditionalProperties?.Remove(ScheduledRateField);
 
     /// <summary>The Combo Bolus of an extended bolus given with nothing at once, as uploaded.</summary>
     private static Treatment ToComboBolus(TempBasal extended)

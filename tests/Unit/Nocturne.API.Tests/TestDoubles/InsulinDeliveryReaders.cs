@@ -35,6 +35,7 @@ internal static class InsulinDeliveryReaders
             stateSpans ?? MockStateSpans.Empty().Object,
             pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
             basalSegments ?? MockBasalSegments.None().Object,
+            ExtendedBolusSchedules.Of(basalSegments ?? MockBasalSegments.None().Object, stateSpans),
             new StatisticsService(time ?? TimeProvider.System),
             readContext ?? new CategoryReadContext(),
             time ?? TimeProvider.System);
