@@ -140,11 +140,24 @@ describe("the sync mode of Glooko", () => {
       .toMatchTextContent(/insulin on board and carbs on board are too low/);
     await expect.element(question).toMatchTextContent(/At least 1 changed record\b/);
     await expect.element(question).toMatchTextContent(/At least 2 deleted records/);
+    await expect.element(page.getByTestId("glooko-mode-food")).not.toBeInTheDocument();
     expect(server.log).toEqual([]);
 
     await agree();
 
     await expect.poll(() => server.log).toEqual(["save", "confirm ssv2", "sync"]);
+  });
+
+  it("says which food is lost before the person agrees", async () => {
+    server.wanted = { ...toGranular, mealsWithFood: 3 };
+    await saveGranular();
+
+    await expect
+      .element(page.getByTestId("glooko-mode-food"))
+      .toMatchTextContent(
+        /3 meals .* have food .* same time and the same carbs\. If not, the meal loses its food\./
+      );
+    expect(server.log).toEqual([]);
   });
 
   it("saves nothing when the person cancels", async () => {

@@ -343,6 +343,16 @@
         If a person changed one of these records, it goes back to the values in Glooko. If a person
         deleted one, it comes back.
       </p>
+      {#if question.mealsWithFood}
+        <p data-testid="glooko-mode-food">
+          {plural(question.mealsWithFood, [
+            "# meal that Nocturne deletes has food that this import does not include.",
+            "# meals that Nocturne deletes have food that this import does not include.",
+          ])}
+          The food stays with a meal if Glooko sends that meal again with the same time and the same
+          carbs. If not, the meal loses its food.
+        </p>
+      {/if}
       {#if question.editedRecords || question.deletedRecords}
         <ul class="list-disc pl-5" data-testid="glooko-mode-counts">
           {#if question.editedRecords}
