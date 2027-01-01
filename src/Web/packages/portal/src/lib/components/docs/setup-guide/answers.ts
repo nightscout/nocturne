@@ -161,9 +161,9 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const runner = pump
     ? runnerOf(answers, pump, phoneAnswer, matrix)
     : { system: undefined, fits: true };
-  const appFits =
-    onlyMeter ||
-    !sensorApps.some(({ id }) => chose(answers, "app", id) && !fitsPhone(id, phoneAnswer));
+  const appFits = !sensorApps.some(
+    ({ id }) => chose(answers, "app", id) && !fitsPhone(id, phoneAnswer)
+  );
   const withoutChat = {
     start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
     hasSite,
