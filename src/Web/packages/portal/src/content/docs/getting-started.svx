@@ -111,3 +111,4 @@ by itself, with nothing left for you to do:
   [Chrome](https://chromewebstore.google.com/detail/nocturne/hnjkbljghagjdimndibcmapgciakhmoh)
   or [Firefox](https://addons.mozilla.org/addon/nocturne-cgm/), and see
   [Browser extension](/docs/browser-extension)
+- See alerts and your glucose on a Samsung TV: see [Samsung TV app](/docs/samsung-tv)

@@ -1,8 +1,10 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -10,7 +12,10 @@ namespace Nocturne.API.Tests.Integration;
 /// An app took back a dose that a pump still reports, so its document stayed for the pump's dose, and the app writes there
 /// again.
 /// </summary>
-public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTests<TNightscout>(
+    ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
+    : WriteBackTreatmentsTestBase<TNightscout>(fixture, nightscout, output)
+    where TNightscout : WriteBackFingerprintNightscout
 {
     private async Task LeaveADocumentForThePumpAsync()
     {
@@ -76,14 +81,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await AssertNightscoutHoldsWhatIsStoredAsync((2, 0));
     }
-
-    /// <summary>The dose of the document that stayed, with carbs, as another app reports it.</summary>
-    private JsonObject MealOfALoop(string id, bool? isValid = null) => And(Uploaded(2, 30, isValid), d =>
-    {
-        var at = _at.AddSeconds(7);
-        (d["_id"], d["identifier"], d["created_at"], d["date"]) = (id, id, Iso(at), at.ToUnixTimeMilliseconds());
-        (d["app"], d["enteredBy"], d["data_source"]) = ("Loop", "loop://phone", DataSources.Loop);
-    });
 
     [Theory]
     [InlineData("v1 POST")]
@@ -198,10 +195,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await CreateV4Async(Carbs, And(CarbsOf(30, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
         await AssertTotalAsync(2, 30);
     }
-
-    private Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(
-        HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}",
-        And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
 
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
     [Theory]
@@ -598,21 +591,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (await HeldAsync()).Should().Equal((2, 40));
     }
 
-    /// <summary>Another copy of the dose is stored first, which reads serve in place of the one of the next meal.</summary>
-    private async Task HideTheNextMealAsync(string behind)
-    {
-        if (behind == "app")
-            await UploadAsync("v1 POST", Uploaded(2));
-        if (behind == "pulled and pump")
-        {
-            await WriteUpstreamAsync(Treatments, Uploaded(2));
-            await SyncAsync();
-        }
-
-        if (behind != "app")
-            await ReportFromPumpAsync(2);
-    }
-
     private async Task EditNoteAsync(string text) => await V4Async(
         HttpMethod.Put, $"observations/notes/{(string)(await OneV4Async("observations/notes"))["id"]!}",
         V4(d => (d["text"], d["timestamp"]) = (text, Iso(_at.AddSeconds(7)))));
@@ -651,11 +629,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         // Nightscout holds what each of two apps sent it.
         held.Sum(d => d.Insulin).Should().Be(sentAgain ? 4 : 2);
     }
-
-    private async Task AssertTotalAsync(double insulin, double carbs)
-    {
-        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
-        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-    }
 }
+
+[Collection(ApiIntegrationShards.Twelve)]
+public sealed class WriteBackUploadedTreatmentsPinnedNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);
+
+[Collection(ApiIntegrationShards.Thirteen)]
+public sealed class WriteBackUploadedTreatmentsOldestNightscoutIntegrationTests(
+    ApiIntegrationTestFixture fixture, OldestWriteBackNightscout nightscout, ITestOutputHelper output)
+    : WriteBackUploadedTreatmentsNightscoutIntegrationTests<OldestWriteBackNightscout>(fixture, nightscout, output);

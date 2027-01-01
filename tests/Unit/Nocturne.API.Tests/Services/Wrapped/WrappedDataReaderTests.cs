@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -72,7 +73,7 @@ public class WrappedDataReaderTests
         {
             insulin ??= new InsulinDeliveryReader(
                 Boluses.Object, Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(), Injections.Object,
-                StateSpans.Object, Mock.Of<IPumpSnapshotRepository>(), Profile.Object, Mock.Of<IStatisticsService>(), new CategoryReadContext(),
+                StateSpans.Object, Mock.Of<IPumpSnapshotRepository>(), Profile.Object, ExtendedBolusSchedules.Of(Profile.Object, StateSpans.Object), Mock.Of<IStatisticsService>(), new CategoryReadContext(),
                 new FakeTimeProvider(new DateTimeOffset(To.AddDays(1))));
             return new WrappedDataReader(
                 Glucose.Object, insulin, DeviceEvents.Object, Steps.Object, HeartRate.Object, Sleep.Object,

@@ -3201,8 +3201,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null,
-        bool extendedBolusIsBasal = false
+        IEnumerable<BasalInjection>? basalInjections = null
     )
     {
         var tempBasalList = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
@@ -3222,8 +3221,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var hourlyRates = new List<(double Rate, long WeightMs)>[24];
         for (int h = 0; h < 24; h++) hourlyRates[h] = new();
 
-        if (!extendedBolusIsBasal)
-            tempBasalList = [.. tempBasalList.Select(BasalPartOf)];
+        tempBasalList = [.. tempBasalList.Select(BasalPartOf)];
 
         foreach (var segment in ConcurrentRates(tempBasalList, injectionPieces))
         {

@@ -9,6 +9,7 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
@@ -34,6 +35,8 @@ internal static class AnalyticsReaderServices
         services.TryAddSingleton(Mock.Of<IPatientDeviceRepository>());
         services.TryAddSingleton(MockStateSpans.Empty().Object);
         services.TryAddSingleton(MockBasalSegments.None().Object);
+        services.TryAddScoped(sp => ExtendedBolusSchedules.Of(
+            sp.GetRequiredService<IBasalSegmentService>(), sp.GetRequiredService<IStateSpanRepository>()));
         services.TryAddSingleton(Mock.Of<ITherapySettingsResolver>());
         services.TryAddSingleton(ActiveProfileResolverMock.WithDefault().Object);
         services.TryAddSingleton(Mock.Of<ITargetRangeScheduleRepository>());

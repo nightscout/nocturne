@@ -94,7 +94,7 @@ export const DISPLAYS: Readonly<Record<PlaceId, readonly ProductId[]>> = {
   phone: ["phone-browser", "loopfollow", "prelude", "sugarmate", "nightwatch"],
   bed: ["clock", "sugarpixel"],
   computer: ["browser-extension", "windows-widget", "windows-tray"],
-  home: ["alexa", "homeassistant"],
+  home: ["samsung-tv", "alexa", "homeassistant"],
 };
 
 /** The way in that fits each kind of person, as the docs about sharing pair them. */
@@ -244,6 +244,8 @@ function displayText(id: ProductId): string | undefined {
       return "A glucose display that you buy";
     case "loopfollow":
       return "An app for followers";
+    case "samsung-tv":
+      return "Alerts over what is playing";
     default:
       return product(id).support === "not-yet" ? "Not yet in Nocturne" : platformText(id);
   }

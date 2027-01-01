@@ -229,7 +229,7 @@ public class MigrationJobService : IMigrationJobService
             "Started migration job {JobId} in {Mode} mode from {Source}",
             jobId,
             request.Mode,
-            LogText.Sanitize(sourceDesc)
+            sourceDesc
         );
 
         return jobInfo;
@@ -2372,7 +2372,7 @@ internal class MigrationJob
             else
                 _logger.LogWarning(
                     "Skipped {Collection} document {Index} on page {Page}: {Path} could not be read",
-                    label, unreadable.Index, pageNumber, LogText.Sanitize(unreadable.Path));
+                    label, unreadable.Index, pageNumber, unreadable.Path);
 
             if (unreadable.RawId is not { } id || failedIds.Add(id))
                 newlyFailed++;
@@ -3423,7 +3423,7 @@ internal class MigrationJob
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
-                _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", LogText.Sanitize(subject.MongoId ?? subject.Id));
+                _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", subject.MongoId ?? subject.Id);
                 totalFailed++;
                 if (!IsRefused(ex))
                     RecordStoreFailure(collectionName);

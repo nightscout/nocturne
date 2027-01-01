@@ -695,7 +695,7 @@
               <button
                 type="button"
                 class="w-full border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer {isDragging
-                  ? 'border-primary bg-primary/5'
+                  ? 'border-primary bg-primary/5 drop-mark'
                   : 'border-muted-foreground/25 hover:border-primary/50'}"
                 ondrop={handleDrop}
                 ondragover={handleDragOver}

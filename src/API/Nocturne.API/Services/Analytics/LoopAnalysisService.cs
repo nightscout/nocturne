@@ -37,6 +37,7 @@ internal sealed partial class LoopAnalysisService(
     IActiveProfileResolver activeProfileResolver,
     IBasalSeriesBuilder basalSeriesBuilder,
     IBasalSegmentService basalSegmentService,
+    IExtendedBolusSchedule extendedBolusSchedule,
     IIobCalculator iobCalculator,
     ICobCalculator cobCalculator,
     ITherapySettingsRepository therapySettingsRepository,
@@ -190,7 +191,7 @@ internal sealed partial class LoopAnalysisService(
         var profiles = await activeProfileResolver.GetProfileSpansForRangeAsync(from, to, ct);
         var clock = await deviceDates.ResolveAsync(ct);
         var copies = await ExtendedBolusCopies.ReadAsync(
-            await tempBasalTask, bolusRepository, basalSegmentService, stateSpanRepository, null, toUtc, ct);
+            await tempBasalTask, bolusRepository, extendedBolusSchedule, null, toUtc, ct);
         return new Common(
             [.. await glucoseTask],
             copies.Split(await bolusTask),

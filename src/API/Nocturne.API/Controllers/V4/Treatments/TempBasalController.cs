@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
@@ -59,6 +60,23 @@ public class TempBasalController(
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Temp basal", "temp basals");
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A share is served no scheduled rate (<see cref="Infrastructure.Data.Mappers.TempBasalToTreatmentMapper.WithholdScheduledRate"/>).
+    /// <see cref="V4CrudControllerBase{TModel, TCreateRequest, TUpdateRequest, TRepository}.Create"/> answers without this
+    /// hook, and no share gets that far: a write needs a signed-in caller, and a share link never has one.
+    /// </remarks>
+    protected override Task OnBeforeReturnAsync(IReadOnlyCollection<TempBasal> records, CancellationToken ct)
+    {
+        if (HttpContext.IsShareAccess())
+        {
+            foreach (var record in records)
+                record.ScheduledRate = null;
+        }
+
+        return base.OnBeforeReturnAsync(records, ct);
+    }
 
     /// <inheritdoc/>
     /// <remarks>

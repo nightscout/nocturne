@@ -1,3 +1,4 @@
+using System.Runtime;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -46,6 +47,12 @@ public partial class CiRunnerTests
 
         ExpectedReports().Matches(workflow).Select(match => int.Parse(match.Groups["runner"].Value))
             .Should().BeEquivalentTo(CiRunners.All, "a report the list leaves out can go missing without a warning");
+    }
+
+    [Fact]
+    public void TheSuiteRunsOnTheServerGarbageCollector()
+    {
+        GCSettings.IsServerGC.Should().BeTrue("the project file asks for it, which the test host has to take over");
     }
 
     [Fact]

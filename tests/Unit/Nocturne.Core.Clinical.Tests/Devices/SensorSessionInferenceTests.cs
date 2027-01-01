@@ -302,5 +302,49 @@ public class SensorSessionInferenceTests
 
         SensorSessionInference.Detect(readings, G6, [], [Origin.AddHours(4)], LongAfter(readings)).Should().ContainSingle();
     }
-}
 
+    private static IReadOnlyList<InferredSensorStart> DetectG7(List<DateTime> valued, List<DateTime> valueless) =>
+        SensorSessionInference.Detect(valued, G7, [], [], LongAfter(valued), valueless);
+
+    [Fact]
+    public void ReadingsWithoutAValueThroughTheWarmup_StillLeaveTheGap()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(35));
+        var stopped = Origin.AddHours(4);
+
+        DetectG7(readings, Run(stopped.AddMinutes(5), stopped.AddMinutes(30))).Should().ContainSingle()
+            .Which.Should().Be(new InferredSensorStart(stopped.AddMinutes(5), stopped, stopped.AddMinutes(35)));
+    }
+
+    [Theory]
+    [InlineData(45)]
+    [InlineData(480)]
+    public void AFailingSensorWithoutAValueUpToTheChange_LeavesTheSilenceOfTheWarmup(int minutesFailing)
+    {
+        var stopped = Origin.AddHours(4);
+        var removed = stopped.AddMinutes(minutesFailing);
+        var readings = WithGap(removed.AddMinutes(30) - stopped);
+
+        DetectG7(readings, Run(stopped.AddMinutes(5), removed)).Should().ContainSingle()
+            .Which.Should().Be(new InferredSensorStart(removed, removed, removed.AddMinutes(30)));
+    }
+
+    [Fact]
+    public void ASilenceWithinAGapThatMatchesToo_IsOneStart()
+    {
+        var stopped = Origin.AddHours(4);
+        var readings = WithGap(TimeSpan.FromMinutes(50));
+
+        DetectG7(readings, Run(stopped.AddMinutes(40), stopped.AddMinutes(45))).Should().ContainSingle()
+            .Which.FirstReadingAfter.Should().Be(stopped.AddMinutes(40));
+    }
+
+    [Fact]
+    public void ReadingsWithoutAValueForLongerThanAWarmup_AreAnOutage()
+    {
+        var stopped = Origin.AddHours(4);
+        var readings = WithGap(TimeSpan.FromHours(2));
+
+        DetectG7(readings, Run(stopped.AddMinutes(5), stopped.AddMinutes(115))).Should().BeEmpty();
+    }
+}

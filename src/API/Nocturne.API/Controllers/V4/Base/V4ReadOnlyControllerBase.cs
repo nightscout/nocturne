@@ -120,7 +120,7 @@ public abstract class V4ReadOnlyControllerBase<TModel, TRepository>(TRepository 
     /// <summary>
     /// Hook called with the records an action is about to return, by every action of the record base
     /// that returns records except create, which answers with the row as stored. Override to fill
-    /// fields the stored row does not carry, mutating <paramref name="records"/> in place.
+    /// fields the stored row does not carry, or to take off what the caller may not see, mutating <paramref name="records"/> in place.
     /// </summary>
     /// <remarks>
     /// An override that throws fails a read action, which has nothing committed to protect. A write

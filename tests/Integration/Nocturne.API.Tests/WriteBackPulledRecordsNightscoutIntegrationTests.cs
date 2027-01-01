@@ -841,7 +841,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
 public sealed class OldestWriteBackNightscout() : WriteBackFingerprintNightscout(TestImages.OldestNightscout);
 
-[Collection(ApiIntegrationShards.Eight)]
+[Collection(ApiIntegrationShards.Fourteen)]
 public sealed class WriteBackPulledRecordsPinnedNightscoutIntegrationTests(
     ApiIntegrationTestFixture fixture, PinnedWriteBackFingerprintNightscout nightscout, ITestOutputHelper output)
     : WriteBackPulledRecordsNightscoutIntegrationTests<PinnedWriteBackFingerprintNightscout>(fixture, nightscout, output);

@@ -229,7 +229,9 @@ public class TenantSetupMiddlewareTests : IDisposable
 
         await _dbContext.SaveChangesAsync();
 
-        var (mw, ctx) = Build();
+        var (_, ctx) = Build();
+        var logger = new ListLogger<TenantSetupMiddleware>();
+        var mw = new TenantSetupMiddleware(_ => Task.CompletedTask, logger, TimeProvider.System);
 
         // Act
         await mw.InvokeAsync(ctx, _tenantAccessor, new TenantMembershipRepository(_dbFactory.AsNocturneFactory(), AccountLinkRoutes.Off), _noInstanceKey);
@@ -240,6 +242,7 @@ public class TenantSetupMiddlewareTests : IDisposable
         var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
         body.Should().Contain("recovery_mode_active");
         body.Should().Contain("\"recoveryMode\":true");
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(orphanedSubjectId.ToString()).And.NotContain("Orphaned User");
     }
 
     [Fact]

@@ -460,7 +460,8 @@ public interface IStatisticsService
     /// bucketed by <paramref name="userTimeZone"/>'s local hour-of-day (0–23) so the chart shows
     /// rates against the user's wall clock, not UTC. Null leaves them empty, since there is no local
     /// hour to bucket on. Basal injections count as scheduled basal, as in
-    /// <see cref="CalculateHourlyInsulinDelivery"/>.
+    /// <see cref="CalculateHourlyInsulinDelivery"/>. Only the basal part of an extended bolus delivered as a temp basal
+    /// counts, as in <see cref="CalculateInsulinDeliveryStatistics"/>.
     /// </summary>
     /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
@@ -469,10 +470,6 @@ public interface IStatisticsService
     /// <param name="endDate">UTC.</param>
     /// <param name="userTimeZone">The zone that buckets the hours; null leaves them empty.</param>
     /// <param name="basalInjections">MDI basal doses.</param>
-    /// <param name="extendedBolusIsBasal">
-    /// Counts all of an extended bolus delivered as a temp basal, and not only its basal part, which is what
-    /// <see cref="CalculateInsulinDeliveryStatistics"/> counts as basal.
-    /// </param>
     BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,
         PumpSuspensions suspensions,
@@ -480,8 +477,7 @@ public interface IStatisticsService
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null,
-        bool extendedBolusIsBasal = false);
+        IEnumerable<BasalInjection>? basalInjections = null);
 
     /// <summary>
     /// Calculate the average insulin delivered per hour of day, from temp basals (with any profile

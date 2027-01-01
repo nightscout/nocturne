@@ -11,7 +11,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A treatment sent again writes over itself, and not over another dose of the same upload or the same moment. A v4 edit
 /// of the group of a bolus, or of its carbs, leaves the calculation they were sent with apart from them.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

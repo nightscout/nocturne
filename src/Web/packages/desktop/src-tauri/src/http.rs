@@ -82,20 +82,7 @@ pub(crate) mod tests {
 
         /// Has a certificate that only a debug build accepts.
         pub fn https(answer: String) -> Self {
-            let signed = rcgen::generate_simple_self_signed(["127.0.0.1".to_string()]).unwrap();
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![signed.cert.der().clone()],
-                rustls::pki_types::PrivateKeyDer::try_from(signed.signing_key.serialize_der())
-                    .unwrap(),
-            )
-            .unwrap();
-            let config = Arc::new(config);
+            let config = self_signed();
             Self::start("https", answer, move |socket| {
                 let session = rustls::ServerConnection::new(config.clone()).unwrap();
                 Box::new(rustls::StreamOwned::new(session, socket))
@@ -129,6 +116,22 @@ pub(crate) mod tests {
         pub fn requests(&self) -> Vec<String> {
             self.requests.try_iter().collect()
         }
+    }
+
+    pub(crate) fn self_signed() -> Arc<rustls::ServerConfig> {
+        let signed = rcgen::generate_simple_self_signed(["127.0.0.1".to_string()]).unwrap();
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![signed.cert.der().clone()],
+            rustls::pki_types::PrivateKeyDer::try_from(signed.signing_key.serialize_der()).unwrap(),
+        )
+        .unwrap();
+        Arc::new(config)
     }
 
     trait ReadWrite: Read + Write {}

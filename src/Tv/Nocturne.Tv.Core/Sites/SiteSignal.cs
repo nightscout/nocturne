@@ -26,6 +26,9 @@ public sealed class SiteSignal : ISiteSignal
     /// <summary>The events of the data hub, by their names on the wire, that can change what shows.</summary>
     public static readonly IReadOnlyList<string> DataHubEvents = ["device_action"];
 
+    /// <summary>The event of the data hub that tells of a new glucose.</summary>
+    public const string GlucoseEvent = "dataUpdate";
+
     /// <summary>The events of the alert hub that can change what shows.</summary>
     public static readonly IReadOnlyList<string> AlertHubEvents =
     [
@@ -37,10 +40,17 @@ public sealed class SiteSignal : ISiteSignal
     private readonly CancellationTokenSource _stopped = new();
     private readonly Task _running;
 
-    public SiteSignal(SiteClient client)
+    /// <param name="client">The site.</param>
+    /// <param name="onGlucose">What to do at a new glucose. It is called on any thread.</param>
+    public SiteSignal(SiteClient client, Action? onGlucose = null)
     {
         _running = Task.WhenAll(
-            KeepAsync(() => Create(client, "/hubs/data", DataHubEvents), async (hub, ct) =>
+            KeepAsync(() =>
+            {
+                var hub = Create(client, "/hubs/data", DataHubEvents);
+                On(hub, GlucoseEvent, () => onGlucose?.Invoke());
+                return hub;
+            }, async (hub, ct) =>
             {
                 var token = await client.AccessTokenAsync(ct).ConfigureAwait(false);
                 if (!(await hub.InvokeAsync<HubJoined>("Authorize", new { token }, ct).ConfigureAwait(false)).Success)
@@ -66,13 +76,16 @@ public sealed class SiteSignal : ISiteSignal
                 options.AccessTokenProvider = async () => await client.AccessTokenAsync(_stopped.Token).ConfigureAwait(false))
             .Build();
         foreach (var name in events)
-            hub.On(name, [typeof(object)], _ =>
-            {
-                Change();
-                return Task.CompletedTask;
-            });
+            On(hub, name, Change);
         return hub;
     }
+
+    private static void On(HubConnection hub, string name, Action action) =>
+        hub.On(name, [typeof(object)], _ =>
+        {
+            action();
+            return Task.CompletedTask;
+        });
 
     /// <summary>Keeps one hub connected, for as long as the TV follows the site.</summary>
     private async Task KeepAsync(Func<HubConnection> create, Func<HubConnection, CancellationToken, Task> join, CancellationToken ct)

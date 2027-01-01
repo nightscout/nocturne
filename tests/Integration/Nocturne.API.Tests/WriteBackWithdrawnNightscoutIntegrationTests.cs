@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -122,14 +121,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         (await HeldAsync()).Should().BeEmpty();
     }
-
-    private Task<int> CorrectByPumpAsync(string dose, double from, double to) => PublishingAsync(p => dose == "bolus"
-        ? p.Treatments.ReplaceChangedBolusesAsync(
-            [new(["pump-copy", $"pump-copy-{from}"], from, new Bolus { Timestamp = _at.UtcDateTime.AddSeconds(5), Insulin = to, SyncIdentifier = $"pump-copy-{to}", DataSource = Pump, Device = Pump })],
-            Pump, WriteOrigin.Live)
-        : p.Treatments.ReplaceChangedCarbIntakesAsync(
-            [new(["pump-copy", $"pump-copy-{from}"], from, new CarbIntake { Timestamp = _at.UtcDateTime.AddSeconds(5), Carbs = to, SyncIdentifier = $"pump-copy-{to}", DataSource = Pump, Device = Pump })],
-            Pump, WriteOrigin.Live));
 
     public static IEnumerable<object[]> ACorrectionNightscoutDoesNotTake_LeavesNoSecondDose_Cases => Cross(
         ["bolus", "carbs"],
@@ -287,12 +278,6 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var at = _at.AddSeconds(7);
         (d["_id"], d["identifier"], d["insulin"], d["created_at"], d["date"]) = (id, id, units, Iso(at), at.ToUnixTimeMilliseconds());
     });
-
-    private async Task<Guid> BolusIdAsync(string legacyId)
-    {
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        return await db.Boluses.Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
-    }
 
     /// <summary>The pump's dose is sent and the removal of the app's document is refused. The next change of the dose removes it.</summary>
     [Fact]
