@@ -37,6 +37,9 @@ describe("withoutPlatformTokens", () => {
       expect(withoutPlatformTokens(`${before}/webhooks/11/s3cret?wait=true`)).toBe(
         `${before}/webhooks/11/{token}?wait=true`
       );
+      expect(withoutPlatformTokens(`${before}/services/T0ABCDEF/B0/s3cret`)).toBe(
+        `${before}/services/T0ABCDEF/B0/{token}`
+      );
     }
   );
 
