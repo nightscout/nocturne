@@ -56,12 +56,17 @@ export interface Selections {
   pump?: PumpId | "none";
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
   system?: SystemId;
+  /**
+   * The questions whose answer is an app for another phone. Until the person answers again, the
+   * glucose waits: another source in its place would be a choice that nobody made.
+   */
+  unfit?: readonly Extract<Question, "app" | "system">[];
   products?: readonly ProductId[];
   /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
 }
 
-export type Question = "hosting" | "sensor" | "pump" | "system";
+export type Question = "hosting" | "sensor" | "app" | "pump" | "system";
 
 export type { ChapterId };
 
@@ -303,6 +308,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);
+  // What runs the pump can bring the glucose, whatever reads the sensor.
+  const unfit = (selections.unfit ?? []).filter(
+    (asks) => asks === "system" || ofSystem === null || glucose.by !== ofSystem
+  );
   const lateGlucose = glucose.by !== null && product(glucose.by).late;
 
   const devices = [
@@ -317,6 +326,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   function glucoseChapter(): Draft | null {
     const id = "glucose";
     if (onlyMeter) return null;
+    if (unfit.length > 0) return { id, status: "needs-answer", asks: unfit };
     const noLivePath = glucose.by === null || lateGlucose;
     const late = glucose.by === null ? [] : [glucose.by, ...glucose.alternatives];
     if (noLivePath && !sensor) {
@@ -482,6 +492,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   /** Nocturne's own first-run setup is one step, with its answers in the guide. */
   function siteChapter(): Draft {
     if (!hosting) return { id: "site", status: "needs-answer", asks: ["hosting"] };
+    // The setup asks for the source.
+    if (unfit.length > 0 && !fromNightscout) {
+      return { id: "site", status: "needs-answer", asks: unfit };
+    }
     const create =
       hosting === "hosted"
         ? (["sign-up-provider", "open-site"] as const)

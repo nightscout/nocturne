@@ -1,27 +1,37 @@
 <script lang="ts">
   import { Button } from "@nocturne/ui/ui/button";
+  import { guide } from "./guide.svelte.js";
   import { open } from "./open.js";
   import { phoneReason, type PhoneReason } from "./text.svelte.js";
+  import type { QuestionId } from "./types.js";
 
   interface Props {
     reason: PhoneReason;
-    /** What the phone does to the list or to an earlier answer. Missing when it is said already. */
-    text?: string;
+    /** What the phone does to the list or to an earlier answer. */
+    text: string;
+    /** The question with this note, which the guide goes back to. */
+    from?: QuestionId;
+    /** For the description of the answers. */
+    id?: string;
+    /** There are two notes, and each has its own phone. */
+    oneOfTwo?: boolean;
   }
 
-  let { reason, text }: Props = $props();
+  let { reason, text, from, id, oneOfTwo = false }: Props = $props();
 
-  const uid = $props.id();
+  function change() {
+    guide.returnTo = from;
+    open({ kind: "question", id: reason.about });
+  }
 </script>
 
-{#if text}<p id="{uid}-why">{text} {phoneReason(reason)}</p>{/if}
-<!-- The plan can have two of these buttons, and the text says which phone each one is about. -->
-<Button
-  variant="link-underlined"
-  size="inline"
-  class="min-h-11"
-  aria-describedby={text ? `${uid}-why` : undefined}
-  onclick={() => open({ kind: "question", id: reason.about })}
->
-  Change the phone
+<p {id}>{phoneReason(reason)} {text}</p>
+<Button variant="link-underlined" size="inline" class="min-h-11" onclick={change}>
+  {#if !oneOfTwo}
+    Change the phone
+  {:else if reason.about === "phone"}
+    Change the phone that shows the readings
+  {:else}
+    Change the phone to see the glucose on
+  {/if}
 </Button>

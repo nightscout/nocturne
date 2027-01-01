@@ -7,10 +7,16 @@
   import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import { open } from "./open.js";
-  import { misfitTitle } from "./text.svelte.js";
+  import { misfitNotes } from "./phone-notes.js";
+  import { phoneReason } from "./text.svelte.js";
 
   const ending = $derived(endingOf(guide));
   const misfit = $derived(guide.misfits[0]);
+  const misfitText = $derived(
+    misfitNotes(guide.misfits, guide.reading.asker.helps)
+      .map(({ reason, text }) => `${phoneReason(reason)} ${text}`)
+      .join(" ")
+  );
   const question = $derived(guide.mapped ? (misfit?.question ?? null) : guide.firstUnanswered());
   const next = $derived(guide.mapped && !misfit ? guide.next : undefined);
   // A part that asks something opens on the map, which has the question.
@@ -35,7 +41,8 @@
     <GuideHeading size="lead">Welcome back</GuideHeading>
     <p class="mt-4 max-w-prose text-lead text-muted-foreground">
       {#if misfit}
-        {misfitTitle()}. The guide asks you again what you use. Your finished steps stay.
+        {misfitText} The guide asks you to select again.
+        {#if guide.done.length > 0}Your finished steps stay.{/if}
       {:else if question}
         Your answers are still here. You can continue with the next question.
       {:else if !guide.mapped}

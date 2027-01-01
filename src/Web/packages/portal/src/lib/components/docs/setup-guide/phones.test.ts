@@ -49,6 +49,12 @@ describe("the list of what runs the pump", () => {
     }
   );
 
+  it("has no app for both kinds of phone for a person without one", () => {
+    const old = { runner: ["rockit"] };
+    expect(ids("runner", { ...old, phone: ["android"] })).toContain("rockit");
+    expect(ids("runner", { ...old, phone: ["none"] })).toEqual(["by-hand"]);
+  });
+
   it("has each app with its phone for a person who is not sure", () => {
     const { options } = question("runner", readAnswers(DASH).asker);
     expect(options.map(({ id }) => id)).toEqual(["loop", "trio", "aaps", "iaps", "by-hand"]);
@@ -199,6 +205,14 @@ describe("picks that do not fit the phone", () => {
     const copy = readCopy(copyFragment(copyOf(answers, done)))!;
     expect(copy.answers).toEqual(answers);
     expect(wrong(copy.answers).map(([id]) => id)).toEqual(["app", "runner"]);
+    expect(new Set(copy.done)).toEqual(new Set(done));
+  });
+
+  it("keep the steps of an app to look at the glucose in a copied plan", () => {
+    const parent = { ...LOOP, who: ["caregiver"], viewer: ["android"], displays: ["prelude"] };
+    const done = stepsOf(parent);
+    const copy = readCopy(copyFragment(copyOf({ ...parent, viewer: ["iphone"] }, done)))!;
+    expect(wrong(copy.answers)).toEqual([["displays", "prelude", "viewer"]]);
     expect(new Set(copy.done)).toEqual(new Set(done));
   });
 

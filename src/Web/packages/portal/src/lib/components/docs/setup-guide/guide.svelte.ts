@@ -116,6 +116,9 @@ export class SetupGuide {
 
   private readonly pace = new GuidePace();
 
+  /** The question with the link that opened the question about a phone. */
+  returnTo: QuestionId | undefined;
+
   /** The last answer added a place, and the person did not say yet what they use there. */
   private hasNewPlace = false;
 
@@ -214,9 +217,8 @@ export class SetupGuide {
    */
   readonly asksForApp = $derived.by(() => {
     const { asker, questions } = this.reading;
-    if (!this.mapped || asker.phone !== NO_PHONE) return false;
-    if (!questions.includes("app") || this.answered("app") || this.misfitsOf("app").length > 0)
-      return false;
+    if (!this.mapped || asker.phone !== NO_PHONE || this.misfitsOf("app").length > 0) return false;
+    if (!questions.includes("app") || this.answered("app")) return false;
     if (this.skippedApp && lacksGlucose(this.plan)) return true;
     const [withApp, without] = [MAKER_APP, NO_APP].map((app) =>
       planOf(this.read({ ...this.answers, app: [app] }), this.done)
@@ -281,10 +283,14 @@ export class SetupGuide {
     return this.misfits.filter(({ question }) => question === id);
   }
 
-  /** The selected apps that do not fit when the question about a phone gets this answer. */
+  /** The selected apps that do not fit any more with this answer, for any question about the phone. */
   misfitsWith(id: QuestionId, options: string[]): Misfit[] {
     const answers = withAnswer(this.answers, id, options);
-    return misfits(this.read(answers), answers).filter(({ about }) => about === id);
+    return misfits(this.read(answers), answers).filter(
+      ({ question, option, about }) =>
+        question !== id &&
+        (about === id || !this.misfitsOf(question).some((known) => known.option.id === option.id))
+    );
   }
 
   answer(id: QuestionId, options: string[]): void {
@@ -335,6 +341,11 @@ export class SetupGuide {
       return asksViewer ? "viewer" : "displays";
     }
     const rest = this.opening.slice(this.opening.indexOf(id) + 1);
+    // The answers on the way back do not need to be given again.
+    if (!this.mapped && this.returnTo && (id === "phone" || id === "viewer")) {
+      const back = rest.find((other) => this.waits(other) || other === this.returnTo);
+      if (back) return back;
+    }
     return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
   }
 

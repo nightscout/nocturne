@@ -49,6 +49,8 @@ export interface AppChoice extends Omit<SensorApp, "id"> {
 export interface Asker {
   /** The person who reads the guide has the diabetes. */
   readonly self: boolean;
+  /** The person sets it up for somebody else, who then looks at the glucose. */
+  readonly helps?: boolean;
   /** The name to print, or empty. */
   readonly name: string;
   readonly sensor: SensorId | undefined;
@@ -88,6 +90,7 @@ export function voice(
 export const QUESTION_OF: Readonly<Record<Asked, QuestionId>> = {
   hosting: "hosting",
   sensor: "glucose",
+  app: "app",
   pump: "pump",
   system: "runner",
 };
@@ -493,7 +496,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             ? [
                 "If you see the glucose only on a receiver or a reader, select “No app”. Without an answer, the plan uses that.",
                 "If a phone does show the glucose, go back and select that phone.",
-                "Loop, Trio and AAPS run on a phone. If you use one of them, go back and select its phone. A later question then has it.",
+                "Loop, Trio and AAPS run on a phone. If you use one of them, go back and select its phone. Then you can select the app in a later question.",
               ]
             : [
                 "Look at the phone that shows the glucose. The name of the app is below its icon.",
@@ -581,12 +584,16 @@ export function question(id: QuestionId, asker: Asker): Question {
       return {
         id,
         topic: "places",
-        title: "Which phone do you want to see the glucose on?",
-        lead: "This can be a different phone from the one that shows the readings now.",
+        title: asker.helps
+          ? "On which phone will that person see the glucose?"
+          : "On which phone do you want to see the glucose?",
+        lead: asker.helps
+          ? "Select the phone of the person who looks at the glucose."
+          : "Select your own phone. It can be different from the phone that shows the readings now.",
         options: phones(),
         help: [
-          "The next question then has only the apps for that phone.",
           appleText(),
+          "The next question then has only the apps for that phone.",
           "For both kinds of phone, continue without an answer. The guide then shows the apps for both.",
         ],
       };

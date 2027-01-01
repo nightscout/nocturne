@@ -19,7 +19,8 @@
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
-  import { chapterTitle, misfitTitle, phoneText } from "./text.svelte.js";
+  import { misfitNotes } from "./phone-notes.js";
+  import { chapterTitle, phoneReason, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
   let sited = $state(false);
@@ -70,8 +71,11 @@
 
   {#if guide.misfits.length > 0}
     <p class="mt-4" data-misfit>
-      {misfitTitle()}: {formatList(guide.misfits.map(({ option }) => option.title))}. Open the guide
-      and select again.
+      {#each misfitNotes(guide.misfits, asker.helps) as { reason, text } (reason.about)}
+        {phoneReason(reason)}
+        {text}
+      {/each}
+      The steps on this page do not use them. Before you start, open the guide and select again.
     </p>
   {/if}
   {#if guide.unreadable || guide.asksForApp}

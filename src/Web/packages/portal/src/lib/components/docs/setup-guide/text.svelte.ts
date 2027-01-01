@@ -142,19 +142,25 @@ export function noAppText(
 export interface PhoneReason {
   readonly about: "phone" | "viewer";
   readonly phone: Phone | "none";
+  /** The person sets it up for somebody else, who looks at the glucose. */
+  readonly helps?: boolean;
 }
 
-/** Why an app does not fit, in the words of the answer about the phone. */
-export function phoneReason({ about, phone }: PhoneReason): string {
-  if (phone === "none") return "You said that no phone shows the readings.";
-  if (about === "viewer") {
-    return phone === "iphone"
-      ? "You said that you want to see the glucose on an iPhone."
-      : "You said that you want to see the glucose on an Android phone.";
+/** Which phone it is, as the person said it. */
+export function phoneReason({ about, phone, helps }: PhoneReason): string {
+  if (phone === "none") return "No phone shows the readings.";
+  const isIphone = phone === "iphone";
+  if (about === "phone") {
+    return isIphone ? "An iPhone shows the readings." : "An Android phone shows the readings.";
   }
-  return phone === "iphone"
-    ? "You said that an iPhone shows the readings."
-    : "You said that an Android phone shows the readings.";
+  if (helps) {
+    return isIphone
+      ? "That person will see the glucose on an iPhone."
+      : "That person will see the glucose on an Android phone.";
+  }
+  return isIphone
+    ? "You want to see the glucose on an iPhone."
+    : "You want to see the glucose on an Android phone.";
 }
 
 /** The phone that these apps need, when it is not the one of the answer. `many` is for two or more. */
@@ -168,16 +174,16 @@ export function otherPhoneText(names: string, many: boolean, { phone }: PhoneRea
   return many ? `${names} are only for an iPhone.` : `${names} is only for an iPhone.`;
 }
 
+/** What a list leaves out because of the phone. */
+export function shortListText({ phone }: PhoneReason): string {
+  if (phone === "none") return "This list has no phone apps.";
+  return phone === "iphone" ? "This list has no Android apps." : "This list has no iPhone apps.";
+}
+
+export const selectOther = (many: boolean) => (many ? "Select other apps" : "Select another app");
+
 /** For a plan with an app that is for another phone than the one that the person selected. */
 export const misfitTitle = () => "The apps and the phone do not match";
-
-/** Why a list does not have each app. */
-export function shortListText({ phone }: PhoneReason): string {
-  if (phone === "none") return "This list has no apps that need a phone.";
-  return phone === "iphone"
-    ? "This list has no apps that are only for an Android phone."
-    : "This list has no apps that are only for an iPhone.";
-}
 
 /** What to say about a plan that can need a phone, while the person has none. */
 export const phoneText = () =>

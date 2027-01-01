@@ -18,6 +18,7 @@ import {
   PEOPLE,
   PLACE_IDS,
   fitsPhone,
+  phoneFor,
   phoneQuestion,
   question,
   type AppChoice,
@@ -100,18 +101,19 @@ export function withAnswer(
   return fits ? next : { ...next, app: [] };
 }
 
-/** What runs the pump, unless it is an app for another phone. */
+/** What runs the pump, and whether it is an app for another phone. */
 function runnerOf(
   answers: Answers,
   pump: PumpId,
   phone: PhoneAnswer | undefined,
   matrix: Matrix
-): SystemId | undefined {
+): { system?: SystemId; fits: boolean } {
   const option = systemOptions(pump, matrix, answers.runner).find(({ id }) =>
     chose(answers, "runner", id)
   );
   const app = option && systemApp(pump, option);
-  return !app || fitsPhone(app, phone) ? option?.id : undefined;
+  const fits = !app || fitsPhone(app, phone);
+  return { system: fits ? option?.id : undefined, fits };
 }
 
 export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {
@@ -157,6 +159,12 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
         sensorApps.map(({ id }) => id).filter((id) => fitsPhone(id, phoneAnswer)),
         answers.app
       );
+  const runner = pump
+    ? runnerOf(answers, pump, phoneAnswer, matrix)
+    : { system: undefined, fits: true };
+  const appFits =
+    onlyMeter ||
+    !sensorApps.some(({ id }) => chose(answers, "app", id) && !fitsPhone(id, phoneAnswer));
   const withoutChat = {
     start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
     hasSite,
@@ -170,7 +178,8 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
-    system: pump && runnerOf(answers, pump, phoneAnswer, matrix),
+    system: runner.system,
+    unfit: [...(appFits ? [] : (["app"] as const)), ...(runner.fits ? [] : (["system"] as const))],
     products: [...new Set([...followers, ...readers])],
   } satisfies Selections;
   // A place for alerts is of no use without a rule.
@@ -193,6 +202,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   return {
     asker: {
       self,
+      helps: chose(answers, "who", "helper"),
       name,
       sensor,
       sensorMaker: sensor && matrix.makerOf(sensor),
@@ -232,20 +242,23 @@ export function selectedOptions(
 export interface Misfit {
   readonly question: QuestionId;
   readonly option: Option;
-  /** The question about the phone. */
+  /** The question about the phone, and its answer. */
   readonly about: "phone" | "viewer";
+  readonly phone: PhoneAnswer;
 }
 
 /**
- * The selected apps that do not fit the phone. The answer stays and is not used: the plan does not
- * take another app in its place, and the answer counts again when the phone changes back.
+ * The selected apps that do not fit the phone. The answer stays and is not used: the part of the
+ * plan that needs it waits, and the answer counts again when the phone changes back.
  */
 export const misfits = ({ questions, asker }: Reading, answers: Answers): Misfit[] =>
-  questions.flatMap((id) =>
-    (question(id, asker).otherPhone ?? [])
+  questions.flatMap((id) => {
+    const phone = phoneFor(id, asker);
+    if (!phone) return [];
+    return (question(id, asker).otherPhone ?? [])
       .filter((option) => chose(answers, id, option.id))
-      .map((option) => ({ question: id, option, about: phoneQuestion(id, asker) }))
-  );
+      .map((option) => ({ question: id, option, about: phoneQuestion(id, asker), phone }));
+  });
 
 /** The last steps of the first-run setup of a site. */
 const SETUP_ENDS: readonly StepKind[] = [

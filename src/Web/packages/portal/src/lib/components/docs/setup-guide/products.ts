@@ -509,6 +509,7 @@ const VIEWS = [
     id: "loopfollow",
     name: "LoopFollow",
     searchTerms: ["Loop Follow"],
+    // https://loopfollowdocs.org/, from the compatibility matrix.
     platforms: ["iOS", "macOS"],
     role: "view",
     steps: READ,

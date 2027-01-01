@@ -21,7 +21,8 @@
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
   import PhoneNote from "./PhoneNote.svelte";
-  import { NO_PHONE, QUESTION_OF, phoneFor, voice } from "./questions.svelte.js";
+  import { misfitNotes } from "./phone-notes.js";
+  import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -36,8 +37,8 @@
     chapterTitle,
     coveredText,
     misfitTitle,
-    otherPhoneText,
     phoneText,
+    selectOther,
     waitText,
   } from "./text.svelte.js";
 
@@ -66,7 +67,9 @@
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
-      (chapter) => chapter !== next && !guide.finished(chapter) && !isCovered(chapter)
+      (chapter) =>
+        // The card of the next part has its place, unless apps do not fit.
+        (chapter !== next || misfits.length > 0) && !guide.finished(chapter) && !isCovered(chapter)
     )
   );
   /** The parts before the first glucose. All the others can wait. */
@@ -75,17 +78,7 @@
   const openQuestions = $derived(
     guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
   );
-  /** Why the selected apps do not fit, for each answer about a phone. */
-  const misfits = $derived(
-    (["phone", "viewer"] as const).flatMap((about) => {
-      const apps = guide.misfits.filter((misfit) => misfit.about === about);
-      const phone = apps[0] && phoneFor(apps[0].question, asker);
-      if (!phone) return [];
-      const reason = { about, phone };
-      const names = formatList(apps.map(({ option }) => option.title));
-      return [{ reason, text: otherPhoneText(names, apps.length > 1, reason) }];
-    })
-  );
+  const misfits = $derived(misfitNotes(guide.misfits, asker.helps));
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -255,15 +248,17 @@
         <p class="text-sm text-muted-foreground">Next</p>
         <h2 id="map-misfit" class="mt-1 text-xl font-semibold">{misfitTitle()}</h2>
         {#each misfits as { reason, text } (reason.about)}
-          <div class="mt-3"><PhoneNote {reason} {text} /></div>
+          <div class="mt-3"><PhoneNote {reason} {text} oneOfTwo={misfits.length > 1} /></div>
         {/each}
-        <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
+        {#if guide.done.length > 0}
+          <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
+        {/if}
         <Button
           size="cta"
           class="mt-5"
           onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
         >
-          Select again
+          {selectOther(guide.misfits.length > 1)}
         </Button>
       </section>
     {:else if next}
