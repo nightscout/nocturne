@@ -12,9 +12,25 @@ var KNOWN_FOR_SECONDS = 10 * 60;
 // An answer that is over at once: the person expects alerts, and there are none to be had.
 var NOT_KNOWN_SECONDS = 1;
 
+// A feed has just started: the answer is due within this time. The watch gives itself as long after a
+// start of its own (state.rs `ALERTS_START_SECONDS`).
+var DUE_SECONDS = 2 * 60;
+
 // V4AlarmState.Level: 1 for a warning rule, 2 for a critical one.
 function levelOf(alarm) {
   return alarm.level === 1 ? AlertLevel.Warning : AlertLevel.Urgent;
+}
+
+// The fields for the watch when a feed starts, before its first answer. So the watch hears that alerts
+// were turned on or off also when the server does not answer.
+function toStartFields(isOn) {
+  if (!isOn) {
+    return toFields(null, false, false);
+  }
+  var fields = {};
+  fields[Key.Source] = wire.Source.Nocturne;
+  fields[Key.AlertsFor] = DUE_SECONDS;
+  return fields;
 }
 
 // The fields for the watch. `isOn`: the person turned alerts on. `isAllowed`: Nocturne lets this app
@@ -37,11 +53,11 @@ function toFields(summary, isOn, isAllowed) {
   if (alarm && !alarm.isSilenced) {
     fields[Key.AlertLevel] = levelOf(alarm);
     fields[Key.AlertTime] = Math.floor((alarm.triggeredMills || 0) / 1000);
-    fields[Key.AlertText] = alarm.message || 'Nocturne alert';
+    fields[Key.AlertText] = wire.fit(Key.AlertText, alarm.message || 'Nocturne alert');
   } else {
     fields[Key.AlertLevel] = AlertLevel.None;
   }
   return fields;
 }
 
-module.exports = { toFields: toFields, KNOWN_FOR_SECONDS: KNOWN_FOR_SECONDS };
+module.exports = { toFields: toFields, toStartFields: toStartFields, KNOWN_FOR_SECONDS: KNOWN_FOR_SECONDS };

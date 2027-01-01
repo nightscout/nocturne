@@ -33,6 +33,16 @@ function setup(options) {
   const server = scriptedServer(options.routes || routes);
   const timers = manualTimers();
   const outbox = recordingOutbox();
+  const send = outbox.send;
+  // What the watch may expect of the alerts goes apart from the rest: [AlertsFor, ...].
+  const expected = [];
+  outbox.send = function (message) {
+    if (message[Key.AlertsFor] !== undefined && message[Key.Notice] === undefined) {
+      expected.push(message[Key.AlertsFor]);
+    } else {
+      send.call(outbox, message);
+    }
+  };
   const feeder = new Feeder({
     client: new NocturneClient(server.request, store, () => NOW),
     outbox,
@@ -42,7 +52,7 @@ function setup(options) {
     cancel: timers.cancel,
     now: () => NOW
   });
-  return { feeder, server, timers, outbox, store };
+  return { feeder, server, timers, outbox, store, expected };
 }
 
 const configured = { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.Server };
@@ -540,6 +550,27 @@ test('with alerts on, the server is read each minute, and what is new is sent at
   const sent = s.outbox.sent.length;
   for (let i = 0; i < 4; i++) await minute();
   assert.equal(s.outbox.sent.length, sent + 1, 'the watch hears within ten minutes that the alerts are still read');
+});
+
+test('the watch hears that alerts were turned on or off also when the server does not answer', async () => {
+  const down = Object.assign({}, routes, { 'GET /api/v4/summary': new NetworkError('network') });
+  const on = setup({ settings: showsAlerts, store: mayAlerts, routes: down });
+  on.feeder.start();
+  await settle();
+  assert.deepEqual(on.expected, [120]);
+  on.store.set('clay-settings', configured);
+  await on.feeder.settingsSaved(SERVER);
+  await settle();
+  assert.deepEqual(on.expected, [120, 0]);
+  on.feeder.refresh();
+  assert.deepEqual(on.expected, [120, 0, 0], 'a watch that was out of reach asks when it is back');
+
+  const signedOut = setup({ settings: showsAlerts, routes: down });
+  signedOut.feeder.start();
+  assert.deepEqual(signedOut.expected, [120]);
+  const noServer = setup({ settings: { [SettingKey.ShowAlerts]: true } });
+  noServer.feeder.start();
+  assert.deepEqual(noServer.expected, [0]);
 });
 
 test('an alert that the watch did not take is sent again with the next read', async () => {

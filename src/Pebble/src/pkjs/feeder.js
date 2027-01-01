@@ -146,11 +146,19 @@ Feeder.prototype._showSummary = function (answer, unit) {
   message[Key.Notice] = message[Key.ReadingTime] ? Notice.None : Notice.NoReadings;
   // Signed in: repeat the clear of the sign-in code, in case the one that ended it was dropped.
   message[Key.AuthCode] = '';
-  var fields = alerts.toFields(answer,
-    settings.features(this._store).indexOf(nocturne.Feature.Alerts) >= 0,
+  var fields = alerts.toFields(answer, this._wantsAlerts(),
     this._client.allows(this.server(), nocturne.Feature.Alerts));
   Object.keys(fields).forEach(function (key) { message[key] = fields[key]; });
   this._sendUnlessShown(message);
+};
+
+Feeder.prototype._wantsAlerts = function () {
+  return settings.features(this._store).indexOf(nocturne.Feature.Alerts) >= 0;
+};
+
+// Sent apart from an answer, for the watch to hear it also when the server gives none.
+Feeder.prototype._expectAlerts = function () {
+  this._outbox.send(alerts.toStartFields(Boolean(this.server()) && this._wantsAlerts()));
 };
 
 Feeder.prototype._sendUnlessShown = function (message) {
@@ -193,6 +201,7 @@ Feeder.prototype.start = function (features) {
   this._stop();
   this._problem = Notice.None;
   var server = this.server();
+  this._expectAlerts();
   if (!server) {
     this._phase = Phase.NoServer;
     this._clearAuth();
@@ -207,6 +216,7 @@ Feeder.prototype.start = function (features) {
 // The watch asked for data: it has just started, or the phone link came back.
 Feeder.prototype.refresh = function () {
   this._shown = null;
+  this._expectAlerts();
   switch (this._phase) {
     case Phase.Reading:
       this._reading.now();

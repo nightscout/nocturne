@@ -55,9 +55,11 @@ is acknowledged, snoozed or held back is silenced there, so it leaves the watch 
 
 - **Once.** The watch keeps one alert for each feeder. The server's is known again by the time it
   opened, also after a restart. The same name at the same or a lower level from the other feeder within
-  10 minutes does not buzz again. A worse one, or another name, does.
+  10 minutes does not buzz again. A worse one, or another name, does, and so does Prelude when it
+  repeats its own. When the most severe alert ends and another is still open, that one buzzes.
 - **Not calm by mistake.** With each answer the phone says for how long the alerts are known. When that
-  time is over, the footer says "Alerts not working", and an alert it still holds is "Last: ...".
+  time is over, the footer says "Alerts not working", and an alert it still holds is "Last: ...". An
+  alert known to be open goes before it. Each start of a feed gives two minutes for the first answer.
 - **Delay.** PebbleKit JS polls each minute while alerts are on, so up to about a minute and a half
   after the server raises the alert, when the phone lets the script run on time.
 

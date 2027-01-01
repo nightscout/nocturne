@@ -46,6 +46,18 @@ test('turned off, the watch expects none', () => {
   assert.equal(off[Key.AlertLevel], AlertLevel.None);
 });
 
+test('a name is cut to what the watch keeps, between characters', () => {
+  const sent = (message) => fields({ alarm: alarm({ message }) })[Key.AlertText];
+  assert.equal(sent('x'.repeat(128)), 'x'.repeat(47));
+  assert.equal(sent('\u4f4e'.repeat(128)), '\u4f4e'.repeat(15));
+  assert.equal(sent('abc' + '\u{1F600}'.repeat(40)), 'abc' + '\u{1F600}'.repeat(11));
+});
+
+test('a start says what the watch may expect before the first answer', () => {
+  assert.deepEqual(alerts.toStartFields(true), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 120 });
+  assert.deepEqual(alerts.toStartFields(false), { [Key.Source]: Source.Nocturne, [Key.AlertsFor]: 0, [Key.AlertLevel]: 0 });
+});
+
 test('the levels are those of V4AlarmState', () => {
   const source = fs.readFileSync(path.join(__dirname, '../../Core/Nocturne.Core.Models/Widget/V4AlarmState.cs'), 'utf8');
   assert.match(source, /2 for a critical rule, 1 for a warning rule/);

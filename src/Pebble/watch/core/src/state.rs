@@ -353,6 +353,10 @@ impl Alert {
         !matches!(self.level, AlertLevel::None)
     }
 
+    const fn is_confirmed(&self, now: i64) -> bool {
+        now.saturating_sub(self.confirmed) <= ALERT_CONFIRM_SECONDS
+    }
+
     /// Without `confirmed`: an alert read back after a restart is the last one known until the phone
     /// speaks.
     #[must_use]
@@ -470,7 +474,8 @@ impl GlucoseState {
                 || i64::from(self.reading.time) > now.saturating_add(FUTURE_TOLERANCE_SECONDS))
     }
 
-    /// The most severe open alert, and of two alike the newer one.
+    /// The most severe open alert, and of two alike the newer one. One that is only the last known does
+    /// not hide one that is known to be open.
     #[must_use]
     pub fn shown_alert(&self, now: i64) -> Option<ShownAlert<'_>> {
         let server = self.server_alert.is_open().then_some(&self.server_alert);
@@ -478,11 +483,11 @@ impl GlucoseState {
             .into_iter()
             .flatten()
             .filter(|alert| !alert.text.is_empty())
-            .max_by_key(|alert| (alert.level, alert.received))?;
+            .max_by_key(|alert| (alert.is_confirmed(now), alert.level, alert.received))?;
         Some(ShownAlert {
             level: alert.level,
             text: &alert.text,
-            is_last_known: now.saturating_sub(alert.confirmed) > ALERT_CONFIRM_SECONDS,
+            is_last_known: !alert.is_confirmed(now),
         })
     }
 
@@ -613,12 +618,19 @@ impl GlucoseState {
 
         // The server's alert comes again with every poll, and after a restart of either side.
         // Prelude sends one only to say it again.
-        let is_held = from_server && held.is_open() && held.opened == alert.opened;
+        let is_held =
+            from_server && held.is_open() && held.opened == alert.opened && held.text == alert.text;
         if is_held {
             alert.received = held.received;
         }
+        // So when both hold the same alert already, Prelude wants it to buzz.
         let is_known = (is_held && level <= held.level)
-            || other.is_some_and(|other| level <= other.level && alert.text == other.text);
+            || other.is_some_and(|other| {
+                let is_repeat = !from_server
+                    && held.text == alert.text
+                    && other.received.saturating_sub(held.received) < ALERT_SHOW_SECONDS;
+                level <= other.level && alert.text == other.text && !is_repeat
+            });
         if alert.is_open() && !is_known {
             applied.buzz = Some(level);
         }
@@ -1044,6 +1056,46 @@ mod tests {
                 .buzz
                 .is_some()
         );
+    }
+
+    #[test]
+    fn prelude_repeats_an_alert_that_the_server_has_too() {
+        let mut state = GlucoseState::new();
+        let low = prelude_alert(3, b"Urgent low");
+        assert!(state.apply(&Fake(&low), 100).buzz.is_some());
+        let copy = server_alert(3, 90, b"Urgent low");
+        assert!(state.apply(&Fake(&copy), 160).buzz.is_none());
+        assert!(state.apply(&Fake(&low), 400).buzz.is_some());
+        assert!(state.apply(&Fake(&low), 790).buzz.is_some());
+    }
+
+    #[test]
+    fn an_old_alert_of_prelude_does_not_make_the_copy_of_a_new_one_a_repeat() {
+        let mut state = GlucoseState::new();
+        let low = prelude_alert(3, b"Urgent low");
+        state.apply(&Fake(&low), 100);
+        let new = server_alert(3, 90_000, b"Urgent low");
+        assert!(state.apply(&Fake(&new), 90_010).buzz.is_some());
+        assert!(state.apply(&Fake(&low), 90_020).buzz.is_none());
+    }
+
+    #[test]
+    fn the_last_known_alert_does_not_hide_a_fresh_one() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 100);
+        state.apply(&Fake(&prelude_alert(2, b"High")), 90_000);
+        let shown = state.shown_alert(90_000).unwrap();
+        assert_eq!(shown.text.as_bytes(), b"High");
+        assert!(!shown.is_last_known);
+        assert!(state.shown_alert(91_000).unwrap().is_last_known);
+    }
+
+    #[test]
+    fn two_alerts_that_opened_together_each_buzz() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 100);
+        let second = state.apply(&Fake(&server_alert(3, 90, b"Falling fast")), 160);
+        assert!(second.buzz.is_some());
     }
 
     #[test]
