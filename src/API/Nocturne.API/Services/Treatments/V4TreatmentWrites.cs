@@ -236,11 +236,11 @@ internal sealed class V4TreatmentWrites(
         await TakeSentCopiesAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
-        (rows, var behind) = await AsShownAsync(rows, changes, ct);
+        (rows, var behind, var shownNotes) = await AsShownAsync(rows, changes, ct);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
         var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), behind, changes, ct);
-        var hidden = rows.Where((row, at) => served[at] is null && (row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake))).Select(row => row.Id).ToHashSet();
+        var hidden = rows.Where((row, at) => served[at] is null && IsMainDose(row)).Select(row => row.Id).ToHashSet();
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), changes, ct), ct);
@@ -258,6 +258,7 @@ internal sealed class V4TreatmentWrites(
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
                 [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
+            shownNotes.GetValueOrDefault(document.Rows.Select(r => r.Id).FirstOrDefault(shownNotes.ContainsKey))?.ServeOn(document.Treatment);
             document.Treatment.GoesUnderItsId = document.Rows.Any(r => changes.OnItsOwnDocument.ContainsKey(r.Id));
             document.Treatment.IsHalfOfItsId =
                 rows.Any(r => (connectors.Contains(r.Id) || hidden.Contains(r.Id)) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
@@ -494,27 +495,28 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private async Task TakeSentCopiesAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
-        var written = changes.Written.Values.Where(IsConnectorsDose).Select(row => row.Id).ToHashSet();
+        var written = changes.Written.Values.Where(row => IsMainDose(row) && V4TreatmentChanges.IsOfAConnector(row.DataSource)).Select(row => row.Id).ToHashSet();
         var copies = (await sentRecords.GetCopiesBehindConnectorsAsync(written, ct: ct))
             .Where(copy => copy.IsSent && written.Contains(copy.Shown)).Select(copy => copy.Copy).ToHashSet();
         foreach (var row in await StoredAsync(copies, ct))
             changes.Written[row.Id] = row;
     }
 
-    private static bool IsConnectorsDose(Row row) =>
-        row.Model is var model && (model == typeof(Bolus) || model == typeof(CarbIntake)) && V4TreatmentChanges.IsOfAConnector(row.DataSource);
+    private static bool IsMainDose(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
 
     /// <summary>
     /// <paramref name="rows"/> with each dose that reads hide behind a connector's as they show it, since that is the dose
     /// its document is to hold. The connector's, which then goes in no other, and what is stored under its id are noted as
     /// <see cref="V4TreatmentChanges.HeldElsewhere"/> once the copy was sent.
     /// </summary>
-    private async Task<(IReadOnlyList<Row> Rows, IReadOnlySet<Guid> Behind)> AsShownAsync(IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
+    /// <returns>The rows, the hidden ones among them, and the note reads show with each of those.</returns>
+    private async Task<(IReadOnlyList<Row> Rows, IReadOnlySet<Guid> Behind, IReadOnlyDictionary<Guid, NoteBeside> Notes)> AsShownAsync(
+        IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
     {
         var copies = await sentRecords.GetCopiesBehindConnectorsAsync(
-            [.. rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).Select(row => row.Id)], ct: ct);
+            [.. rows.Where(IsMainDose).Select(row => row.Id)], ct: ct);
         if (copies.Count == 0)
-            return (rows, new HashSet<Guid>());
+            return (rows, new HashSet<Guid>(), new Dictionary<Guid, NoteBeside>());
 
         var sent = copies.Where(copy => copy.IsSent).Select(copy => copy.Shown).ToHashSet();
         var keys = rows.Where(row => sent.Contains(row.Id)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
@@ -526,7 +528,11 @@ internal sealed class V4TreatmentWrites(
 
         var shown = (await StoredAsync([.. copies.Select(copy => copy.Shown).Distinct()], ct)).ToDictionary(row => row.Id);
         var behind = copies.Where(copy => shown.ContainsKey(copy.Shown)).ToDictionary(copy => copy.Copy, copy => shown[copy.Shown]);
-        return ([.. rows.Select(row => behind.TryGetValue(row.Id, out var other) ? As(row, other) : row)], behind.Keys.ToHashSet());
+        var notes = (await StoredUnderAsync([.. shown.Values.Select(row => row.LegacyId).OfType<string>().Distinct()], ct))
+            .Where(row => row.Record is Note).ToLookup(row => row.Key, row => NoteBeside.Of((Note)row.Record), StringComparer.Ordinal);
+        return (
+            [.. rows.Select(row => behind.TryGetValue(row.Id, out var other) ? As(row, other) : row)], behind.Keys.ToHashSet(),
+            behind.Where(copy => notes.Contains(copy.Value.Key)).ToDictionary(copy => copy.Key, copy => notes[copy.Value.Key].First()));
 
         static Row As(Row row, Row shown)
         {
@@ -543,8 +549,12 @@ internal sealed class V4TreatmentWrites(
                     return row;
             }
 
-            if (((IPersonEditable)shown.Record).HoldsEdit(nameof(V4RecordBase.Timestamp)))
-                record.Timestamp = ((V4RecordBase)shown.Record).Timestamp;
+            foreach (var field in ((IPersonEditable)shown.Record).EditedFields ?? [])
+            {
+                if (row.Model.GetProperty(field) is { CanWrite: true } edited)
+                    edited.SetValue(record, edited.GetValue(shown.Record));
+            }
+
             return V4TreatmentChanges.RowOf(record) ?? row;
         }
     }
@@ -1103,6 +1113,7 @@ internal sealed class V4TreatmentWrites(
             if (whole[i] is not null)
                 continue;
 
+            // Beside another app's document of them, those in this one stay out of the next write, so they count once.
             var isSent = (await sentRecords.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id)
                 && (behind.Contains(carbs.Id) || (await sentRecords.GetRowsOnlyTheirDocumentHoldsAsync([carbs.Id], ct)).Contains(carbs.Id));
             if (!isSent && !await IsInNoDocumentAsync(carbs))

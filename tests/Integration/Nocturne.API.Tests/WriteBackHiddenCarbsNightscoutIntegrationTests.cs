@@ -194,4 +194,23 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await AssertTotalAsync(2, 30);
     }
+
+    /// <summary>What a person writes onto the connector's copy is on no record of the one that was sent.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2d)]
+    public async Task ANoteAndATimeAddedToWhatThePumpReports_ReachTheDocumentOfTheDose(double? insulin)
+    {
+        await ReportCarbsFromPumpAsync(30);
+        await SendHereAsync("v4", insulin, 30, 7);
+
+        var shown = (await StoredAsync(Treatments)).Should().ContainSingle(d => Number(d, "carbs") > 0).Subject;
+        (shown["notes"], shown["absorptionTime"]) = ("lunch", 240);
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", shown);
+
+        var held = await TreatmentUpstreamAsync();
+        ((string?)held["notes"]).Should().Be("lunch");
+        Number(held, "absorptionTime").Should().Be(240);
+        await AssertTotalAsync(insulin ?? 0, 30);
+    }
 }

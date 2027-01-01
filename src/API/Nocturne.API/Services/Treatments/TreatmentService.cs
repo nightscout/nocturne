@@ -1954,6 +1954,7 @@ internal class TreatmentService : ITreatmentService
         if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
 
+        // A copy hidden behind what was deleted went with it, and can have been in the document of a meal.
         if (_meals is not null && copies is not null
             && copies.DeletedRows.Where(row => copies.DeletedCopies.Contains(row.Id) && row.CorrelationId is not null).ToList() is { Count: > 0 } hidden)
             await _meals.SendMealsAsync([], copies, hidden);

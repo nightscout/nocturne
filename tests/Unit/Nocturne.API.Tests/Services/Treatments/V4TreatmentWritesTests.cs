@@ -529,6 +529,73 @@ public class V4TreatmentWritesTests
         _updates.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false, false, null, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    public async Task NewHiddenCarbs_AreSent_WhenNoDocumentHoldsThem(bool sent, bool ofAConnector, bool? pulled, bool go)
+    {
+        var carbs = Carbs(null);
+        carbs.CorrelationId = null;
+        _hidden.Add(carbs.Id);
+        _unsent.Add(carbs.Id);
+        if (!sent)
+            _neverSent.Add(carbs.Id);
+        if (ofAConnector)
+            _connectors.Add(carbs.Id);
+        if (pulled is not null)
+        {
+            _sent.Setup(s => s.GetHeldCopyKeyAsync(carbs.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+            _upstream.Setup(u => u.HoldsAsync("app-1", It.IsAny<CancellationToken>())).ReturnsAsync(pulled);
+        }
+
+        await SendAsync(Created(carbs), carbs);
+
+        _creates.Select(t => t.Carbs).Should().Equal(go ? [25d] : new double?[] { });
+        _updates.Should().BeEmpty();
+    }
+
+    /// <summary>The bolus reads back for its hidden carbs too, without them.</summary>
+    [Fact]
+    public async Task HiddenCarbs_GoWithTheirBolus()
+    {
+        var carbs = Carbs(null);
+        _servedOtherwise[_bolus.Id] = _servedOtherwise[carbs.Id] = new Treatment { Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Insulin = 4, Mills = _bolus.Mills };
+        _unsent.Add(carbs.Id);
+        _neverSent.Add(carbs.Id);
+
+        await SendAsync(carbs, Created(carbs));
+
+        _updates.Should().ContainSingle();
+        (_updates[0].Insulin, _updates[0].Carbs, _updates[0].CarbsRecordId).Should().Be((4, 25, carbs.Id));
+    }
+
+    [Fact]
+    public async Task AnEditOfAConnectorsCarbs_IsWrittenOntoTheDocumentOfTheCopyBehindThem()
+    {
+        var carbs = Carbs(null);
+        var shown = new CarbIntake
+        {
+            Id = Guid.CreateVersion7(), LegacyId = "pump-1", DataSource = DataSources.TandemConnector, Timestamp = At.AddMinutes(2), Carbs = 40,
+            AbsorptionTime = 180, CarbTime = 10, EditedFields = [nameof(CarbIntake.Carbs), nameof(CarbIntake.AbsorptionTime)],
+        };
+        _hidden.Add(carbs.Id);
+        _sent.Setup(s => s.GetCopiesBehindConnectorsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CopyBehindAConnectors(shown.Id, carbs.Id, IsSent: true)]);
+
+        var changes = Collecting();
+        Wrote(changes, shown);
+        await SendAsync(changes, _bolus, carbs, shown);
+
+        _updates.Should().ContainSingle();
+        var sent = _updates[0];
+        (sent.RecordId, sent.Insulin, sent.CarbsRecordId, sent.Carbs, sent.AbsorptionTime, sent.CarbTime).Should()
+            .Be((_bolus.Id, 4, carbs.Id, 40, 180, carbs.CarbTime));
+        sent.Mills.Should().Be(_bolus.Mills);
+    }
+
     /// <summary>Nightscout has the bolus from another app, so that nothing of the meal was sent before its carbs.</summary>
     [Fact]
     public async Task NewCarbsBesideABolusOnlyAnotherAppsDocumentHolds_GoAsANewMeal()

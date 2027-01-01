@@ -175,8 +175,8 @@ internal interface ITreatmentStore
     Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the dose of one of <paramref name="rows"/>, or the other half of its meal, went upstream as a copy that reads hide behind a connector's
-    /// (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).
+    /// Whether the dose of one of <paramref name="rows"/>, or the other half of its meal, went upstream as a copy that reads
+    /// hide behind a connector's (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).
     /// </summary>
     Task<bool> AreInTheDocumentOfAHiddenCopyAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
 
