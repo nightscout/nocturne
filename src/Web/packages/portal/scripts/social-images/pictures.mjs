@@ -252,6 +252,7 @@ export const PICTURES = {
   "/docs/pebble-privacy": PEBBLE,
 
   "/docs/samsung-tv": TV,
+  "/docs/samsung-tv-privacy": TV,
 
   "/docs/connecting-apps/device-flow": { shot: "device-code-entry" },
   "/docs/connecting-apps/aid-app-keys": { shot: "api-token-create" },
