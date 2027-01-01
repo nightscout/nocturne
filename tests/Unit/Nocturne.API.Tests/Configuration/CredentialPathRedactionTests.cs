@@ -87,12 +87,13 @@ public partial class CredentialPathRedactionTests
         foreach (var (sink, factory) in Sinks)
         {
             var guid = Guid.NewGuid().ToString("N");
+            var start = guid[..8];
             var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenHost");
 
             for (var at = 7940; at < 8000; at += 7)
                 logger.LogWarning("Broken host {Value}", $"/clock/{new string('a', at - 8)} https://{guid}.share.example.com/{new string('b', 9000)}");
 
-            factory.Logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(guid[..8]), "the {0} sink is redacted", sink);
+            factory.Logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(start), "the {0} sink is redacted", sink);
         }
     }
 
