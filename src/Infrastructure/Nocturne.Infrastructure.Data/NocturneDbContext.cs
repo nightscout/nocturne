@@ -113,7 +113,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     /// <param name="options">The options for this context</param>
     public NocturneDbContext(DbContextOptions<NocturneDbContext> options)
-        : base(options)
+        : base(WithShareFields(options))
     {
         _options = options;
     }
@@ -127,9 +127,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         _options.FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
             ?.ApplicationServiceProvider;
 
-    /// <inheritdoc />
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.ReplaceService<IStructuralTypeMaterializerSource, ShareFieldMaterializerSource>();
+    /// <remarks>
+    /// Not in <c>OnConfiguring</c>: EF Core builds a service provider for the options of the constructor too, which no
+    /// context would then use.
+    /// </remarks>
+    private static DbContextOptions<NocturneDbContext> WithShareFields(DbContextOptions<NocturneDbContext> options) =>
+        new DbContextOptionsBuilder<NocturneDbContext>(options)
+            .ReplaceService<IStructuralTypeMaterializerSource, ShareFieldMaterializerSource>()
+            .Options;
 
     /// <summary>Whether a connection of this context was opened while its reader was no share.</summary>
     internal bool OpenedAsNoShare { get; set; }
