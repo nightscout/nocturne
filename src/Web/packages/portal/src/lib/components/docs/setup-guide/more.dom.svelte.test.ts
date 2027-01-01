@@ -208,6 +208,7 @@ describe("the steps", () => {
     expect(body()).toContain("is off already, leave all the switches that start with “Sync” on.");
     showStep("nocturneremote/enter-account/glucose+insulin+carbs");
     expect(body()).not.toContain("is off already");
+    guide.answer("glucose", ["dexcom-g7"]);
     guide.answer("more", ["tidepool"]);
     showStep("nightscout/turn-off-nightscout-connector");
     expect(body()).toContain("Tidepool does not send therapy settings. When they change");
