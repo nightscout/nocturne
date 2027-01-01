@@ -154,7 +154,7 @@
         {@const left = fractionOf(version.startMills ?? 0, range[0], range[1])}
         {@const right = fractionOf(version.endMills ?? 0, range[0], range[1])}
         <div
-          class="absolute inset-y-0 overflow-hidden border-l border-background bg-(--tone)/30 px-1.5 text-2xs leading-7 font-medium whitespace-nowrap left-(--block-left) w-(--block-width)"
+          class="absolute inset-y-0 overflow-hidden border-l border-background bg-(--tone)/30 color-key forced-colors:border-system-text forced-colors:text-system-text px-1.5 text-2xs leading-7 font-medium whitespace-nowrap left-(--block-left) w-(--block-width)"
           style:--tone={toneOf(version.profileName)}
           style:--block-left="{left * 100}%"
           style:--block-width="{(right - left) * 100}%"

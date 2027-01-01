@@ -37,13 +37,13 @@
   <ChartSummary text={`Share of readings by range, in ${bgLabel()}: ${shares}.`} />
 {/if}
 <div
-  class="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted print:[print-color-adjust:exact]"
+  class="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted forced-colors:border print:[print-color-adjust:exact]"
   aria-hidden="true"
 >
   {#each segments as segment (segment.key)}
     {#if segment.share > 0}
       <span
-        class="h-full w-(--share) bg-(--band)"
+        class="h-full w-(--share) bg-(--band) color-key"
         style:--share="{segment.share}%"
         style:--band={segment.color}
       ></span>

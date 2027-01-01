@@ -258,9 +258,9 @@
                   {onePlacePercent(deduplicationStatus.progress.percentComplete ?? 0)}
                 </span>
               </div>
-              <div class="w-full h-2 bg-muted rounded-full overflow-hidden">
+              <div class="w-full h-2 bg-muted rounded-full overflow-hidden forced-colors:border">
                 <div
-                  class="h-full w-(--progress) bg-primary transition-all duration-300"
+                  class="h-full w-(--progress) bg-primary forced-colors:bg-system-text transition-all duration-300"
                   style:--progress="{deduplicationStatus.progress.percentComplete ?? 0}%"
                 ></div>
               </div>

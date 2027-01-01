@@ -227,6 +227,9 @@
     top: -10px;
     bottom: 0;
     background: color-mix(in oklab, var(--chapter-accent) 9%, transparent);
+    @media (forced-colors: active) {
+      border-inline: 1px dashed;
+    }
   }
   .sleep span {
     position: absolute;

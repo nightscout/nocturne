@@ -138,7 +138,7 @@
   <Popover.Trigger class={pillClasses} data-pill-trigger data-pill>
     {#if showProgress}
       <span
-        class="absolute bottom-0 left-3 h-px {SEVERITY_STYLES[level]
+        class="absolute bottom-0 left-3 h-px color-key forced-colors:h-0.5 {SEVERITY_STYLES[level]
           .fill} w-[calc((100%-1.5rem)*var(--progress))] transition-all duration-500 ease-out"
         style:--progress={progressPercent / 100}
         aria-hidden="true"

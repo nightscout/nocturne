@@ -344,9 +344,11 @@
     {#if !editing}
       <div class="mt-3 flex gap-1" aria-hidden="true">
         {#each guide.topics as name, index (name)}
-          <span class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+          <span
+            class="h-1 flex-1 overflow-hidden rounded-full bg-muted forced-colors:h-2 forced-colors:border"
+          >
             <span
-              class="block h-full w-(--share) rounded-full bg-brand"
+              class="block h-full w-(--share) rounded-full bg-brand forced-colors:bg-system-text"
               style:--share="{index + 1 < topic ? 100 : index + 1 === topic ? share : 0}%"
             ></span>
           </span>

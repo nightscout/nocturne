@@ -165,9 +165,9 @@
         </div>
       </div>
       {#if totalCount > 0}
-        <div class="h-2 rounded-full bg-muted overflow-hidden">
+        <div class="h-2 rounded-full bg-muted overflow-hidden forced-colors:border">
           <div
-            class="h-full w-(--progress) rounded-full bg-primary transition-all duration-300"
+            class="h-full w-(--progress) rounded-full bg-primary forced-colors:bg-system-text transition-all duration-300"
             style:--progress="{(totalChecked / totalCount) * 100}%"
           ></div>
         </div>

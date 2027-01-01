@@ -269,21 +269,35 @@ describe("StoryPlayer", () => {
     }
   );
 
-  it.each(["light", "dark"] as const)(
-    "draws white dots and their key in the text color of a %s palette",
-    async (palette) => {
+  it.each([
+    ["other colors", false, 248, 1],
+    ["a light palette", "light", 0, 0.5],
+    ["a dark palette", "dark", 255, 1],
+  ] as const)(
+    "draws its dots and their keys in colors that show with %s",
+    async (_, palette, white, share) => {
+      const key = (x: number, color: string) =>
+        `<i class="color-key" style="position:absolute;left:${x - 10}px;top:300px;width:20px;height:20px;background:var(${color})"></i>`;
       const plotted: typeof slide_snippet = createRawSnippet(
         (entry: () => SlideEntry<StorySlide>) => ({
-          render: () => `<div style="position:fixed;inset:0">
-            <i class="color-key" style="position:absolute;left:100px;top:300px;width:20px;height:20px;background:var(--story-ink)"></i>
-            </div>`,
+          render: () =>
+            `<div style="position:fixed;inset:0">${key(60, "--story-ink")}${key(120, "--drawn-accent")}</div>`,
           setup: (el) =>
             plot(el as HTMLElement, {
               slide: entry(),
-              build: ({ dots }) => dots.map(() => ({ x: 220, y: 310, r: 8, c: "white", a: 1 })),
+              build: ({ dots }) =>
+                dots.map((_, i) => ({
+                  x: 220 + i * 60,
+                  y: 310,
+                  r: 8,
+                  c: i ? "accent" : "white",
+                  a: 1,
+                })),
             }).destroy,
         })
       );
+      const accent = CHAPTERS[story[1]!.chapter as keyof typeof CHAPTERS].accent;
+      const red = Math.round(parseInt(accent.slice(1, 3), 16) * share);
       document.head.append(still);
       await forceColors(palette);
       try {
@@ -292,11 +306,11 @@ describe("StoryPlayer", () => {
           .poll(
             async () => {
               const image = await painted();
-              return [110, 220].map((x) => image.data[(310 * image.width + x) * 4]);
+              return [60, 120, 220, 280].map((x) => image.data[(310 * image.width + x) * 4]);
             },
             { timeout: 6_000 }
           )
-          .toEqual(palette === "light" ? [0, 0] : [255, 255]);
+          .toEqual([white, red, white, red]);
       } finally {
         still.remove();
         await forceColors(false);

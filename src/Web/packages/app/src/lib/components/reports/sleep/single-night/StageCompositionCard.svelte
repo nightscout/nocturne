@@ -102,9 +102,9 @@
           <span class="w-12 text-right tabular-nums font-medium">{wholePercent(row.pct)}</span>
         </div>
         {#if row.band}
-          <div class="relative h-1.5 w-full rounded-full bg-muted">
+          <div class="relative h-1.5 w-full rounded-full bg-muted forced-colors:border">
             <div
-              class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25"
+              class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25 color-key forced-colors:bg-system-text/40"
               style:--band-left="{Math.min(row.band.min, 100)}%"
               style:--band-w="{Math.max(
                 Math.min(row.band.max, 100) - Math.min(row.band.min, 100),
@@ -112,7 +112,7 @@
               )}%"
             ></div>
             <div
-              class="absolute top-1/2 left-(--pct-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane"
+              class="absolute top-1/2 left-(--pct-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane forced-colors:bg-system-text"
               data-lane={row.lane}
               style:--pct-left="{Math.min(Math.max(row.pct, 0), 100)}%"
             ></div>
