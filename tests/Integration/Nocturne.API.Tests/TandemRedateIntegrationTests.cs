@@ -522,9 +522,12 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         sent.Should().BeEquivalentTo(moved.Concat(ended).Select(row => row.Id));
     }
 
-    /// <summary>As <see cref="What_a_redate_moves_or_ends_is_sent_upstream"/>, for a state span.</summary>
+    /// <summary>
+    /// As <see cref="What_a_redate_moves_or_ends_is_sent_upstream"/>. Whether upstream holds the span is for the service to
+    /// find: the connector's own exercise is an activity, which is no treatment there.
+    /// </summary>
     [Fact]
-    public async Task A_state_span_a_redate_moves_is_sent_upstream()
+    public async Task A_redate_writes_state_spans_as_a_change_by_a_connector()
     {
         await ExecuteAsync(
             """

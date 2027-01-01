@@ -94,8 +94,8 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
 
     /// <summary>
-    /// The state spans a backfill ended or released beside those it was given, as stored. They are in no list, since
-    /// clients are told nothing of a backfill, but Nightscout can hold a treatment of one.
+    /// The state spans a backfill ended or released beside those it was given, as stored: for a backfill they are not in
+    /// <see cref="Updated"/>, from which a sync tells clients of its recent records. Nightscout can hold a treatment of one.
     /// </summary>
     public IReadOnlyList<object> SettledUntold { get; init; } = [];
 

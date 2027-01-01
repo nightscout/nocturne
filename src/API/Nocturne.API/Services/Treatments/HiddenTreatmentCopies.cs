@@ -30,7 +30,7 @@ internal sealed record LinkedCopies(
     public IReadOnlyList<V4TreatmentChanges.Row> DeletedRows { get; init; } = [];
 
     /// <summary>
-    /// The state spans it left changed that v1 and v3 serve as treatments, those another span ended or released
+    /// The state spans it changed of a category that v1 and v3 serve as treatments, those another span ended or released
     /// included, each once.
     /// </summary>
     public IReadOnlyList<V4TreatmentChanges.Row> ChangedSpans { get; init; } = [];

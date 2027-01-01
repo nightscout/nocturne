@@ -240,6 +240,7 @@ internal abstract class ConnectorPublisherBase
                 : _treatments.SendChangedByConnectorAsync(written.Updated));
 
     /// <inheritdoc cref="ITreatmentService.ChangingSpansByConnectorAsync"/>
+    /// <remarks>An override that a device status reports ends one that a treatment started, so a status is written in it too.</remarks>
     protected Task<T> ChangingSpansAsync<T>(Func<Task<T>> change) =>
         _treatments is null ? change() : _treatments.ChangingSpansByConnectorAsync(change);
 

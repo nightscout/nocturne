@@ -14,8 +14,8 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// What Nightscout holds of a state span served as a treatment once a connector changes or withdraws it. A person's
-/// edit brought the span to Nightscout.
+/// What Nightscout holds of a state span served as a treatment once a connector changes or withdraws it. An edit by
+/// an app or a person brought the span to Nightscout.
 /// </summary>
 public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
     ApiIntegrationTestFixture fixture, TNightscout nightscout, ITestOutputHelper output)
@@ -45,11 +45,16 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
 
     private (DateTime, double?) Times(int start, double? minutes) => (_at.UtcDateTime.AddMinutes(start), minutes);
 
-    /// <summary>A person changes the note of the one span served, or over v4 its reason, which sends it.</summary>
-    private async Task EditTheOneAsync(string api = "v1")
+    /// <summary>
+    /// Changes the one span served, which sends it: an app its note over v1, or an app or a person who signed in its
+    /// reason over v4.
+    /// </summary>
+    /// <param name="by">Who changes it.</param>
+    /// <param name="end">The end a person gives it too.</param>
+    private async Task EditTheOneAsync(string by = "app", int? end = null)
     {
         var served = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
-        if (api == "v1")
+        if (by == "app")
         {
             served["notes"] = "edited";
             await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
@@ -58,7 +63,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         {
             await using var db = Fixture.CreateDbContext(Fixture.TenantId);
             var row = (await db.StateSpans.SingleAsync()).Id;
-            await V4Async(HttpMethod.Put, $"state-spans/{row}", new JsonObject
+            var edit = new JsonObject
             {
                 ["metadata"] = new JsonObject
                 {
@@ -66,10 +71,23 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
                     [StateSpanMetadataExtensions.UtcOffsetKey] = 0,
                     ["reason"] = "edited",
                 },
-            });
+            };
+            if (end is { } minutes)
+                edit["endMills"] = _at.AddMinutes(minutes).ToUnixTimeMilliseconds();
+            using var person = by == "person" ? await SignInAsync() : null;
+            await SendAsync(person ?? AuthenticatedClient, HttpMethod.Put, $"/api/v4/state-spans/{row}", edit);
+            db.ChangeTracker.Clear();
+            ((await db.StateSpans.SingleAsync()).EditedFields is { Length: > 0 }).Should().Be(by == "person");
         }
 
         (await TreatmentsUpstreamAsync()).Should().ContainSingle();
+    }
+
+    private async Task<HttpClient> SignInAsync()
+    {
+        await using var connection = await OpenPostgresAsync();
+        var (subject, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(connection, Fixture.TenantId, "Editor");
+        return AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject));
     }
 
     private async Task AssertNightscoutHoldsAsync(params (DateTime, double?)[] times)
@@ -110,7 +128,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
     public async Task ASpanThatAnotherOneOfItsConnectorEndsAndReleases_FollowsInNightscout(WriteOrigin origin)
     {
         await PublishAsync(origin, Span(StateSpanCategory.TemporaryTarget, 0, end: null));
-        await EditTheOneAsync("v4");
+        await EditTheOneAsync("person");
         var open = TimesOf(await TreatmentUpstreamAsync());
 
         await PublishAsync(origin, Span(StateSpanCategory.TemporaryTarget, 20, 40, "later"));
@@ -169,22 +187,69 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         (await TreatmentsUpstreamAsync()).Select(TimesOf).Should().Equal(Times(-60, 30));
     }
 
-    /// <summary>A span that stays is open again once the one that had ended it is gone.</summary>
+    /// <summary>A span that stays is open again once the one that had ended it is gone. One a person edited always stays.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SpansGoneAtTheNocturneTheyWereCopiedFrom_LeaveOrReopenInNightscout(bool bothGone)
+    [InlineData("app over v4", false)]
+    [InlineData("app over v4", true)]
+    [InlineData("person", true)]
+    public async Task SpansGoneAtTheNocturneTheyWereCopiedFrom_LeaveOrReopenInNightscout(string editedBy, bool bothGone)
     {
         await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.Override, 0, end: null));
-        await EditTheOneAsync("v4");
+        await EditTheOneAsync(editedBy);
         var open = TimesOf(await TreatmentUpstreamAsync());
         await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.Override, 20, 40, "later"));
         (await TreatmentsUpstreamAsync()).Select(TimesOf).Should().Equal(Times(0, 20));
 
         string[] gone = bothGone ? ["later", "reported"] : ["later"];
-        (await PublishingAsync(p => p.Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Pump, gone))).Should().Be(gone.Length);
+        await PublishingAsync(p => p.Copied.DeleteRowsAsync(CopiedRowKind.StateSpan, Pump, gone));
 
-        await AssertNightscoutHoldsAsync(bothGone ? [] : [open]);
+        await AssertNightscoutHoldsAsync(bothGone && editedBy != "person" ? [] : [open]);
+    }
+
+    /// <summary>A connector's device status ends an override that a treatment started, and one that goes releases it.</summary>
+    [Theory]
+    [InlineData("published")]
+    [InlineData("backfilled")]
+    [InlineData("published as recent")]
+    public async Task AnOverrideThatADeviceStatusEnds_EndsInNightscout(string how)
+    {
+        await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.Override, 0, end: null));
+        await EditTheOneAsync("person");
+        var open = TimesOf(await TreatmentUpstreamAsync());
+        var at = _at.AddMinutes(20);
+        DeviceStatus status = new()
+        {
+            Id = "status",
+            Mills = at.ToUnixTimeMilliseconds(),
+            CreatedAt = Iso(at),
+            Device = "loop://iPhone",
+            Loop = new LoopStatus { Timestamp = Iso(at) },
+            Override = new OverrideStatus { Active = true, Name = "Running", Multiplier = 0.8, Timestamp = Iso(at) },
+        };
+
+        await PublishingAsync<object?>(async p => how == "published as recent"
+            ? await p.Device.PublishRecentDeviceStatusAsync([status], Pump, WriteOrigin.Live)
+            : await p.Device.PublishDeviceStatusAsync([status], Pump, how == "published" ? WriteOrigin.Live : WriteOrigin.Backfill));
+
+        await AssertNightscoutHoldsAsync(Times(0, 20));
+
+        (await PublishingAsync(p => p.Copied.DeleteRowsAsync(CopiedRowKind.DeviceStatus, Pump, ["status"]))).Should().Be(1);
+
+        await AssertNightscoutHoldsAsync(open);
+    }
+
+    /// <summary>The length a person gave stays, and the start follows the connector.</summary>
+    [Fact]
+    public async Task ASpanWhoseLengthAPersonChanged_MovesInNightscoutAsItDoesHere()
+    {
+        await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.TemporaryTarget, 0, 30));
+        await EditTheOneAsync("person", end: 20);
+        await AssertNightscoutHoldsAsync(Times(0, 20));
+
+        await PublishAsync(WriteOrigin.Live, Span(StateSpanCategory.TemporaryTarget, -10, 50));
+
+        await AssertNightscoutHoldsAsync(Times(-10, 20));
+        await AssertPullsBackAsEchoAsync();
     }
 
     /// <summary>The next sync finds nothing changed, so it would not send it.</summary>
