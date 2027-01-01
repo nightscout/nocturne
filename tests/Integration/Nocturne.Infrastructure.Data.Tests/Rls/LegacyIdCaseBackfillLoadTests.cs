@@ -53,6 +53,27 @@ public class LegacyIdCaseBackfillLoadTests(ITestOutputHelper output) : MigratedD
         sinceProfiles.Commands.Should().Be(sinceProfiles.Windows);
     }
 
+    /// <summary>After a long rollback every record of the time can be held twice.</summary>
+    [Fact]
+    public async Task A_window_of_records_held_twice_asks_no_more_for_each_of_them()
+    {
+        const int Pairs = 2_500;
+        var tenant = Guid.NewGuid();
+        await PlanTestSupport.SeedAsync(
+            this, tenant, "carb_intakes", "(id, tenant_id, timestamp, carbs, data_source, legacy_id, sys_created_at, sys_updated_at)",
+            "gen_random_uuid(), @tid, now() - make_interval(mins => g / 2), 1, 'source', "
+            + "CASE WHEN g % 2 = 0 THEN upper(md5((g / 2)::text)) ELSE md5(((g + 1) / 2)::text) END, now(), now() - make_interval(secs => g)",
+            2 * Pairs);
+
+        var (_, commands) = await WalkAsync(tenant, LegacyIdCaseScope.Records, DateTime.UtcNow.AddDays(-2));
+
+        await using var conn = await OpenMigratorConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        (await conn.QueryAsync("SELECT count(*) FROM carb_intakes WHERE deleted_at IS NULL AND legacy_id = lower(legacy_id)", r => r.GetInt64(0)))
+            .Should().Equal(Pairs);
+        commands.Should().BeLessThan(60);
+    }
+
     private async Task<(int Windows, int Commands)> WalkAsync(Guid tenant, LegacyIdCaseScope scope, DateTime from)
     {
         await using var conn = await OpenAppConnectionAsync();
