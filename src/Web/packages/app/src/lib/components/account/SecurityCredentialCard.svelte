@@ -125,7 +125,9 @@
               size="icon-sm"
               class="shrink-0"
               disabled={!canRemove || removingId === credential.id}
-              aria-label="Remove {credential.label ?? 'unnamed credential'}"
+              aria-label={
+                credential.label ? `Remove ${credential.label}` : "Remove unnamed credential"
+              }
               onclick={() => onRemove(credential)}
             >
               {#if removingId === credential.id}
