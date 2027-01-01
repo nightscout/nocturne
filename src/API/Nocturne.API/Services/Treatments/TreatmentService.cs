@@ -832,7 +832,10 @@ internal class TreatmentService : ITreatmentService
 
         var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
             && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
-        var apart = await SendMealsApartAsync(distinct, linked, byRow: t => doseTookCarbs && LacksItsCarbs(t));
+        var withCarbs = stored.Where(s => s.Records.Any(r => r is Core.Models.V4.CarbIntake))
+            .SelectMany(s => s.Records.OfType<Core.Models.V4.Bolus>()).Select(bolus => bolus.Id).ToHashSet();
+        var apart = await SendMealsApartAsync(
+            distinct, linked, byRow: t => LacksItsCarbs(t) && (doseTookCarbs || (t.RecordId is { } bolus && withCarbs.Contains(bolus))));
         inserted.RemoveAll(apart.Contains);
         var groups = GroupsByRow(told);
         foreach (var treatment in unread)

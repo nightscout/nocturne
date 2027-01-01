@@ -1032,7 +1032,12 @@ internal sealed class V4TreatmentWrites(
         for (var i = 0; i < rows.Count; i++)
         {
             var carbs = rows[i];
-            if (whole[i] is not null || carbs.Model != typeof(CarbIntake) || changes.HeldElsewhere.ContainsKey(carbs.Id))
+            if (carbs.Model != typeof(CarbIntake) || changes.HeldElsewhere.ContainsKey(carbs.Id))
+                continue;
+            // Hidden carbs read back as the bolus of their meal, which is served without them.
+            if (whole[i] is { } read && !Carries(read, carbs) && read.Carbs is null)
+                whole[i] = null;
+            if (whole[i] is not null)
                 continue;
 
             var withItsMeal = await IsInTheDocumentOfItsBolusAsync(carbs);
@@ -1058,7 +1063,7 @@ internal sealed class V4TreatmentWrites(
         return whole;
 
         async Task<bool> IsInNoDocumentAsync(Row row) =>
-            changes is { Touched: null, OnlySent: false, SentAgain.Count: 0 }
+            changes is { AreTakenBack: false, OnlySent: false, SentAgain.Count: 0 }
             && !DataSources.IsNightscoutConnector(row.DataSource)
             && !(await sentRecords.GetConnectorsOwnRowsAsync([row.Id], ct)).Contains(row.Id)
             && !(await sentRecords.GetRowsWithASentCopyAsync([row.Id], ct)).Contains(row.Id)
