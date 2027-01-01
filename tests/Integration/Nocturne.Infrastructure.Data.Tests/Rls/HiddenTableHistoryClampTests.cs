@@ -182,56 +182,35 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
 
         var lastNight = new SleepSessionEntity
         {
-            Id = Track("sleep_sessions", true),
-            StartTime = now.AddHours(-10),
-            EndTime = now.AddHours(-2),
-            Type = "Overnight",
-            DetectionMethod = "Auto",
-            Source = "Fitbit",
+            Id = Track("sleep_sessions", true), StartTime = now.AddHours(-10), EndTime = now.AddHours(-2),
+            Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
         };
         var startedBeforeTheWindow = new SleepSessionEntity
         {
-            Id = Track("sleep_sessions", true),
-            StartTime = now.AddHours(-30),
-            EndTime = now.AddHours(-20),
-            Type = "Overnight",
-            DetectionMethod = "Auto",
-            Source = "Fitbit",
+            Id = Track("sleep_sessions", true), StartTime = now.AddHours(-30), EndTime = now.AddHours(-20),
+            Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
         };
         var threeNightsAgo = new SleepSessionEntity
         {
-            Id = Track("sleep_sessions", false),
-            StartTime = now.AddDays(-3).AddHours(-8),
-            EndTime = now.AddDays(-3),
-            Type = "Overnight",
-            DetectionMethod = "Auto",
-            Source = "Fitbit",
+            Id = Track("sleep_sessions", false), StartTime = now.AddDays(-3).AddHours(-8), EndTime = now.AddDays(-3),
+            Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
         };
         db.SleepSessions.AddRange(lastNight, startedBeforeTheWindow, threeNightsAgo);
         db.SleepStages.AddRange(
             new SleepStageEntity
             {
-                Id = Track("sleep_stages", true),
-                SleepSessionId = lastNight.Id,
-                StartTime = now.AddHours(-3),
-                EndTime = now.AddHours(-2),
-                Stage = "Light",
+                Id = Track("sleep_stages", true), SleepSessionId = lastNight.Id,
+                StartTime = now.AddHours(-3), EndTime = now.AddHours(-2), Stage = "Light",
             },
             new SleepStageEntity
             {
-                Id = Track("sleep_stages", true),
-                SleepSessionId = startedBeforeTheWindow.Id,
-                StartTime = now.AddHours(-30),
-                EndTime = now.AddHours(-25),
-                Stage = "Deep",
+                Id = Track("sleep_stages", true), SleepSessionId = startedBeforeTheWindow.Id,
+                StartTime = now.AddHours(-30), EndTime = now.AddHours(-25), Stage = "Deep",
             },
             new SleepStageEntity
             {
-                Id = Track("sleep_stages", false),
-                SleepSessionId = threeNightsAgo.Id,
-                StartTime = now.AddDays(-3).AddHours(-1),
-                EndTime = now.AddDays(-3),
-                Stage = "Deep",
+                Id = Track("sleep_stages", false), SleepSessionId = threeNightsAgo.Id,
+                StartTime = now.AddDays(-3).AddHours(-1), EndTime = now.AddDays(-3), Stage = "Deep",
             });
         db.SleepBiometricSamples.AddRange(
             new SleepBiometricSampleEntity { Id = Track("sleep_biometric_samples", true), SleepSessionId = lastNight.Id, Timestamp = now.AddHours(-3), HeartRate = 58 },
@@ -250,23 +229,17 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         db.AlertRules.Add(rule);
         var openSinceThreeDays = new AlertExcursionEntity
         {
-            Id = Track("alert_excursions", true),
-            AlertRuleId = rule.Id,
-            StartedAt = now.AddDays(-3),
+            Id = Track("alert_excursions", true), AlertRuleId = rule.Id, StartedAt = now.AddDays(-3),
         };
         var endedTwoDaysAgo = new AlertExcursionEntity
         {
-            Id = Track("alert_excursions", false),
-            AlertRuleId = rule.Id,
-            StartedAt = now.AddDays(-4),
-            EndedAt = now.AddDays(-2),
+            Id = Track("alert_excursions", false), AlertRuleId = rule.Id,
+            StartedAt = now.AddDays(-4), EndedAt = now.AddDays(-2),
         };
         var endedAnHourAgo = new AlertExcursionEntity
         {
-            Id = Track("alert_excursions", true),
-            AlertRuleId = rule.Id,
-            StartedAt = now.AddHours(-30),
-            EndedAt = now.AddHours(-1),
+            Id = Track("alert_excursions", true), AlertRuleId = rule.Id,
+            StartedAt = now.AddHours(-30), EndedAt = now.AddHours(-1),
         };
         db.AlertExcursions.AddRange(openSinceThreeDays, endedTwoDaysAgo, endedAnHourAgo);
         db.AlertHoldBacks.AddRange(
@@ -284,25 +257,17 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         };
         var openInstance = new AlertInstanceEntity
         {
-            Id = Track("alert_instances", true),
-            AlertExcursionId = openSinceThreeDays.Id,
-            TriggeredAt = now.AddDays(-3),
+            Id = Track("alert_instances", true), AlertExcursionId = openSinceThreeDays.Id, TriggeredAt = now.AddDays(-3),
         };
         var resolvedTwoDaysAgo = new AlertInstanceEntity
         {
-            Id = Track("alert_instances", false),
-            AlertExcursionId = openSinceThreeDays.Id,
-            TriggeredAt = now.AddDays(-4),
-            ResolvedAt = now.AddDays(-2),
-            Status = "resolved",
+            Id = Track("alert_instances", false), AlertExcursionId = openSinceThreeDays.Id,
+            TriggeredAt = now.AddDays(-4), ResolvedAt = now.AddDays(-2), Status = "resolved",
         };
         var resolvedAnHourAgo = new AlertInstanceEntity
         {
-            Id = Track("alert_instances", true),
-            AlertExcursionId = openSinceThreeDays.Id,
-            TriggeredAt = now.AddHours(-30),
-            ResolvedAt = now.AddHours(-1),
-            Status = "resolved",
+            Id = Track("alert_instances", true), AlertExcursionId = openSinceThreeDays.Id,
+            TriggeredAt = now.AddHours(-30), ResolvedAt = now.AddHours(-1), Status = "resolved",
         };
         db.AlertInstances.AddRange(openInstance, resolvedTwoDaysAgo, resolvedAnHourAgo);
 
@@ -315,13 +280,9 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
 
         AlertDeliveryEntity Delivery(AlertInstanceEntity instance, bool visibleWhenClamped, string status) => new()
         {
-            Id = Track("alert_deliveries", visibleWhenClamped),
-            AlertInstanceId = instance.Id,
-            ChannelType = ChannelType.HomeAssistant,
-            Destination = HomeAssistantInstance,
-            Payload = "{}",
-            Status = status,
-            CreatedAt = instance.TriggeredAt,
+            Id = Track("alert_deliveries", visibleWhenClamped), AlertInstanceId = instance.Id,
+            ChannelType = ChannelType.HomeAssistant, Destination = HomeAssistantInstance,
+            Payload = "{}", Status = status, CreatedAt = instance.TriggeredAt,
         };
         db.AlertDeliveries.AddRange(
             Delivery(openInstance, true, "pending"),
@@ -339,23 +300,13 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
             new InAppNotificationEntity { Id = Track("in_app_notifications", false), UserId = "member", Type = "glucose.compression_low_review", Title = "never archived, raised three months ago", CreatedAt = now.AddDays(-90) },
             new InAppNotificationEntity
             {
-                Id = Track("in_app_notifications", false),
-                UserId = "member",
-                Type = "info",
-                Title = "archived two days ago",
-                CreatedAt = now.AddDays(-4),
-                IsArchived = true,
-                ArchivedAt = now.AddDays(-2),
+                Id = Track("in_app_notifications", false), UserId = "member", Type = "info", Title = "archived two days ago",
+                CreatedAt = now.AddDays(-4), IsArchived = true, ArchivedAt = now.AddDays(-2),
             },
             new InAppNotificationEntity
             {
-                Id = Track("in_app_notifications", true),
-                UserId = "member",
-                Type = "info",
-                Title = "archived an hour ago",
-                CreatedAt = now.AddDays(-4),
-                IsArchived = true,
-                ArchivedAt = now.AddHours(-1),
+                Id = Track("in_app_notifications", true), UserId = "member", Type = "info", Title = "archived an hour ago",
+                CreatedAt = now.AddDays(-4), IsArchived = true, ArchivedAt = now.AddHours(-1),
             });
 
         var definition = new TrackerDefinitionEntity { Id = Guid.CreateVersion7(), CreatedBy = "member", Name = "site" };
@@ -364,19 +315,13 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
             new TrackerInstanceEntity { Id = Track("tracker_instances", true), CreatedBy = "member", DefinitionId = definition.Id, StartedAt = now.AddDays(-10) },
             new TrackerInstanceEntity
             {
-                Id = Track("tracker_instances", false),
-                CreatedBy = "member",
-                DefinitionId = definition.Id,
-                StartedAt = now.AddDays(-5),
-                CompletedAt = now.AddDays(-2),
+                Id = Track("tracker_instances", false), CreatedBy = "member", DefinitionId = definition.Id,
+                StartedAt = now.AddDays(-5), CompletedAt = now.AddDays(-2),
             },
             new TrackerInstanceEntity
             {
-                Id = Track("tracker_instances", true),
-                CreatedBy = "member",
-                DefinitionId = definition.Id,
-                StartedAt = now.AddDays(-3),
-                CompletedAt = now.AddHours(-1),
+                Id = Track("tracker_instances", true), CreatedBy = "member", DefinitionId = definition.Id,
+                StartedAt = now.AddDays(-3), CompletedAt = now.AddHours(-1),
             });
 
         var lunch = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-1), Carbs = 40 };
@@ -392,16 +337,9 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
 
         WrappedLinkEntity Link(DateTime createdAt, DateTime? revokedAt, bool visibleWhenClamped, string slide) => new()
         {
-            Id = Track("wrapped_links", visibleWhenClamped),
-            CreatedBySubjectId = member.Id,
-            Kind = WrappedLinkEntity.CardKind,
-            Year = 2026,
-            SlideKind = slide,
-            FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
-            Payload = revokedAt is null ? "{}" : null,
-            CreatedAt = createdAt,
-            ExpiresAt = now.AddDays(60),
-            RevokedAt = revokedAt,
+            Id = Track("wrapped_links", visibleWhenClamped), CreatedBySubjectId = member.Id,
+            Kind = WrappedLinkEntity.CardKind, Year = 2026, SlideKind = slide, FormatVersion = WrappedLinkEntity.CurrentFormatVersion,
+            Payload = revokedAt is null ? "{}" : null, CreatedAt = createdAt, ExpiresAt = now.AddDays(60), RevokedAt = revokedAt,
         };
         db.WrappedLinks.AddRange(
             Link(now.AddDays(-10), null, true, "readings"),

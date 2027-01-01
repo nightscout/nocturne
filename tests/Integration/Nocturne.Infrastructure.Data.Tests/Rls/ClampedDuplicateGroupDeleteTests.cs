@@ -258,11 +258,8 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
         {
             seed.Notes.Add(new NoteEntity
             {
-                Id = holder,
-                Timestamp = DateTime.UtcNow.AddHours(-40),
-                Text = "holder",
-                DataSource = "pump",
-                SyncIdentifier = old.ToString(),
+                Id = holder, Timestamp = DateTime.UtcNow.AddHours(-40), Text = "holder",
+                DataSource = "pump", SyncIdentifier = old.ToString(),
             });
             await seed.SaveChangesAsync();
         }
@@ -314,11 +311,8 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
             new StateSpanEntity { Id = running, Category = "Override", State = "running", StartTimestamp = now.AddDays(-3) },
             new StateSpanEntity
             {
-                Id = ended,
-                Category = "Override",
-                State = "ended",
-                StartTimestamp = now.AddDays(-3),
-                EndTimestamp = now.AddDays(-2),
+                Id = ended, Category = "Override", State = "ended",
+                StartTimestamp = now.AddDays(-3), EndTimestamp = now.AddDays(-2),
             });
         await DuplicateGroups.LinkAsync(seed, RecordType.StateSpan, running, ended);
         return (running, ended);
@@ -335,11 +329,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
             new NoteEntity { Id = recent, Timestamp = now.AddHours(-1), Text = "recent" },
             new NoteEntity
             {
-                Id = old,
-                Timestamp = now.AddHours(-30),
-                Text = "old",
-                DataSource = "pump",
-                SyncIdentifier = old.ToString(),
+                Id = old, Timestamp = now.AddHours(-30), Text = "old", DataSource = "pump", SyncIdentifier = old.ToString(),
             });
         if (oldIsPrimary)
             await DuplicateGroups.LinkAsync(seed, RecordType.Note, old, recent);

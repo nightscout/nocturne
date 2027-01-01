@@ -273,15 +273,15 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
     private static StateSpan Span(
         StateSpanCategory category, string state, string originalId, int startMinute, int? endMinute,
         string? source = null) => new()
-        {
-            Id = originalId,
-            OriginalId = originalId,
-            Source = source ?? originalId,
-            Category = category,
-            State = state,
-            StartTimestamp = Noon.AddMinutes(startMinute),
-            EndTimestamp = endMinute is { } end ? Noon.AddMinutes(end) : null,
-        };
+    {
+        Id = originalId,
+        OriginalId = originalId,
+        Source = source ?? originalId,
+        Category = category,
+        State = state,
+        StartTimestamp = Noon.AddMinutes(startMinute),
+        EndTimestamp = endMinute is { } end ? Noon.AddMinutes(end) : null,
+    };
 
     private async Task UpsertAsync(StateSpan span)
     {

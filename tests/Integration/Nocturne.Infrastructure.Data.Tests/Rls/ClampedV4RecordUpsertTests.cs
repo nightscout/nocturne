@@ -304,19 +304,12 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         {
             owner.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                Timestamp = bolusAt,
-                Insulin = 4,
-                DataSource = "pump",
-                SyncIdentifier = key,
+                Id = Guid.CreateVersion7(), Timestamp = bolusAt, Insulin = 4, DataSource = "pump", SyncIdentifier = key,
                 CorrelationId = stored,
             });
             owner.CarbIntakes.Add(new CarbIntakeEntity
             {
-                Id = Guid.CreateVersion7(),
-                Timestamp = bolusAt.AddHours(-2),
-                Carbs = 25,
-                CorrelationId = stored,
+                Id = Guid.CreateVersion7(), Timestamp = bolusAt.AddHours(-2), Carbs = 25, CorrelationId = stored,
             });
             await owner.SaveChangesAsync();
         }
@@ -325,11 +318,7 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
             Factory(scope), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<BolusRepository>.Instance);
         var again = new Bolus
         {
-            Timestamp = bolusAt,
-            Insulin = 4,
-            DataSource = "pump",
-            SyncIdentifier = key,
-            CorrelationId = sent,
+            Timestamp = bolusAt, Insulin = 4, DataSource = "pump", SyncIdentifier = key, CorrelationId = sent,
         };
 
         if (batch)
@@ -398,19 +387,12 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         {
             owner.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
             {
-                Id = Guid.CreateVersion7(),
-                CorrelationId = correlationId,
-                Timestamp = timestamp,
-                ExtrasJson = "{\"a\":1}",
+                Id = Guid.CreateVersion7(), CorrelationId = correlationId, Timestamp = timestamp, ExtrasJson = "{\"a\":1}",
             });
             owner.SensorStateReports.Add(new SensorStateReportEntity
             {
-                Id = Guid.CreateVersion7(),
-                CorrelationId = correlationId,
-                Timestamp = timestamp,
-                State = nameof(SensorState.Ok),
-                ReportedField = SensorStateReport.XDripJsField,
-                ReportedValue = "6",
+                Id = Guid.CreateVersion7(), CorrelationId = correlationId, Timestamp = timestamp,
+                State = nameof(SensorState.Ok), ReportedField = SensorStateReport.XDripJsField, ReportedValue = "6",
             });
             await owner.SaveChangesAsync();
         }
@@ -455,14 +437,10 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
     private static SensorGlucose Reading(
         DateTime timestamp, double mgdl, string dataSource, string syncIdentifier, string? legacyId,
         Guid? correlationId = null) => new()
-        {
-            Timestamp = timestamp,
-            Mgdl = mgdl,
-            DataSource = dataSource,
-            SyncIdentifier = syncIdentifier,
-            LegacyId = legacyId,
-            CorrelationId = correlationId,
-        };
+    {
+        Timestamp = timestamp, Mgdl = mgdl, DataSource = dataSource, SyncIdentifier = syncIdentifier, LegacyId = legacyId,
+        CorrelationId = correlationId,
+    };
 
     private async Task<Guid> SeedSensorGlucoseAsync(
         DateTime timestamp, string legacyId, string dataSource, string syncIdentifier, Guid? correlationId = null)
@@ -471,13 +449,8 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         await using var owner = await OwnerAsync();
         owner.SensorGlucose.Add(new SensorGlucoseEntity
         {
-            Id = id,
-            Timestamp = timestamp,
-            Mgdl = 100,
-            LegacyId = legacyId,
-            DataSource = dataSource,
-            SyncIdentifier = syncIdentifier,
-            CorrelationId = correlationId,
+            Id = id, Timestamp = timestamp, Mgdl = 100, LegacyId = legacyId, DataSource = dataSource,
+            SyncIdentifier = syncIdentifier, CorrelationId = correlationId,
         });
         await owner.SaveChangesAsync();
         await owner.SensorGlucose.Where(e => e.Id == id)
@@ -492,11 +465,7 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         await using var owner = await OwnerAsync();
         owner.MeterGlucose.Add(new MeterGlucoseEntity
         {
-            Id = id,
-            Timestamp = timestamp,
-            Mgdl = mgdl,
-            LegacyId = legacyId,
-            CorrelationId = correlationId,
+            Id = id, Timestamp = timestamp, Mgdl = mgdl, LegacyId = legacyId, CorrelationId = correlationId,
             PatientDeviceId = patientDeviceId,
         });
         await owner.SaveChangesAsync();
@@ -511,10 +480,7 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         await using var owner = await OwnerAsync();
         owner.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = id,
-            DeviceCategory = "GlucoseMeter",
-            Manufacturer = "Test",
-            Model = "Meter",
+            Id = id, DeviceCategory = "GlucoseMeter", Manufacturer = "Test", Model = "Meter",
         });
         await owner.SaveChangesAsync();
         return id;

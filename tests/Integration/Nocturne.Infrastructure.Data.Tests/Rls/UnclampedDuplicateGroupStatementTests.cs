@@ -95,11 +95,7 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
             new NoteEntity { Id = recent, Timestamp = now.AddHours(-1), Text = "recent" },
             new NoteEntity
             {
-                Id = copy,
-                Timestamp = now.AddHours(-1),
-                Text = "copy",
-                DataSource = "pump",
-                SyncIdentifier = copy.ToString(),
+                Id = copy, Timestamp = now.AddHours(-1), Text = "copy", DataSource = "pump", SyncIdentifier = copy.ToString(),
             });
         await DuplicateGroups.LinkAsync(seed, RecordType.Note, recent, copy);
         return (recent, copy);

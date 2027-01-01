@@ -88,16 +88,16 @@ public class SourceDeleteGroupLockPlanTests(SourceDeletePlanTests.NeverAnalysedD
         if (element.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in element.EnumerateArray())
-                foreach (var n in PlanNodes(item))
-                    yield return n;
+            foreach (var n in PlanNodes(item))
+                yield return n;
         }
         else if (element.ValueKind == JsonValueKind.Object)
         {
             if (element.TryGetProperty("Node Type", out _))
                 yield return element;
             foreach (var p in element.EnumerateObject())
-                foreach (var n in PlanNodes(p.Value))
-                    yield return n;
+            foreach (var n in PlanNodes(p.Value))
+                yield return n;
         }
     }
 

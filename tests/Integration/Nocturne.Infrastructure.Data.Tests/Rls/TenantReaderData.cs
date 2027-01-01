@@ -61,19 +61,13 @@ internal static class TenantReaderData
             new StateSpanEntity { Id = Guid.NewGuid(), Category = "Profile", State = "running", StartTimestamp = now.AddDays(-3) },
             new StateSpanEntity
             {
-                Id = Guid.NewGuid(),
-                Category = "Profile",
-                State = "ended-2-days-ago",
-                StartTimestamp = now.AddDays(-4),
-                EndTimestamp = now.AddDays(-2),
+                Id = Guid.NewGuid(), Category = "Profile", State = "ended-2-days-ago",
+                StartTimestamp = now.AddDays(-4), EndTimestamp = now.AddDays(-2),
             },
             new StateSpanEntity
             {
-                Id = Guid.NewGuid(),
-                Category = "Override",
-                State = "ended-1-hour-ago",
-                StartTimestamp = now.AddHours(-30),
-                EndTimestamp = now.AddHours(-1),
+                Id = Guid.NewGuid(), Category = "Override", State = "ended-1-hour-ago",
+                StartTimestamp = now.AddHours(-30), EndTimestamp = now.AddHours(-1),
             });
         await db.SaveChangesAsync();
 
