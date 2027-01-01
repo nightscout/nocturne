@@ -96,7 +96,7 @@ public class StandingBackfillJobTests
                 new ServiceCollection().BuildServiceProvider(), Now),
             default);
 
-    private sealed class ProbeJob(RecordingBackfill backfill, int stepsPerRun) : StandingBackfillJob<TableWalkStep>(stepsPerRun)
+    private sealed class ProbeJob(RecordingBackfill backfill, int stepsPerRun) : StandingBackfillJob(stepsPerRun)
     {
         public override string Name => "probe";
 

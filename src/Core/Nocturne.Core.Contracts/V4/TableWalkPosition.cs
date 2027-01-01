@@ -12,4 +12,4 @@ public sealed record TableWalkPosition(int Table, DateTime At, Guid After)
 
 /// <param name="Next">Where the next window starts, or null after the last table.</param>
 /// <param name="Changed">The rows the window changed.</param>
-public record TableWalkStep(TableWalkPosition? Next, int Changed);
+public sealed record TableWalkStep(TableWalkPosition? Next, int Changed);

@@ -11,7 +11,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes legacy_id_hash and split_carbs_hash alone, which are derived from the legacy id and never sent.")]
 internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, int stepsPerRun = WireHashBackfillJob.StepsPerRun)
-    : StandingBackfillJob<TableWalkStep>(stepsPerRun)
+    : StandingBackfillJob(stepsPerRun)
 {
     internal const string JobName = IWireHashBackfill.JobName;
 

@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 internal sealed class TrioTargetBackfillJob(
     ILogger<TrioTargetBackfillJob> logger,
     int pageSize = TrioTargetBackfillJob.PageSize, int pagesPerRun = TrioTargetBackfillJob.PagesPerRun, TimeSpan? pause = null)
-    : StandingBackfillJob<TableWalkStep>(pagesPerRun, pause ?? TimeSpan.FromMilliseconds(100))
+    : StandingBackfillJob(pagesPerRun, pause ?? TimeSpan.FromMilliseconds(100))
 {
     internal const string JobName = "trio-target-backfill-v2";
 
