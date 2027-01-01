@@ -29,9 +29,7 @@ function losesItsColor(tag: string): boolean {
     return false;
   // A border of its own stays, in a system color.
   if (BAR.test(tag) && !/\bborder border-/.test(tag))
-    return (
-      DATA_COLOR.test(tag) || /\bbg-(?:primary|brand)\b|\.fill\b/.test(tag.replace(/\s+/g, ""))
-    );
+    return DATA_COLOR.test(tag) || /\bbg-(?:primary|brand)\b|\]\s*\.fill\b/.test(tag);
   if (/\babsolute\b/.test(tag)) return false;
   // Only Wrapped names its keys in a style of its own.
   if (/^<i class="key\b/.test(tag)) return true;
@@ -78,6 +76,7 @@ describe("a small mark or a bar in a color of the data", () => {
       `<span class="h-full w-(--share) bg-(--band)"></span>`,
       `<div class="absolute left-(--mean) h-2.5 w-0.5 bg-lane"></div>`,
       `<div class="h-full w-(--progress) bg-primary"></div>`,
+      `<span class="h-full w-(--share) rounded-full bg-brand"></span>`,
       `<div class="w-(--share) bg-lane forced-colors:bg-system-text/40"></div>`,
       `<span class="h-px {SEVERITY_STYLES[level].fill} w-[calc(100%*var(--progress))]"></span>`,
     ])

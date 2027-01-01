@@ -125,9 +125,11 @@
         </div>
 
         <!-- Progress Bar -->
-        <div class="h-2 bg-muted rounded-full overflow-hidden">
+        <div class="h-2 bg-muted rounded-full overflow-hidden forced-colors:border">
           <div
-            class="h-full w-(--progress) transition-all duration-500 {getProgressBarColor(status)}"
+            class="h-full w-(--progress) color-key transition-all duration-500 {getProgressBarColor(
+              status
+            )}"
             style:--progress="{milestone.progress}%"
           ></div>
         </div>
