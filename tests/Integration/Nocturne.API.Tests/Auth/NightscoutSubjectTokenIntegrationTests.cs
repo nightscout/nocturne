@@ -267,12 +267,13 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
 
     /// <summary>
     /// LoopFollow 9.1.0 tests an address and a token with this request, and shows its page for a token only on a 401.
-    /// Without a token the answer is 200 also on a site that refuses its data, so there it says that it is connected.
+    /// It sends an empty token when it has none. xDrip4iOS, the install scripts and uptime monitors send none at all.
     /// </summary>
     [Theory]
-    [InlineData("?token=", HttpStatusCode.OK)]
+    [InlineData("", HttpStatusCode.OK)]
+    [InlineData("?token=", HttpStatusCode.Unauthorized)]
     [InlineData("?token=noc_wrong", HttpStatusCode.Unauthorized)]
-    public async Task TheStatusThatLoopFollowAsksFirstIsRefusedForAWrongTokenOnly(string query, HttpStatusCode status)
+    public async Task TheStatusThatLoopFollowAsksFirstIsRefusedForAnEmptyOrWrongToken(string query, HttpStatusCode status)
     {
         using var anonymous = CreateHttpClient(ServiceNames.NocturneApi);
 

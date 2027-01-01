@@ -87,6 +87,28 @@ public class ShareAlertsIntegrationTests : ApiIntegrationTestBase
         excursion["acknowledgementGivenAt"].Should().BeNull();
     }
 
+    /// <summary>The carbs a loop asks for are shown on purpose, and the target they follow from is not.</summary>
+    [Fact]
+    public async Task AShare_IsToldTheCarbsTheLoopAskedFor_AndNotTheTarget()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        const string MetBy = """[{"leafId":0,"kind":"eventual_glucose","value":61,"limit":97,"limitFact":"target_low"},{"leafId":1,"kind":"carbs_required","value":25}]""";
+        await conn.ExecuteAsync($"""
+            INSERT INTO alert_instances (id, tenant_id, alert_excursion_id, status, triggered_at, snooze_count, renotify_count, renotify_level, met_by, is_test)
+            VALUES ('{Guid.CreateVersion7()}', '{Fixture.TenantId}', '{_excursionId}', 'triggered', now(), 0, 0, 0, '{MetBy}', false);
+            """);
+        var share = await EnableShareAsync("glucose.read", "treatments.read", "alerts.read");
+
+        (await MetByAsync(_admin)).Should().Equal(("eventual_glucose", 61, 97), ("carbs_required", 25, null));
+        (await MetByAsync(share)).Should().Equal(("eventual_glucose", 61, null), ("carbs_required", 25, null));
+
+        async Task<IEnumerable<(string Kind, double Value, double? Limit)>> MetByAsync(HttpClient client) =>
+            JsonNode.Parse(await client.GetStringAsync("/api/v4/alerts/active"))!.AsArray()
+                .Single(e => e!["id"]!.GetValue<string>() == _excursionId.ToString())!["metBy"]!.AsArray()
+                .Select(point => ((string)point!["kind"]!, (double)point["value"]!, (double?)point["limit"]));
+    }
+
     [Fact]
     public async Task AMemberIsGivenTheAppAndTheTimeOfAnAcknowledgement_WhileItIsOpenAndInTheHistory()
     {

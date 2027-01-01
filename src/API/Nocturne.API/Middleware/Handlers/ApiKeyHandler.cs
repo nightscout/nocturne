@@ -141,6 +141,10 @@ public class ApiKeyHandler : IAuthHandler
         return string.IsNullOrEmpty(secret) ? request.Query["secret"].FirstOrDefault() : secret;
     }
 
+    /// <summary>Whether the request has a place <see cref="ReadSecret"/> reads, also with nothing in it.</summary>
+    internal static bool NamesSecret(HttpRequest request) =>
+        request.Headers.ContainsKey("api-secret") || request.Headers.ContainsKey("api_secret") || request.Query.ContainsKey("secret");
+
     /// <summary>Whether the secret is a <c>noc_</c> token, and not the SHA-1 a Nightscout client sends.</summary>
     internal static bool IsPlaintext(string secret) =>
         secret.StartsWith(DirectGrantTokenHandler.TokenPrefix, StringComparison.Ordinal);

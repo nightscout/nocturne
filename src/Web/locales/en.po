@@ -77467,10 +77467,8 @@ msgstr "Nocturne has the lists “From your plan”, “Cloud services” and �
 msgid "Enter {0} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token."
 msgstr "Enter {0} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token."
 
-#. 0: site
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
-msgstr "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
+#~ msgid "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
+#~ msgstr "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
 
 #. 0: site; 1: key; 2: name; 3: key
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -77837,9 +77835,8 @@ msgstr "Home Assistant refuses a glucose value that I log"
 msgid "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL."
 msgstr "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The first setup asks only for the address, and not for the token."
-msgstr "The first setup asks only for the address, and not for the token."
+#~ msgid "The first setup asks only for the address, and not for the token."
+#~ msgstr "The first setup asks only for the address, and not for the token."
 
 #~ msgid "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
 #~ msgstr "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
@@ -78579,9 +78576,8 @@ msgstr "We are reading your settings. This can take a few minutes."
 msgid "We could not read your settings. Select a timezone."
 msgstr "We could not read your settings. Select a timezone."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
-msgstr "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+#~ msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+#~ msgstr "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Could not find this connection. It is possible that it was removed."
@@ -79760,3 +79756,24 @@ msgstr "Only through Nightscout"
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "No way to Nocturne yet"
 msgstr "No way to Nocturne yet"
+
+#. 0: site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In the first setup of LoopFollow, enter {0} as Site URL, and select Continue."
+msgstr "In the first setup of LoopFollow, enter {0} as Site URL, and select Continue."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token."
+msgstr "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token."
+msgstr "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+msgstr "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "LoopFollow still says that the site needs a token"
+msgstr "LoopFollow still says that the site needs a token"
