@@ -254,6 +254,78 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             marks.TryGetValue(collection, out var mark) ? mark : null, GapOf(marks, collection), cancellationToken);
     }
 
+    /// <summary>The key of what the crawls of <paramref name="collection"/> owe of <paramref name="type"/> alone.</summary>
+    private static string PartKey(string collection, SyncDataType type) => $"{collection}.{type}";
+
+    /// <summary>
+    ///     Records that the run crawls <paramref name="collection"/> without storing what its documents hold of
+    ///     <paramref name="types"/>, which <see cref="CrawlOwedPartsAsync{T}"/> reads again once the types are on. The
+    ///     collection's own resume point and marks move on for the types the run does store. Call it after the
+    ///     collection's <see cref="ResumePointAsync"/> and before the run stores anything.
+    /// </summary>
+    /// <param name="collection">The collection.</param>
+    /// <param name="types">The types the run leaves out.</param>
+    /// <param name="to">The upper bound of the run, or null for now.</param>
+    /// <param name="before">
+    ///     How far below the resume point the run still follows what the source changes, so the types miss that too.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read and the write.</param>
+    protected async Task OwePartsAsync(
+        string collection, IReadOnlyCollection<SyncDataType> types, DateTime? to, TimeSpan before, CancellationToken cancellationToken)
+    {
+        if (types.Count == 0)
+            return;
+
+        var through = to ?? Clock.GetUtcNow().UtcDateTime;
+        var point = _resumedFrom[collection];
+        var marks = await ResumeStateAsync(cancellationToken);
+        DateTime? MarkOf(string key) => marks.TryGetValue(key, out var mark) ? mark : null;
+
+        var changes = new Dictionary<string, DateTime?>();
+        foreach (var type in types)
+        {
+            var key = PartKey(collection, type);
+            var mark = TimeBounds.Later(MarkOf(key), MarkOf(collection));
+            var gap = GapOf(marks, collection)?.Hull(GapOf(marks, key)) ?? GapOf(marks, key);
+            if (point is not { } from)
+                mark = TimeBounds.Later(mark, through);
+            else if (from < through)
+                gap = new Gap(from - before, through).Hull(gap);
+
+            changes[key] = mark;
+            if (gap is not null)
+                AddGap(changes, key, gap);
+        }
+
+        await WriteResumeStateAsync(changes, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Crawls what earlier runs left out of <paramref name="collection"/> for <paramref name="type"/>
+    ///     (<see cref="OwePartsAsync"/>), within the run's backfill budget. A run a caller bounded crawls none.
+    /// </summary>
+    protected async Task<PagedCrawlOutcome> CrawlOwedPartsAsync<T>(
+        string collection, SyncDataType type,
+        Func<DateTime?, DateTime?, IAsyncEnumerable<T[]>> pages,
+        Func<T, DateTime?> timeOf,
+        Func<T[], Task<bool>> publishAsync,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var outcome = new PagedCrawlOutcome(0, true);
+        if (_boundedByCaller)
+            return outcome;
+
+        var key = PartKey(collection, type);
+        var crawl = new PageCrawl<T>(pages, timeOf, publishAsync, pageSize);
+        var marks = await ResumeStateAsync(cancellationToken);
+        if (GapOf(marks, key) is { } gap)
+            outcome = outcome.Plus(await ResumeGapAsync(key, gap, crawl));
+        if (outcome.Success && marks.TryGetValue(key, out var mark))
+            outcome = outcome.Plus(await CrawlFullAsync(key, mark, mark, null, crawl, reachesNow: false));
+        return outcome;
+    }
+
     private static Gap? GapOf(IReadOnlyDictionary<string, DateTime> marks, string collection) =>
         marks.TryGetValue(GapToKey(collection), out var to) && marks.TryGetValue(GapFromKey(collection), out var from)
             ? new Gap(from, to)

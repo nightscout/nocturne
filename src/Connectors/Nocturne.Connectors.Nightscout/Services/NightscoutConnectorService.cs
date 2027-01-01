@@ -14,6 +14,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -188,6 +189,20 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ];
 
     /// <summary>
+    ///     The switches that records of a treatment without one of their own go by. A temp basal is insulin, as a bolus is:
+    ///     someone who takes the insulin of their pump from another source would have it twice. A profile switch changes the
+    ///     profile in use. Any other record without a switch comes with every treatment the connector reads.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<Type, SyncDataType> SwitchesWithoutOwn = new Dictionary<Type, SyncDataType>
+    {
+        [typeof(TempBasal)] = SyncDataType.Boluses,
+        [typeof(ProfileActivation)] = SyncDataType.Profiles,
+    };
+
+    /// <summary>The switches that decide which records of a treatment are stored.</summary>
+    private static readonly SyncDataType[] TreatmentSwitches = [.. TreatmentTypes.Union(SwitchesWithoutOwn.Values)];
+
+    /// <summary>
     ///     Each active family's point, a range's too: what the range leaves out above it is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config)
@@ -250,19 +265,25 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         // Nightscout fetches every treatment type as one batch, so each active sub-type
-        // carries the whole batch's outcome.
+        // carries the whole batch's outcome, and the store writes of it only what is switched on.
         if (activeTypes.Overlaps(TreatmentTypes))
         {
             try
             {
                 using var finds = new RecordFindAllowance(_logger, ConnectorSource);
                 using var served = ServedRecords.Open((record, ct) => ServesRecordAsync(record, finds, ct));
+                using var switchedOff = SwitchedOffRecords.Open(
+                    RecordsWhere(switches => switches.Count > 0 && !switches.Any(activeTypes.Contains)));
 
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
                 // with none stored it is this connector's own open first-sync start.
                 var treatmentFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("Treatments", request.Resume.Point(ResumeFamily.Treatments), cancellationToken,
                         request.Resume.IsEstimate(ResumeFamily.Treatments)));
+
+                await OwePartsAsync(
+                    "Treatments", [.. TreatmentSwitches.Where(type => SupportedDataTypes.Contains(type) && !activeTypes.Contains(type))],
+                    request.To, TreatmentsFullReconcileWindow, cancellationToken);
 
                 var (outcome, recent) = await CrawlAndReconcileAsync(
                     Treatments, treatmentFrom, request.To, openEnded,
@@ -275,8 +296,20 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 if (openEnded && outcome.Success)
                     outcome = outcome.Plus(await RecheckClosedSpansAsync(recent, config, cancellationToken));
 
-                foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
-                    RecordPublishOutcome(result, treatmentType, outcome);
+                foreach (var type in TreatmentTypes.Where(activeTypes.Contains))
+                    RecordPublishOutcome(result, type, outcome with
+                    {
+                        Count = switchedOff.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count,
+                    });
+
+                if (outcome.Success)
+                {
+                    foreach (var type in TreatmentSwitches.Where(activeTypes.Contains))
+                    {
+                        if (await CrawlOwedTreatmentsAsync(type, Floored, config, cancellationToken) is var owed && owed is not { Success: true, Count: 0 })
+                            RecordPublishOutcome(result, type, owed);
+                    }
+                }
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -363,6 +396,28 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         return result;
+    }
+
+    /// <summary>The record types <paramref name="chosen"/> picks by the switches they are stored by.</summary>
+    private HashSet<Type> RecordsWhere(Func<IReadOnlyList<SyncDataType>, bool> chosen) =>
+        [.. RecordSwitches(SwitchesWithoutOwn).Where(record => chosen(record.Value)).Select(record => record.Key)];
+
+    /// <summary>
+    ///     Stores what came while <paramref name="type"/> was off, and nothing else of the same treatments: their other
+    ///     records were stored at the time, and a person can have changed them since.
+    /// </summary>
+    private async Task<PagedCrawlOutcome> CrawlOwedTreatmentsAsync(
+        SyncDataType type, Func<DateTime?, DateTime?> floored, TConfig config, CancellationToken cancellationToken)
+    {
+        using var others = SwitchedOffRecords.Open(
+            RecordsWhere(switches => !switches.Contains(type)).Append(typeof(StateSpan)).ToHashSet());
+        var outcome = await CrawlOwedPartsAsync(
+            "Treatments", type,
+            (from, to) => FetchTreatmentPagesAsync(floored(from), to, null, cancellationToken),
+            TreatmentTime,
+            page => PublishInBatchesAsync(page, config, cancellationToken),
+            config.MaxCount, cancellationToken);
+        return outcome with { Count = others.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count };
     }
 
     /// <summary>
