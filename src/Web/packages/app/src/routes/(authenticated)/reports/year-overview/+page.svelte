@@ -3,7 +3,7 @@
   import { BAND_KEY_SUFFIX } from "#lib/constants/year-overview-keys.js";
   import { browser } from "$app/env";
   import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
+  import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { scaleThreshold } from "d3-scale";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -34,6 +34,7 @@
   import {
     glucoseScale,
     intensityScale,
+    savedFocusWindow,
     scaleFill,
     GLUCOSE_LIMITS,
     type ColorBoundary,
@@ -119,12 +120,14 @@
     boundaries: `${HeatmapMetric}Boundaries`;
     low: `${HeatmapMetric}LowColor`;
     high: `${HeatmapMetric}HighColor`;
+    range: `${HeatmapMetric}ColorRange`;
   };
   const scaleKeys = $derived<ScaleKeys>({
     band: `${selectedMetric}Band`,
     boundaries: `${selectedMetric}Boundaries`,
     low: `${selectedMetric}LowColor`,
     high: `${selectedMetric}HighColor`,
+    range: `${selectedMetric}ColorRange`,
   });
   /**
    * The retired shape applied its bands and dimming only in advanced mode. A blob saved with
@@ -177,7 +180,8 @@
           colorPreferences.avgGlucoseBand,
           colorPreferences.avgGlucoseBoundaries,
           dim,
-          scaleEnds
+          scaleEnds,
+          colorPreferences.avgGlucoseColorRange
         )
       : intensityScale(
           METRIC_CSS_VARS[selectedMetric],
@@ -186,7 +190,8 @@
           colorPreferences[scaleKeys.band],
           colorPreferences[scaleKeys.boundaries],
           dim,
-          scaleEnds
+          scaleEnds,
+          colorPreferences[scaleKeys.range]
         )
   );
 
@@ -204,15 +209,40 @@
       if (boundaries) next[`${value}Boundaries`] = boundaries;
       if (low) next[`${value}LowColor`] = low;
       if (high) next[`${value}HighColor`] = high;
+      const range = colorPreferences[`${value}ColorRange`];
+      if (range) next[`${value}ColorRange`] = range;
     }
     change(next);
     yearOverviewColors.current = next;
   }
 
+  /** Without data, a saved window or range, the axis is a placeholder, and nothing set on it holds. */
+  const scaleEditable = $derived(
+    Number.isFinite(scaleLimits[1]) ||
+      metricMax > 0 ||
+      !!colorPreferences[scaleKeys.range] ||
+      !!colorPreferences[scaleKeys.band]
+  );
+
+  /**
+   * A dose or carb ramp without a saved range spans the window (see `intensityScale`), so the first
+   * move of the window pins the range where it is and the colors stay put.
+   */
   function setScaleWindow(focusWindow: ColorFocusRange | null) {
+    if (!scaleEditable) return;
     saveColorPreferences((next) => {
-      if (focusWindow) next[scaleKeys.band] = [...focusWindow];
+      if (selectedMetric !== "avgGlucose" && !next[scaleKeys.range])
+        next[scaleKeys.range] = [...scale.domain];
+      if (focusWindow) next[scaleKeys.band] = savedFocusWindow(focusWindow);
       else delete next[scaleKeys.band];
+    });
+  }
+
+  function setScaleRange(range: ColorFocusRange | null) {
+    if (!scaleEditable) return;
+    saveColorPreferences((next) => {
+      if (range) next[scaleKeys.range] = [...range];
+      else delete next[scaleKeys.range];
     });
   }
 
@@ -241,6 +271,7 @@
   function resetScale() {
     saveColorPreferences((next) => {
       delete next[scaleKeys.band];
+      delete next[scaleKeys.range];
       delete next[scaleKeys.boundaries];
       delete next[scaleKeys.low];
       delete next[scaleKeys.high];
@@ -460,6 +491,7 @@
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
     basalScheduleMissingHours: number;
+    basalScheduleWithheldHours: number;
     totalDailyDose: number | null;
     totalCarbs: number | null;
     timeInRangePercent: number | null;
@@ -490,6 +522,7 @@
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
         basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
+        basalScheduleWithheldHours: day.basalScheduleWithheldHours ?? 0,
         totalDailyDose: day.totalDailyDose ?? null,
         totalCarbs: day.totalCarbs ?? null,
         timeInRangePercent: day.timeInRangePercent ?? null,
@@ -550,8 +583,10 @@
     }
   }
 
-  function navigateToDayInReview(dateStr: string) {
-    goto(resolve(`reports/day-in-review?date=${dateStr}`));
+  function openDay(dateStr: string) {
+    const report = dayReport();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it
+    if (report) goto(report.href(dateStr));
   }
 
   // =========================================================================
@@ -653,7 +688,9 @@
       unit={METRIC_UNITS[selectedMetric]}
       {scale}
       limits={scaleLimits}
+      editable={scaleEditable}
       onWindowChange={setScaleWindow}
+      onRangeChange={setScaleRange}
       onBoundariesChange={setScaleBoundaries}
       onEndsChange={setScaleEnds}
       onDimChange={setDim}
@@ -711,7 +748,7 @@
             {transformYearData}
             {getCellFill}
             {getCellHatch}
-            {navigateToDayInReview}
+            {openDay}
             {glucoseColorScale}
             {glucoseBands}
             {units}

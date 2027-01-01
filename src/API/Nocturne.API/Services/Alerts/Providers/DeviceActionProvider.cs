@@ -89,9 +89,9 @@ internal sealed class DeviceActionProvider(
     {
         if (string.IsNullOrWhiteSpace(targetKind) || !DeviceKinds.IsValid(targetKind))
         {
-            // The only raw user string logged in this path; strip newlines to keep log records intact.
-            var sanitizedKind = targetKind?.ReplaceLineEndings(" ");
-            logger.LogWarning("device_action channel has unknown target kind '{Kind}'; skipping.", sanitizedKind);
+            logger.LogWarning(
+                "The device_action channel of alert instance {InstanceId} names no known device kind; skipping.",
+                payload.InstanceId);
             return DeviceActionOutcome.UnknownKind;
         }
 

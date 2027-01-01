@@ -704,7 +704,8 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                         "items": [
                             {
                                 "type": "TextBlock",
-                                "text": "Connection Error",
+                                "text": "${errorTitle}",
+                                "$when": "${errorTitle != ''}",
                                 "size": "Medium",
                                 "weight": "Bolder",
                                 "horizontalAlignment": "Center",
@@ -803,10 +804,6 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var glucose = current is not null
             ? GlucoseFormatHelper.FormatReading(current, unit)
             : "---";
-        var direction = current is null
-            ? DirectionHelper.UnknownArrow
-            : DirectionHelper.ShownDirection(current) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
-        var delta = GlucoseFormatHelper.FormatDelta(current?.Delta, unit);
 
         // Calculate staleness and relative time
         var stale = false;
@@ -818,6 +815,11 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             lastUpdate = TimeAgoHelper.FormatMilliseconds(ageMs);
         }
 
+        var direction = current is null
+            ? DirectionHelper.UnknownArrow
+            : DirectionHelper.ShownDirection(current, stale) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
+        var delta = GlucoseFormatHelper.FormatDelta(
+            current is null ? null : DirectionHelper.ShownDelta(current, stale), unit);
         var rate = current?.TrendRate;
         var data = new JsonObject
         {
@@ -868,6 +870,18 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// </summary>
     private async Task<(string Template, JsonObject Data)?> BuildAuthenticatedContentAsync(PinnedWidget widget)
     {
+        try
+        {
+            return await BuildContentAsync(widget);
+        }
+        catch (Exception ex) when (AccessRefusal.Is(ex))
+        {
+            return AccessRefused();
+        }
+    }
+
+    private async Task<(string Template, JsonObject Data)?> BuildContentAsync(PinnedWidget widget)
+    {
         return widget.DefinitionId switch
         {
             WidgetDefinitionIds.Stats => await BuildStatsContentAsync(),
@@ -882,7 +896,15 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
     /// <summary>Connection-error card shown when an endpoint can't be reached.</summary>
     private (string, JsonObject) ConnectionError() =>
-        (GetErrorTemplate(), new JsonObject { ["errorMessage"] = "Unable to connect to Nocturne server" });
+        (GetErrorTemplate(), new JsonObject
+        {
+            ["errorTitle"] = "Connection Error",
+            ["errorMessage"] = "Unable to connect to Nocturne server",
+        });
+
+    /// <summary>Card shown when the server refuses the account what the card shows.</summary>
+    private static (string, JsonObject) AccessRefused() =>
+        (GetErrorTemplate(), new JsonObject { ["errorTitle"] = "", ["errorMessage"] = AccessRefusal.Text });
 
     private async Task<(string, JsonObject)?> BuildGlucoseContentAsync(string size)
     {
@@ -893,7 +915,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
         if (read.Latest is not { } snapshot)
         {
-            return ConnectionError();
+            return read.Refused ? AccessRefused() : ConnectionError();
         }
 
         var settings = await _settingsStore.GetAsync();
@@ -913,7 +935,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var analytics = day?.Analytics;
         var has = day is { HasSufficientData: true } && analytics is not null;
 
-        var data = new JsonObject { ["hasStats"] = has, ["refreshIcon"] = RefreshIcon.DataUri };
+        var data = new JsonObject { ["hasStats"] = has, ["emptyText"] = StatisticsCardText.Empty(day), ["refreshIcon"] = RefreshIcon.DataUri };
         if (has)
         {
             data["statAvg"] = GlucoseFormatHelper.FormatValue(analytics!.BasicStats.Mean, settings.Unit);
@@ -936,7 +958,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var pct = day?.Analytics?.TimeInRange?.Percentages;
         var has = day is { HasSufficientData: true } && pct is not null;
 
-        var data = new JsonObject { ["hasTir"] = has, ["refreshIcon"] = RefreshIcon.DataUri };
+        var data = new JsonObject { ["hasTir"] = has, ["emptyText"] = StatisticsCardText.Empty(day), ["refreshIcon"] = RefreshIcon.DataUri };
         if (has)
         {
             var low = (int)Math.Round(pct!.VeryLow + pct.Low);
@@ -1002,7 +1024,15 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         if (!fromKept)
         {
-            await link.ReadLoopPageAsync(widget.Id, _apiClient.GetLoopStatusAsync);
+            try
+            {
+                await link.ReadLoopPageAsync(widget.Id, _apiClient.GetLoopStatusAsync);
+            }
+            catch (Exception ex) when (AccessRefusal.Is(ex))
+            {
+                Push(widget, link, () => AccessRefused());
+                return;
+            }
         }
 
         var settings = await _settingsStore.GetAsync();

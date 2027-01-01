@@ -14,6 +14,7 @@
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
+  import { dayTreatments, notAvailableText } from "#lib/utils/access-text.svelte.js";
 
   /** A calendar grid slot: a day with data, a numbered day without, or padding. */
   type CalendarSlot = PunchCardDay | null | { empty: true; dayNumber?: number };
@@ -24,6 +25,7 @@
     date: string;
   }
   import { formatLocale, bgText, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
+  import type { DayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import {
     formatCalendarDate,
@@ -44,6 +46,8 @@
     units,
     unitLabel,
     glucoseCeiling,
+    treatmentsWithheld = false,
+    opens,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -63,6 +67,10 @@
     unitLabel: string;
     /** The glucose ceiling every cell of the month's glucose view shares. */
     glucoseCeiling?: number | null;
+    /** The viewer's access leaves out the insulin and carbs. */
+    treatmentsWithheld?: boolean;
+    /** The report a click on the day opens. Without one the day is no button. */
+    opens: DayReport["opens"] | undefined;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -117,10 +125,12 @@
       inRangePercent: day.inRangePercent ?? 0,
       highPercent: day.highPercent ?? 0,
       veryHighPercent: day.veryHighPercent ?? 0,
-      totalCarbs: day.totalCarbs ?? 0,
-      totalBolus: day.totalBolus ?? 0,
-      totalBasal: day.totalBasal ?? 0,
+      totalCarbs: day.totalCarbs,
+      totalInsulin: day.totalInsulin,
+      totalBolus: day.totalBolus,
+      totalBasal: day.totalBasal,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
+      basalScheduleWithheldHours: day.basalScheduleWithheldHours,
       averageGlucose: day.averageGlucose ?? 0,
       outsideSensorRange: day.outsideSensorRange,
       entries: sparklineEntries(day.entries),
@@ -153,6 +163,23 @@
   <ChartSummary
     text={`${dateLabel}: very high ${onePlacePercent(figures.veryHighPercent)}, high ${onePlacePercent(figures.highPercent)}, in range ${onePlacePercent(figures.inRangePercent)}, low ${onePlacePercent(figures.lowPercent)}, very low ${onePlacePercent(figures.veryLowPercent)} of readings. Average glucose ${bgText(figures.averageGlucose, units)} ${unitLabel}.${figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` : ""}`}
   />
+{/snippet}
+
+{#snippet openHint()}
+  {#if opens}
+    <div class="text-xs text-muted-foreground italic pt-1">
+      {opens === "review"
+        ? "Select to view full day report"
+        : "Select to view the readings of this day"}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet excludedDay()}
+  <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
+  <span class="sr-only">{dateLabel}</span>
+  <span class="sr-only text-xs @md:not-sr-only">Not used</span>
+  <span class="sr-only">{excludedText}</span>
 {/snippet}
 
 {#snippet dayNumber(value: number | string | undefined, strong: boolean)}
@@ -242,7 +269,7 @@
                   highPercent={stats.highPercent}
                   veryHighPercent={stats.veryHighPercent}
                   date={dateLabel}
-                  onclick={() => handleDayClick(stats.source)}
+                  onclick={opens && (() => handleDayClick(stats.source))}
                 />
               </div>
               {#if showTirPercent}
@@ -265,7 +292,7 @@
                 day={stats.day}
                 date={dateLabel}
                 ceiling={glucoseCeiling}
-                onclick={() => handleDayClick(stats.source)}
+                onclick={opens && (() => handleDayClick(stats.source))}
               />
             </div>
           {/if}
@@ -307,23 +334,34 @@
             <span class="font-medium">{onePlacePercent(stats.veryLowPercent)}</span>
           </div>
           <div class="border-t pt-1.5 mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <span class="text-muted-foreground">Carbs:</span>
-            <span class="font-medium">{stats.totalCarbs.toFixed(0)}g</span>
-            <span class="text-muted-foreground">Bolus:</span>
-            <span class="font-medium">{stats.totalBolus.toFixed(1)}U</span>
-            <span class="text-muted-foreground">Basal:</span>
-            <span class="font-medium">{stats.totalBasal.toFixed(1)}U</span>
+            {#if treatmentsWithheld}
+              <span class="col-span-2 text-muted-foreground">
+                {notAvailableText(dayTreatments())}
+              </span>
+            {:else if stats.totalInsulin == null}
+              <span class="col-span-2 text-muted-foreground">
+                No insulin and no carbs were recorded on this day.
+              </span>
+            {:else}
+              <span class="text-muted-foreground">Carbs:</span>
+              <span class="font-medium">{(stats.totalCarbs ?? 0).toFixed(0)}g</span>
+              <span class="text-muted-foreground">Bolus:</span>
+              <span class="font-medium">{(stats.totalBolus ?? 0).toFixed(1)}U</span>
+              <span class="text-muted-foreground">Basal:</span>
+              <span class="font-medium">{(stats.totalBasal ?? 0).toFixed(1)}U</span>
+            {/if}
             <span class="text-muted-foreground">Avg glucose:</span>
             <span class="font-medium">
               {bgText(stats.averageGlucose, units)}
               {unitLabel}
             </span>
           </div>
-          <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
+          <BasalScheduleNote
+            hours={stats.basalScheduleMissingHours}
+            withheldHours={stats.basalScheduleWithheldHours}
+          />
           <SensorRangeNote share={stats.outsideSensorRange} />
-          <div class="text-xs text-muted-foreground italic pt-1">
-            Select to view full day report
-          </div>
+          {@render openHint()}
         </div>
       </Tooltip.Content>
     </Tooltip.Root>
@@ -339,31 +377,29 @@
     <Tooltip.Root>
       <Tooltip.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <!-- eslint-disable-next-line no-restricted-syntax -- the whole calendar cell is the target -->
-          <button
-            {...props}
-            type="button"
-            class={cn(
+          {@const cell = {
+            ...props,
+            class: cn(
               "absolute inset-0 flex flex-col items-center justify-center gap-1 pt-4 text-muted-foreground",
               dayTrackerEvents.length > 0 && "@max-md:pb-5"
-            )}
-            data-testid="excluded-day"
-            onclick={() => handleDayClick(stats.source)}
-          >
-            <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
-            <span class="sr-only">{dateLabel}</span>
-            <span class="sr-only text-xs @md:not-sr-only">Not used</span>
-            <span class="sr-only">{excludedText}</span>
-          </button>
+            ),
+            "data-testid": "excluded-day",
+          }}
+          {#if opens}
+            <!-- eslint-disable-next-line no-restricted-syntax -- the whole calendar cell is the target -->
+            <button {...cell} type="button" onclick={() => handleDayClick(stats.source)}>
+              {@render excludedDay()}
+            </button>
+          {:else}
+            <div {...cell}>{@render excludedDay()}</div>
+          {/if}
         {/snippet}
       </Tooltip.Trigger>
       <Tooltip.Content variant="popover" side="top">
         <div class="space-y-1.5">
           <div class="font-medium text-sm">{dateLabel}</div>
           <div class="max-w-xs text-xs text-muted-foreground">{excludedText}</div>
-          <div class="text-xs text-muted-foreground italic pt-1">
-            Select to view full day report
-          </div>
+          {@render openHint()}
         </div>
       </Tooltip.Content>
     </Tooltip.Root>

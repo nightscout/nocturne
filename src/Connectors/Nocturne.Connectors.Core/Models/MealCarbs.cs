@@ -16,14 +16,42 @@ namespace Nocturne.Connectors.Core.Models;
 ///     Whether carbs that the bolus names take the place of entries of the same sum that are stored already and that no
 ///     person changed, for a source whose entries cannot be read in every sync that reads the bolus.
 /// </param>
-public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false);
+public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false)
+{
+    /// <summary>
+    ///     The legacy id of the bolus that this one is a copy of, for a source that holds the carbs of one bolus several times.
+    ///     What a person changed or deleted under one of them counts for each.
+    /// </summary>
+    public string? CopyOf { get; init; }
+
+    /// <summary>What a bolus and its copies share.</summary>
+    internal string Event => CopyOf ?? LegacyId;
+}
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
 /// <param name="Carbs">Its carbs in grams.</param>
 /// <param name="Deleted">Whether the source has deleted the entry, and this sync deletes its record.</param>
 /// <param name="Boluses">The boluses that can hold its carbs, the most likely first.</param>
-public sealed record MealEntry(string LegacyId, double Carbs, bool Deleted, IReadOnlyList<MealBolus> Boluses);
+public sealed record MealEntry(string LegacyId, double Carbs, bool Deleted, IReadOnlyList<MealBolus> Boluses)
+{
+    /// <summary>
+    ///     The legacy id of the entry that this one is a copy of, for a source that holds one entry several times. The carbs
+    ///     of an entry and its copies are in the meal once, and one that is stored or that a person deleted stands for them all.
+    ///     It can be a bolus of <see cref="Boluses"/>: the entry then holds the carbs that the bolus names, under an id that
+    ///     the source no longer has.
+    /// </summary>
+    public string? CopyOf { get; init; }
+
+    /// <summary>
+    ///     Whether a person deleted the carbs of the bolus while this entry was stored beside them. The entry is what they kept,
+    ///     also when it is not stored now.
+    /// </summary>
+    public bool Kept { get; init; }
+
+    /// <summary>What an entry and its copies share.</summary>
+    internal string Event => CopyOf ?? LegacyId;
+}
 
 /// <summary>Carbs stored under a legacy id, or that a person deleted from it.</summary>
 /// <param name="Carbs">The grams, or null when they are not known.</param>
@@ -154,25 +182,52 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
         {
             var present = beside.Where(entry => !entry.Deleted).ToList();
             var rows = present.Select(entry => places[entry.LegacyId].Row).OfType<(string LegacyId, bool Edited)>().ToList();
-            var unstored = present.Where(entry => places[entry.LegacyId].Row is null).Select(entry => entry.LegacyId);
-            if (deletedByPerson.ContainsKey(bolus.LegacyId) && !live.ContainsKey(bolus.LegacyId))
+            var unstored = present.Where(entry => places[entry.LegacyId].Row is null).ToList();
+            var copies = beside.SelectMany(entry => entry.Boluses).Where(copy => copy.Event == bolus.Event)
+                .Select(copy => copy.LegacyId).ToHashSet(StringComparer.Ordinal);
+            if (copies.Overlaps(deletedByPerson.Keys) && !live.ContainsKey(bolus.LegacyId))
             {
-                leftOut.UnionWith(unstored);
+                if (!deletedByPerson.ContainsKey(bolus.LegacyId))
+                    leftOut.Add(bolus.LegacyId);
+                // A copy of what is stored goes beside it. It is what is left when the source drops the stored one.
+                var stored = present.Where(entry => places[entry.LegacyId].Row is { Edited: false })
+                    .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
+                leftOut.UnionWith(unstored.Where(entry => !entry.Kept && !stored.Contains(entry.Event)).Select(entry => entry.LegacyId));
                 return;
             }
 
             if (bolus.Deleted)
                 return;
 
-            if (live.TryGetValue(bolus.LegacyId, out var own))
+            var isEdited = copies.Any(copy => live.TryGetValue(copy, out var held) && held.Edited);
+            if (isEdited && !live.ContainsKey(bolus.LegacyId))
+            {
+                leftOut.UnionWith(unstored.Select(entry => entry.LegacyId).Append(bolus.LegacyId));
+                return;
+            }
+
+            if (live.ContainsKey(bolus.LegacyId))
             {
                 LeaveOutUnstored();
-                if (!own.Edited && !rows.Any(row => row.Edited))
+                if (!isEdited && !rows.Any(row => row.Edited))
                     Replace();
                 return;
             }
 
-            if (records.FirstOrDefault(record => record.LegacyId == bolus.LegacyId) is not { } named)
+            var named = records.FirstOrDefault(record => record.LegacyId == bolus.LegacyId);
+            var earlier = present.Where(entry => entry.Boluses.Any(other => other.LegacyId == entry.CopyOf))
+                .Select(entry => places[entry.LegacyId].Row).OfType<(string LegacyId, bool Edited)>().ToList();
+            if (earlier.Count > 0)
+            {
+                LeaveOutUnstored();
+                if (earlier.Exists(row => row.Edited))
+                    leftOut.Add(bolus.LegacyId);
+                else if (named is not null && !rows.Any(row => row.Edited))
+                    Replace();
+                return;
+            }
+
+            if (named is null)
                 return;
 
             // Only what is stored, was, or will be: an entry this sync does not write leaves the meal short.
@@ -185,6 +240,11 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 || (!bolus.TakesOver && deleted.Count + rows.Count > 0 && IsNamed(counted)))
             {
                 leftOut.Add(bolus.LegacyId);
+                var settled = beside.Where(entry => places[entry.LegacyId] is { DeletedByPerson: true } or { Row: not null })
+                    .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
+                leftOut.UnionWith(unstored
+                    .Where(entry => settled.Contains(entry.Event) && !places[entry.LegacyId].DeletedByPerson)
+                    .Select(entry => entry.LegacyId));
                 return;
             }
 
@@ -193,14 +253,19 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
 
             void LeaveOutUnstored()
             {
-                foreach (var id in unstored)
+                foreach (var id in unstored.Select(entry => entry.LegacyId))
                 {
                     leftOut.Add(id);
                     successors.TryAdd(id, bolus.LegacyId);
                 }
             }
 
-            bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
+            // The copies of a bolus can name amounts that differ a little.
+            bool IsNamed(IEnumerable<MealEntry> counted)
+            {
+                var sum = counted.DistinctBy(entry => entry.Event).Sum(entry => entry.Carbs);
+                return records.Any(record => copies.Contains(record.LegacyId!) && Math.Abs(sum - record.Carbs) < 0.01);
+            }
 
             void Replace()
             {

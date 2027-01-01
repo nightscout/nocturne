@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -22,5 +23,10 @@ public static class ProfileActivationTestDeps
         Writer(Repository(context));
 
     public static ProfileActivationWriter Writer(IProfileActivationRepository repository) =>
-        new(repository, TempBasalTestDeps.NoReresolution());
+        Writer(repository, TempBasalTestDeps.NoReresolution());
+
+    /// <summary>A writer whose caller reads the whole history, so it opens no scope of its own.</summary>
+    internal static ProfileActivationWriter Writer(
+        IProfileActivationRepository repository, ITempBasalRateReresolver tempBasalRates) =>
+        new(repository, tempBasalRates, new CategoryReadContext(), Mock.Of<IServiceProvider>());
 }

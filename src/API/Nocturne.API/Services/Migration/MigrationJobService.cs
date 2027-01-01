@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Services;
@@ -60,7 +61,15 @@ public interface IMigrationJobService
 
     /// <exception cref="KeyNotFoundException">Thrown when the migration job is not found for the given tenant.</exception>
     Task CancelAsync(Guid tenantId, Guid jobId);
-    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId);
+    /// <summary>Lists the calling tenant's migration jobs, newest first.</summary>
+    /// <param name="tenantId">The tenant whose jobs are listed.</param>
+    /// <param name="savedNightscoutUrl">
+    /// The address the tenant's Nightscout connector has now, for <see cref="MigrationJobInfo.IsFromSavedNightscout"/>.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default);
+
     Task<TestMigrationConnectionResult> TestConnectionAsync(
         TestMigrationConnectionRequest request,
         CancellationToken ct = default
@@ -327,16 +336,31 @@ public class MigrationJobService : IMigrationJobService
             _logger.LogInformation("Cancel requested for migration job {JobId} which is no longer running", jobId);
     }
 
-    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(Guid tenantId)
+    public async Task<IReadOnlyList<MigrationJobInfo>> GetHistoryAsync(
+        Guid tenantId, string? savedNightscoutUrl = null, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync();
+        await using var db = await _contexts.CreateAsync(ct);
 
         var runs = await db.MigrationRuns.AsNoTracking()
             .Where(r => r.TenantId == tenantId)
             .OrderByDescending(r => r.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(ct);
+        var infos = runs.Select(MigrationJob.InfoFromRecord).ToList();
+        if (string.IsNullOrEmpty(savedNightscoutUrl))
+            return infos;
 
-        return runs.Select(MigrationJob.InfoFromRecord).ToList();
+        var saved = MigrationJob.ApiSourceIdentifier(
+            savedNightscoutUrl, MigrationJob.ResolveInstanceKey(_serviceProvider.GetService<IConfiguration>()));
+        var savedSources = await db.MigrationSources
+            .Where(s => s.TenantId == tenantId && s.SourceIdentifier == saved)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        return
+        [
+            .. runs.Zip(infos, (run, info) => info.Mode == MigrationMode.Api
+                ? info with { IsFromSavedNightscout = savedSources.Contains(run.SourceId) }
+                : info),
+        ];
     }
 
     private async Task<MigrationRunEntity?> FindRunAsync(Guid tenantId, Guid jobId)
@@ -707,6 +731,7 @@ internal class MigrationJob
                     _state, _documentWeighted, _pullStartedAt, _currentCollection, _collectionProgress, _progressPercentage, UtcNow),
                 HasFailures = HasFailures(_state, _collectionProgress.Values),
                 HasUnimportedCollections = _state is MigrationJobState.Completed && _errorMessage is not null,
+                FailureCause = RunFailureCause(_state, _errorMessage),
                 RecentDataReady = _recentDataReady || _state is MigrationJobState.Completed,
                 CollectionProgress = _collectionProgress.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
             };
@@ -1209,17 +1234,21 @@ internal class MigrationJob
 
     /// <summary>
     /// Finds or creates the migration source row for this job's target. Sources dedupe per
-    /// tenant on <see cref="MigrationSourceEntity.SourceIdentifier"/>, a SHA-256 digest of the
-    /// Nightscout base for API mode and of the connection string for MongoDB mode. Only non-usable
-    /// digests and the <see cref="ConnectorAddress.Shown"/> URL are stored, never the API secret,
-    /// a URL's token or path secret, or the connection string themselves.
+    /// tenant on <see cref="MigrationSourceEntity.SourceIdentifier"/>, an HMAC-SHA256 over the
+    /// SHA-256 digest of the Nightscout base (API mode) or connection string (MongoDB mode),
+    /// keyed by the instance key. Only non-usable digests and the
+    /// <see cref="ConnectorAddress.Shown"/> URL are stored, never the API secret, a URL's token
+    /// or path secret, or the connection string themselves.
     /// </summary>
     private async Task<Guid> UpsertSourceAsync(NocturneDbContext db, CancellationToken ct)
     {
+        var configuration = _serviceProvider.GetService<IConfiguration>();
+        var instanceKey = ResolveInstanceKey(configuration);
+
         var isApi = _request.Mode == MigrationMode.Api;
         var identifier = isApi
-            ? ApiSourceIdentifier(_request.NightscoutUrl!)
-            : MongoSourceIdentifier(_request.MongoConnectionString ?? string.Empty);
+            ? ApiSourceIdentifier(_request.NightscoutUrl!, instanceKey)
+            : MongoSourceIdentifier(_request.MongoConnectionString ?? string.Empty, instanceKey);
 
         var existing = await db.MigrationSources
             .Where(s => s.TenantId == _tenantId && s.SourceIdentifier == identifier)
@@ -1236,7 +1265,7 @@ internal class MigrationJob
             SourceIdentifier = identifier,
             NightscoutUrl = isApi ? ConnectorAddress.Shown(_request.NightscoutUrl!) : null,
             NightscoutApiSecretHash = isApi && !string.IsNullOrEmpty(_request.NightscoutApiSecret)
-                ? HashUtils.Sha256Hex(_request.NightscoutApiSecret)
+                ? HashNightscoutApiSecret(_request.NightscoutApiSecret, instanceKey)
                 : null,
             MongoDatabaseName = isApi ? null : _request.MongoDatabaseName,
             CreatedAt = UtcNow,
@@ -1245,17 +1274,35 @@ internal class MigrationJob
         return source.Id;
     }
 
-    /// <summary>
-    /// Canonical source identifier for an API-mode migration: a non-usable digest of the
-    /// <see cref="ConnectorAddress.Display"/> base, never the URL itself. Shared with the startup
-    /// pending-migration check so the two always agree.
-    /// </summary>
-    internal static string ApiSourceIdentifier(string nightscoutUrl) =>
-        HashUtils.Sha256Hex(ConnectorAddress.Display(nightscoutUrl));
+    internal const string HmacPurposeLabel = "nocturne/migration-source-hash/v1";
 
-    /// <summary>Canonical source identifier for a MongoDB-mode migration: a non-usable digest, never the connection string itself.</summary>
-    internal static string MongoSourceIdentifier(string connectionString) =>
-        HashUtils.Sha256Hex(connectionString);
+    internal static byte[] DeriveSourceHmacKey(string instanceKey) =>
+        HashUtils.DeriveHmacKey(instanceKey, HmacPurposeLabel);
+
+    /// <summary>
+    /// Canonical source identifier for an API-mode migration: an HMAC-SHA256 over the SHA-256
+    /// digest of the <see cref="ConnectorAddress.Display"/> base, keyed by a purpose-derived key
+    /// from the instance key. Shared with the startup pending-migration check so the two always agree.
+    /// </summary>
+    internal static string ApiSourceIdentifier(string nightscoutUrl, string instanceKey) =>
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), ConnectorAddress.Display(nightscoutUrl));
+
+    /// <summary>
+    /// Canonical source identifier for a MongoDB-mode migration: an HMAC-SHA256 over the SHA-256
+    /// digest of the connection string, keyed by a purpose-derived key from the instance key.
+    /// </summary>
+    internal static string MongoSourceIdentifier(string connectionString, string instanceKey) =>
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), connectionString);
+
+    /// <summary>
+    /// Computes the stored <c>nightscout_api_secret_hash</c>: an HMAC-SHA256 over the SHA-256
+    /// digest of the API secret, keyed by a purpose-derived key from the instance key.
+    /// </summary>
+    internal static string HashNightscoutApiSecret(string apiSecret, string instanceKey) =>
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), apiSecret);
+
+    internal static string ResolveInstanceKey(IConfiguration? configuration) =>
+        configuration is null ? string.Empty : InstanceKeyDigest.ResolveKey(configuration);
 
     /// <summary>A run record's status as of <paramref name="now"/>; a live run's from its checkpoint.</summary>
     public static MigrationJobStatus StatusFromRecord(MigrationRunEntity run, DateTime now)
@@ -1283,6 +1330,7 @@ internal class MigrationJob
                     state, saved.DocumentWeighted, saved.PullStartedAt, saved.Collection, outcomes, progress, now),
             HasFailures = HasFailures(state, outcomes.Values),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes.Values),
+            FailureCause = RunFailureCause(state, run.ErrorMessage),
             RecentDataReady = state == MigrationJobState.Completed || saved?.RecentDataReady == true,
             CollectionProgress = outcomes,
         };
@@ -1294,6 +1342,19 @@ internal class MigrationJob
     /// </summary>
     private static bool HasFailures(MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
         state is MigrationJobState.Failed || collections.Any(c => c.FailureCause is not null);
+
+    /// <summary>
+    /// The cause a failed run stored as its message. Any other message, such as the name of an exception or the text
+    /// an earlier build stored, gives none: it can hold an address or a secret.
+    /// </summary>
+    /// <remarks>The name is compared because <see cref="Enum.TryParse{TEnum}(string, out TEnum)"/> also takes numbers and lists.</remarks>
+    private static MigrationFailureCause? RunFailureCause(MigrationJobState state, string? message) =>
+        state is MigrationJobState.Failed
+        && Enum.TryParse<MigrationFailureCause>(message, out var cause)
+        && cause.ToString() == message
+        && cause is not MigrationFailureCause.Unknown
+            ? cause
+            : null;
 
     /// <remarks>The message is null on a run from before <see cref="GivesStoreFailures"/> that lost a page.</remarks>
     private static bool HasUnimportedCollections(
@@ -1404,6 +1465,8 @@ internal class MigrationJob
             CompletedAt = run.CompletedAt,
             HasFailures = HasFailures(state, outcomes),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
+            FailureCause = RunFailureCause(state, run.ErrorMessage),
+            DocumentsMigrated = outcomes.Sum(c => c.DocumentsMigrated),
             DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }
@@ -1687,13 +1750,14 @@ internal class MigrationJob
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
-        return IsConnectionLevel(cause) || !(_answered.Count > 0 || _collectionProgress.Values.Any(IsCleanCompletion));
+        return IsConnectionLevel(cause)
+            || !(_answered.Any(name => Progress(name).FailureCause is null) || _collectionProgress.Values.Any(IsCleanCompletion));
     }
 
     /// <summary>
-    /// The collections the source has served a pass of without a fault. A dated collection is not
-    /// complete until its last pass, and a source with nothing recent imports nothing in the first,
-    /// so this is what says the source was answering when a later collection fails.
+    /// The collections that had a pass read. A dated collection is not complete until its last pass, and a
+    /// source with nothing recent imports nothing in the first, so this is what says the source was answering when a
+    /// later collection fails. One that recorded a fault of its own, as the subjects step does, says no such thing.
     /// </summary>
     private readonly HashSet<string> _answered = [];
 
@@ -3237,6 +3301,7 @@ internal class MigrationJob
     {
         var collectionName = "subjects";
         BeginCollection(collectionName, "subjects");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -3339,7 +3404,8 @@ internal class MigrationJob
                             TokenHash: tokenHash,
                             LegacyTokenDigest: legacyDigest,
                             CreatedBySubjectId: starter?.SubjectId,
-                            ExpiresAt: starter?.AccessEndsAt),
+                            ExpiresAt: starter?.AccessEndsAt,
+                            RoleNames: RolesConferring(scopes, subject.Roles, nocturneRoles)),
                         token);
                     await unit.Context.SaveChangesAsync(token);
                     return grantId;
@@ -3355,10 +3421,12 @@ internal class MigrationJob
                 throw new MigrationSourceException(
                     "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", LogText.Sanitize(subject.MongoId ?? subject.Id));
                 totalFailed++;
+                if (!IsRefused(ex))
+                    RecordStoreFailure(collectionName);
                 dbContext.ChangeTracker.Clear();
             }
         }
@@ -3412,6 +3480,29 @@ internal class MigrationJob
         List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
         (roleNames ?? []).Where(name => name != "denied")
             .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
+
+    /// <summary>
+    /// <paramref name="roleNames"/>, when they confer exactly <paramref name="scopes"/> here too; null otherwise.
+    /// A client that writes a listed token back gives it what the names confer at that time
+    /// (<c>AuthorizationService.ResolveScopesAsync</c>). So each name must have a definition here, or one made later
+    /// could widen the token, and a name that is also a permission string must confer no more as one, which is how
+    /// it is read when its role is gone.
+    /// </summary>
+    private static List<string>? RolesConferring(
+        IReadOnlySet<string> scopes, List<string> roleNames, Dictionary<string, AuthRole> nocturneRoles)
+    {
+        if (!roleNames.All(nocturneRoles.ContainsKey))
+            return null;
+
+        var held = Scope.Normalize(scopes);
+        var conferred = Scope.Normalize(
+            ScopeTranslator.FromPermissions(roleNames.SelectMany(name => nocturneRoles[name].Permissions)));
+        var asPermissions = ScopeTranslator.FromPermissions(roleNames);
+        return held.All(scope => Scope.Satisfies(conferred, scope))
+            && conferred.Concat(asPermissions).All(scope => Scope.Satisfies(held, scope))
+                ? roleNames
+                : null;
+    }
 
     /// <summary>
     /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on

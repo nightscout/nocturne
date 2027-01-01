@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { permissionGatedMutationError } from "#lib/forms/submit-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -120,13 +121,18 @@
       </div>
     </div>
 
-    <FigureStrip
-      figures={[
-        { label: "Pending review", value: String(pendingCount) },
-        { label: "Accepted", value: String(acceptedCount) },
-        { label: "Dismissed", value: String(dismissedCount) },
-      ]}
-    />
+    {#if !page.data.isShareHost}
+      <FigureStrip
+        figures={[
+          { label: "Pending review", value: String(pendingCount) },
+          { label: "Accepted", value: String(acceptedCount) },
+          { label: "Dismissed", value: String(dismissedCount) },
+        ]}
+      />
+    {:else}
+      <!-- The list below says it on screen, and is not printed. -->
+      <p class="hidden text-sm print:block">{notAvailableText()}</p>
+    {/if}
 
     <section class="print:hidden" aria-labelledby="data-quality-categories">
       <h2 id="data-quality-categories" class="mb-3 text-lg font-semibold">
@@ -146,9 +152,14 @@
 
                 {#if report.href === COMPRESSION_LOWS}
                   <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-                    {plural(acceptedCount, ["# event", "# events"])}
-                    {#if pendingCount > 0}
-                      · {pendingCount} pending
+                    <!-- No share reads the suggestions, so a count of them would be a false 0. -->
+                    {#if page.data.isShareHost}
+                      {notAvailableText()}
+                    {:else}
+                      {plural(acceptedCount, ["# event", "# events"])}
+                      {#if pendingCount > 0}
+                        · {pendingCount} pending
+                      {/if}
                     {/if}
                   </div>
                 {:else if report.href === REJECTED_UPLOADS}
@@ -174,7 +185,7 @@
           class="flex flex-col gap-3 pt-6 @lg:flex-row @lg:items-center @lg:justify-between"
         >
           <div class="flex items-center gap-3">
-            <Clock class="h-5 w-5 text-warning" />
+            <Clock class="h-5 w-5 shrink-0 text-warning" />
             <div>
               <p class="font-medium">
                 {plural(pendingCount, [

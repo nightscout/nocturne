@@ -34,6 +34,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Middleware;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.OpenApi;
+using Nocturne.API.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
@@ -206,11 +207,13 @@ builder.Services.AddControllers(options =>
 {
     options.Filters.Add<JsonBodySizeFilter>();
     options.Filters.Add<NightscoutJsonFilter>();
+    options.Filters.Add<ScheduleConventionFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
+    options.Filters.Add<PausedOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -226,8 +229,9 @@ builder.Services.AddSingleton<
 builder.Services.AddRequestValidation();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiErrorEnvelopeHandler>();
-builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutV3ClientErrorFactory>();
-builder.Services.ConfigureOptions<NightscoutV3Errors>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutClientErrorFactory>();
+builder.Services.ConfigureOptions<NightscoutErrors>();
+builder.Services.ConfigureOptions<OAuthErrors>();
 builder.Services.AddEndpointsApiExplorer();
 
 // ── OpenAPI document generation ──────────────────────────────────────
@@ -470,6 +474,7 @@ app.UseMiddleware<HeadRequestMiddleware>();
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
 app.UseRouting();
+app.UseMiddleware<RefreshRequestLimitMiddleware>();
 app.UseRequestDecompression();
 
 // The policies are attached to endpoints, so this needs UseRouting to have run. Everything
@@ -492,6 +497,7 @@ app.UseWhen(
     context => FromDocsSite(context) && !DocsSiteCorsPolicy.AdmitsTenant(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
 app.UseMiddleware<TenantSetupMiddleware>();
+app.UseMiddleware<RefusedKeyMiddleware>();
 app.UseMiddleware<AuthenticationMiddleware>();
 app.UseMiddleware<MemberScopeMiddleware>();
 app.UseWhen(

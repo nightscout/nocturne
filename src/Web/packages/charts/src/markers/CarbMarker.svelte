@@ -4,6 +4,7 @@
   import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import { markerHover } from "../marker-hover.js";
+  import type { MarkerClick } from "../marker-click.js";
 
   interface Props {
     time: Date;
@@ -11,8 +12,8 @@
     yPos: number;
     carbs: number;
     label: string | null;
-    treatmentId: string;
-    onMarkerClick: (treatmentId: string) => void;
+    recordId: string;
+    onMarkerClick: MarkerClick;
     /**
      * Whether to draw the grams label. The track turns it off where the text would collide with a
      * neighbour's; the glyph itself always draws. The meal name is governed by `label` alone: pass
@@ -38,7 +39,7 @@
     yPos,
     carbs,
     label,
-    treatmentId,
+    recordId,
     onMarkerClick,
     showLabel = true,
     printed = false,
@@ -56,7 +57,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <g
   transform="translate({xPos}, {yPos})"
-  onclick={() => onMarkerClick(treatmentId)}
+  onclick={() => onMarkerClick(recordId, time)}
   onpointerenter={hover.onpointerenter}
   onpointermove={hover.onpointermove}
   class="cursor-pointer"

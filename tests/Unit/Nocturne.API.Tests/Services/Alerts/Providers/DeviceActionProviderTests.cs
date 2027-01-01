@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Hubs;
@@ -12,6 +13,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts.Providers;
@@ -43,8 +45,9 @@ public class DeviceActionProviderTests
         TestDbContextFactory.ForInMemoryDatabase($"device_action_{Guid.NewGuid()}", Tenant);
     private readonly ClientDeviceConnections _connections = new();
 
-    private DeviceActionProvider CreateProvider(Mock<ISignalRBroadcastService> broadcast, TimeProvider? time = null)
-        => DeviceActionProviders.Build(_factory.AsNocturneFactory(), broadcast.Object, _connections, time);
+    private DeviceActionProvider CreateProvider(
+        Mock<ISignalRBroadcastService> broadcast, TimeProvider? time = null, ILogger<DeviceActionProvider>? logger = null)
+        => DeviceActionProviders.Build(_factory.AsNocturneFactory(), broadcast.Object, _connections, time, logger);
 
     [Theory]
     [InlineData(null, DeviceActionOutcome.NotSetUp)]
@@ -155,14 +158,18 @@ public class DeviceActionProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_pushes_nothing_for_an_unknown_kind()
+    public async Task SendAsync_pushes_nothing_for_an_unknown_kind_and_logs_nothing_of_it()
     {
         var broadcast = new Mock<ISignalRBroadcastService>();
-        var provider = CreateProvider(broadcast);
+        var logger = new ListLogger<DeviceActionProvider>();
+        var provider = CreateProvider(broadcast, logger: logger);
+        var payload = Payload();
 
-        var outcome = await provider.SendAsync("smartfridge", Payload(), null, default);
+        var outcome = await provider.SendAsync("s3cret-host.example\ns3cret-topic", payload, null, default);
 
         outcome.Should().Be(DeviceActionOutcome.UnknownKind);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain(payload.InstanceId.ToString()).And.NotContain("\n");
+        logger.Text.Should().NotContain(text => text.Contains("s3cret"));
         broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
     }
 

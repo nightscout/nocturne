@@ -158,6 +158,23 @@ public class CurrentTherapyStateControllerTests
     }
 
     [Fact]
+    public async Task GetCurrentTherapyState_ACareLinkSnapshotWithoutABatteryLevel_DatesEachLevelOnItsOwn()
+    {
+        var uploaded = new DateTime(2026, 6, 2, 8, 0, 0, DateTimeKind.Utc);
+        var gap = new PumpSnapshot { Device = "CareLink BLE", Reservoir = 60, Timestamp = uploaded };
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(gap);
+        _pumpSnapshotRepository.Setup(r => r.GetLastWithLevelAsync(gap, PumpLevel.Battery, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Device = "CareLink BLE", BatteryPercent = 25, Timestamp = uploaded.AddHours(-3) });
+
+        var response = await ReadAsync();
+
+        (response.Reservoir, response.ReservoirMills).Should().Be((60, Mills(uploaded)));
+        (response.PumpBatteryPercent, response.PumpBatteryPercentMills).Should().Be((25, Mills(uploaded.AddHours(-3))));
+        response.PumpValuesMills.Should().Be(Mills(uploaded.AddHours(-3)), "one time for all the values says the oldest");
+        response.PumpLastReportedMills.Should().Be(Mills(uploaded));
+    }
+
+    [Fact]
     public async Task GetCurrentTherapyState_ASnapshotWithoutAPumpClock_DatesTheValuesFromItself()
     {
         var uploaded = new DateTime(2026, 6, 2, 8, 0, 0, DateTimeKind.Utc);

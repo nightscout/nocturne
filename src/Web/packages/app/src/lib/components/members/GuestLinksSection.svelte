@@ -34,7 +34,6 @@
     dismissGuestLink,
   } from "#lib/api/generated/guestLinks.generated.remote.js";
   import { type GuestLinkInfo, GuestLinkStatus } from "@nocturne/api-client";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
@@ -62,7 +61,6 @@
   const guestLinksQuery = $derived(
     canCreateGuestLinks ? getGuestLinks({ includeDismissed: true }) : null
   );
-  retainQuery(() => guestLinksQuery);
   const allLinks = $derived(guestLinksQuery?.current ?? []);
   const guestLinks = $derived(showDismissed ? allLinks : allLinks.filter((l) => !l.dismissedAt));
   const dismissedCount = $derived(allLinks.filter((l) => l.dismissedAt).length);
@@ -275,8 +273,8 @@
           <Card.Title class="text-lg">Create guest link</Card.Title>
           <Card.Description>
             Generate a temporary link for read-only access to the categories you choose. The code
-            works once: the first device to enter it stays signed in for 48 hours. For another
-            device, issue a new code.
+            works once, on the first device to enter it. Access stops 48 hours after you make the
+            code. For another device, issue a new code.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -316,8 +314,9 @@
               {/if}
 
               <p class="text-sm text-muted-foreground">
-                Share this code or link. The code works once: the first device to enter it stays
-                signed in for 48 hours. Use "New code" on the link below to add another device.
+                Share this code or link. The code works once, on the first device to enter it.
+                Access stops 48 hours after you make the code. Use "New code" on the link below to
+                add another device.
               </p>
 
               <Button variant="outline" class="w-full" onclick={handleDone}>Done</Button>
@@ -398,7 +397,7 @@
 
     <!-- Guest Links List -->
     {#if guestLinksQuery?.current === undefined && guestLinksQuery?.error}
-      <ReadFailed compact message="Could not load the guest links. Reload the page to try again." />
+      <ReadFailed compact message="Could not load the guest links." query={guestLinksQuery} />
     {:else if guestLinksQuery && guestLinksQuery.current === undefined}
       <ReadPending />
     {:else if allLinks.length === 0 && !showCreateForm && !signInRequired}

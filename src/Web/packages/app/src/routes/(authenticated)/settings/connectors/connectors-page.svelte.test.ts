@@ -1,11 +1,18 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
+import { tick } from "svelte";
 import { error } from "@sveltejs/kit";
 import { toast } from "svelte-sonner";
 import { page } from "$app/state";
 import ConnectorsPage from "./+page.svelte";
+import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
+import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
+import { livePage, reloadPageData } from "#lib/test-stubs/live-page.js";
+import { TOKEN_APPS } from "#lib/constants/token-apps.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import {
   ConnectionDirection,
@@ -34,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   triggerSync: vi.fn().mockResolvedValue({ success: true }),
   createToken: vi.fn().mockResolvedValue({ id: "grant-new", token: "noc_new" }),
   syncProgress: {} as Record<string, unknown>,
+  delegableScopes: ["health.read", "health.readwrite"],
 }));
 
 vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
@@ -60,8 +68,7 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   keep: vi.fn(),
   getScopeOptions: () =>
     remoteQuery(() => ({
-      delegableScopes: ["health.read", "health.readwrite"],
-      coverage: [],
+      delegableScopes: mocks.delegableScopes,
     })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
@@ -375,6 +382,7 @@ describe("connections list", () => {
         },
         {
           key: "shared",
+          recordsKey: "source:shared",
           name: "Shared name",
           totalRecords: 7,
           canDelete: false,
@@ -399,8 +407,14 @@ describe("connections list", () => {
     await expect
       .element(browserPage.getByText("A connection also sends records under this name."))
       .toBeVisible();
-    await expect.element(browserPage.getByText("Shared name")).toBeVisible();
-    expect(browserPage.getByRole("button", { name: /Shared name/ }).elements()).toHaveLength(0);
+    await browserPage.getByRole("button", { name: /Shared name/ }).click();
+    await expect
+      .element(browserPage.getByRole("link", { name: "Latest records" }))
+      .toHaveAttribute("href", "/settings/connectors/latest-records?source=source%3Ashared");
+    await expect
+      .element(browserPage.getByRole("button", { name: "Delete data..." }))
+      .not.toBeInTheDocument();
+    await browserPage.getByRole("button", { name: "Cancel" }).click();
     await browserPage.getByRole("button", { name: /Mystery uploader/ }).click();
     await expect.element(browserPage.getByRole("button", { name: "Delete data..." })).toBeVisible();
   });
@@ -1291,8 +1305,12 @@ describe("a session opened from a sign-in link", () => {
   });
 });
 
+/** The names in the query of the address that the browser shows. */
+const shownParams = () => [...shownAddress().searchParams.keys()];
+
 describe("a link that names an app", () => {
   afterEach(() => {
+    page.shallow = null;
     page.url = new URL("http://localhost/settings/connectors");
   });
 
@@ -1303,7 +1321,7 @@ describe("a link that names an app", () => {
     await expect
       .element(browserPage.getByRole("dialog", { name: "Configure xDrip+" }))
       .toBeVisible();
-    expect(page.url.searchParams.has("connect")).toBe(false);
+    expect(shownParams()).toEqual([]);
   });
 
   it("opens Add a connection for an app it does not know", async () => {
@@ -1313,6 +1331,243 @@ describe("a link that names an app", () => {
     await expect
       .element(browserPage.getByRole("dialog", { name: "Add a connection" }))
       .toBeVisible();
-    expect(page.url.searchParams.has("connect")).toBe(false);
+    expect(shownParams()).toEqual([]);
+  });
+});
+
+describe.each([
+  ["connect=xdrip", "Configure xDrip+"],
+  ["create-token=loopfollow", "Create API token"],
+])("the link with %s", (query, name) => {
+  afterEach(() => {
+    page.shallow = null;
+    page.url = new URL("http://localhost/settings/connectors");
+  });
+
+  it("does not open its dialog again when the page loads its data again", async () => {
+    mocks.delegableScopes = ["*"];
+    livePage(`http://localhost/settings/connectors?${query}`);
+    await render(ConnectorsPage);
+    const dialog = browserPage.getByRole("dialog", { name });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    reloadPageData();
+    await tick();
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+});
+
+describe("a link that names an app for a token", () => {
+  const HEALTH = ["health.read", "health.readwrite", "glucose.read", "glucose.readwrite"];
+  const box = () => browserPage.getByRole("dialog", { name: "Create API token" });
+  const level = (row: string) => box().getByRole("button", { name: row, exact: true });
+  const create = () => box().getByRole("button", { name: "Create token" });
+
+  /** The server lists each scope that an owner may give, and not only the one that covers all. */
+  const OWNER = [...HEALTH, ...TOKEN_APPS.loopfollow.scopes, "*"];
+
+  async function follow(query: string, delegable = OWNER) {
+    mocks.delegableScopes = delegable;
+    page.url = new URL(`http://localhost/settings/connectors?${query}`);
+    await render(ConnectorsPage);
+  }
+
+  beforeEach(() => {
+    mocks.createToken.mockClear();
+  });
+
+  afterEach(() => {
+    page.shallow = null;
+    mocks.delegableScopes = ["health.read", "health.readwrite"];
+    page.url = new URL("http://localhost/settings/connectors");
+    page.data.isHandedOffSession = false;
+    confirmIdentity.settle(false);
+  });
+
+  it("opens the box with the label and the access of the app, and drops the parameter", async () => {
+    await follow("create-token=sugarmate");
+
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    await expect.element(level("Blood glucose")).toHaveTextContent("Read");
+    await expect.element(level("Blood glucose")).not.toHaveTextContent("write");
+    await expect.element(level("All health data")).toHaveTextContent("No access");
+    await expect.element(level("All permissions")).toHaveTextContent("No access");
+    expect(shownParams()).toEqual([]);
+  });
+
+  it("creates nothing until the person selects Create, and then only what the box shows", async () => {
+    await follow("create-token=loopfollow");
+
+    for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"]) {
+      await expect.element(level(row)).toHaveTextContent("Read");
+      await expect.element(level(row)).not.toHaveTextContent("write");
+    }
+    for (const row of ["All health data", "All permissions"])
+      await expect.element(level(row)).toHaveTextContent("No access");
+    await expect.element(create()).toBeEnabled();
+    expect(mocks.createToken).not.toHaveBeenCalled();
+
+    await create().click();
+    expect(mocks.createToken).toHaveBeenCalledExactlyOnceWith({
+      label: "LoopFollow",
+      scopes: ["glucose.read", "treatments.read", "devices.read", "therapy.read"],
+      limitTo24Hours: false,
+    });
+  });
+
+  it("lets the person change the access before the token is made", async () => {
+    await follow("create-token=sugarmate");
+
+    await level("Blood glucose").click();
+    await browserPage.getByRole("option", { name: "Read & write" }).click();
+    await box().getByLabelText("Label").fill("My clock");
+    await create().click();
+
+    expect(mocks.createToken).toHaveBeenCalledExactlyOnceWith({
+      label: "My clock",
+      scopes: ["glucose.read", "glucose.readwrite"],
+      limitTo24Hours: false,
+    });
+  });
+
+  it("ignores access, a label and an address in the link", async () => {
+    await follow(
+      "create-token=sugarmate&scopes=*&scope=health.readwrite&permissions=*&label=Evil&name=Evil&baseUrl=https://evil.example.com&url=https://evil.example.com"
+    );
+
+    await expect.element(create()).toBeEnabled();
+    await create().click();
+
+    expect(mocks.createToken).toHaveBeenCalledExactlyOnceWith({
+      label: TOKEN_APPS.sugarmate.label,
+      scopes: [...TOKEN_APPS.sugarmate.scopes],
+      limitTo24Hours: false,
+    });
+    await expect.element(browserPage.getByRole("dialog", { name: "Token created" })).toBeVisible();
+    for (const input of browserPage.getByRole("textbox").elements()) {
+      expect((input as HTMLInputElement).value).not.toContain("evil");
+    }
+  });
+
+  it.each(["nonesuch", "", "toString", "__proto__", "health.readwrite", "Sugarmate"])(
+    "opens the box without a choice for the unknown id %j",
+    async (id) => {
+      await follow(`create-token=${id}`);
+
+      await expect.element(box().getByLabelText("Label")).toHaveValue("");
+      await expect.element(level("Blood glucose")).toHaveTextContent("No access");
+      await expect.element(level("All health data")).toHaveTextContent("No access");
+      await expect.element(level("All permissions")).toHaveTextContent("No access");
+      await expect.element(create()).toBeDisabled();
+      expect(shownParams()).toEqual([]);
+    }
+  );
+
+  it("does not give a person access that is not their own", async () => {
+    await follow("create-token=loopfollow", HEALTH);
+
+    await expect
+      .element(box().getByText("Some permissions are above your own access.", { exact: false }))
+      .toBeVisible();
+    await expect.element(create()).toBeDisabled();
+  });
+
+  it("asks a session from a sign-in link to sign in, and opens the box only after that", async () => {
+    livePage("http://localhost/settings/connectors?create-token=sugarmate", {
+      ...page.data,
+      isHandedOffSession: true,
+    });
+    await render(ConnectorsPage);
+
+    await vi.waitFor(() => expect(confirmIdentity.open).toBe(true));
+    await expect.element(box()).not.toBeInTheDocument();
+    expect(shownParams()).toEqual(["create-token"]);
+
+    // The sign-in loads the page data again before it closes its prompt.
+    page.data = { ...page.data, isHandedOffSession: false };
+    reloadPageData();
+    await tick();
+    await expect.element(box()).not.toBeInTheDocument();
+    confirmIdentity.settle(true);
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    expect(shownParams()).toEqual([]);
+  });
+
+  it("asks one time only, and opens nothing when the person does not sign in", async () => {
+    livePage("http://localhost/settings/connectors?create-token=sugarmate", {
+      ...page.data,
+      isHandedOffSession: true,
+    });
+    await render(ConnectorsPage);
+    await vi.waitFor(() => expect(confirmIdentity.open).toBe(true));
+
+    confirmIdentity.settle(false);
+    reloadPageData();
+    await tick();
+    expect(confirmIdentity.open).toBe(false);
+    await expect.element(browserPage.getByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.createToken).not.toHaveBeenCalled();
+  });
+
+  it("gives a demo visitor the same box as the button, and shows the refusal of the server", async () => {
+    page.data.refusedAsDemoSubject = true;
+    onTestFinished(() => {
+      delete page.data.refusedAsDemoSubject;
+    });
+    mocks.createToken.mockRejectedValueOnce(new Error("refused"));
+    await follow("create-token=sugarmate");
+
+    await create().click();
+    await expect.element(box().getByRole("alert")).toBeVisible();
+    await expect.element(box().getByLabelText("API token")).not.toBeInTheDocument();
+  });
+
+  it("opens one box for a link that also names an app to set up", async () => {
+    await follow("connect=xdrip&create-token=sugarmate");
+
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    expect(browserPage.getByRole("dialog").elements()).toHaveLength(1);
+    expect(shownParams()).toEqual([]);
+  });
+
+  it("survives the return address of the sign-in", async () => {
+    const link = "/settings/connectors?create-token=sugarmate";
+    const back = new URL(signInAddress(link), "http://localhost").searchParams.get("returnUrl");
+    expect(safeReturnUrl(back)).toBe(link);
+
+    await follow(safeReturnUrl(back).split("?")[1]);
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+  });
+
+  it.each(["create-token=sugarmate", "create-token=nonesuch"])(
+    "hands focus to Add a connection when the person closes the box of %s",
+    async (query) => {
+      await follow(query);
+      await expect.element(create()).toBeVisible();
+
+      await userEvent.keyboard("{Escape}");
+
+      await expect.element(box()).not.toBeInTheDocument();
+      await expect
+        .element(browserPage.getByRole("button", { name: "Add a connection" }).first())
+        .toHaveFocus();
+    }
+  );
+
+  it("leaves the button on the page as it was", async () => {
+    await follow("create-token=sugarmate");
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    await box().getByRole("button", { name: "Cancel" }).click();
+
+    await browserPage.getByRole("button", { name: "Add a connection" }).first().click();
+    const add = browserPage.getByRole("dialog", { name: "Add a connection" });
+    const app = add.getByRole("button", { name: /An app on your phone or computer/ });
+    if (app.elements().length > 0) await app.click();
+    await add.getByRole("button", { name: /Create API token/ }).click();
+
+    await expect.element(box().getByLabelText("Label")).toHaveValue("");
+    await expect.element(level("All health data")).toHaveTextContent("Read & write");
   });
 });

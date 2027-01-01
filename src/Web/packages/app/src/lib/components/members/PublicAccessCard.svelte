@@ -24,18 +24,18 @@
     rotateShareLink,
     disableShareLink,
     setShareLinkFullHistory,
-    setShareLinkScopes,
+    setShareLinkScope,
   } from "#lib/api/generated/shareLinks.generated.remote.js";
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import {
     describeSubmitError,
     errorCode,
     type ProblemCodeMessages,
   } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
 
@@ -56,16 +56,22 @@
   );
 
   const shareQuery = $derived(canManageSharing ? getShareLink() : null);
-  retainQuery(() => shareQuery);
   const share = $derived(shareQuery?.current ?? null);
 
   // Optimistic overrides held only while a mutation is in flight; null = use server truth.
   let pendingEnabled = $state<boolean | null>(null);
-  let pendingScopes = $state<string[] | null>(null);
   let pendingFullHistory = $state<boolean | null>(null);
+  /**
+   * By category, the last switch the person made of it, until it is answered. One that is taken out
+   * before its turn is not sent (`switchScope`).
+   */
+  let pendingScopes = $state.raw<Record<string, { shared: boolean }>>({});
 
   const enabled = $derived(pendingEnabled ?? share?.enabled ?? false);
-  const scopes = $derived(pendingScopes ?? share?.scopes ?? []);
+  const scopes = $derived([
+    ...(share?.scopes ?? []).filter((scope) => !(scope in pendingScopes)),
+    ...Object.keys(pendingScopes).filter((scope) => pendingScopes[scope].shared),
+  ]);
   const fullHistory = $derived(pendingFullHistory ?? share?.fullHistory ?? false);
 
   let busy = $state(false);
@@ -76,7 +82,7 @@
   let confirmingFor = $state<{ linkCreatedAt: string | undefined } | null>(null);
   const copy = createCopyFeedback();
   let errorMessage = $state<string | null>(null);
-  let scopeWritesInFlight = $state(0);
+  let lastScopeWrite: Promise<void> = Promise.resolve();
 
   type ShareLink = Awaited<ReturnType<typeof revealShareLink>>;
 
@@ -169,6 +175,8 @@
     busy = true;
     errorMessage = null;
     pendingEnabled = on;
+    // A switch that still waits was made for the link that is on now, not for the next one.
+    pendingScopes = {};
     try {
       if (on) {
         held = null;
@@ -323,9 +331,11 @@
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
-    await showRefusal(err, fallback, {
+    const read = await showRefusal(err, fallback, {
       share_link_off: "Public access is off, so your change was not saved.",
     });
+    // The refusal can come from a change made elsewhere, which the card then shows.
+    if (read === undefined) await readShare();
   }
 
   /**
@@ -337,6 +347,7 @@
     plainVisible = false;
     confirmingFor = null;
     pendingFullHistory = null;
+    pendingScopes = {};
     return readShare();
   }
 
@@ -349,20 +360,27 @@
     );
   }
 
-  async function toggleScope(scope: string) {
-    const list = [...toggled(new Set(scopes), scope)];
-    pendingScopes = list;
+  /**
+   * Sends the switches one after the other, so that the last one of a category wins, and the read
+   * that comes with the last answer has them all.
+   */
+  function switchScope(scope: string, shared: boolean) {
+    const change = { shared };
+    pendingScopes = { ...pendingScopes, [scope]: change };
     errorMessage = null;
-    scopeWritesInFlight++;
-    try {
-      await setShareLinkScopes({ scopes: list });
-    } catch (err) {
-      await showChangeRefusal(err, "Could not update what is shared. Try again.");
-    } finally {
-      // Hold the optimistic value until every concurrent toggle settles, then fall back to
-      // server truth — the generated command already refreshed getShareLink.
-      if (--scopeWritesInFlight === 0) pendingScopes = null;
-    }
+    lastScopeWrite = lastScopeWrite.then(async () => {
+      if (pendingScopes[scope] !== change) return;
+      try {
+        await setShareLinkScope({ scope, request: change });
+      } catch (err) {
+        await showChangeRefusal(err, "Could not update what is shared. Try again.");
+      } finally {
+        if (pendingScopes[scope] === change) {
+          const { [scope]: _settled, ...rest } = pendingScopes;
+          pendingScopes = rest;
+        }
+      }
+    });
   }
 
   async function setWindow(fh: boolean) {
@@ -402,6 +420,7 @@
 </script>
 
 {#if canManageSharing}
+  <UnsavedGuard dirty={Object.keys(pendingScopes).length > 0} survivesNavigation />
   <Card.Root data-testid="public-access-card">
     <!-- Hero header: globe/lock + master toggle -->
     <div class="flex items-start gap-4 p-5 @md:p-6">
@@ -637,7 +656,7 @@
                 <Switch
                   checked={on}
                   disabled={scopeLocked}
-                  onCheckedChange={() => toggleScope(cat.scope)}
+                  onCheckedChange={(shared: boolean) => switchScope(cat.scope, shared)}
                   aria-label={dataCategoryName(cat)}
                   aria-describedby={lockedBy}
                 />

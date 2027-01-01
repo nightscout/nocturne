@@ -1,9 +1,10 @@
 <script lang="ts">
   import Info from "@lucide/svelte/icons/info";
   import { getFluidIntakes } from "#lib/api/generated/fluidIntakes.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
 
   // The newest fluid record; undefined while it loads or when the person cannot read fluid.
-  const latest = $derived(getFluidIntakes({ count: 1 }).current);
+  const latest = $derived(held(getFluidIntakes({ count: 1 })).current);
 </script>
 
 {#if latest !== undefined && latest.length === 0}

@@ -492,6 +492,60 @@ describe("alert rule editor", () => {
       await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
     });
 
+    it.each([
+      ["kept", () => Promise.resolve({ channels: [webhook()] })],
+      ["not kept", () => Promise.reject(new Error("network down"))],
+    ])("lets no save start until a channel is %s", async (_, outcome) => {
+      answerWith(webhook());
+      let finish = () => {};
+      refusal.keep = () => new Promise<void>((resolve) => (finish = resolve)).then(outcome);
+      await open(webhook({ state: "stopped" }));
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+      await expect.element(save()).toBeEnabled();
+
+      await keep().click();
+      await expect.element(save()).toBeDisabled();
+
+      finish();
+      await expect.element(save()).toBeEnabled();
+    });
+
+    it("keeps one channel at a time, so that no older answer comes last", async () => {
+      refusal.keep = () => new Promise(() => {});
+      await open(
+        webhook({ state: "stopped" }),
+        webhook({ id: "c-2", destination: "https://example.test/2", state: "stopped" })
+      );
+
+      await keep().first().click();
+
+      await expect.element(keep().nth(1)).toBeDisabled();
+    });
+
+    it("saves the removal of a secret that was cleared while the save that stored it ran", async () => {
+      let answer = () => {};
+      const sent: (typeof bodies)[number][] = [];
+      refusal.update = (input) => {
+        sent.push((input as { request: (typeof bodies)[number] }).request);
+        return new Promise((resolve) => {
+          answer = () => resolve({ ...rule, channels: [webhook({ hasSecret: true })] });
+        });
+      };
+      await open(webhook());
+      const secret = page.getByLabelText("Signing secret (optional)");
+      await secret.fill("typed");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(1);
+      await secret.fill("");
+      answer();
+
+      await expect.element(save()).toBeEnabled();
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(2);
+      expect(sent.map((body) => body.channels[0].secret)).toEqual(["typed", ""]);
+    });
+
     it("no longer calls an address stopped that was saved over", async () => {
       answerWith(webhook({ id: "c-new", destination: "https://example.test/other" }));
       await open(webhook({ state: "stopped" }));
@@ -1411,6 +1465,25 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("the past alerts of a rule", () => {
+  afterEach(() => {
+    Object.assign(history, { items: [] });
+  });
+
+  it.each([
+    { scopes: ["*"], links: 1 },
+    { scopes: ["alerts.read", "glucose.read", "devices.read", "reports.read"], links: 0 },
+  ])("link to Day in review for $scopes: $links", async ({ scopes, links }) => {
+    const items = [{ id: "h1", severity: "warning", startedAt: "2026-02-03T12:00:00Z" }];
+    Object.assign(history, { items });
+    openRule(RULE_ID, scopes);
+    await render(RuleEditorPage);
+
+    await expect.element(page.getByTitle("Replay this day")).toBeVisible();
+    expect(page.getByRole("link", { name: "Open day in review" }).elements()).toHaveLength(links);
   });
 });
 

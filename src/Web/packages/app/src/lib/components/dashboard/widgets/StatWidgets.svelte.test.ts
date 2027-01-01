@@ -257,6 +257,16 @@ describe("stat widgets", () => {
     await expect.element(page.getByText("Above 26%", { exact: true })).toBeVisible();
   });
 
+  it("Time in range counts a single reading in the singular", async () => {
+    await render(TirChartWidget);
+    const single = structuredClone(stats);
+    single.lastDay.entryCount = 1;
+    single.lastDay.analytics.basicStats.count = 1;
+    statistics.resolve(single);
+
+    await expect.element(page.getByText("1 reading", { exact: true })).toBeVisible();
+  });
+
   it("Total Daily Dose says for how many hours its basal has no schedule", async () => {
     await page.viewport(1440, 900);
     const missing = structuredClone(stats);
@@ -518,12 +528,20 @@ describe("stat widgets", () => {
     );
   });
 
-  it("Total daily dose does not say there is no data when there are too few readings to calculate it", async () => {
+  it("Total daily dose shows its figures when there are too few readings for a glucose figure", async () => {
     await render(TddWidget);
-    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 0 } });
+    statistics.resolve({
+      lastDay: { ...stats.lastDay, hasSufficientData: false, analytics: undefined },
+    });
 
-    await expect.element(page.getByText(/too few glucose readings/)).toBeVisible();
-    expect(page.getByText(/No data/).elements()).toHaveLength(0);
+    await expect.element(page.getByText("40.0", { exact: true })).toBeVisible();
+  });
+
+  it("Total daily dose says that there is no data when nothing was recorded", async () => {
+    await render(TddWidget);
+    statistics.resolve({ lastDay: { hasSufficientData: true, treatmentCount: 0 } });
+
+    await expect.element(page.getByText("No data in the last 24h")).toBeVisible();
   });
 
   it("Time in range shows 0% when there are readings and none is in range", async () => {

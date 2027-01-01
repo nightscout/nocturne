@@ -155,6 +155,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
             AuthAuditEventType.RolePermissionsChanged => MemberHistoryKind.RolePermissionsChanged,
             AuthAuditEventType.MemberJoined => MemberHistoryKind.Joined,
             AuthAuditEventType.MemberRemoved => MemberHistoryKind.Removed,
+            AuthAuditEventType.MemberPaused => MemberHistoryKind.Paused,
+            AuthAuditEventType.MemberResumed => MemberHistoryKind.Resumed,
             AuthAuditEventType.TeamAccessGiven => MemberHistoryKind.TeamAccessGiven,
             AuthAuditEventType.TeamAccessStopped => MemberHistoryKind.TeamAccessStopped,
             AuthAuditEventType.TeamAccessChanged => MemberHistoryKind.TeamAccessChanged,

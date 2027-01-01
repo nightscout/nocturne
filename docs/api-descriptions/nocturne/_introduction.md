@@ -122,6 +122,8 @@ A delete hides a record and keeps it for a time (30 days by default), so a mista
 
 A restore returns `409` when a newer record holds the same `dataSource` and `syncIdentifier`. A create with the key of a record that a person deleted also returns `409`: restore the record, or use a new `syncIdentifier`. A bulk create leaves such a record out and saves the rest.
 
+A bulk restore answers `200` and lists the records it left deleted in `conflicts`. It lists in `hidden` the restored records that lists do not show, because they already show another copy of the same record.
+
 ### Errors
 
 An error from an operation has a problem details body (RFC 9457). Its `detail` says what is wrong, and some errors also carry a stable `code`. The OAuth operations, and a `503`, have a body with an `error` code in place of problem details.

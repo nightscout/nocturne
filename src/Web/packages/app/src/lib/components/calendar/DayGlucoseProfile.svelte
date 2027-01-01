@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Clickable calendar-day cell that fills the cell with a mini CGM curve via
-   * {@link GlucoseSparkline}. Falls back to a "No data" label when `entries` is empty.
+   * Calendar-day cell that fills the cell with a mini CGM curve via {@link GlucoseSparkline}. Falls
+   * back to a "No data" label when `entries` is empty.
    */
   import GlucoseSparkline from "./GlucoseSparkline.svelte";
   import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
@@ -16,20 +16,14 @@
     date: string;
     /** The glucose ceiling the cells of one view share, as {@link GlucoseSparkline}'s `ceiling`. */
     ceiling?: number | null;
-    /** Click handler */
+    /** Opens the day's report. Without it the cell is no button. */
     onclick?: () => void;
   }
 
   let { entries, day, date, ceiling, onclick }: Props = $props();
 </script>
 
-<!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
-<button
-  type="button"
-  class="absolute inset-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset rounded-lg"
-  {onclick}
->
-  <ChartSummary text={`Open the report for ${date}.`} />
+{#snippet curve()}
   {#if entries.length > 0}
     <GlucoseSparkline {entries} {day} {ceiling} />
   {:else}
@@ -45,4 +39,18 @@
       </text>
     </svg>
   {/if}
-</button>
+{/snippet}
+
+{#if onclick}
+  <!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
+  <button
+    type="button"
+    class="absolute inset-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset rounded-lg"
+    {onclick}
+  >
+    <ChartSummary text={`Open the report for ${date}.`} />
+    {@render curve()}
+  </button>
+{:else}
+  <div class="absolute inset-0">{@render curve()}</div>
+{/if}

@@ -325,10 +325,12 @@ async fn companion_link_start(
         };
         match auth::await_authorization(&client, pending).await {
             Ok(()) => {
+                remove_glucose_file();
                 // Fresh credentials were just stored (this is the only path that writes them, so
                 // it also covers a relink without a prior unlink): reset the actuation loop's
                 // registration and wake it out of any backoff.
                 alert_actuation::on_link(&app);
+                announce_link_change(&app);
                 let _ = app.emit("companion-linked", ());
                 // Populate the taskbar/widget now rather than waiting for the next poll tick.
                 poll_glucose(&client, &app).await;
@@ -366,18 +368,45 @@ fn companion_link_status() -> LinkStatus {
 
 #[tauri::command]
 fn companion_unlink(app: tauri::AppHandle) -> CommandResult<()> {
-    auth::clear().map_err(CommandError::new)?;
+    let ended = auth::clear().map_err(CommandError::new)?;
+    remove_glucose_file();
     // Unlink definitively withdraws every device actuation: flashes stop and the tray clears now;
     // the actuation loop drops its state and registration on its next pass.
     alert_actuation::on_unlink(&app);
+    announce_link_change(&app);
+    // This runs on the main thread, so the request goes elsewhere.
+    if let Some(ended) = ended {
+        tauri::async_runtime::spawn(async move {
+            match http_client() {
+                Ok(client) => ended.revoke(&client).await,
+                Err(e) => eprintln!("unlink: could not revoke the refresh token: {}", e.message),
+            }
+        });
+    }
     Ok(())
 }
 
-/// The latest reading from the last-written glucose file, for the readout to show on load. Live
-/// updates arrive via the `glucose-updated` event; this is the initial value.
+/// Removes the last summary of a link that ended or was replaced, once its credential is gone. The
+/// taskbar reads that file too.
+fn remove_glucose_file() {
+    if let Err(e) = glucose_file::remove(&glucose_file::glucose_file_path()) {
+        eprintln!("could not remove the last glucose summary: {e}");
+    }
+}
+
+/// Tells the windows that the reading and the server address they hold are of a link that ended or was
+/// replaced.
+fn announce_link_change(app: &tauri::AppHandle) {
+    let _ = app.emit("companion-link-changed", ());
+}
+
+/// The latest reading from the last-written glucose file, for the readout to show on load, or none
+/// while unlinked: the Windows widget can write the same file. Live updates arrive via the
+/// `glucose-updated` event; this is the initial value.
 #[tauri::command]
 fn get_current_glucose() -> Option<glucose_poll::CurrentBg> {
-    glucose_poll::read_current_from_file()
+    let current = glucose_poll::read_current_from_file();
+    current.filter(|_| auth::is_linked())
 }
 
 // ── Floating clock ────────────────────────────────────────────────────────────────
@@ -522,30 +551,48 @@ fn set_device_capabilities(
 }
 
 /// One poll cycle: refresh the token, write glucose.json, emit `glucose-updated`. Best-effort —
-/// a token-refresh or fetch failure is logged and skipped, never fatal.
+/// a token-refresh or fetch failure is logged and skipped, never fatal, and the reading on the tray
+/// goes on getting older.
 async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
+    // Read before the token: a new link in between makes this poll a stray one, never the reverse.
+    let link = auth::link_id();
+    let still_linked = || link.is_some() && auth::link_id() == link;
+    let refresh_tooltip = || {
+        tray::show_while_linked(
+            still_linked,
+            || tray::refresh_tooltip(app),
+            || tray::update_tray(app, None),
+        )
+    };
     let (server, token) = match auth::get_valid_token(client).await {
         Ok(pair) => pair,
         Err(e) => {
             eprintln!("glucose poller: {e}");
             if matches!(e, auth::TokenError::NotLinked(_)) {
                 tray::update_tray(app, None);
+            } else {
+                refresh_tooltip();
             }
             return;
         }
     };
-    match glucose_poll::poll_once(client, &server, &token).await {
-        Ok(current) => {
-            let shown = tray::show_while_linked(
-                current.as_ref(),
-                || auth::server_url().as_ref() == Some(&server),
-                |reading| tray::update_tray(app, reading),
-            );
-            if shown {
+    let file = glucose_file::glucose_file_path();
+    match glucose_poll::poll_once(client, &server, &token, &file, still_linked).await {
+        Ok(current) => tray::show_while_linked(
+            still_linked,
+            || {
+                tray::update_tray(app, current.as_ref());
                 let _ = app.emit("glucose-updated", &current);
-            }
+            },
+            || {
+                tray::update_tray(app, None);
+                announce_link_change(app);
+            },
+        ),
+        Err(e) => {
+            eprintln!("glucose poller: {e}");
+            refresh_tooltip();
         }
-        Err(e) => eprintln!("glucose poller: {e}"),
     }
 }
 

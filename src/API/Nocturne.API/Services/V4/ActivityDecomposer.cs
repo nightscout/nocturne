@@ -12,6 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.V4;
 
@@ -128,7 +129,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     [
         a.Type, a.CreatedAt, a.Timestamp, a.Mills, a.UtcOffset, a.Description, a.Duration, a.Intensity,
         a.Notes, a.EnteredBy, a.Distance, a.DistanceUnits, a.Energy, a.EnergyUnits, a.Name,
-        a.AdditionalProperties?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
+        UploadedCredentials.AsSent(a, a.AdditionalProperties)?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
     ]);
 
     /// <summary>
@@ -268,6 +269,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         var written = await _records.WriteHealthSeriesAsync(heartRates, stepCounts, ct);
         foreach (var index in written.HeartRateWrites.DeletedByUser.Concat(written.StepCountWrites.DeletedByUser))
             result.DeletedByUser(index);
+        foreach (var index in written.HeartRateWrites.RefusedMoves.Concat(written.StepCountWrites.RefusedMoves))
+            result.RefusedMove(index);
         Report(written.HeartRateWrites, result, groups);
         Report(written.StepCountWrites, result, groups);
 
@@ -288,7 +291,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
     /// <summary>
     /// Upserts each sleep activity as a <see cref="SleepSession"/>. A session the user deleted is
-    /// reported through <see cref="ActivityDecomposition.DeletedByUser"/> and does not fail the batch.
+    /// reported through <see cref="ActivityDecomposition.DeletedByUser"/> and does not fail the batch, and neither does one
+    /// the history clamp refuses.
     /// A copy read from Nightscout that names a session by its uuid, as write-back sends one no source record names, is
     /// written onto that session.
     /// </summary>
@@ -311,6 +315,10 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
             catch (RecreationBlockedException)
             {
                 result.DeletedByUser(index);
+            }
+            catch (HistoryClampRefusalException)
+            {
+                result.RefusedMove(index);
             }
         }
     }

@@ -227,7 +227,8 @@ dependencies {
     implementation "io.vertx:vertx-lang-kotlin-coroutines:$vertx_version"
     {{/useCoroutines}}
     {{/jvm-vertx}}
-    testImplementation "io.kotlintest:kotlintest-runner-junit5:3.4.2"
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.10.3'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.10.3'
     {{#jvm-spring}}
     testImplementation "org.springframework.boot:spring-boot-test:$spring_boot_version"
     {{/jvm-spring}}

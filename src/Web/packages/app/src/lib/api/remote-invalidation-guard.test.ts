@@ -61,45 +61,6 @@ interface RemoteFunction {
 /** The functions the app does not call and that stay generated, by the reason they stay. */
 const UNCALLED: { reason: string; functions: string[] }[] = [
   {
-    reason: "the controller governs access, so its attribute edit waits for an access review",
-    functions: [
-      "alertInvites.generated.remote#createInvite",
-      "alertInvites.generated.remote#redeemInvite",
-      "alertInvites.generated.remote#revokeInvite",
-      "clockFaceAlerts.generated.remote#acknowledgeClockAlert",
-      "clockFaceAlerts.generated.remote#markClockAlertSeen",
-      "clockFaceAlerts.generated.remote#snoozeClockAlert",
-      "membershipRequests.generated.remote#createRequest",
-      "oidcProviderAdmins.generated.remote#testExisting",
-      "peerAdmins.generated.remote#blockKey",
-      "peerAdmins.generated.remote#refresh",
-      "peerAdmins.generated.remote#reinstate",
-      "peerAdmins.generated.remote#removeAddressRule",
-      "peerAdmins.generated.remote#setAddressRule",
-      "peerAdmins.generated.remote#suspend",
-      "peerAdmins.generated.remote#unblockKey",
-      "platforms.generated.remote#createTenant",
-      "tenantDirectGrants.generated.remote#create",
-      "tenantDirectGrants.generated.remote#revoke",
-      "tenants.generated.remote#addMember",
-      "tenants.generated.remote#attachOidcIdentity",
-      "tenants.generated.remote#create",
-      "tenants.generated.remote#provision",
-      "tenants.generated.remote#remove",
-      "tenants.generated.remote#removeMember",
-      "tenants.generated.remote#removeOidcIdentity",
-      "tenants.generated.remote#removePasskeyCredential",
-    ],
-  },
-  {
-    reason:
-      "the action handles the credentials of a data source, so its attribute edit waits for the same review",
-    functions: [
-      "configurations.generated.remote#verifyCredentials",
-      "googleHealths.generated.remote#completeGoogleHealth",
-    ],
-  },
-  {
     reason:
       "the attribute is on `V4ReadOnlyControllerBase.GetAll`, which also serves controllers the app calls",
     functions: [

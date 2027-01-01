@@ -11,7 +11,6 @@
     getAccessLinkInfo,
   } from "#lib/api/generated/teams.generated.remote.js";
   import { getMyTenants } from "#lib/api/generated/myTenants.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import {
     READ_SURFACE,
     describeRemoteError,
@@ -23,7 +22,7 @@
   import { teamAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
   import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import AccessApprovalForm from "#lib/components/teams/AccessApprovalForm.svelte";
   import type { ApproveTeamAccessRequest } from "@nocturne/api-client";
 
@@ -31,7 +30,6 @@
 
   const refused = $derived(page.data.refusedAsDemoSubject === true);
   const linkQuery = $derived(token && !refused ? getAccessLinkInfo(token) : undefined);
-  retainQuery(() => linkQuery);
   const link = $derived(linkQuery?.current);
 
   const notValid = () => "This link is not valid. Ask the manager who sent it for a new link.";
@@ -217,7 +215,7 @@
       </Card.Header>
       {#if retryReason}
         <Card.Content>
-          <RetryLinkButton query={linkQuery} class="w-full" size="lg" />
+          <RetryButton query={linkQuery} class="w-full" size="lg" />
         </Card.Content>
       {/if}
     {:else}

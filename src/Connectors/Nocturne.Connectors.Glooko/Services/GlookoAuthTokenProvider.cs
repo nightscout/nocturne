@@ -231,6 +231,16 @@ public class GlookoAuthTokenProvider(
             return (null, null, shouldRetry);
         }
 
+        var responseJson = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
+
+        // Asked before the cookie is used: Glooko sets one here too, but it only serves to send the code.
+        if (AsksForSecondFactor(responseJson))
+        {
+            _logger.LogError("Glooko asks for a two-factor code, which the connector cannot give");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoTwoFactorRequired);
+            return (null, null, false);
+        }
+
         // Extract session cookie from response headers
         string? sessionCookie = null;
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
@@ -242,8 +252,7 @@ public class GlookoAuthTokenProvider(
                     break;
                 }
 
-        // Parse user data from sign-in response (V2 only — V3 sign-in returns { success, two_fa_required })
-        var responseJson = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
+        // Parse user data from sign-in response (V2 only: V3 sign-in returns { success, two_fa_required })
         GlookoUserData? userData = null;
         if (!config.UseV3Api)
         {
@@ -320,6 +329,28 @@ public class GlookoAuthTokenProvider(
     }
 
     /// <summary>
+    ///     The names the open-source client GlookoServiceKit reads the request for a two-factor code under.
+    /// </summary>
+    private static readonly string[] SecondFactorProperties = ["two_fa_required", "twoFaRequired", "twoFactorRequired"];
+
+    /// <summary>Whether a sign-in answer asks for a two-factor code.</summary>
+    private static bool AsksForSecondFactor(string signInAnswer)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(signInAnswer);
+            var answer = document.RootElement;
+            return answer.ValueKind == JsonValueKind.Object
+                   && SecondFactorProperties.Any(name =>
+                       answer.TryGetProperty(name, out var required) && required.ValueKind == JsonValueKind.True);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     Reports the refusal of a configured region as <see cref="ConnectorSyncReason.SignInWrongServer"/>
     ///     when Glooko's lookup names another region: a sign-in on the wrong server is answered 401,
     ///     like a wrong password. The lookup also answers for an email Glooko does not know, so the
@@ -347,7 +378,8 @@ public class GlookoAuthTokenProvider(
         GlookoConnectorConfiguration config, string baseUrl, string webOrigin, string sessionCookie,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}{GlookoConstants.V3UsersPath}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}{GlookoConstants.V3UsersPath}")
+            .LimitedWith(GlookoConstants.RateLimitStatus);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, sessionCookie);
 
         var response = await SendSignInRequestAsync(request, config, cancellationToken);

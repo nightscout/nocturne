@@ -17,8 +17,8 @@
       </div>
       <Card.Title class="text-2xl font-bold">Enter guest code</Card.Title>
       <Card.Description>
-        Enter the code shared with you to view health data. The code works once. This device stays
-        signed in for 48 hours.
+        Enter the code shared with you to view health data. The code works once. Access stops 48
+        hours after the code was made.
       </Card.Description>
     </Card.Header>
 

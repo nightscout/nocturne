@@ -84,6 +84,30 @@ public class GlookoDeviceMapperTests
         result.SerialNumber.Should().Be("CamAPS Dexcom G6");
     }
 
+    [Theory]
+    [InlineData("Dexcom G6", "dexcom-g6")]
+    [InlineData("Dexcom G9", null)]
+    [InlineData("FreeStyle Libre 3", "libre-3")]
+    [InlineData("TouchCare Nano CGM", "medtrum-nano-cgm")]
+    [InlineData("FreeStyle Libre", null)]
+    [InlineData("Guardian 4", "medtronic-guardian-4")]
+    [InlineData(null, null)]
+    public void A_CGM_has_the_catalog_entry_that_its_model_names(string? cgmModel, string? catalogId) =>
+        Mapper().TransformCgmDevicesToPatientDevices([Cgm(cgmModel: cgmModel)]).Single().CatalogId.Should().Be(catalogId);
+
+    [Fact]
+    public void The_product_line_of_a_CGM_names_no_catalog_entry()
+    {
+        var device = Cgm(cgmModel: null);
+        device.Model = "Dexcom G6";
+
+        Mapper().TransformCgmDevicesToPatientDevices([device]).Single().CatalogId.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_pump_has_no_catalog_entry() =>
+        Mapper().TransformPumpsToPatientDevices([Pump(pumpModel: "YpsoPump")]).Single().CatalogId.Should().BeNull();
+
     [Fact]
     public void FallsBackToRecordModelWhenPropertiesModelMissing()
     {

@@ -62,6 +62,7 @@ export const logoExtensions: Record<string, string> = {
   trio: "jpg",
   xdrip: "jpg",
   xdrip4ios: "jpg",
+  zukka: "jpg",
 };
 
 /** The id an icon actually renders, after alias resolution. */

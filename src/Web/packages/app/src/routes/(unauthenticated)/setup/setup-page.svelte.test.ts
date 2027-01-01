@@ -1,11 +1,13 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // Only the wizard's own navigation is under test; every step body it can reach is stood down.
 const { markSetupComplete } = vi.hoisted(() => ({ markSetupComplete: vi.fn() }));
 vi.mock("./setup.remote", () => ({ markSetupComplete }));
+const { completeOnboarding } = vi.hoisted(() => ({ completeOnboarding: vi.fn() }));
+vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({ completeOnboarding }));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   goto: vi.fn(() => Promise.resolve()),
@@ -54,8 +56,14 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getServicesOverview: () => remoteQuery(() => null),
-  getActiveDataSources: () => remoteQuery(() => []),
-  getUploaderSetup: () => remoteQuery(() => null),
+  getActiveDataSources: () => remoteQuery(() => [{ sourceType: "xdrip" }]),
+  getUploaderSetup: () => remoteQuery(() => ({ baseUrl: "https://demo.example" })),
+}));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
+  getAllConnectorStatus: () => remoteQuery(() => []),
+}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
+  create: vi.fn().mockResolvedValue({ token: "noc_created" }),
 }));
 const { emptyStub } = vi.hoisted(() => ({
   emptyStub: async () => ({
@@ -78,13 +86,15 @@ vi.mock("#lib/components/connectors/DataSourceSelectionView.svelte", async () =>
 vi.mock("#lib/components/connectors/ConnectorSetup.svelte", async () => ({
   default: (await import("#lib/test-stubs/ConnectorSetupComplete.test-stub.svelte")).default,
 }));
-vi.mock("#lib/components/connectors/UploaderSetupView.svelte", emptyStub);
 
 import { startFromConnector } from "#lib/api/generated/migrations.generated.remote.js";
 import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import { page as appPage } from "$app/state";
 import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import type { PlanProductId } from "#lib/constants/setup-plan.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupPage from "./SetupWizard.svelte";
 import SetupRoute from "./+page@.svelte";
 
@@ -129,6 +139,7 @@ beforeEach(async () => {
   unitsAnswer.asked = [];
   unitsAnswer.set.mockReset();
   applyPreferences.mockReset();
+  completeOnboarding.mockReset().mockResolvedValue({ success: true });
 });
 
 describe("setup who-for step", () => {
@@ -356,6 +367,17 @@ describe("setup chrome", () => {
       .element(page.getByRole("button", { name: "Save and continue" }))
       .not.toBeInTheDocument();
   });
+
+  it("goes to the last step from an app that sends data, and says so", async () => {
+    await renderAtPath();
+    await skipToDataSource();
+
+    await page.getByRole("button", { name: "Stub: choose xdrip" }).click();
+    await page.getByRole("button", { name: "Continue to the last step" }).click();
+
+    await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "You are in." })).toBeVisible();
+  });
 });
 
 describe("setup import step", () => {
@@ -397,11 +419,14 @@ describe("setup import step", () => {
   // back on this step with nothing to show for the click.
   it("stays on the finish to retry when completing setup is not recorded", async () => {
     vi.mocked(goto).mockClear();
+    completeOnboarding.mockRejectedValue(new Error("no answer"));
     markSetupComplete.mockReset().mockResolvedValueOnce({ success: true, completed: false });
     await reachImport();
     await page.getByRole("button", { name: "Stub: settle" }).click();
     await continueButton().click();
     await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    await expect.element(page.getByTestId("finish-failed")).toBeVisible();
+    expect(markSetupComplete).not.toHaveBeenCalled();
 
     await continueButton().click();
 
@@ -929,7 +954,7 @@ describe("setup after a reload", () => {
     await render(SetupPage);
 
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
-    await expect.poll(stored).toMatchObject({ path: "fresh", step: "who", furthest: "who" });
+    await expect.poll(stored).toMatchObject({ path: null, step: "who", furthest: "who" });
   });
 
   it("forgets the progress once setup is recorded as finished, and only then", async () => {
@@ -957,5 +982,256 @@ describe("setup after a reload", () => {
     await page.getByRole("button", { name: "Stub: account made" }).click();
 
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  const ask = () => page.getByRole("button", { name: "Use this plan" });
+  const line = () => page.getByRole("group", { name: "Your plan" });
+  /** A link that the person opens in the tab while the setup runs. */
+  const openLink = (...ids: PlanProductId[]) => {
+    writePlan({ ids });
+    guidePlan.restore();
+  };
+
+  beforeEach(() => {
+    writePlan({ ids: ["nightscout", "dexcom"] });
+    appPage.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => writePlan(null));
+
+  it("chooses the Nightscout path for the owner after the yes, and saves nothing", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(migrationCard()).toBeChecked();
+    expect(relationship.set).not.toHaveBeenCalled();
+    expect(unitsAnswer.set).not.toHaveBeenCalled();
+    expect(startFromConnector).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("says at the end where the plan is, with a plan: %s", async (accepts) => {
+    await render(SetupPage);
+    if (accepts) await ask().click();
+    else await page.getByRole("button", { name: "Do not use it" }).click();
+    await skipButton().click();
+    await freshCard().click();
+    await skipToDataSource();
+    await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
+    await page.getByRole("button", { name: "Stub: connector saved" }).click();
+
+    await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    expect(page.getByText(/To see your plan here again/).elements()).toHaveLength(accepts ? 1 : 0);
+  });
+
+  it("chooses nothing before the yes", async () => {
+    writePlan(null);
+    await renderAtPath();
+    openLink("nightscout");
+    await expect.element(ask()).toBeVisible();
+    await expect.element(freshCard()).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Do not use it" }).click();
+    await expect.element(freshCard()).toBeChecked();
+  });
+
+  it("leaves the path of a plan without Nightscout", async () => {
+    writePlan({ ids: ["dexcom"] });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(freshCard()).toBeChecked();
+  });
+
+  it("does not change a path that the person already took", async () => {
+    writePlan(null);
+    await renderAtPath();
+    await skipToDataSource();
+    await expect.element(sendingCopy()).toBeVisible();
+
+    openLink("nightscout");
+    await ask().click();
+
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in step 2.");
+    await expect.element(sendingCopy()).toBeVisible();
+    await expect.element(page.getByText("Step 4 of 6")).toBeVisible();
+  });
+
+  it("is asked of nobody but an owner", async () => {
+    appPage.data = { effectivePermissions: ["glucose.read", "tenant.settings"] };
+    await renderAtPath();
+
+    expect(ask().elements()).toHaveLength(0);
+  });
+
+  it("waits for the account of the first owner", async () => {
+    appPage.data = { setupRequired: true, tenantExists: true };
+    await render(SetupPage);
+    expect(ask().elements()).toHaveLength(0);
+    await page.getByRole("button", { name: "Stub: account made" }).click();
+
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(migrationCard()).toBeChecked();
+  });
+
+  it("gives the path back when it is removed before the path step is done", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await expect.element(migrationCard()).toBeChecked();
+
+    await page.getByRole("button", { name: "Remove the plan" }).click();
+
+    await expect.element(freshCard()).toBeChecked();
+    await skipToDataSource();
+    await expect.element(sendingCopy()).toBeVisible();
+  });
+
+  it("keeps the path that the person went on with when it is removed", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await continueButton().click();
+    await expect.element(page.getByText("Step 3 of 6")).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove the plan" }).click();
+
+    await expect.element(page.getByText("Nightscout migration")).toBeVisible();
+  });
+
+  it("does not win from the path that the person selected, also after a reload", async () => {
+    appPage.data = {
+      effectivePermissions: ["*"],
+      tenantSlug: "dev",
+      user: { subjectId: "subject-1" },
+    };
+    writePlan(null);
+    const first = await render(SetupPage);
+    await skipButton().click();
+    await migrationCard().click();
+    await freshCard().click();
+    openLink("nightscout", "dexcom");
+    await ask().click();
+    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(freshCard()).toBeChecked();
+    await first.unmount();
+
+    await render(SetupPage);
+    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(freshCard()).toBeChecked();
+  });
+
+  it("shows the Nightscout path first and marks it, and names the step of the next mark", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in step 2.");
+    await skipButton().click();
+
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in this step.");
+    const cards = page.getByRole("radio").elements();
+    expect(cards[0]).toBe(migrationCard().element());
+    await expect.element(migrationCard()).toMatchTextContent(/From your plan/);
+    await expect.element(freshCard()).not.toMatchTextContent(/From your plan/);
+  });
+
+  it("names a second source after the first one is connected, and sends an app to the guide after Nightscout", async () => {
+    writePlan({ ids: ["dexcom", "glooko"] });
+    const first = await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("Dexcom and Glooko, in step 4.");
+    await skipButton().click();
+    await skipToDataSource();
+    await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
+    await expect.element(line()).toMatchTextContent("From your plan Dexcom, in this step.");
+    // One in the line above the steps, and one where the person signs in.
+    expect(page.getByText("From your plan").elements()).toHaveLength(2);
+    await page.getByRole("button", { name: "Stub: connector saved" }).click();
+    await expect
+      .element(line())
+      .toMatchTextContent("From your plan Glooko, in the setup list after these steps.");
+
+    // Another source on the screen is not a saved one, and the saved one stays saved.
+    await page.getByRole("button", { name: /Connect a data source/ }).click();
+    await expect.element(line()).toMatchTextContent("From your plan Glooko, in this step.");
+    await page.getByRole("button", { name: "Stub: choose glooko" }).click();
+    await expect.element(line()).toMatchTextContent("From your plan Glooko, in this step.");
+    await first.unmount();
+
+    sessionStorage.clear();
+    writePlan({ ids: ["nightscout", "loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await continueButton().click();
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in this step.");
+    await page.getByRole("button", { name: /^Stub: complete/i }).click();
+    await expect
+      .element(line())
+      .toMatchTextContent(
+        "Move Loop with the guide. The people who look at Nightscout move first."
+      );
+  });
+
+  it("marks an app in the source step, and not an account that it covers", async () => {
+    writePlan({ ids: ["dexcom", "loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("From your plan Loop, in step 4.");
+    await skipButton().click();
+    await skipToDataSource();
+    await expect.element(page.getByTestId("stub-planned")).toMatchTextContent(/^loop$/);
+  });
+
+  it("sends an app to the guide when the person selects the Nightscout path", async () => {
+    writePlan({ ids: ["loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await expect.element(line()).toMatchTextContent("From your plan Loop, in step 4.");
+    await migrationCard().click();
+    await expect.element(line()).toMatchTextContent(/^Move Loop with the guide\./);
+  });
+
+  describe("over a reload", () => {
+    const signedIn = {
+      effectivePermissions: ["*"],
+      tenantSlug: null,
+      user: { subjectId: "subject-1" },
+    };
+
+    it("leaves no path behind when another link takes its place", async () => {
+      appPage.data = signedIn;
+      const first = await render(SetupPage);
+      await ask().click();
+      await skipButton().click();
+      await expect.element(migrationCard()).toBeChecked();
+      await first.unmount();
+
+      writePlan({ ids: ["dexcom"] });
+      await render(SetupPage);
+
+      await ask().click();
+      await expect.element(freshCard()).toBeChecked();
+    });
+
+    it("leaves the person the path that they selected and the plan gives too", async () => {
+      appPage.data = signedIn;
+      writePlan(null);
+      const first = await render(SetupPage);
+      await skipButton().click();
+      await migrationCard().click();
+      openLink("nightscout");
+      await ask().click();
+      await first.unmount();
+
+      await render(SetupPage);
+      await page.getByRole("button", { name: "Remove the plan" }).click();
+
+      await expect.element(migrationCard()).toBeChecked();
+    });
   });
 });

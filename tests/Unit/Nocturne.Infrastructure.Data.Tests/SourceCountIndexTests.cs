@@ -19,12 +19,12 @@ public partial class SourceCountIndexTests
     {
         using var db = OfflineDbContext.Create();
 
-        var reads = V4RecordTables.All.ToDictionary(t => t, t => CountSql(db, t));
+        var reads = V4RecordTables.Attributed.ToDictionary(t => t, t => CountSql(db, t));
         var byDevice = reads.Where(r => DeviceTest().IsMatch(r.Value)).Select(r => r.Key).ToList();
 
         byDevice.Should().HaveCountGreaterThan(20, "an empty set would let the index checks below pass vacuously");
         reads.Keys.Except(byDevice).Select(t => t.Entity)
-            .Should().Equal([typeof(StateSpanEntity)], "a table whose count reads no device column needs no device index");
+            .Should().BeEquivalentTo([typeof(StateSpanEntity), typeof(SystemEventEntity)], "a table whose count reads no device column needs no device index");
 
         byDevice
             .Where(t => !HasDeviceSourceIndex(db, t) || !HasDataSourcePartIndex(db, t))

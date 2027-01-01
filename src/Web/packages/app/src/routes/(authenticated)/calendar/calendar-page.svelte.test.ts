@@ -17,6 +17,16 @@ const sensorChange = {
   startedAt: new Date(year, month, 1, 12).toISOString(),
 };
 
+const visited = vi.hoisted(() => ({ urls: [] as string[] }));
+vi.mock("$app/navigation", async (original) => ({
+  ...(await original<typeof import("$app/navigation")>()),
+  goto: (url: string) => {
+    visited.urls.push(url);
+    return Promise.resolve();
+  },
+}));
+
+const withheld = vi.hoisted(() => ({ parts: [] as string[] }));
 const punchCard = {
   months: [
     {
@@ -44,7 +54,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
     excluded.asked.push(range);
     return remoteQuery(() => ({ minutes: 90, periods: 1 }));
   },
-  getPunchCardData: () => remoteQuery(() => punchCard),
+  getPunchCardData: () => remoteQuery(() => ({ ...punchCard, withheldParts: withheld.parts })),
 }));
 
 const history = vi.hoisted(() => ({ refresh: undefined as MockInstance | undefined }));
@@ -84,6 +94,48 @@ describe("calendar page", () => {
     }
   });
 
+  it.each([
+    { parts: ["Treatments"], names: "carbs, bolus, basal" },
+    { parts: ["Glucose"], names: "Blood glucose" },
+    { parts: ["Glucose", "Treatments"], names: "Blood glucose, carbs, bolus, basal" },
+  ])("names what the access leaves out: $names", async ({ parts, names }) => {
+    withheld.parts = parts;
+    try {
+      await render(CalendarPage, {});
+
+      await expect
+        .element(page.getByText(`Not available with your access: ${names}`, { exact: true }))
+        .toBeVisible();
+    } finally {
+      withheld.parts = [];
+    }
+  });
+
+  describe.each(["tir", "profile"])("a click on a day in the %s view", (viewMode) => {
+    const REVIEW = ["glucose.read", "treatments.read", "devices.read", "reports.read"];
+    const readings = `/reports/readings?from=${date}&to=${date}&isDefault=false`;
+
+    afterEach(() => {
+      localStorage.removeItem("calendar-view-mode");
+      pageState.data = {};
+    });
+
+    it.each([
+      ["all that Day in review needs", REVIEW, `/reports/day-in-review?date=${date}`],
+      ["no treatments", REVIEW.filter((s) => s !== "treatments.read"), readings],
+      ["no devices", REVIEW.filter((s) => s !== "devices.read"), readings],
+    ])("opens a page that a share of %s can load", async (_what, effectivePermissions, url) => {
+      localStorage.setItem("calendar-view-mode", viewMode);
+      pageState.data = { isShareHost: true, user: null, effectivePermissions };
+      visited.urls = [];
+      await render(CalendarPage, {});
+
+      await page.getByRole("button", { name: /^Open the report for/ }).click();
+
+      expect(visited.urls).toEqual([url]);
+    });
+  });
+
   it("shows the month it opens on without a change of month", async () => {
     await render(CalendarPage, {});
 
@@ -107,6 +159,21 @@ describe("calendar page", () => {
     flushSync();
 
     await vi.waitFor(() => expect(history.refresh).toHaveBeenCalledOnce());
+  });
+
+  it("names the buttons that change the month", async () => {
+    const name = (offset: number) =>
+      new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date(year, month + offset, 1));
+    const title = (offset: number) =>
+      page.getByText(`${name(offset)} ${new Date(year, month + offset, 1).getFullYear()}`, {
+        exact: true,
+      });
+    await render(CalendarPage, {});
+
+    await page.getByRole("button", { name: "Previous month" }).click();
+    await expect.element(title(-1)).toBeVisible();
+    await page.getByRole("button", { name: "Next month" }).click();
+    await expect.element(title(0)).toBeVisible();
   });
 
   it.each([360, 412])("fits the seven days of a week in %ipx", async (width) => {

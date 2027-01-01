@@ -30,7 +30,15 @@ export default defineConfig({
   // also reaches the report image renderer behind its remote function, whose canvas is a native
   // Node addon the bundler cannot load; the tests mock that remote function.
   optimizeDeps: {
-    exclude: ["runed/kit", "sveltekit-search-params", "@lucide/svelte", "@napi-rs/canvas"],
+    // A test of the portal's setup guide loads osaid-compatibility-matrix, which the crawl misses, so
+    // it would be bundled mid-run.
+    exclude: [
+      "runed/kit",
+      "sveltekit-search-params",
+      "@lucide/svelte",
+      "@napi-rs/canvas",
+      "osaid-compatibility-matrix",
+    ],
     entries: ["src/**/*.svelte.test.ts"],
   },
   test: {

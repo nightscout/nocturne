@@ -350,9 +350,28 @@ describe("settings/migration running job", () => {
       )
       .toHaveClass("text-destructive");
     await expect
-      .element(page.getByText("Nocturne could not reach Nightscout. Start the import again later."))
+      .element(
+        page.getByText(
+          "Nocturne could not reach Nightscout. Check the address, or start the import again later."
+        )
+      )
       .toBeVisible();
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
+  });
+
+  it("gives a failed run in the history its own cause", async () => {
+    history = [
+      entry({
+        state: MigrationJobState.Failed,
+        failureCause: MigrationFailureCause.ApiSecretRejected,
+      }),
+    ];
+
+    await render(MigrationPage, {});
+    await page.getByRole("tab", { name: /History/ }).click();
+
+    await expect.element(page.getByText(/^Nightscout refused access to this data/)).toBeVisible();
+    await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
   });
 
   it("switches to Progress as soon as a started job has an id", async () => {
@@ -403,6 +422,23 @@ describe("settings/migration running job", () => {
     await expect.element(page.getByText(sentence)).toBeVisible();
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    [1, 1, "Connected. Found 1 entry and 1 treatment."],
+    [1200, 2, "Connected. Found 1,200 entries and 2 treatments."],
+  ])(
+    "counts %i entries and %i treatments of a MongoDB",
+    async (entryCount, treatmentCount, text) => {
+      history = [];
+      remote.testResult = { isSuccess: true, entryCount, treatmentCount };
+
+      await render(MigrationPage, {});
+      await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
+      await remote.testEnhance!({ submit: () => Promise.resolve() });
+
+      await expect.element(page.getByText(text)).toBeVisible();
+    }
+  );
 
   it("shows the fallback, not the server's text, for a refused connection test", async () => {
     history = [];

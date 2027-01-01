@@ -1,8 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { findNearbyEntries } from "./engine/nearby-entries";
-  import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -30,6 +30,7 @@
     createLegendState,
     forecastFor,
     plotPadding,
+    type MarkerClick,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
@@ -38,14 +39,21 @@
   import type { ChartDataEngineOptions } from "./engine/chart-data-engine.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
+  import {
+    trackNewestReading,
+    type NewestReadingPosition,
+  } from "./engine/newest-reading-position.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
   import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
-  import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import { omittedTracks } from "./omitted-tracks";
+  import ChartAccessNote from "./ChartAccessNote.svelte";
+  import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
@@ -84,6 +92,19 @@
     legend?: ReturnType<typeof createLegendState>;
     /** Heads the card in place of "Blood glucose". */
     title?: string;
+    /**
+     * Puts the title, the forecast controls and Reset zoom below the plot, leaves the overview
+     * without a Reset zoom of its own, and leaves 36px free above the plot for what the page joins
+     * to the chart, on which the card has no rounded corners. The Nightscout theme has no header to
+     * move.
+     */
+    headerBelowPlot?: boolean;
+    /** Directly below the plot, above the header that is there: see `headerBelowPlot`. */
+    belowPlot?: Snippet;
+    /** See {@link trackNewestReading}. */
+    onNewestReading?: (position: NewestReadingPosition | null) => void;
+    /** The times of the readings to report first, for {@link trackNewestReading}. */
+    currentReadings?: readonly number[];
   }
 
   let {
@@ -103,6 +124,10 @@
     recordsPlotSize = false,
     legend = createLegendState(),
     title,
+    headerBelowPlot = false,
+    belowPlot: ownBelowPlot,
+    onNewestReading,
+    currentReadings,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -135,6 +160,7 @@
   // The Nightscout theme draws cgm-remote-monitor's focus and context charts: no card chrome,
   // no legend, ticks inside the right edge. Paper keeps the default chart.
   const nightscout = $derived(colorTheme.current === "nightscout" && !print.active);
+  const headerBelow = $derived(headerBelowPlot && !nightscout);
   /** Below this the focus chart has no room for its treatment bubbles. */
   const NIGHTSCOUT_MIN_HEIGHT = 360;
 
@@ -165,7 +191,7 @@
   $effect(() => {
     if (!recordsPlotSize || print.active || plotWidth === 0 || plotHeight === 0 || cardWidth === 0)
       return;
-    writePlotSize({ width: plotWidth, height: plotHeight, compact });
+    writePlotSize({ width: plotWidth, height: plotHeight, compact, wide: !isMobile.current });
   });
 
   // ===== ENGINE =====
@@ -205,9 +231,11 @@
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
+      bolusMarkers: () => engine.bolusMarkers,
+      carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
-    canLogEvents,
+    (time) => canLogEvents() || findAllNearbyEntries(time).length > 0,
     () => basalMayBeHidden(page.data)
   );
 
@@ -215,9 +243,57 @@
   let brushDomain = $state<[Date, Date] | null>(null);
   const isZoomed = $derived(brushDomain !== null);
 
+  let cardElement = $state<HTMLElement>();
+  let plotElement = $state<HTMLElement>();
+  let headerElement = $state<HTMLElement | null>(null);
+  const newestReading = trackNewestReading({
+    view: engine,
+    ready: () => !awaitingFirstPlot,
+    axis: () => (print.active ? engine.displayDateRange : engine.displayDateRangeWithPredictions),
+    zoom: () => brushDomain,
+    card: () => cardElement,
+    plot: () => plotElement,
+    above: () => headerElement,
+    report: () => onNewestReading,
+    current: () => currentReadings,
+  });
+
+  let titleElement = $state<HTMLElement | null>(null);
+  let resetButton = $state<HTMLElement | null>(null);
+
   function resetZoom() {
     brushDomain = null;
+    // The button goes with the zoom, and it is the only one while the header is below the plot.
+    if (headerBelow) titleElement?.focus({ preventScroll: true });
   }
+
+  /** The Reset zoom that has the keyboard focus, also once it is gone with the focus. */
+  let focusedReset: HTMLElement | null = null;
+
+  function handleFocusIn({ target }: FocusEvent) {
+    const button = target instanceof HTMLElement ? target : null;
+    const resets = button === resetButton || button?.closest(".mini-overview-chart");
+    focusedReset = resets ? button : null;
+  }
+
+  function handleFocusOut({ target }: FocusEvent) {
+    // A button that is taken out of the page is only gone after this event. One in a window that
+    // is left keeps the focus, and paper hides it for a moment.
+    queueMicrotask(() => {
+      if (focusedReset !== target || !focusedReset?.isConnected) return;
+      if (document.activeElement !== target && !print.active) focusedReset = null;
+    });
+  }
+
+  // The header and its Reset zoom are drawn anew on the other side of the plot, and the overview's
+  // goes, so the one that is left takes the focus from either. An $effect.pre runs after they went.
+  $effect(() => {
+    void headerBelow;
+    if (!isZoomed) focusedReset = null;
+    if (!resetButton || !focusedReset || focusedReset.isConnected) return;
+    focusedReset = null;
+    if (document.activeElement === document.body) resetButton.focus({ preventScroll: true });
+  });
 
   function handleMiniChartBrush(domain: [Date, Date] | null) {
     if (domain) {
@@ -257,7 +333,7 @@
     effectiveShowPredictions &&
       externalPredictionData === undefined &&
       engine.predictionAvailability === "available"
-      ? (getPredictionStatus({}).current?.missingSetting ?? null)
+      ? (held(getPredictionStatus({})).current?.missingSetting ?? null)
       : null
   );
 
@@ -273,25 +349,48 @@
   // ===== ENTRY EDIT / MARKER CLICK =====
   let entryActions = $state<ReturnType<typeof ChartEntryActions>>();
 
-  function findAllNearbyEntries(time: Date): EntryRecord[] {
+  function findAllNearbyEntries(time: Date): EntryRef[] {
     return findNearbyEntries(
       [
-        ...engine.bolusMarkers,
-        ...engine.carbMarkers,
-        ...engine.deviceEventMarkers,
-        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ treatmentId: id, time: at })),
-        ...engine.notes
-          .filter((note) => note.standsAlone)
-          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+        ["bolus", engine.bolusMarkers],
+        ["carbs", engine.carbMarkers],
+        ["bgCheck", engine.bgCheckMarkers],
+        ["deviceEvent", engine.deviceEventMarkers],
+        [
+          "basalInjection",
+          engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
+        [
+          "note",
+          engine.notes
+            .filter((note) => note.standsAlone)
+            .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
       ],
-      time,
-      (id) => realtimeStore.findEntryByTreatmentId(id)
+      time
     );
   }
 
-  function handleMarkerClick(treatmentId: string) {
-    void entryActions?.editTreatment(treatmentId);
-  }
+  const handleMarkerClick: MarkerClick = (recordId, time) => {
+    void entryActions?.openRecord(recordId, time);
+  };
+
+  const hasTreatmentContext = $derived(
+    inspection.entry != null ||
+      inspection.context?.nearbyBolus != null ||
+      inspection.context?.nearbyCarbs != null
+  );
+
+  /** The marker whose record Edit in the treatment details opens, when the person may change it. */
+  const editableMarker = $derived.by(() => {
+    const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
+    const [kind, marker] = nearbyBolus?.recordId
+      ? (["bolus", nearbyBolus] as const)
+      : (["carbs", nearbyCarbs] as const);
+    return marker?.recordId && canWriteEntryKind(kind)
+      ? { recordId: marker.recordId, time: marker.time }
+      : undefined;
+  });
 
   function closeAllInspections() {
     inspection.close();
@@ -336,11 +435,22 @@
   </div>
 {/snippet}
 
-{#snippet chartBody()}
+{#snippet header()}
   {#if !nightscout}
-    <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
+    <CardHeader
+      bind:ref={headerElement}
+      class={
+        headerBelow
+          ? "pt-4 pb-2 px-1 @max-md/main:px-3 @2xl/chart-card:px-4"
+          : "pb-2 px-1 @2xl/chart-card:px-6"
+      }
+    >
       <div class="flex items-center justify-between flex-wrap gap-2">
-        <CardTitle class="flex items-center gap-2">
+        <CardTitle
+          bind:ref={titleElement}
+          tabindex={headerBelow ? -1 : undefined}
+          class="flex items-center gap-2"
+        >
           {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
@@ -374,12 +484,29 @@
       </div>
     </CardHeader>
   {/if}
+{/snippet}
+
+{#snippet zoomIndicator()}
+  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} bind:resetButton />
+{/snippet}
+
+{#snippet chartBody()}
+  {#if !headerBelow}
+    {@render header()}
+  {/if}
 
   <!-- The bare plot reaches into the page's gutter only while <main> is phone-width, where
        pages pad p-3: a narrow chart on a wide page, e.g. a clock builder preview, stays in
        its box. -->
-  <CardContent class={nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2"}>
-    <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
+  <CardContent
+    class={[
+      nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2",
+      headerBelow && "pt-9 @2xl/chart-card:pt-3",
+    ]}
+  >
+    {#if !headerBelow}
+      {@render zoomIndicator()}
+    {/if}
 
     <GlucoseChartView
       view={engine}
@@ -400,6 +527,8 @@
       placeholder={awaitingFirstPlot && plotSnapshot ? snapshot : undefined}
       bind:plotWidth
       bind:plotHeight
+      bind:plotElement
+      onGlucosePlot={onNewestReading ? newestReading.onGlucosePlot : undefined}
       appearance={{
         lineColorMode: chartLineColorMode.current,
         lineColor: chartLineColor.current,
@@ -412,8 +541,14 @@
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       timeHref={chartTimeHref()}
+      omittedTracks={omittedTracks(engine.withheldCategories, !!page.data.isShareHost)}
     >
       {#snippet belowPlot()}
+        {#if headerBelow}
+          {@render ownBelowPlot?.()}
+          {@render header()}
+          {@render zoomIndicator()}
+        {/if}
         {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
@@ -425,6 +560,7 @@
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
             forecast={miniForecast}
             {isZoomed}
+            withoutReset={headerBelow}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}
             lineColor={chartLineColor.current}
@@ -440,10 +576,17 @@
         {/if}
       {/snippet}
     </GlucoseChartView>
+    <ChartAccessNote view={engine} />
   </CardContent>
 {/snippet}
 
-<div class="@container/chart-card" bind:clientWidth={cardWidth}>
+<div
+  class="@container/chart-card"
+  bind:this={cardElement}
+  bind:clientWidth={cardWidth}
+  onfocusin={handleFocusIn}
+  onfocusout={handleFocusOut}
+>
   {#if nightscout}
     <div
       bind:this={nightscoutFrame}
@@ -455,7 +598,12 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow size="compactPrint" class="@container">
+    <Card
+      bareWhenNarrow
+      size="compactPrint"
+      joins={headerBelow ? "previous" : undefined}
+      class="@container"
+    >
       {@render chartBody()}
     </Card>
   {/if}
@@ -493,9 +641,7 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalOrigin != null}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -523,9 +669,7 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -537,6 +681,8 @@
       {glucoseUnits}
       bind:open={treatmentInspectionDialog.open}
       timestamp={inspection.timestamp}
+      entry={inspection.entry?.entry}
+      correlatedRecords={inspection.entry?.correlated}
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
@@ -558,13 +704,15 @@
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
-      onEditEntry={() => {
-        const treatmentId =
-          inspection.context?.nearbyBolus?.treatmentId ??
-          inspection.context?.nearbyCarbs?.treatmentId;
-        closeAllInspections();
-        if (treatmentId) handleMarkerClick(treatmentId);
-      }}
+      onEditEntry={
+        editableMarker
+          ? () => {
+              const { recordId, time } = editableMarker;
+              closeAllInspections();
+              handleMarkerClick(recordId, time);
+            }
+          : undefined
+      }
     />
   {/if}
 {/if}

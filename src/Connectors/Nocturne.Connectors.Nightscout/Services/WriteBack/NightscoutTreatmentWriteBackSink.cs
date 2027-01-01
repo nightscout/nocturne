@@ -89,16 +89,36 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// An edit of a record that upstream holds under another copy's id (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
-    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time.
+    /// goes under that id, so it lands on that document rather than sending the treatment upstream a second time. Carbs
+    /// that a third document holds stay out of it, where they would count twice.
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item is { RecordId: { } recordId, StaysUnderItsId: false } && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key)
+        if (item.StaysUnderItsId || item.GoesUnderItsId)
+            return held;
+
+        // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted
+        // insulin if they were written elsewhere.
+        var isCarbsOfEvent = item is { HasDoseBeside: true, Insulin: null };
+        if (item.RecordId is { } recordId && await sentRecords.GetHeldCopyKeyAsync(recordId, ct) is { } key
+            && !(isCarbsOfEvent && item.LegacyId is { } own && await sentRecords.IsWrittenOntoAsync(own, ct)))
             held.LegacyId = key;
+        // The other document can be the copy Nightscout split off the meal, which this write removes.
+        if (PreBolusSplitCopy.CreatedAt(item) is null
+            && (item.CarbsRecordId ?? (isCarbsOfEvent ? item.RecordId : null)) is { } carbs && item.Carbs is not null
+            && await sentRecords.GetHeldCopyKeyAsync(carbs, ct) is { } other && other != held.LegacyId && !await HasStayedAsync(carbs, other, ct))
+            (held.Carbs, held.Fat, held.Protein) = (null, null, null);
         return held;
     }
+
+    /// <summary>
+    /// Whether the document under <paramref name="key"/> stayed for the row after its app took it back, so a write of the
+    /// row takes its place.
+    /// </summary>
+    private async Task<bool> HasStayedAsync(Guid row, string key, CancellationToken ct) =>
+        (await sentRecords.GetStayedDocumentsAsync([row], ct)).Values.Any(stayed => stayed.Any(document => document.Id == key));
 
     public async Task<bool> IsReadyAsync(CancellationToken ct = default) =>
         !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null;
@@ -108,9 +128,13 @@ public class NightscoutTreatmentWriteBackSink(
             ? held.Any(copy => !IsWritten(copy, key))
             : null;
 
+    public async Task<bool?> HoldsAsync(string key, CancellationToken ct = default) =>
+        await ResolveIfReadyAsync(ct) is { } config && await FindOwnAsync(config, key, ct) is { } held ? held.Count > 0 : null;
+
     /// <remarks>
     /// A record that upstream already has a document of is sent as an edit: a new one can join the dose an app took back
-    /// while its document stayed.
+    /// while its document stayed. So is a dose sent as another event that upstream holds in the document of another app,
+    /// since an app can send one upload to both sites.
     /// </remarks>
     public override async Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default)
     {
@@ -118,7 +142,12 @@ public class NightscoutTreatmentWriteBackSink(
             return;
 
         var held = await sentRecords.GetSentRowsAsync([.. items.SelectMany(RowsOf).Distinct()], ct);
-        await OnCreatedAsync(items, item => RowsOf(item).Any(held.Contains), ct);
+        var asHeld = new Dictionary<Treatment, Treatment>(ReferenceEqualityComparer.Instance);
+        foreach (var item in items.Where(item => item.HasDoseBeside))
+            asHeld[item] = await AsHeldUpstreamAsync(item, ct);
+        await OnCreatedAsync(
+            [.. items.Select(item => asHeld.GetValueOrDefault(item) ?? item)],
+            item => RowsOf(item).Any(held.Contains) || asHeld.Any(sent => sent.Value == item && sent.Key.LegacyId != item.LegacyId), ct);
     }
 
     public override Task OnCreatedAsync(Treatment item, CancellationToken ct = default) => OnCreatedAsync([item], ct);

@@ -30,6 +30,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Monitor from "@lucide/svelte/icons/monitor";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 
   // Stable rolling release that always holds the current installers (see desktop-release.yml).
   const DESKTOP_DOWNLOAD_URL =
@@ -236,6 +237,10 @@
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
+    <p class="text-xs text-muted-foreground" data-testid="carelink-empty-level">
+      If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level
+      before it and the time of that level.
+    </p>
     {#if error}
       <p class="text-sm text-destructive" role="alert">{error}</p>
     {/if}
@@ -311,7 +316,7 @@
               {copy.isCopied() ? "Copied" : "Copy"}
             </Button>
             <span class="text-xs text-muted-foreground">
-              Expires in {desktopExpiresMinutes} minutes.
+              Expires in {minutesText(desktopExpiresMinutes)}.
             </span>
           </div>
           <p class="text-xs text-muted-foreground">

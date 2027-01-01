@@ -13,7 +13,8 @@ namespace Nocturne.API.Services.Treatments;
 /// <summary>
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
 /// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
-/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>), and the carbs whose food changed
+/// outside an action (<see cref="SendFoodsAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -41,6 +42,9 @@ internal sealed class V4TreatmentChanges(
 
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
+
+    /// <summary>The device events whose site was written, which gives the treatment they are served as its location and arrow.</summary>
+    public ConcurrentDictionary<Guid, byte> EventsWithSites { get; } = new();
 
     /// <summary>
     /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
@@ -72,6 +76,27 @@ internal sealed class V4TreatmentChanges(
     /// </summary>
     public ConcurrentDictionary<Guid, byte> StoredAgain { get; } = new();
 
+    /// <summary>
+    /// The keys of the records an upload stored. When an app had taken such a record back, its document may have stayed for
+    /// a dose another source reports (<see cref="IWriteBackSentRecords.GetCopiesOfTakenBackAsync"/>). The upload wrote over
+    /// it, so that dose is sent in a document of its own.
+    /// </summary>
+    public IReadOnlyCollection<string> SentAgain { get; init; } = [];
+
+    /// <summary>The rows whose dose the document of another record holds, so that their own goes without it.</summary>
+    public ConcurrentDictionary<Guid, byte> HeldElsewhere { get; } = new();
+
+    /// <summary>The boluses whose meal goes onto a document that had stayed for them, and not onto that of their key.</summary>
+    public ConcurrentDictionary<Guid, byte> OnStayedDocument { get; } = new();
+
+    /// <summary>The boluses whose meal stays in the document of their key, beside another app's of the same dose.</summary>
+    public ConcurrentDictionary<Guid, byte> OnItsOwnDocument { get; } = new();
+
+    /// <summary>
+    /// The rows that still report a dose of a meal that was taken back, and whose document may hold the rest of the meal.
+    /// </summary>
+    public ConcurrentDictionary<Guid, byte> StillReported { get; } = new();
+
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
         DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
@@ -79,7 +104,7 @@ internal sealed class V4TreatmentChanges(
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
-    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty && EventsWithSites.IsEmpty;
 
     public void Begin() => _collecting = true;
 
@@ -87,7 +112,19 @@ internal sealed class V4TreatmentChanges(
     {
         _collecting = false;
         if (!IsEmpty)
-            await DetachedUpstreamSend.BeforeAnswerAsync(SendApartAsync());
+            await DetachedUpstreamSend.BeforeAnswerAsync(SendExpectedAsync());
+
+        async Task SendExpectedAsync()
+        {
+            try
+            {
+                await SendApartAsync();
+            }
+            finally
+            {
+                V4TreatmentWrites.NoLonger(this);
+            }
+        }
     }
 
     /// <summary>
@@ -128,6 +165,16 @@ internal sealed class V4TreatmentChanges(
         return takenBack.SendApartAsync();
     }
 
+    /// <summary>
+    /// Gives what the documents of the records under <paramref name="keys"/>, which an app stored, had held of others
+    /// documents of its own (<see cref="SentAgain"/>). It goes after the records themselves: up to 15.0.6 their documents
+    /// are written by time and event type, which those can share.
+    /// </summary>
+    public Task SendLeftOutAsync(IReadOnlyCollection<string> keys) =>
+        keys.Count == 0
+            ? Task.CompletedTask
+            : new V4TreatmentChanges(scopes, tenant, logger) { SentAgain = keys }.SendApartAsync();
+
     /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
     public Task SendChangedByConnectorAsync(
         IReadOnlyCollection<IV4Record> changed, IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>> stayed)
@@ -136,6 +183,20 @@ internal sealed class V4TreatmentChanges(
         foreach (var row in changed.Select(RowOf).OfType<Row>())
             changes.Written[row.Id] = row;
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
+    }
+
+    /// <summary>
+    /// Sends the treatments of <paramref name="carbIntakes"/>, whose food changed and not their carbs, but for those this
+    /// action sends itself (<see cref="FoodsWritten"/>). Only a document upstream accepted from here is written
+    /// (<see cref="OnlySent"/>).
+    /// </summary>
+    /// <remarks>A food that a pull of Nightscout renamed is sent too: Nightscout keeps the name in its treatments.</remarks>
+    public Task SendFoodsAsync(IEnumerable<Guid> carbIntakes)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        foreach (var id in carbIntakes.Where(id => !CarbsWithFoods.ContainsKey(id)))
+            changes.CarbsWithFoods[id] = 0;
+        return changes.IsEmpty ? Task.CompletedTask : DetachedUpstreamSend.BeforeAnswerAsync(changes.SendApartAsync());
     }
 
     /// <summary>
@@ -173,6 +234,12 @@ internal sealed class V4TreatmentChanges(
             CarbsWithFoods[carbIntakeId] = 0;
     }
 
+    public void SiteWritten(Guid deviceEventId)
+    {
+        if (_collecting)
+            EventsWithSites[deviceEventId] = 0;
+    }
+
     public RecordChangeStage Stage => RecordChangeStage.HandOff;
 
     public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct)
@@ -194,6 +261,8 @@ internal sealed class V4TreatmentChanges(
                 Deleted[row.Id] = row;
         }
 
+        if (!IsEmpty)
+            V4TreatmentWrites.Expect(this, tenant.TenantId);
         return Task.CompletedTask;
     }
 

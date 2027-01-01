@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -14,13 +16,15 @@ namespace Nocturne.Core.Models.V4;
 public class DeviceStatusExtras
 {
     /// <summary>
-    /// UUID v7 primary key.
+    /// The primary key: a UUID v7, or, for a status with no snapshot, one that begins with the id it was uploaded with
+    /// (<see cref="MongoObjectId.NewRowId"/>).
     /// </summary>
     public Guid Id { get; set; }
 
     /// <summary>
     /// Tenant identifier for row-level security.
     /// </summary>
+    [JsonIgnore]
     public Guid TenantId { get; set; }
 
     /// <summary>
@@ -38,6 +42,12 @@ public class DeviceStatusExtras
     /// one; null on a row stored before it was kept.
     /// </summary>
     public string? Device { get; set; }
+
+    /// <summary>
+    /// The source the status was first stored from; null for one uploaded without a source and on a row stored before it
+    /// was kept.
+    /// </summary>
+    public string? DataSource { get; set; }
 
     /// <summary>The status's UTC offset in minutes; null on a row stored before it was kept.</summary>
     public int? UtcOffset { get; set; }

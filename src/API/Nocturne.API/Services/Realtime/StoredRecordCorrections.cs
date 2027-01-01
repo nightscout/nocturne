@@ -15,11 +15,13 @@ namespace Nocturne.API.Services.Realtime;
 /// Sends the native V4 events of a write so that a client ends with what reads show, whatever other write changed
 /// the same records meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
-/// <remarks>
-/// It covers the types whose duplicate copies a client is told to drop. Glucose is not one: a client follows every
-/// stream, and is not told of the stored readings a write links.
-/// </remarks>
-internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturneDbContextFactory contexts)
+/// <param name="treatments">The notes that the treatment events of a write look for too.</param>
+/// <param name="readings">The notes of glucose and device snapshots: a large upload of them would push those of treatments out.</param>
+/// <param name="contexts">Opens a context as the writer.</param>
+internal sealed class StoredRecordCorrections(
+    OverlappingWrites treatments,
+    [FromKeyedServices(typeof(StoredRecordCorrections))] OverlappingWrites readings,
+    INocturneDbContextFactory contexts)
 {
     private delegate Task<IReadOnlyList<StoredRecord>> Read(NocturneDbContext db, IReadOnlyCollection<Guid> rows);
 
@@ -36,6 +38,19 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
         [typeof(Note)] = ReadOf<NoteEntity>(NoteMapper.ToDomainModel),
         [typeof(TempBasal)] = ReadOf<TempBasalEntity>(TempBasalMapper.ToDomainModel),
         [typeof(StateSpan)] = ReadOf<StateSpanEntity>(StateSpanMapper.ToDomainModel),
+        [typeof(SensorGlucose)] = ReadOf<SensorGlucoseEntity>(SensorGlucoseMapper.ToDomainModel),
+        [typeof(MeterGlucose)] = ReadOf<MeterGlucoseEntity>(MeterGlucoseMapper.ToDomainModel),
+        [typeof(Calibration)] = ReadOf<CalibrationEntity>(CalibrationMapper.ToDomainModel),
+        [typeof(BasalInjection)] = ReadOf<BasalInjectionEntity>(BasalInjectionMapper.ToDomainModel),
+        [typeof(ApsSnapshot)] = ReadOf<ApsSnapshotEntity>(ApsSnapshotMapper.ToDomainModel),
+        [typeof(PumpSnapshot)] = ReadOf<PumpSnapshotEntity>(PumpSnapshotMapper.ToDomainModel),
+        [typeof(UploaderSnapshot)] = ReadOf<UploaderSnapshotEntity>(UploaderSnapshotMapper.ToDomainModel),
+    };
+
+    private static readonly IReadOnlySet<Type> Readings = new HashSet<Type>
+    {
+        typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration),
+        typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot),
     };
 
     /// <summary>
@@ -55,6 +70,7 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
             return;
         }
 
+        var writes = Readings.Contains(model) ? readings : treatments;
         writes.Note(rows);
         await send();
         await writes.CorrectAsync(rows, async moved =>
@@ -71,13 +87,13 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
     }
 
     private static Read ReadOf<TEntity>(Func<TEntity, object> toRecord)
-        where TEntity : class, IDuplicateFlagged, ISoftDeletable =>
+        where TEntity : class, IIdentified, ISoftDeletable =>
         async (db, rows) =>
         [
             .. (await db.LookUpPlannedForAsync(
                     rows.Count,
                     ct => db.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => rows.Contains(e.Id)).ToListAsync(ct),
                     CancellationToken.None))
-                .Select(e => new StoredRecord(toRecord(e), e.DeletedAt is null && !e.IsDuplicate)),
+                .Select(e => new StoredRecord(toRecord(e), e is { DeletedAt: null } and not IDuplicateFlagged { IsDuplicate: true })),
         ];
 }

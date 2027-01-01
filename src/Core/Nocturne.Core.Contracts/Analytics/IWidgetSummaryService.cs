@@ -37,4 +37,11 @@ public interface IWidgetSummaryService
     /// The current reading of <see cref="GetSummaryAsync"/> alone, without its status and its change; null when there is none.
     /// </summary>
     Task<V4GlucoseReading?> GetCurrentReadingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The current reading of <see cref="GetSummaryAsync"/> alone, with its status and its change; null when there is none.
+    /// </summary>
+    /// <param name="readsTherapyProfile">As for <see cref="GetSummaryAsync"/>.</param>
+    /// <param name="cancellationToken">Stops the reads.</param>
+    Task<V4GlucoseReading?> GetClassifiedReadingAsync(bool readsTherapyProfile, CancellationToken cancellationToken = default);
 }

@@ -23,6 +23,10 @@ vi.mock("#lib/components/dashboard/index.js", async () => ({
   WidgetGrid: (await import("#lib/test-stubs/WidgetGrid.test-stub.svelte")).default,
 }));
 
+vi.mock("#lib/components/dashboard/DashboardGlucoseField.svelte", async () => ({
+  default: (await import("#lib/test-stubs/CurrentBgDisplay.test-stub.svelte")).default,
+}));
+
 const uiSettings = vi.hoisted(() => ({
   features: {} as FeatureSettings,
   predictionEnabled: undefined as boolean | undefined,
@@ -36,10 +40,24 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({
     })),
 }));
 
+const setupHub = vi.hoisted(() => ({ showStrip: false }));
+vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
+  getSetupHub: () =>
+    remoteQuery(() => ({
+      ...setupHub,
+      revision: "r1",
+      resolvedCount: 3,
+      totalCount: 5,
+      items: [],
+    })),
+  dismissSetupStrip: vi.fn(),
+}));
+
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => remoteQuery(() => []),
 }));
 
+import { page as appPage } from "$app/state";
 import { openDocument } from "#lib/test-utils/document-pulse.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import DashboardPageHarness from "./DashboardPageHarness.test.svelte";
@@ -118,6 +136,7 @@ const pageData: HarnessProps["data"] = {
     readAt: 0,
   },
   plotSnapshot: null,
+  wideWindow: false,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
   firstReading: null,
@@ -153,19 +172,17 @@ async function renderDashboard(
   settings: FeatureSettings,
   {
     data = pageData,
-    withRealtimeStore = false,
     currentReadingLoaded = false,
     glucoseFailed = false,
   }: {
     data?: HarnessProps["data"];
-    withRealtimeStore?: boolean;
     currentReadingLoaded?: boolean;
     glucoseFailed?: boolean;
   } = {}
 ) {
   uiSettings.features = settings;
   await render(DashboardPageHarness, {
-    props: { data, withRealtimeStore, currentReadingLoaded, glucoseFailed },
+    props: { data, currentReadingLoaded, glucoseFailed },
   });
 }
 
@@ -173,6 +190,26 @@ describe("dashboard page", () => {
   beforeEach(() => {
     dashboardTopWidgets.hydrate(PINNED);
     uiSettings.predictionEnabled = undefined;
+    setupHub.showStrip = false;
+    appPage.data = {};
+  });
+
+  it.each([
+    [390, "below"],
+    [1280, "above"],
+  ])("puts what is still to set up, at %i px, %s the chart", async (width, side) => {
+    await page.viewport(width, 900);
+    setupHub.showStrip = true;
+    appPage.data = { effectivePermissions: ["*"] };
+    await renderDashboard(features());
+    const strip = page.getByTestId("setup-strip");
+    await expect.element(strip).toBeVisible();
+    await expect.element(glucoseChart()).toBeVisible();
+
+    const top = (element: Element) => element.getBoundingClientRect().top;
+    expect(top(strip.element()) < top(glucoseChart().element())).toBe(side === "above");
+    await strip.getByRole("button", { name: "Dismiss setup reminder" }).click();
+    await expect.element(strip).not.toBeInTheDocument();
   });
 
   it("keeps the user's top widgets when the tenant turns the Statistics section off", async () => {
@@ -224,7 +261,6 @@ describe("dashboard page", () => {
   it("holds the chart's plot while a realtime viewer's starting data loads", async () => {
     await renderDashboard(features(), {
       data: { ...pageData, canViewRealtimeData: true },
-      withRealtimeStore: true,
     });
 
     await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "true");
@@ -233,7 +269,6 @@ describe("dashboard page", () => {
   it("draws the chart's plot once the current reading has landed, ahead of the rest of the starting data", async () => {
     await renderDashboard(features(), {
       data: { ...pageData, canViewRealtimeData: true },
-      withRealtimeStore: true,
       currentReadingLoaded: true,
     });
 
@@ -276,7 +311,6 @@ describe("dashboard page", () => {
   it("shows the first-reading empty state when the readings loaded with none", async () => {
     await renderDashboard(features(), {
       data: noGlucose,
-      withRealtimeStore: true,
       currentReadingLoaded: true,
     });
 
@@ -288,7 +322,6 @@ describe("dashboard page", () => {
     await import("#lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte");
     await renderDashboard(features(), {
       data: { ...noGlucose, isShareHost: true, effectivePermissions: ["treatments.read"] },
-      withRealtimeStore: true,
       currentReadingLoaded: true,
     });
 
@@ -301,7 +334,6 @@ describe("dashboard page", () => {
   it("leaves the chart out for a viewer the chart data is refused to", async () => {
     await renderDashboard(features(), {
       data: { ...noGlucose, isShareHost: true, effectivePermissions: ["alerts.read"] },
-      withRealtimeStore: true,
       currentReadingLoaded: true,
     });
 
@@ -314,7 +346,6 @@ describe("dashboard page", () => {
     await import("#lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte");
     await renderDashboard(features(), {
       data: noGlucose,
-      withRealtimeStore: true,
       currentReadingLoaded: true,
       glucoseFailed: true,
     });
@@ -327,7 +358,7 @@ describe("dashboard page", () => {
   });
 
   it("draws the chart's plot straight away for a viewer without realtime data", async () => {
-    await renderDashboard(features(), { withRealtimeStore: true });
+    await renderDashboard(features());
 
     await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
   });

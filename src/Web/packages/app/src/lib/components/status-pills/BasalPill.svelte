@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Now } from "#lib/hooks/now.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import {
     formatMediumDateTime,
     formatShortDate,
@@ -8,6 +9,7 @@
   } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
   import type { BasalPillData, PillInfoItem } from "#lib/types/status-pills.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface BasalPillProps {
     data: BasalPillData | null;
@@ -94,14 +96,14 @@
       if (data.tempBasal.duration != null) {
         items.push({
           label: "Active temp basal duration",
-          value: `${data.tempBasal.duration} mins`,
+          value: plural(data.tempBasal.duration, ["# min", "# mins"]),
         });
       }
 
       if (data.tempBasal.remaining != null) {
         items.push({
           label: "Active temp basal remaining",
-          value: `${data.tempBasal.remaining} mins`,
+          value: plural(data.tempBasal.remaining, ["# min", "# mins"]),
         });
       }
 
@@ -122,7 +124,7 @@
   });
   const display = $derived(
     data?.injection
-      ? `${data.display} · ${relativeAge(data.injection.mills, { now: now.current })}`
+      ? `${data.display} · ${relativeAge(data.injection.mills, { now: serverTime(now.current) })}`
       : (data?.display ?? "---U/h")
   );
 </script>

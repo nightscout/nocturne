@@ -2,7 +2,6 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { getMyTeams } from "#lib/api/generated/teams.generated.remote.js";
-  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import FlagRulesEditor from "#lib/components/people/FlagRulesEditor.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -18,7 +17,6 @@
    */
   const inDemo = $derived(access.persona !== null);
   const teamsQuery = $derived(access.canReadTeams ? getMyTeams() : null);
-  retainQuery(() => teamsQuery);
   const teams = $derived(teamsQuery?.current?.items ?? []);
 </script>
 

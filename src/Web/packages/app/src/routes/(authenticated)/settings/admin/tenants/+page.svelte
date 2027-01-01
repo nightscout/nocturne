@@ -34,6 +34,7 @@
     getMyTenants,
     validateSlug,
   } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
@@ -226,7 +227,7 @@
       return;
     }
 
-    const result = validateSlug({ slug: value });
+    const result = held(validateSlug({ slug: value }));
 
     // loading=true: fetch in progress; !current: result not yet populated
     if (result.loading || !result.current) {
@@ -286,7 +287,7 @@
 <div class="@container container mx-auto max-w-4xl p-3 @md:p-6 space-y-6">
   <div class="flex items-center justify-between gap-3">
     <div class="flex items-center gap-3">
-      <Building2 class="h-8 w-8 text-primary" />
+      <Building2 class="h-8 w-8 shrink-0 text-primary" />
       <div>
         <h1 class="text-2xl font-bold">All tenants</h1>
         <p class="text-muted-foreground">All tenants on this Nocturne instance</p>

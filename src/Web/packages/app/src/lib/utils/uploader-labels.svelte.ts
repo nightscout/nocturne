@@ -4,6 +4,7 @@ function uploaderDescriptions(): Record<string, string> {
   return {
     xdrip: "Open-source CGM app for Android",
     xdrip4ios: "Open-source CGM app for iOS",
+    zukka: "xDrip4iOS from the App Store",
     spike: "CGM app for iOS",
     juggluco: "Libre CGM app for Android",
     glucotracker: "Glucose tracking app for Android",

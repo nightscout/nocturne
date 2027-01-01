@@ -42,9 +42,9 @@ public class ClockAnomalyNoticeTests
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
                 Owner, InAppNotificationType.AlertsDeviceClockAhead, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), ClockAnomalyNotice.NotificationSource, It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, InAppNotificationType type, string _, string sourceId, NotificationCategory? _, string? _,
-                string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
+                string? _, Dictionary<string, object>? metadata, DateTime? _, CancellationToken _) =>
             {
                 if (_active.Any(n => n.SourceId == sourceId))
                     return false;
@@ -63,8 +63,8 @@ public class ClockAnomalyNoticeTests
             .ReturnsAsync(true);
         _notifications
             .Setup(n => n.ReplaceMetadataBySourceAsync(Owner, InAppNotificationType.AlertsDeviceClockAhead, It.IsAny<string>(),
-                It.IsAny<Dictionary<string, object>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, InAppNotificationType _, string sourceId, Dictionary<string, object> metadata, CancellationToken _) =>
+                It.IsAny<Dictionary<string, object>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, InAppNotificationType _, string sourceId, Dictionary<string, object> metadata, DateTime? _, CancellationToken _) =>
             {
                 foreach (var notification in _active.Where(n => n.SourceId == sourceId))
                     notification.Metadata = metadata;

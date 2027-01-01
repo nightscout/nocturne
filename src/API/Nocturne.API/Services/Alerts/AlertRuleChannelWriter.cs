@@ -116,7 +116,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                             + "delivered to the member who saves it, and this caller is not a "
                             + "member of this site."
                         : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be the subject "
-                            + $"id of a member of this site; got '{ch.Destination}'.";
+                            + "id of a member of this site.";
                 }
 
                 ch.Destination = member.Value.ToString();
@@ -149,8 +149,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             if (!ChannelDestinations.IsWellFormed(ch.ChannelType, ch.Destination))
             {
                 return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be "
-                    + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}; "
-                    + $"got '{ch.Destination}'.";
+                    + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}.";
             }
         }
 
@@ -162,22 +161,16 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     /// character count — is what the stored ciphertext is sized from. Stating the bound keeps a
     /// secret of legal length in non-Latin script from being discovered as a 500 at the column.
     /// </summary>
-    private const int SecretMaxBytes = 256;
+    internal const int SecretMaxBytes = 256;
 
-    private static string? RejectOversizedSecret(CreateAlertRuleChannelRequest ch)
-    {
-        var secret = ch.Secret?.Trim();
-        if (string.IsNullOrEmpty(secret))
-        {
-            return null;
-        }
+    /// <summary>The size of a signing secret as it is stored: see <see cref="SecretMaxBytes"/>.</summary>
+    internal static int SecretBytes(string? secret) => System.Text.Encoding.UTF8.GetByteCount(secret?.Trim() ?? string.Empty);
 
-        var bytes = System.Text.Encoding.UTF8.GetByteCount(secret);
-        return bytes <= SecretMaxBytes
+    private static string? RejectOversizedSecret(CreateAlertRuleChannelRequest ch) =>
+        SecretBytes(ch.Secret) is var bytes && bytes <= SecretMaxBytes
             ? null
             : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's signing secret must be at most "
                 + $"{SecretMaxBytes} bytes once UTF-8 encoded; got {bytes}.";
-    }
 
     private static string? RejectOversizedDestination(CreateAlertRuleChannelRequest ch)
     {
@@ -198,7 +191,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         if (string.IsNullOrWhiteSpace(ch.Destination) || !DeviceKinds.IsValid(ch.Destination))
         {
             return $"A device_action channel's destination must be a device kind "
-                + $"({string.Join(", ", DeviceKinds.All)}); got '{ch.Destination}'.";
+                + $"({string.Join(", ", DeviceKinds.All)}).";
         }
 
         var requested = DeviceCapabilities.ParseRequestedCapabilities(SerializeMetadata(ch.Metadata));

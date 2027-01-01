@@ -258,6 +258,41 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
+    public async Task AChart_WhoseOwnerLostTheTreatments_KeepsItsGlucoseAndLosesOnlyThem()
+    {
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DashboardChartData
+            {
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120 }],
+                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2 }],
+                CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 30 }],
+                IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
+                MaxIob = 2,
+                DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1 }],
+            });
+        var face = Face(new ClockElement
+        {
+            Type = "chart",
+            ChartConfig = new ClockChartConfig { ShowIob = true, ShowDeviceEvents = true, ShowPredictions = true },
+        });
+
+        var served = await Service().ReadChartAsync(
+            face, new HashSet<string> { Scope.GlucoseRead, Scope.DevicesRead }, CancellationToken.None);
+
+        served.Chart!.GlucoseData.Should().ContainSingle();
+        served.Chart.DeviceEventMarkers.Should().ContainSingle();
+        served.Chart.BolusMarkers.Should().BeEmpty();
+        served.Chart.CarbMarkers.Should().BeEmpty();
+        served.Chart.IobSeries.Should().BeEmpty();
+        served.Chart.MaxIob.Should().Be(0);
+        served.Predictions.Should().BeNull();
+
+        (await Service().ReadChartAsync(face, new HashSet<string> { Scope.TreatmentsRead }, CancellationToken.None))
+            .Chart.Should().BeNull("a chart without its glucose is not drawn");
+    }
+
+    [Fact]
     public async Task AChart_CarriesNoFieldItsTracksDoNotDraw()
     {
         _charts.Setup(c => c.GetDashboardChartDataAsync(
@@ -266,7 +301,7 @@ public class ClockFaceDataServiceTests
             {
                 GlucoseGapLimitMinutes = 15,
                 GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true, OutsideSensorRange = SensorRangeSide.Above }],
-                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
+                BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", RecordId = Guid.NewGuid(), DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
                 DeviceEventMarkers = [new DeviceEventMarkerDto
                 {
@@ -300,6 +335,7 @@ public class ClockFaceDataServiceTests
         chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
+        chart.BolusMarkers[0].RecordId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();
         chart.DeviceEventMarkers.Should().ContainSingle().Which.Notes.Should().BeNull();

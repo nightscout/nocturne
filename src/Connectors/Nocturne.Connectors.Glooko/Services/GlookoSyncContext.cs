@@ -35,6 +35,7 @@ internal sealed class GlookoSyncContext
         HeartRateMapper = new GlookoHeartRateMapper(connectorSource, TimeMapper, logger);
         SettingsProfileMapper = new GlookoSettingsProfileMapper(connectorSource, logger, clock);
         ClockCheck = new GlookoClockCheck(TimeMapper);
+        RepeatedHourCheck = new GlookoRepeatedHourCheck(TimeMapper);
     }
 
     internal GlookoConnectorConfiguration Config { get; }
@@ -63,6 +64,8 @@ internal sealed class GlookoSyncContext
 
     /// <summary>Which clock the fields fit that this run read.</summary>
     internal GlookoClockCheck ClockCheck { get; }
+
+    internal GlookoRepeatedHourCheck RepeatedHourCheck { get; }
 
     /// <summary>Glooko's session cookie, which doubles as this run's auth token. Null until authenticated.</summary>
     internal string? SessionCookie { get; set; }
@@ -101,7 +104,7 @@ internal sealed class GlookoSyncContext
     internal HashSet<string> CutOffFeeds { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    ///     Whether pump modes Glooko did not give are all that failed the run. They are no reason to read the other feeds
+    ///     Whether pump modes Glooko did not give are all that was not read in the run. They are no reason to read the other feeds
     ///     in a new zone again, and a graph that always refuses would have every run do so.
     /// </summary>
     internal bool OnlyPumpModesUnread { get; set; }

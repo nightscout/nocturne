@@ -43,6 +43,13 @@ public interface IDevicePublisher
         IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds the configuration in <paramref name="document"/>, the <c>aaps</c> settings document of a followed site, to the
+    /// history of what the person's AID app ran. The document itself is not stored.
+    /// </summary>
+    /// <returns>Whether the history took it, or there was no configuration in it.</returns>
+    Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default);
+
     Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,
@@ -87,14 +94,12 @@ public interface IDevicePublisher
     /// </summary>
     /// <param name="devices">The devices in priority order, each with the id it has on that instance.</param>
     /// <param name="copiedBefore">The ids an earlier publish copied.</param>
-    /// <param name="unfinished">The ids of a publish that failed: their records are gone through again, changed or not.</param>
     /// <param name="source">The connector data source.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>What the tenant holds now, or null when the store failed.</returns>
     Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
         IReadOnlyCollection<Guid> copiedBefore,
-        IReadOnlyCollection<Guid> unfinished,
         string source,
         CancellationToken cancellationToken = default);
 

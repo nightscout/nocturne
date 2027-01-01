@@ -18,13 +18,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import {
-    columnWidth,
-    countHistogram,
-    countScale,
-    fineX,
-    ticksOn,
-  } from "../formations/trivia-formations.js";
+  import { countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { landmarkWords, routeWords, vesselLine, vesselName, zonePlace } from "./names.svelte.js";
   import {
@@ -43,6 +37,7 @@
     towerText,
     weekdayDateText,
   } from "./story-format.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -105,13 +100,7 @@
       style:--d="1700ms"
     >
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
-      {#if (scale.fold ?? 1) > 1}
-        Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as
-        the count of readings in it. The bright column holds {shownText(fav.value ?? 0, view.unit)}.
-      {:else}
-        Each column is one value, as tall as the count of readings that showed it.
-      {/if}
-      The dots are a sample of your readings.
+      The pink column holds {shownText(fav.value ?? 0, view.unit)}.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ClockMatch && slide.clockMatch}
@@ -124,6 +113,7 @@
     </p>
     <div
       class="plot clock"
+      data-square
       use:plot={{
         slide: entry,
         build: clockMatches(match.matches ?? [], (v) => shownToMgdl(v, view.unit)),
@@ -244,8 +234,8 @@
     >
       You entered it <strong>{numberText(carbs.times ?? 0)} times</strong>.
       {per === 1
-        ? "Each dot is one carb entry, stacked by size."
-        : `Each dot is about ${numberText(per)} carb entries, stacked by size.`}
+        ? "Each dot is one carb entry."
+        : `Each dot is about ${numberText(per)} carb entries.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.SignatureBolus && slide.signatureBolus}
@@ -255,7 +245,7 @@
   {@const per = perDot(total, Math.floor(view.dotCount * 0.9))}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Your signature dose was <em>{decimalText(dose.units ?? 0, 2)} units</em>.
+      Your signature dose was <em>{plural(dose.units ?? 0, ["# unit", "# units"])}</em>.
     </p>
     <div
       class="plot amounts"
@@ -283,8 +273,8 @@
     >
       You gave it <strong>{numberText(dose.times ?? 0)} times</strong>, more than any other dose.
       {per === 1
-        ? "Each dot is one dose you gave, stacked by size."
-        : `Each dot is about ${numberText(per)} doses you gave, stacked by size.`}
+        ? "Each dot is one dose you gave."
+        : `Each dot is about ${numberText(per)} doses you gave.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Teacup && slide.teacup}
@@ -296,7 +286,7 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       All year, your insulin came to <em>{numberText(ml, 1)} mL</em>.
     </p>
-    <div class="plot cup" use:plot={{ slide: entry, build: vessel(held.fill) }}>
+    <div class="plot cup" data-square use:plot={{ slide: entry, build: vessel(held.fill) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1600ms">
         <path d={vesselPath} class="cup-line" />
       </svg>
@@ -332,7 +322,7 @@
     <div class="plot tower" use:plot={{ slide: entry, build: tower(metres, top) }}>
       {#if landmark}
         <div
-          class="landmark wrapped-rise bottom-(--bottom)"
+          class={["landmark wrapped-rise bottom-(--bottom)", { under: metres > landmarkMetres }]}
           style:--d="1600ms"
           style:--bottom="{(landmarkMetres / top) * 100}%"
         >
@@ -568,6 +558,10 @@
     top: -17px;
     font-size: 12px;
     font-weight: 600;
+  }
+  /* The line of a taller tower would run through the name. */
+  .landmark.under span {
+    top: 3px;
   }
   .top span {
     left: 0;

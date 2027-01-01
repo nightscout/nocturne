@@ -2,7 +2,14 @@
   /** What the data source step actually achieved; `null` when it was skipped. */
   export type SourceResult = "connector-saved" | "uploader-receiving" | null;
   /** Where the Nightscout import got to; `null` when no run was started. */
-  export type ImportResult = "running" | "background" | "complete" | "partial" | "failed" | null;
+  export type ImportResult =
+    | "running"
+    | "background"
+    | "complete"
+    | "partial"
+    | "nothing"
+    | "failed"
+    | null;
 </script>
 
 <script lang="ts">
@@ -17,14 +24,18 @@
     source,
     importResult,
     voice,
+    hasPlan = false,
     onContinue,
     continueFailed = false,
     onTakeTour,
   }: {
     path: "fresh" | "migration";
-    source: SourceResult;
+    /** Undefined while it is not known whether the site has a source. */
+    source: SourceResult | undefined;
     importResult: ImportResult;
     voice: PatientVoice;
+    /** The person uses a plan of the setup guide. It stays in this tab only. */
+    hasPlan?: boolean;
     /** Leaves the core for the setup hub. */
     onContinue: () => void;
     /** The last continue could not record the finished setup, so it is offered again. */
@@ -64,6 +75,9 @@
         {:else if importResult === "partial"}
           Some of the Nightscout history was copied, but not all of it. You can see what was missed
           and run the import again from Settings.
+        {:else if importResult === "nothing"}
+          Nothing was copied from Nightscout. You can see why and run the import again from
+          Settings.
         {:else if importResult === "failed"}
           The import from Nightscout stopped before it finished, so some or all of the history is
           missing. You can see what arrived and try again from Settings.
@@ -82,11 +96,19 @@
       {:else if source === "connector-saved"}
         Your data source is saved and switched on. Readings will appear on the dashboard after its
         first sync.
+      {:else if source === undefined}
+        You can connect a data source from Settings at any time.
       {:else}
         You have not connected a data source yet, so the dashboard will be empty until you do. You
         can connect one from Settings at any time.
       {/if}
     </p>
+
+    {#if hasPlan}
+      <p class="text-sm text-muted-foreground">
+        To see your plan here again, open the link from the guide.
+      </p>
+    {/if}
 
     {#if continueFailed}
       <Alert.Root variant="warning" data-testid="finish-failed">

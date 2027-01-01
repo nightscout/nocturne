@@ -1,12 +1,15 @@
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.CareLink.Configurations;
+using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
@@ -33,12 +36,13 @@ public partial class CareLinkConnectorServiceTests
         .On(PeriodicEndpoint, _ => FakeHttpHandler.Json(OneReading));
 
     private static async Task<(ServiceFixture Fixture, SyncResult Result)> SyncGlucoseAsync(
-        FakeHttpHandler service, string server = "EU", string? patientId = null)
+        FakeHttpHandler service, string server = "EU", string? patientId = null,
+        ILogger<CareLinkConnectorService>? logger = null)
     {
         var fixture = new ServiceFixture(
             new CareLinkFakeHandler(),
             new CareLinkConnectorConfiguration { Username = "user@example.com", Server = server, PatientId = patientId },
-            withPublisher: true, serviceHandler: service);
+            withPublisher: true, serviceHandler: service, logger: logger);
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
         return (fixture, result);
@@ -46,6 +50,23 @@ public partial class CareLinkConnectorServiceTests
 
     private static Dictionary<string, string> BodyOf(FakeHttpHandler service, string url) =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(service.Requests.Single(r => r.Url.Contains(url)).Body)!;
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheAccountFollowsSeveral_SaysSo_AndNamesNobodyInTheErrorOrTheLog()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var service = WithPeriodicData(Account("CARE_PARTNER"))
+            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => FakeHttpHandler.Json(
+                """[{ "username": "followed-a" }, { "username": "followed-b" }]"""));
+
+        var (fixture, result) = await SyncGlucoseAsync(service, logger: logger);
+
+        fixture.PublishedGlucose.Should().BeEmpty();
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.PatientNotChosen);
+        logger.Errors.Should().Contain(message => message.Contains("the 2 linked"));
+        result.Errors.Concat(logger.Text).Should().NotContain(text => text.Contains("followed-"));
+    }
 
     [Theory]
     [InlineData("EU", "carelink.minimed.eu")]
@@ -73,7 +94,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "patient", ["patientId"] = "own-id",
+            ["username"] = "user@example.com",
+            ["role"] = "patient",
+            ["patientId"] = "own-id",
         });
     }
 
@@ -161,7 +184,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
+            ["username"] = "user@example.com",
+            ["role"] = "carepartner",
+            ["patientId"] = "patient-2",
         });
     }
 
@@ -175,7 +200,9 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, "/display/data").Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
+            ["username"] = "user@example.com",
+            ["role"] = "carepartner",
+            ["patientId"] = "patient-2",
         });
     }
 
@@ -337,6 +364,132 @@ public partial class CareLinkConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>
+    /// The account no longer follows the person that is set. Whatever the data endpoints would answer, nothing is
+    /// asked for and nothing is stored.
+    /// </summary>
+    [Theory]
+    [InlineData("""[{ "username": "patient-1" }]""")]
+    [InlineData("[]")]
+    public async Task SyncDataAsync_WhenTheSetPatientIsNotLinked_StoresNothingAndForgetsNobody(string linked)
+    {
+        var service = WithPeriodicData(Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Json(linked)));
+        var store = new InMemoryConnectorStateStore();
+        var kept = JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("patient-1", "patient-1"), null))!;
+        store.Vendor[FollowedPerson.VendorStateKey] = kept;
+        var publisher = new StoringConnectorPublisher(store);
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler(),
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", PatientId = "patient-2" },
+            store: publisher, serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.PatientNotFound);
+        publisher.Stored.Should().BeEmpty();
+        service.CallsTo(PeriodicEndpoint).Should().Be(0);
+        store.Vendor[FollowedPerson.VendorStateKey]!.ToJsonString().Should().Be(kept.ToJsonString());
+    }
+
+    /// <summary>Each request for data names the person, so a list that CareLink does not give makes no gap.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "")]
+    [InlineData(HttpStatusCode.Forbidden, "")]
+    [InlineData(HttpStatusCode.OK, "<html>")]
+    [InlineData(HttpStatusCode.OK, "null")]
+    [InlineData(HttpStatusCode.OK, """[{ "firstName": "A" }]""")]
+    public async Task SyncDataAsync_WhenTheLinkedPatientsCannotBeRead_StoresTheReadingsOfTheSetPatient(
+        HttpStatusCode status, string body)
+    {
+        var service = WithPeriodicData(Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Status(status, body)));
+
+        var (fixture, result) = await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        fixture.PublishedGlucose.Should().ContainSingle();
+        BodyOf(service, PeriodicEndpoint)["patientId"].Should().Be("patient-2");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheListAndTheDataFail_NamesTheCauseOfTheData()
+    {
+        var service = Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
+            .On("/display/data", _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
+
+        var (_, result) = await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    public async Task SyncDataAsync_ForACarePartnerOfAPatientWithAGuardian_AsksTheAddressThatNamesThePatient(string? pumpAnswer)
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var service = Account("CARE_PARTNER")
+            .On("/patient/m2m/connect/data/gc/patients/", _ => FakeHttpHandler.Json(OneReading));
+        if (pumpAnswer is not null)
+            service.On("/display/data", _ => FakeHttpHandler.Json(pumpAnswer));
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler(),
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", PatientId = "patient/2" },
+            withPublisher: true, serviceHandler: service, timeProvider: new FakeTimeProvider(now));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        fixture.PublishedGlucose.Should().ContainSingle();
+        service.Requests[^1].Uri!.AbsoluteUri.Should().Be(
+            "https://carelink.minimed.eu/patient/m2m/connect/data/gc/patients/patient%2F2"
+            + $"?cpSerialNumber=NONE&msgType=last24hours&requestTime={now.ToUnixTimeMilliseconds()}");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenThePumpOfThePatientGivesReadings_DoesNotAskTheGuardianAddress()
+    {
+        var service = WithPeriodicData(Account("CARE_PARTNER"));
+
+        await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        service.CallsTo("/gc/patients/").Should().Be(0);
+    }
+
+    /// <summary>The account was read with the same token, so its refusal at an address of a care partner costs no sign-in.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheListAndTheGuardianAddressRefuseTheToken_KeepsIt()
+    {
+        var service = Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Status(HttpStatusCode.Unauthorized))
+            .On("/display/data", _ => FakeHttpHandler.Json("{}"))
+            .On("/gc/patients/", _ => FakeHttpHandler.Status(HttpStatusCode.Unauthorized));
+
+        var (fixture, _) = await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        service.CallsTo("/gc/patients/").Should().Be(1);
+        (await fixture.TokenProvider.GetCachedSessionAsync()).Should().NotBeNull();
+    }
+
+    /// <summary>An answer without readings says nothing of the pump's data, which could not be read.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenThePumpEndpointsFailAndTheGuardianAddressHasNoReadings_Fails()
+    {
+        var service = Account("CARE_PARTNER")
+            .On("/display/data", _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
+            .On("/gc/patients/", _ => FakeHttpHandler.Json("{}"));
+
+        var (_, result) = await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
     }
 
     [Theory]

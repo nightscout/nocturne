@@ -1,7 +1,10 @@
 import { AccentedDiscordAdapter } from "../adapters/accented-discord.js";
 import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
+import { createChatLogger } from "../lib/chat-logger.js";
 import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
+
+const logger = createChatLogger("discord");
 
 export const discord = {
   name: "discord",
@@ -23,7 +26,8 @@ export const discord = {
           botToken: credentials.botToken!,
           publicKey: credentials.publicKey!,
           applicationId: credentials.applicationId!,
+          logger,
         })
-      : new AccentedDiscordAdapter(),
-  createRelayAdapter: (connection) => new RelayDiscordAdapter(connection),
+      : new AccentedDiscordAdapter({ logger }),
+  createRelayAdapter: (connection) => new RelayDiscordAdapter({ ...connection, logger }),
 } as const satisfies PlatformModule;

@@ -14,17 +14,30 @@ namespace Nocturne.Connectors.CareLink.Mappers;
 public sealed record CareLinkLevelReading(
     [property: JsonPropertyName("level")] double Level,
     [property: JsonPropertyName("observedAt")] long ObservedAtMills,
-    [property: JsonPropertyName("pump")] string? PumpSerial);
+    [property: JsonPropertyName("pump")] string? PumpSerial)
+{
+    /// <summary>The last level above zero, on a remembered reading of zero that followed one.</summary>
+    [JsonPropertyName("levelBeforeZero")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LevelBeforeZero { get; init; }
+
+    /// <summary>The level a rise is measured from, or null when no level above zero is known.</summary>
+    [JsonIgnore]
+    public double? LastLevelAboveZero => CareLinkLevels.Of(Level) ?? LevelBeforeZero;
+}
 
 /// <summary>
 /// Reads a consumable change off two levels of one pump. The periodic payload carries no rewind,
 /// fill or battery event, only the levels, and a replaced consumable shows as a rise in its level.
 /// </summary>
 /// <remarks>
+/// A rise is measured from the last level above zero, since a 0 is no level (<see cref="CareLinkLevels"/>).
+/// <para/>
 /// A real change happened somewhere between the two readings and is dated at the first: that time
 /// does not move when the same change is offered again, and it can only make the new consumable
 /// read older than it is. A rise seen across a longer gap (<see cref="MaxGap"/>) records nothing,
-/// and the tracker then runs over and asks for the change to be entered. How large a rise must be
+/// and the tracker then runs over and asks for the change to be entered. After zeros the first reading
+/// is the last zero, and a change made during them reads younger than it is. How large a rise must be
 /// to rule out one that is not a change is each spec's own assumption.
 /// </remarks>
 public sealed class CareLinkLevelRise
@@ -76,8 +89,7 @@ public sealed class CareLinkLevelRise
 
     /// <summary>A reservoir fitted or refilled.</summary>
     /// <remarks>
-    /// Zero reads as no reading, since a pump that is out of reach may report an empty reservoir.
-    /// The level before the reservoir ran out stays remembered, so its refill is still a rise.
+    /// Zero is no reading (<see cref="CareLinkLevels"/>). The level before the reservoir ran out stays remembered, so its refill is still a rise.
     /// </remarks>
     public static readonly CareLinkLevelRise Reservoir = new(
         consumable: "reservoir",
@@ -93,10 +105,8 @@ public sealed class CareLinkLevelRise
 
     /// <summary>A pump battery replaced.</summary>
     /// <remarks>
-    /// Zero is a reading: a live pump that reports 0% is on a dead cell, which is when the battery
-    /// is replaced, and the level remembered from before it ran down may be older than
-    /// <see cref="MaxGap"/> by then. This assumes CareLink does not send 0% as a placeholder with a
-    /// fresh upload time; no capture shows that it does.
+    /// Zero is a reading, but only of the time: a cell can sit at 0% for longer than
+    /// <see cref="MaxGap"/> before it is replaced, and the last zero then dates the swap.
     /// </remarks>
     public static readonly CareLinkLevelRise PumpBattery = new(
         consumable: "pump battery",
@@ -163,7 +173,7 @@ public sealed class CareLinkLevelRise
 
         if (_readLevel(data) is not { } level
             || !(level >= 0 && level <= _maximumLevel)
-            || (level == 0 && !_zeroIsAReading))
+            || !(CareLinkLevels.IsLevel(level) || _zeroIsAReading))
             return null;
 
         if (string.IsNullOrWhiteSpace(data.MedicalDeviceSerialNumber)
@@ -183,12 +193,27 @@ public sealed class CareLinkLevelRise
         || !SamePump(previous, current)
         || current.ObservedAtMills > previous.ObservedAtMills;
 
-    /// <summary>Whether <paramref name="current"/> replaces the remembered reading.</summary>
-    public bool ShouldRemember(CareLinkLevelReading? previous, CareLinkLevelReading current) =>
-        previous is null
-        || !SamePump(previous, current)
-        || current.Level != previous.Level
-        || current.ObservedAtMills - previous.ObservedAtMills >= RememberEvery.TotalMilliseconds;
+    /// <summary>
+    /// The reading to remember in place of <paramref name="previous"/>, or null to keep that one. A zero is
+    /// remembered only with the level it fell from, since no rise can be measured without it.
+    /// </summary>
+    public CareLinkLevelReading? Next(CareLinkLevelReading? previous, CareLinkLevelReading current)
+    {
+        var samePump = previous is not null && SamePump(previous, current);
+        if (!CareLinkLevels.IsLevel(current.Level))
+        {
+            if (!samePump || previous!.LastLevelAboveZero is not { } before)
+                return null;
+
+            current = current with { LevelBeforeZero = before };
+        }
+
+        return !samePump
+            || current.Level != previous!.Level
+            || current.ObservedAtMills - previous.ObservedAtMills >= RememberEvery.TotalMilliseconds
+                ? current
+                : null;
+    }
 
     /// <summary>
     /// The change between two readings, or null when they are of different pumps, the level did not
@@ -200,7 +225,8 @@ public sealed class CareLinkLevelRise
     {
         if (previous is null
             || !SamePump(previous, current)
-            || current.Level - previous.Level < _minimumRise
+            || previous.LastLevelAboveZero is not { } before
+            || current.Level - before < _minimumRise
             || current.Level < _minimumLevelAfterRise)
             return null;
 
@@ -212,7 +238,7 @@ public sealed class CareLinkLevelRise
         return new DeviceEvent
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(previous.ObservedAtMills).UtcDateTime,
-            Device = $"CareLink {medicalDeviceFamily ?? "Unknown"}",
+            Device = CareLinkLevels.DeviceName(medicalDeviceFamily),
             SyncIdentifier = key,
             LegacyId = key,
             EventType = _eventType,

@@ -17,7 +17,9 @@
   // The docs are prerendered, so the stored domain is read only in the browser.
   onMount(() => docsSite.start());
 
-  const invalid = $derived(docsSite.domain !== "" && !docsSite.valid);
+  // A part of an address is not an error yet.
+  let typing = $state(false);
+  const invalid = $derived(!typing && docsSite.domain !== "" && !docsSite.valid);
 
   function clear() {
     docsSite.clear();
@@ -35,7 +37,11 @@
       id="docs-site"
       bind:ref={docsSite.field}
       value={docsSite.input}
-      oninput={(event) => docsSite.set(event.currentTarget.value)}
+      oninput={(event) => {
+        typing = true;
+        docsSite.set(event.currentTarget.value);
+      }}
+      onblur={() => (typing = false)}
       size="sm"
       placeholder={SITE_PLACEHOLDER}
       autocomplete="off"
@@ -57,7 +63,17 @@
     id="docs-site-hint"
     class="m-0 text-xs {invalid ? 'text-destructive' : 'text-muted-foreground'}"
   >
-    {#if invalid}
+    {#if invalid && docsSite.isExample}
+      This is an example. Put your own name in place of “yourname”.
+    {:else if invalid && docsSite.refusal === "ip"}
+      Nocturne needs a domain name, because a passkey does not work at an IP address. Enter the
+      domain name of your site.
+    {:else if invalid && docsSite.refusal === "http"}
+      Enter the address that starts with https, because a passkey works only there.
+    {:else if invalid && docsSite.refusal === "port"}
+      This port is not correct. Enter a number from 1 to 65535 after the colon, or enter only the
+      domain.
+    {:else if invalid}
       Enter only the domain, for example {SITE_PLACEHOLDER}.
     {:else if docsSite.valid}
       Links and commands in the docs go to this site. This browser keeps it.

@@ -2,6 +2,7 @@ import {
   InAppNotificationType,
   NotificationActionId,
   NotificationLabel,
+  RefusedKeyKind,
   type InAppNotificationDto,
   type NotificationActionDto,
 } from "@nocturne/api-client";
@@ -11,6 +12,8 @@ import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { toDayString } from "./date-range.js";
 import { metadataNumber, metadataText } from "./notification-metadata.js";
+import { pluralFor } from "./plural-for.js";
+import { isStringEnumMember } from "./type-guards.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
@@ -94,18 +97,24 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DeviceClockAheadSubtitle]:
     "A device sent data with a time more than 5 minutes after the current time. Alerts do not use this data until the current time is near that time. Set the clock on the device to the correct time.",
   [NotificationLabel.DeclaredZoneChanged]: "Timezone updated from your connected account",
-  [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
+  [NotificationLabel.RejectedUploads]: "Some uploads were not stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
-    "An uploader or a connector sent a record that Nocturne could not store, or could store only in part. Most uploaders show it as saved. Open Rejected uploads to see what is not in your data.",
+    "An uploader or a connector sent a record that Nocturne did not store, or stored only in part. Most uploaders show it as saved. Open Rejected uploads to see what is not in your data.",
   [NotificationLabel.DosesUnread]: "Nocturne could not read a dose",
   [NotificationLabel.DosesUnreadSubtitle]:
     "The amount of insulin is missing from your data, so insulin on board is possibly too low. Check the dose in the app of your pump or pen.",
   [NotificationLabel.BasalProgramUnread]: "Nocturne could not read your basal program",
   [NotificationLabel.BasalProgramUnreadSubtitle]:
     "Nocturne could not read a rate in the active basal program, so the basal rate in Nocturne is possibly wrong.",
+  [NotificationLabel.ConnectorSignInNeeded]: "A connector needs your action to sign in",
+  [NotificationLabel.ConnectorSignInNeededSubtitle]:
+    "Nocturne gets no data from it until you act. Open the connectors to see what to do.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
+  [NotificationLabel.KeyRefused]: "Nocturne refused a key",
+  [NotificationLabel.KeyRefusedSubtitle]:
+    "An app or a device sent a key that is wrong, revoked or expired. Its data does not arrive. Set a correct key in the app.",
   [NotificationLabel.Dismiss]: "Dismiss",
   [NotificationLabel.Acknowledge]: "Acknowledge",
   [NotificationLabel.MuteForMe]: "Mute for me",
@@ -156,6 +165,63 @@ function mealMatchText({ metadata, format }: LabelValues): string | undefined {
   return `Confirm you ate "${food}" on ${date} at ${at}`;
 }
 
+const refusedKeyTexts = (label: string | undefined): Record<RefusedKeyKind, string> => ({
+  [RefusedKeyKind.UnknownKey]: "unknown key",
+  [RefusedKeyKind.RevokedKey]: label ? `revoked key ${label}` : "revoked key",
+  [RefusedKeyKind.ExpiredKey]: label ? `expired key ${label}` : "expired key",
+  [RefusedKeyKind.RevokedAppConnection]: label
+    ? `revoked app connection ${label}`
+    : "revoked app connection",
+  [RefusedKeyKind.ExpiredAppConnection]: label
+    ? `expired app connection ${label}`
+    : "expired app connection",
+  [RefusedKeyKind.PausedMemberKey]: label
+    ? `key ${label} of a paused member`
+    : "key of a paused member",
+  [RefusedKeyKind.PausedMemberAppConnection]: label
+    ? `app connection ${label} of a paused member`
+    : "app connection of a paused member",
+});
+
+function refusedKeyLine(line: Metadata, locale: string | undefined): string | undefined {
+  const plural = pluralFor(locale);
+  const count = metadataNumber(line, "count");
+  const kind = metadataText(line, "key");
+  if (count === undefined || !isStringEnumMember(RefusedKeyKind, kind)) return undefined;
+  const key = refusedKeyTexts(metadataText(line, "label"))[kind];
+  const sender = [metadataText(line, "address"), metadataText(line, "app"), key]
+    .filter(Boolean)
+    .join(", ");
+  // The sender's words stay out of the plural message, whose "#" stands for the number.
+  return `${plural(count, ["Refused # time:", "Refused # times:"])} ${sender}`;
+}
+
+/** The total and then one line for each sender, the latest first. */
+function refusedKeysText({ metadata, format }: LabelValues): string | undefined {
+  const plural = pluralFor(format.locale);
+  const count = metadataNumber(metadata, "refusedCount");
+  const lines = metadata?.["refusedKeys"];
+  if (count === undefined || !Array.isArray(lines)) return undefined;
+  const total =
+    metadata?.["refusedOnlyPausedMembers"] === true
+      ? plural(count, [
+          "Nocturne refused # request with the key of a paused member. A new key does not help.",
+          "Nocturne refused # requests with the key of a paused member. A new key does not help.",
+        ])
+      : metadata?.["refusedPausedMember"] === true
+        ? plural(count, [
+            "Nocturne refused # request, because the key was wrong, revoked or expired, or the member is paused. Set a correct key in the app. A new key does not help a paused member.",
+            "Nocturne refused # requests, because the key was wrong, revoked or expired, or the member is paused. Set a correct key in the app. A new key does not help a paused member.",
+          ])
+        : plural(count, [
+            "Nocturne refused # request, because the key was wrong, revoked or expired. Set a correct key in the app.",
+            "Nocturne refused # requests, because the key was wrong, revoked or expired. Set a correct key in the app.",
+          ]);
+  return [total, ...lines.map((line) => refusedKeyLine(line, format.locale))]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * The text of a label that is worded with values from the notification's metadata, or undefined
  * when the label takes none or a value is missing.
@@ -182,6 +248,8 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
     }
     case NotificationLabel.MealMatchSuggested:
       return mealMatchText(values);
+    case NotificationLabel.KeyRefusedSubtitle:
+      return refusedKeysText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
       if (!meal) return undefined;
@@ -189,6 +257,10 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       if (grams === undefined) return `${meal} · carbs unknown · via MyFitnessPal`;
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
+    }
+    case NotificationLabel.ConnectorSignInNeeded: {
+      const connector = metadataText(metadata, "connectorName");
+      return connector && `${connector} needs your action to sign in`;
     }
     case NotificationLabel.AlertResolvedAfterSubtitle: {
       const minutes = metadataNumber(metadata, "resolvedAfterMinutes");

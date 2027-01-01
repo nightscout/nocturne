@@ -85,18 +85,34 @@ public class ModelConventionTests
 
     /// <summary>
     /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
-    /// to reach one tenant's. A foreign key's own index is exempt: a delete of the row it points at probes it by a uuid.
-    /// So is one on <c>sys_created_at</c>, which no read of a tenant's records orders or filters by alone.
+    /// to reach one tenant's. One that leads with another uuid is exempt: it is probed by a value that only one tenant's rows hold.
     /// </summary>
     [Fact]
     public void NoIndexOfARecordTable_LeavesOutTheTenant()
     {
         var model = Model();
-        V4RecordTables.All.Select(t => t.Entity).Append(typeof(StateSpanEntity)).Distinct()
+        V4RecordTables.Attributed.Select(t => t.Entity)
+            .Concat([typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)])
             .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => Columns(i).First() is not (nameof(ITenantScoped.TenantId) or nameof(ISystemCreated.SysCreatedAt)))
-                .Where(i => !i.Properties.Any(p => p.IsForeignKey() || p.ClrType == typeof(Guid?)))
+                .Where(i => i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
                 .Select(i => i.GetDatabaseName()))
+            .Should().BeEmpty();
+    }
+
+    /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>
+    [Fact]
+    public void NoIndexOfATenantTable_LeadsWithTheCreationTime()
+    {
+        var created = Model().GetEntityTypes()
+            .Where(e => typeof(ITenantScoped).IsAssignableFrom(e.ClrType)
+                && e.FindProperty(nameof(ISystemCreated.SysCreatedAt)) is not null)
+            .ToList();
+        created.Select(e => e.ClrType).Should().Contain(
+            [typeof(TreatmentFoodEntity), typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)]);
+
+        created.SelectMany(e => e.GetIndexes())
+            .Where(i => Columns(i).First() == nameof(ISystemCreated.SysCreatedAt))
+            .Select(i => i.GetDatabaseName())
             .Should().BeEmpty();
     }
 
@@ -130,6 +146,36 @@ public class ModelConventionTests
             i => Columns(i).SequenceEqual([nameof(ITenantScoped.TenantId), nameof(ILegacyIdentified.LegacyId)])
                 && !i.IsUnique
                 && i.GetFilter() == $"{i.Properties[1].GetColumnName()} IS NOT NULL AND deleted_at IS NOT NULL");
+
+    [Fact]
+    public void EveryTableWhoseDeletedRowsAreReadWhole_HasTheDeletedRowsIndex()
+    {
+        NocturneDbContext.DeletedRowsReadEntities.Should().BeEquivalentTo(
+            [
+                typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity), typeof(DeviceStatusExtrasEntity),
+                typeof(TherapySettingsEntity), typeof(BasalScheduleEntity), typeof(CarbRatioScheduleEntity),
+                typeof(SensitivityScheduleEntity), typeof(TargetRangeScheduleEntity),
+            ]);
+        AssertDeletedRowsFamily(
+            [.. NocturneDbContext.DeletedListedEntities, .. NocturneDbContext.DeletedRowsReadEntities], "_tenant_deleted_at", "deleted_at IS NOT NULL");
+    }
+
+    [Fact]
+    public void EveryUserDeletedListedTable_HasTheUserDeletedRowsIndex() =>
+        AssertDeletedRowsFamily(NocturneDbContext.UserDeletedListedEntities, "_tenant_user_deleted_at", "deleted_by_user");
+
+    private static void AssertDeletedRowsFamily(IReadOnlyList<Type> entities, string suffix, string filter) =>
+        AssertFamily(
+            entities,
+            suffix,
+            i => Columns(i).SequenceEqual([
+                    nameof(ITenantScoped.TenantId),
+                    nameof(ISoftDeletable.DeletedAt),
+                    nameof(IIdentified.Id)])
+                && !i.IsUnique
+                && i.IsDescending is not null
+                && i.IsDescending.SequenceEqual([false, true, true])
+                && i.GetFilter() == filter);
 
     [Fact]
     public void EverySyncDedupedTable_HasTheUserTombstoneSyncKeyIndex() =>
@@ -184,7 +230,7 @@ public class ModelConventionTests
     [Fact]
     public void EverySourcedRecordTable_HasTheTenantDeviceSourceIndex() =>
         AssertFamily(
-            [.. V4RecordTables.All.Select(t => t.Entity).Where(typeof(ISourcedEntity).IsAssignableFrom)],
+            [.. V4RecordTables.Attributed.Select(t => t.Entity).Where(typeof(ISourcedEntity).IsAssignableFrom)],
             "_tenant_device_source",
             i => Columns(i).SequenceEqual([
                     nameof(ITenantScoped.TenantId),

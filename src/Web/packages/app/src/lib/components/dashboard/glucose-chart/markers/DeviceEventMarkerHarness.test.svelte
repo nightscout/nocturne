@@ -17,6 +17,7 @@
 
 <svg width="100" height="100">
   <DeviceEventMarker
+    time={new Date(0)}
     xPos={50}
     yPos={50}
     eventType={DeviceEventType.SensorStart}

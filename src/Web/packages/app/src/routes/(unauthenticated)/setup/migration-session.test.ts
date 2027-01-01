@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MigrationJobState, MigrationMode } from "#lib/api/index.js";
+import { MigrationJobState } from "#lib/api/index.js";
 import type { MigrationJobInfo } from "#lib/api/index.js";
 
 let history: MigrationJobInfo[] = [];
@@ -12,107 +12,114 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
   startFromConnector: (connectorName: string) => startSpy(connectorName),
 }));
 
-import { startOrResumeMigration } from "./migration-session";
+import { lastMigration, resumeMigration, startOrResumeMigration } from "./migration-session";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
-const run = (overrides: Partial<MigrationJobInfo>): MigrationJobInfo => ({
-  id: "11111111-1111-1111-1111-111111111111",
-  mode: MigrationMode.Api,
-  createdAt: "2026-01-04T00:00:00Z",
-  sourceDescription: "mynightscout.example",
-  state: MigrationJobState.Completed,
-  startedAt: "2026-01-04T00:00:00Z",
-  completedAt: "2026-01-04T00:00:10Z",
-  ...overrides,
+const run = (id: string, state: MigrationJobState): MigrationJobInfo => ({ id, state });
+const copiedNothing = (id: string): MigrationJobInfo => ({
+  ...run(id, MigrationJobState.Completed),
+  hasFailures: true,
+  documentsMigrated: 0,
 });
-
-function fakeSessionStorage(): Storage {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => void store.set(key, value),
-    removeItem: (key: string) => void store.delete(key),
-    clear: () => store.clear(),
-    key: (index: number) => [...store.keys()].at(index) ?? null,
-  } satisfies Storage;
-}
 
 describe("startOrResumeMigration", () => {
   beforeEach(() => {
-    vi.stubGlobal("sessionStorage", fakeSessionStorage());
     startSpy.mockReset();
     history = [];
   });
 
-  // The tenant's runs outlive its data, so a user who wiped their instance to start over meets a
-  // completed run from the last time round. Treating that as this import's own leaves the wizard
-  // reporting success over an empty database.
-  it("starts an import when the only completed run is from an earlier session", async () => {
-    history = [run({ id: "old-job", createdAt: "2025-11-02T00:00:00Z" })];
-    startSpy.mockResolvedValue(run({ id: "new-job" }));
+  it.each([MigrationJobState.Pending, MigrationJobState.Running, MigrationJobState.Completed])(
+    "starts no second import beside one that is %s, whoever started it",
+    async (state) => {
+      history = [run("other-browser", state)];
 
-    const jobId = await startOrResumeMigration("nightscout");
+      expect(await startOrResumeMigration("nightscout")).toBe("other-browser");
+      expect(startSpy).not.toHaveBeenCalled();
+    }
+  );
 
-    expect(startSpy).toHaveBeenCalledWith("nightscout");
-    expect(jobId).toBe("new-job");
-  });
-
-  it("reuses the completed job this session started rather than importing twice", async () => {
-    startSpy.mockResolvedValue(run({ id: "new-job" }));
-    const first = await startOrResumeMigration("nightscout");
-
-    history = [run({ id: "new-job" }), run({ id: "old-job" })];
-    startSpy.mockClear();
-
-    const second = await startOrResumeMigration("nightscout");
-
-    expect(second).toBe(first);
-    expect(startSpy).not.toHaveBeenCalled();
-  });
-
-  // Session storage rather than component state is what buys this. The wizard restarts at step
-  // one after a reload, so the user walks back into the connect step with no job id in hand.
-  it("resumes its own job after the wizard is reloaded", async () => {
-    startSpy.mockResolvedValue(run({ id: "new-job" }));
-    await startOrResumeMigration("nightscout");
-
-    history = [run({ id: "new-job" })];
-    startSpy.mockClear();
-    vi.resetModules();
-    const reloaded = await import("./migration-session");
-
-    const jobId = await reloaded.startOrResumeMigration("nightscout");
-
-    expect(jobId).toBe("new-job");
-    expect(startSpy).not.toHaveBeenCalled();
-  });
-
-  it("attaches to a run still in flight whoever started it", async () => {
+  it("follows the running import before one that finished", async () => {
     history = [
-      run({ id: "running-job", state: MigrationJobState.Running }),
-      run({ id: "old-job" }),
+      run("finished", MigrationJobState.Completed),
+      run("running", MigrationJobState.Running),
     ];
 
-    const jobId = await startOrResumeMigration("nightscout");
+    expect(await startOrResumeMigration("nightscout")).toBe("running");
+  });
 
-    expect(jobId).toBe("running-job");
+  it.each([
+    ["there is none", []],
+    ["the last one failed", [run("first", MigrationJobState.Failed)]],
+    ["the last one was canceled", [run("first", MigrationJobState.Cancelled)]],
+    ["the last one was interrupted", [run("first", MigrationJobState.Interrupted)]],
+    ["the last one copied nothing", [copiedNothing("first")]],
+    [
+      "the last one read a Nightscout that held nothing",
+      [{ ...copiedNothing("first"), hasFailures: false }],
+    ],
+  ])("starts an import when %s", async (_, runs) => {
+    history = runs;
+    startSpy.mockResolvedValue({ id: "new" });
+
+    expect(await startOrResumeMigration("nightscout")).toBe("new");
+    expect(startSpy).toHaveBeenCalledExactlyOnceWith("nightscout");
+  });
+
+  it("follows the import that another browser started in the same moment", async () => {
+    startSpy.mockImplementation(async () => {
+      history = [run("other-browser", MigrationJobState.Pending)];
+      throw new Error("already running");
+    });
+
+    expect(await startOrResumeMigration("nightscout")).toBe("other-browser");
+  });
+
+  it.each([
+    ["one that runs", [run("kept", MigrationJobState.Running), copiedNothing("first")]],
+    [
+      "one that left something out",
+      [{ ...run("kept", MigrationJobState.Completed), hasFailures: true, documentsMigrated: 4 }],
+    ],
+    [
+      "an older one that copied something",
+      [copiedNothing("second"), run("kept", MigrationJobState.Completed)],
+    ],
+  ])("starts none beside %s", async (_, runs) => {
+    history = runs;
+
+    expect(await startOrResumeMigration("nightscout")).toBe("kept");
     expect(startSpy).not.toHaveBeenCalled();
   });
 
-  it("starts again after a run this session started failed", async () => {
-    startSpy.mockResolvedValue(run({ id: "first-job" }));
-    await startOrResumeMigration("nightscout");
+  it("does not show an import that copied nothing in place of why the new one could not start", async () => {
+    history = [copiedNothing("first")];
+    startSpy.mockRejectedValue(new Error("no address"));
 
-    history = [run({ id: "first-job", state: MigrationJobState.Failed })];
-    startSpy.mockClear();
-    startSpy.mockResolvedValue(run({ id: "second-job" }));
+    await expect(startOrResumeMigration("nightscout")).rejects.toThrow("no address");
+    expect(await lastMigration()).toEqual({ id: "first", stopped: true });
+  });
 
-    const jobId = await startOrResumeMigration("nightscout");
+  it("still finds an import that copied nothing when setup only opens again", async () => {
+    history = [copiedNothing("first")];
 
-    expect(jobId).toBe("second-job");
-    expect(startSpy).toHaveBeenCalledOnce();
+    expect(await resumeMigration()).toBe("first");
+  });
+
+  it("passes on why an import could not start", async () => {
+    startSpy.mockRejectedValue(new Error("no address"));
+
+    await expect(startOrResumeMigration("nightscout")).rejects.toThrow("no address");
+  });
+});
+
+describe("lastMigration", () => {
+  it("shows the last import that stopped, but none of a Nightscout that was replaced", async () => {
+    const failed = (id: string, isFromSavedNightscout: boolean) => ({
+      ...run(id, MigrationJobState.Failed),
+      isFromSavedNightscout,
+    });
+    history = [failed("replaced", false), failed("saved", true)];
+
+    expect(await lastMigration()).toEqual({ id: "saved", stopped: true });
   });
 });

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -214,13 +215,51 @@ public class ShareLinkController : ControllerBase
     [HttpPut("scopes")]
     [RequireInteractiveSession]
     [RequireScope(Scope.SharingManage)]
+    [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
+        [FromBody] SetShareScopesRequest request, CancellationToken ct) =>
+        ChangeScopesAsync(
+            _ => request.Scopes,
+            allows => _shareLinkService.SetScopesAsync(
+                _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
+            () => SetShareLinkScopes(request, ct), ct);
+
+    /// <summary>
+    /// Turn one data category of the link on or off, and leave the others as they are stored, whatever the caller last
+    /// read. Judged on what the link then shares, and refused, as the full list is (<c>PUT /api/v4/share/scopes</c>).
+    /// A category that is already as asked for stays so.
+    /// </summary>
+    /// <param name="scope">The category, one of <c>shareableScopes</c>.</param>
+    /// <param name="request">Whether the link shares it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpPut("scopes/{scope}")]
+    [RequireInteractiveSession]
+    [RequireScope(Scope.SharingManage)]
     [RemoteCommand(Invalidates = ["GetShareLink"])]
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
-        [FromBody] SetShareScopesRequest request, CancellationToken ct)
+    public Task<ActionResult<ShareLinkDto>> SetShareLinkScope(
+        string scope, [FromBody] SetShareScopeRequest request, CancellationToken ct) =>
+        ChangeScopesAsync(
+            link => ShareLinkService.Switched(link.Scopes, scope, request.Shared),
+            allows => _shareLinkService.SwitchScopeAsync(
+                _tenantAccessor.TenantId, scope, request.Shared, allows, HttpContext.MemberCaller(), ct),
+            () => SetShareLinkScope(scope, request, ct), ct);
+
+    /// <summary>
+    /// <see cref="ChangeAsync"/> for a change after which the link shares <paramref name="result"/> of the link it
+    /// changes.
+    /// </summary>
+    private async Task<ActionResult<ShareLinkDto>> ChangeScopesAsync(
+        Func<ShareLinkDto, IReadOnlyList<string>> result,
+        Func<Func<ShareLinkDto, bool>?, Task<ShareLinkDto?>> change,
+        Func<Task<ActionResult<ShareLinkDto>>> again,
+        CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -231,11 +270,9 @@ public class ShareLinkController : ControllerBase
         try
         {
             return await ChangeAsync(
-                link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail) ?? this.SharingRefusal(
-                    request.Scopes, link.FullHistory && request.Scopes.Except(link.Scopes).Any()),
-                allows => _shareLinkService.SetScopesAsync(
-                    _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
-                () => SetShareLinkScopes(request, ct), ct);
+                link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail)
+                    ?? this.SharingRefusal(result(link), link.FullHistory && result(link).Except(link.Scopes).Any()),
+                change, again, ct);
         }
         catch (ArgumentException)
         {
@@ -330,3 +367,5 @@ public static class ShareLinkProblemCodes
 public record SetShareFullHistoryRequest(bool FullHistory);
 
 public record SetShareScopesRequest(List<string> Scopes);
+
+public record SetShareScopeRequest([property: JsonRequired] bool Shared);

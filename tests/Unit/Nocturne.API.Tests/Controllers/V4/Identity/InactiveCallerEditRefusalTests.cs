@@ -97,10 +97,12 @@ public sealed class InactiveCallerEditRefusalTests
 
         var fullHistory = await controller.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), default);
         var scopes = await controller.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead]), default);
+        var scope = await controller.SetShareLinkScope(Scope.GlucoseRead, new SetShareScopeRequest(false), default);
         var disabled = await controller.DisableShareLink(default);
 
         fullHistory.Result.Should().BeOfType<ChallengeResult>();
         scopes.Result.Should().BeOfType<ChallengeResult>();
+        scope.Result.Should().BeOfType<ChallengeResult>();
         disabled.Result.Should().BeOfType<ChallengeResult>();
         _shareLinks.Invocations.Should().BeEmpty();
     }

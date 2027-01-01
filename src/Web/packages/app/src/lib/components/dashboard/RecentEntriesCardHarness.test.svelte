@@ -26,6 +26,8 @@
 
   // The card reads the store from context.
   const store = createTestRealtimeStore();
+  store.readsLiveData = () => true;
+  store.currentReadingLoaded = true;
   // svelte-ignore state_referenced_locally
   setListRead(store, "glucose", refused ? "refused" : failed ? "failed" : "loaded", {
     fromMs: 0,

@@ -265,7 +265,7 @@ public class Food
     public static bool KeepsField(string name) => !ReservedFields.Contains(name);
 
     private static readonly IReadOnlySet<string> ReservedFields =
-        WireFields.Concat(["identifier", "secret", "token"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        WireFields.Append("identifier").Concat(UploadedCredentials.Names).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>

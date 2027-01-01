@@ -12,22 +12,27 @@
   import MessageSquare from "@lucide/svelte/icons/message-square";
   import type { MembershipRequestDto, TenantRoleDto } from "@nocturne/api-client";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import RolesUnread, { type RolesQuery } from "#lib/components/members/RolesUnread.svelte";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
 
   interface Props {
     requests: MembershipRequestDto[];
-    roles: TenantRoleDto[];
+    /** Undefined until they are read. No request can be approved before that. */
+    roles: TenantRoleDto[] | undefined;
+    rolesQuery?: RolesQuery | null;
     onApprove: (requestId: string, roleIds: string[], accessEndsAt?: string) => Promise<void>;
     onDeny: (requestId: string) => Promise<void>;
     /** When the approver's own access ends. An approval cannot give access that lasts longer. */
     callerAccessEndsAt?: string;
   }
 
-  let { requests, roles, onApprove, onDeny, callerAccessEndsAt }: Props = $props();
+  let { requests, roles, rolesQuery, onApprove, onDeny, callerAccessEndsAt }: Props = $props();
 
-  const grantableRoles = $derived(roles.filter((r) => r.canGrant));
+  const grantableRoles = $derived((roles ?? []).filter((r) => r.canGrant));
 
   // Per-request state keyed by request id
   let selectedRoles = $state<Record<string, string[]>>({});
@@ -41,7 +46,7 @@
 
   function givesOwner(requestId: string): boolean {
     return getSelectedRoles(requestId).some(
-      (id) => roles.find((r) => r.id === id)?.slug === "owner"
+      (id) => roles?.find((r) => r.id === id)?.slug === "owner"
     );
   }
 
@@ -96,6 +101,10 @@
     Pending requests
   </h2>
 
+  {#if !roles}
+    <RolesUnread query={rolesQuery} />
+  {/if}
+
   {#each requests as request (request.id)}
     {@const isApproving = approvingIds.has(request.id ?? "")}
     {@const isDenying = denyingIds.has(request.id ?? "")}
@@ -127,28 +136,42 @@
           </div>
         {/if}
 
-        <!-- Role selection -->
-        <div class="space-y-2">
-          <Label>Assign roles</Label>
-          <div class="grid gap-2 @sm:grid-cols-2">
-            {#each grantableRoles as role (role.id)}
-              <div class="flex items-center gap-2">
-                <Checkbox
-                  id="request-role-{request.id}-{role.id}"
-                  checked={getSelectedRoles(request.id ?? "").includes(role.id ?? "")}
-                  disabled={isBusy}
-                  onCheckedChange={() => toggleRole(request.id ?? "", role.id ?? "")}
-                />
-                <label
-                  for="request-role-{request.id}-{role.id}"
-                  class="text-sm text-foreground cursor-pointer select-none"
-                >
-                  {role.name}
-                </label>
-              </div>
-            {/each}
+        {#if roles}
+          <div class="space-y-2">
+            <Label>Assign roles</Label>
+            <div class="grid gap-2 @sm:grid-cols-2">
+              {#each grantableRoles as role (role.id)}
+                {@const summary = roleSummary(role)}
+                <div>
+                  <div class="flex items-center gap-2">
+                    <Checkbox
+                      id="request-role-{request.id}-{role.id}"
+                      checked={getSelectedRoles(request.id ?? "").includes(role.id ?? "")}
+                      disabled={isBusy}
+                      aria-describedby={
+                        summary ? `request-role-summary-${request.id}-${role.id}` : undefined
+                      }
+                      onCheckedChange={() => toggleRole(request.id ?? "", role.id ?? "")}
+                    />
+                    <label
+                      for="request-role-{request.id}-{role.id}"
+                      class="text-sm text-foreground cursor-pointer select-none"
+                    >
+                      {role.name}
+                    </label>
+                  </div>
+                  {#if summary}
+                    <RoleSummary
+                      {summary}
+                      id="request-role-summary-{request.id}-{role.id}"
+                      class="pl-6"
+                    />
+                  {/if}
+                </div>
+              {/each}
+            </div>
           </div>
-        </div>
+        {/if}
 
         <AccessEndField
           id="request-access-end-{request.id}"
@@ -179,7 +202,7 @@
           </Button>
           <Button
             class="flex-1"
-            disabled={isBusy || !accessEndOffered(request.id ?? "")}
+            disabled={isBusy || !roles || !accessEndOffered(request.id ?? "")}
             onclick={() => handleApprove(request.id ?? "")}
           >
             {#if isApproving}

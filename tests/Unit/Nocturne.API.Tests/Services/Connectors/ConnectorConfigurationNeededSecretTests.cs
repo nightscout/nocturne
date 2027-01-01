@@ -7,6 +7,7 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -47,6 +48,7 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
             Encryption(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            Mock.Of<ITenantAccessor>(),
             new ConfigurationBuilder().Build(),
             FixedOnlySite.Yes,
             NoPrivateOrigins.Instance,
@@ -82,6 +84,20 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
             .GetProperty("x-needsSecret").GetString().Should().Be("apiSecret");
         schema.RootElement.GetProperty("properties").GetProperty("url")
             .TryGetProperty("x-needsSecret", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheLibreLinkUpSchema_OffersTheListOfPeopleOnThePatientId()
+    {
+        using var schema = await _service.GetSchemaAsync("librelinkup");
+
+        var properties = schema.RootElement.GetProperty("properties");
+        properties.GetProperty("patientId").GetProperty("x-listsPeople").GetBoolean().Should().BeTrue();
+        properties.GetProperty("username").TryGetProperty("x-listsPeople", out _).Should().BeFalse();
+        properties.EnumerateObject()
+            .Where(p => p.Value.TryGetProperty("x-signsIn", out var signsIn) && signsIn.GetBoolean())
+            .Select(p => p.Name)
+            .Should().BeEquivalentTo("username", "password", "region");
     }
 
     [Fact]

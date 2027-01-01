@@ -14,14 +14,14 @@ public sealed class SummarySnapshot
     internal SummarySnapshot(
         V4SummaryResponse summary, string rawJson, TimeProvider time, long askedAt, SummarySnapshot? previous)
     {
-        Summary = summary;
+        Summary = WithoutValuelessCurrent(summary);
         RawJson = rawJson;
         _time = time;
         _askedAt = askedAt;
         _alarmRead = summary.AlarmKnown ? this : previous?._alarmRead;
     }
 
-    /// <summary>The summary as the server sent it.</summary>
+    /// <summary>The summary as the server sent it, with no current reading when that one has no value.</summary>
     public V4SummaryResponse Summary { get; }
 
     /// <summary>The body <see cref="Summary"/> was read from, unchanged.</summary>
@@ -54,6 +54,17 @@ public sealed class SummarySnapshot
                 alarm,
                 held || stale ? $"{alarm.Message} (Updated {TimeAgoHelper.FormatMilliseconds(age)})" : alarm.Message);
         }
+    }
+
+    /// <summary>
+    /// A server from before <see cref="V4SummaryResponse.Current"/> left out a reading without a value sends it as 0,
+    /// which would show as a low.
+    /// </summary>
+    private static V4SummaryResponse WithoutValuelessCurrent(V4SummaryResponse summary)
+    {
+        if (summary.Current is not { Sgv: > 0 })
+            summary.Current = null;
+        return summary;
     }
 
     /// <summary>The time now by the server's clock, in milliseconds since the Unix epoch.</summary>
@@ -89,4 +100,5 @@ public sealed record ShownAlarm(V4AlarmState Alarm, string Text);
 /// <summary>The outcome of a read.</summary>
 /// <param name="Latest">The newest summary since the start, which a failed read leaves in place. Null when there is none.</param>
 /// <param name="Succeeded">Whether this read supplied <paramref name="Latest"/>.</param>
-public sealed record SummaryRead(SummarySnapshot? Latest, bool Succeeded);
+/// <param name="Refused">Whether the server refused this read to the account, so that no retry helps.</param>
+public sealed record SummaryRead(SummarySnapshot? Latest, bool Succeeded, bool Refused = false);

@@ -118,6 +118,7 @@
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
   import { plural } from "#lib/utils/plural.js";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   const realtimeStore = getRealtimeStore();
 
@@ -242,7 +243,7 @@
   {:else if uiSettingsQuery?.error}
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 py-6">
-        <AlertCircle class="h-5 w-5 text-destructive" />
+        <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
         <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, settingsLoadFailed())}</p>
       </CardContent>
     </Card>
@@ -809,7 +810,7 @@
                 }
               >
                 <SelectTrigger>
-                  <span>{focusHours} hours</span>
+                  <span>{hoursText(focusHours)}</span>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="2">2 hours</SelectItem>

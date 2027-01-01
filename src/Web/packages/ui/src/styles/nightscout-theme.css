@@ -123,6 +123,11 @@
   --gri-zone-d: #fb8c00;
   --gri-zone-e: #ff0000;
 
+  --ehba1c-zone-healthy: oklch(0.72 0.15 158);
+  --ehba1c-zone-target: oklch(0.87 0.18 120);
+  --ehba1c-zone-high: oklch(0.75 0.16 55);
+  --ehba1c-zone-very-high: oklch(0.63 0.22 25);
+
   --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
   --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
 

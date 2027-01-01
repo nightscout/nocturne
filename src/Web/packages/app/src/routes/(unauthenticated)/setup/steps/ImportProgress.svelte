@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber, wholePercent } from "#lib/utils/formatting.js";
+  import { wholePercent } from "#lib/utils/formatting.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
@@ -7,21 +7,30 @@
   import type { CollectionProgress } from "#lib/api/index.js";
   import { CODED_READ_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
   import {
+    completedImportResult,
+    documentsImported,
     migrationRunNote,
     migrationRunNoteIsFault,
+    stoppedAtSource,
+    stoppedImportText,
   } from "#lib/migration/migration-failure-copy.svelte.js";
-  import { findSessionJob } from "../migration-session";
+  import { lastMigration } from "../migration-session";
   import CollectionLanes from "#lib/components/migration/CollectionLanes.svelte";
   import TimeRemaining from "#lib/components/migration/TimeRemaining.svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
   import type { ImportResult } from "./Finish.svelte";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { plural } from "#lib/utils/plural.js";
 
   let {
     jobId,
     startError,
+    found,
+    retryHere = false,
     voice,
+    onChangeSource,
     onProgressChange,
     onResult,
     onSettled,
@@ -31,7 +40,13 @@
     jobId?: string;
     /** Why the run could not be started, when that was attempted and failed. */
     startError?: string;
+    /** The import was there before the page opened, and this is what the server said of it. */
+    found?: "running" | "stopped";
+    /** The page around this has a "Try again" button for an import that stopped. */
+    retryHere?: boolean;
     voice: PatientVoice;
+    /** Goes to where the address and the API secret of Nightscout can be changed. */
+    onChangeSource?: () => void;
     onProgressChange?: (pct: number) => void;
     /** Fires once the server reports the run ended, including a run that ended before this mounted. */
     onResult?: (result: Exclude<ImportResult, null>) => void;
@@ -53,6 +68,8 @@
   let error = $state<string | null>(null);
   let startReason = $state<string | null>(null);
   let failed = $state(false);
+  let foundStopped = $state(false);
+  let atSource = $state(false);
   // A run can complete having imported only part of what was asked for; the server says which
   // collections did not arrive. Without this the wizard shows that run as an unqualified success.
   let caveat = $state<string | null>(null);
@@ -73,7 +90,12 @@
   let startedAt = $state(0);
 
   const hasCollections = $derived(Object.keys(collections).length > 0);
-  const nothingToShow = $derived(error !== null && !hasCollections);
+  // A run that stopped with nothing imported has only its reason to show.
+  const nothingToShow = $derived(
+    error !== null && (!hasCollections || (failed && totalMigrated === 0))
+  );
+  const knownStopped = $derived(found === "stopped" || foundStopped);
+  const copying = $derived(!failed && !done && !knownStopped);
   const faulted = $derived(failed || (done && caveatIsFault));
 
   $effect(() => {
@@ -84,7 +106,12 @@
 
       if (!resolvedJobId) {
         try {
-          resolvedJobId = findSessionJob(await fresh(migrationRemote.getHistory()));
+          const last = await lastMigration();
+          // After a refused start, the refusal is the news and not an import that stopped before it.
+          if (last && !(last.stopped && startError)) {
+            resolvedJobId = last.id;
+            foundStopped = last.stopped;
+          }
         } catch (err) {
           error = describeRemoteError(err, "Could not look for the import.", CODED_READ_SURFACE);
           loading = false;
@@ -129,10 +156,7 @@
           currentCollection = status.currentCollection;
           remaining = status.estimatedTimeRemaining;
           collections = status.collectionProgress ?? {};
-          totalMigrated = Object.values(collections).reduce(
-            (sum, c) => sum + (c.documentsMigrated ?? 0),
-            0
-          );
+          totalMigrated = documentsImported(status);
 
           // Check terminal states
           if (status.state === MigrationJobState.Completed) {
@@ -142,7 +166,7 @@
             caveat = migrationRunNote(status);
             caveatIsFault = migrationRunNoteIsFault(status);
             realProgress = 100;
-            onResult?.(caveatIsFault ? "partial" : "complete");
+            onResult?.(completedImportResult(status));
             onSettled?.();
             break;
           }
@@ -152,12 +176,8 @@
             status.state === MigrationJobState.Interrupted
           ) {
             failed = true;
-            error =
-              status.state === MigrationJobState.Cancelled
-                ? "The import was canceled."
-                : status.state === MigrationJobState.Interrupted
-                  ? "The import stopped because the server restarted. Start it again from Settings."
-                  : "The import failed. Check the source details, then start it again from Settings.";
+            error = stoppedImportText(status, { retryHere });
+            atSource = stoppedAtSource(status);
             onResult?.("failed");
             onSettled?.();
             break;
@@ -186,9 +206,15 @@
           // Only give up — and tell the user — once polling has failed repeatedly. The import
           // itself keeps running on the server regardless of what we show here.
           if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-            error =
-              "We lost track of the import's progress. It may still be running. Check Settings to see how it ended.";
-            onResult?.("running");
+            if (knownStopped) {
+              failed = true;
+              error = stoppedImportText({ state: MigrationJobState.Failed }, { retryHere });
+              onResult?.("failed");
+            } else {
+              error =
+                "We lost track of the import's progress. It may still be running. Check Settings to see how it ended.";
+              onResult?.("running");
+            }
             onSettled?.();
             break;
           }
@@ -255,7 +281,7 @@
   });
 </script>
 
-<div class="@container flex flex-col gap-8 px-4 py-8">
+<div class="@container px-4 py-8">
   <!-- Heading -->
   <div class="flex flex-col items-center gap-4 text-center">
     <h1
@@ -269,29 +295,50 @@
         Bringing the <em class="not-italic font-light text-primary">history</em> across.
       {/if}
     </h1>
-    {#if !nothingToShow}
-      <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-        Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues
-        on the server if you close this page.
+    {#if copying && !nothingToShow}
+      <p class="max-w-140 text-base leading-relaxed text-muted-foreground" data-testid="copying">
+        {#if found === "running"}
+          The import from Nightscout is still running. It continues on the server if you close this
+          page.
+        {:else}
+          Nocturne is copying entries, treatments, and profiles from Nightscout. The import
+          continues on the server if you close this page.
+        {/if}
       </p>
     {/if}
   </div>
 
+  <!-- A screen reader reads only what is added to a region that was there before it. -->
+  <div role="status">
+    {#if error}
+      <div
+        class="mx-auto mt-8 flex max-w-140 items-start gap-3 @lg:flex-col @lg:items-center @lg:gap-4 @lg:text-center"
+      >
+        <AlertTriangle class="size-6 shrink-0 text-warning @lg:size-12" />
+        <div>
+          <p class="text-base text-foreground">{error}</p>
+          {#if startReason}
+            <p class="mt-1 text-base text-foreground">{startReason}</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+  {#if atSource && onChangeSource}
+    <div class="mt-4 flex justify-center">
+      <Button variant="outline" size="wrap" onclick={onChangeSource}>
+        Check the Nightscout address and API secret
+      </Button>
+    </div>
+  {/if}
+
   {#if loading}
-    <div class="flex flex-col items-center justify-center py-16 gap-4">
+    <div class="mt-8 flex flex-col items-center justify-center py-16 gap-4">
       <Loader2 class="h-12 w-12 animate-spin text-primary" />
       <p class="text-sm text-muted-foreground">Looking for the import...</p>
     </div>
-  {:else if nothingToShow}
-    <div class="flex flex-col items-center justify-center py-16 gap-4">
-      <AlertTriangle class="h-12 w-12 text-warning" />
-      <p class="text-sm text-muted-foreground">{error}</p>
-      {#if startReason}
-        <p class="text-xs text-muted-foreground">{startReason}</p>
-      {/if}
-    </div>
-  {:else}
-    <div class="flex flex-col gap-3">
+  {:else if !nothingToShow}
+    <div class="mt-8 flex flex-col gap-3">
       <span
         class="font-brand font-hairline tabular-nums text-5xl @lg:text-6xl {faulted
           ? 'text-warning'
@@ -306,24 +353,24 @@
         data-testid="import-progress"
       />
       <p class="text-sm text-muted-foreground">
-        {#if error}
-          <span class="text-warning">{error}</span>
-        {:else if caveat}
+        {#if caveat}
           <span class={caveatIsFault ? "text-warning" : ""}>{caveat}</span>
-        {:else if phase === MigrationPhase.Connecting}
+        {:else if !error && phase === MigrationPhase.Connecting}
           Connecting to Nightscout
-        {:else if phase === MigrationPhase.Counting}
+        {:else if !error && phase === MigrationPhase.Counting}
           Counting the records in Nightscout
-        {:else if remaining && !done}
-          <TimeRemaining {remaining} /> &middot; {formatNumber(totalMigrated)} records
+        {:else if !error && remaining && !done}
+          <TimeRemaining {remaining} /> &middot; {plural(totalMigrated, ["# record", "# records"])}
         {:else}
-          {formatNumber(totalMigrated)} records imported
+          {plural(totalMigrated, ["# record imported", "# records imported"])}
         {/if}
       </p>
     </div>
 
     {#if hasCollections}
-      <CollectionLanes {collections} {currentCollection} />
+      <div class="mt-8">
+        <CollectionLanes {collections} {currentCollection} />
+      </div>
     {/if}
   {/if}
 </div>

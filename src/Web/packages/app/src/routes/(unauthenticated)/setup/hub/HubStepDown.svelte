@@ -7,6 +7,7 @@
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { FormError } from "#lib/forms/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import RolesUnread from "#lib/components/members/RolesUnread.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { stepDown } from "#lib/api/generated/memberInvites.generated.remote.js";
@@ -51,10 +52,12 @@
     </Card.Description>
   </Card.Header>
   <div class="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-    <div class="flex flex-col gap-1">
+    <div class="flex min-w-0 flex-1 basis-60 flex-col gap-1">
       <span class="text-sm font-medium">{caretaker?.label ?? "Caretaker"}</span>
       {#if caretaker}
         <span class="text-xs text-muted-foreground">{caretaker.description}</span>
+      {:else if rolesQuery.current === undefined}
+        <RolesUnread query={rolesQuery} />
       {/if}
     </div>
     {#if handedOff}

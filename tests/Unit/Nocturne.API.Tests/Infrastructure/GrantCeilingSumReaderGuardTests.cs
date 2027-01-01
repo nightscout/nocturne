@@ -77,6 +77,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs"] = (Reads.OwnCredential, "consent, device approval and an app grant's edit bound the caller's own app"),
         ["src/API/Nocturne.API/Controllers/V1/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V1/AuthenticationController.cs"] = (Reads.AccessCheck, "reports what the caller's credential may do"),
+        ["src/API/Nocturne.API/Controllers/V1/NotificationsController.cs"] = (Reads.AccessCheck, "shows the admin notices to a caller with full access and only their count to any other"),
         ["src/API/Nocturne.API/Controllers/V2/DDataController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/ActogramController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Analytics/CgmComparisonController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
@@ -99,6 +100,8 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/ClientDevices/ClientDevicesController.cs"] = (Reads.OwnCredential, "registers the caller's own device"),
         ["src/API/Nocturne.API/Controllers/V4/Connectors/CareLinkConnectController.cs"] = (Reads.AccessCheck, "gates the sign-in on who may set up data sources"),
         ["src/API/Nocturne.API/Controllers/V4/Devices/DeviceEventController.cs"] = (Reads.AccessCheck, "gives a clamped caller no change intervals"),
+        ["src/API/Nocturne.API/Controllers/V4/Devices/SitePlacementController.cs"] = (Reads.AccessCheck, "leaves the source of a site out for a clamped caller"),
+        ["src/API/Nocturne.API/Controllers/V4/Devices/SiteRotationController.cs"] = (Reads.AccessCheck, "gives a clamped caller only the zones in use"),
         ["src/API/Nocturne.API/Controllers/V4/Health/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Health/Oura/OuraController.cs"] = (Reads.AccessCheck, "refuses an import the clamped caller could not read back"),
         ["src/API/Nocturne.API/Controllers/V4/Identity/MyPermissionsController.cs"] = (Reads.AccessCheck, "reports the caller's own scopes and 24-hour limit"),
@@ -110,7 +113,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertsController.cs"] = (Reads.AccessCheck, "redacts what met an alert for a caller who may not read it"),
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/NotificationsController.cs"] = (Reads.AccessCheck, "serves the kinds of notification the caller may read"),
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/TenantAlertSettingsController.cs"] = (Reads.LivesWithSum, "stamps the fallback channels the caller adds with their end"),
-        ["src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs"] = (Reads.LivesWithSum, "a saved secret stops with the credential maker's end; who may adopt one reads the ceiling"),
+        ["src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs"] = (Reads.LivesWithSum, "a saved secret stops with the credential maker's end; who may adopt one reads the ceiling; the latest records leave out what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/AidConfigurationsController.cs"] = (Reads.AccessCheck, "does not call the history a clamped caller may not read unknown"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/ProfileHistoryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/UISettingsController.cs"] = (Reads.AccessCheck, "gates a settings section on its read scope"),
@@ -127,7 +130,10 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Middleware/MemberScopeMiddleware.cs"] = (Reads.Accessor, "resolves the sum and the ceiling from the same credential"),
         ["src/API/Nocturne.API/Reports/ReportCatalogue.cs"] = (Reads.AccessCheck, "offers the reports the caller may read"),
         ["src/API/Nocturne.API/Reports/ReportRenderer.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's report"),
+        ["src/API/Nocturne.API/Services/Devices/PatientDeviceHistory.cs"] = (Reads.AccessCheck, "leaves a device whose older records a clamped writer cannot read to the job"),
         ["src/API/Nocturne.API/Services/Identity/AuthorizationService.cs"] = (Reads.HoldsFullAccess, "limits a device subject's token as its [RequireSuperuser] maker reads"),
+        ["src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs"] = (Reads.AccessCheck, "settles a clamped caller's change past the clamp, who is answered none of it"),
+        ["src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs"] = (Reads.AccessCheck, "sends clients who are not clamped, and upstream, what a clamped caller's write left stored"),
         ["src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs"] = (Reads.AccessCheck, "reads what other clients hold past the clamp only for a clamped caller, who is answered none of it"),
         ["src/API/Nocturne.API/Services/Treatments/TreatmentService.cs"] = (Reads.AccessCheck, "looks a re-sent meal up past the clamp only for a clamped caller"),
         ["src/API/Nocturne.API/Services/Platform/StatusService.cs"] = (Reads.AccessCheck, "reports only what the caller may read"),
@@ -255,6 +261,7 @@ public class GrantCeilingSumReaderGuardTests
         global using Nocturne.API.Middleware;
         global using Nocturne.Core.Contracts.Multitenancy;
         global using Nocturne.Core.Models.Authorization;
+        global using Aliased = Nocturne.API.Middleware.RequestMembership;
         """;
 
     [Theory]
@@ -282,7 +289,18 @@ public class GrantCeilingSumReaderGuardTests
     [InlineData("using R = Nocturne.API.Middleware.RequestMembership;\nclass C { object? M(HttpContext c) => R.Of(c); }", true)]
     [InlineData("class Row { public string[]? Scopes; public static object Of(object o) => o; } class C { object? M(Row r) => Row.Of(r.Scopes!); }", false)]
     [InlineData("class Row { public bool HasScope(string s) => true; } class C { bool M(Row r) => r.HasScope(\"x\"); }", false)]
+    [InlineData("class C { object? M(HttpContext c) => Request\\u004dembership.Of(c); }", true)]
+    [InlineData("class C { object? M(HttpContext c) => Aliased.Of(c); }", true)]
     public void SeesAReadOfTheSumThroughAnAlias(string source, bool expected) => Finds(AliasReads, source, expected);
+
+    [Fact]
+    public void SeesAReadOfTheSumThroughAGlobalStaticImport()
+    {
+        var file = new SourceFile("src/API/X.cs", "class C { object? M(HttpContext c) => Of(c); }");
+
+        AliasReads(RepoCompilation.BesideTheApi(file, "global using static Nocturne.API.Middleware.RequestMembership;"), file)
+            .Members.Should().Equal("src/API/X.cs: C.M");
+    }
 
     [Fact]
     public void ANameTheScanCannotBindIsReported() =>
@@ -321,8 +339,7 @@ public class GrantCeilingSumReaderGuardTests
             [.. SumAliases, nameof(AuthContext.Scopes)],
             symbol => SumAliases.Any(alias => symbol.IsMember(typeof(HttpContextExtensions), alias) || symbol.IsMember(typeof(AuthContext), alias))
                 || symbol.IsMember(typeof(AuthContext), nameof(AuthContext.Scopes))),
-        // Every type has an Of, so only the files that can reach this one are bound.
-        !source.Text.Contains(nameof(RequestMembership), StringComparison.Ordinal) ? MemberUses.None : compilation.MembersUsing(
+        compilation.MembersUsing(
             source,
             [nameof(RequestMembership.Of)],
             symbol => symbol.IsMember(typeof(RequestMembership), nameof(RequestMembership.Of))),

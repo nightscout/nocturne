@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Repositories;
@@ -33,12 +34,13 @@ public interface ISystemEventRepository
     /// <summary>
     /// Create or update a system event (upsert by originalId).
     /// </summary>
+    /// <exception cref="RecreationBlockedException">A person deleted the event stored under that id.</exception>
     Task<SystemEvent> UpsertSystemEventAsync(
         SystemEvent systemEvent,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Bulk upsert system events (for connector imports).
+    /// Bulk upsert system events (for connector imports). An event a person deleted is left out.
     /// </summary>
     Task<int> BulkUpsertAsync(
         IEnumerable<SystemEvent> events,
@@ -62,9 +64,5 @@ public interface ISystemEventRepository
     Task<int> DeleteFromSourceAsync(
         string source,
         IReadOnlyCollection<string> originalIds,
-        CancellationToken cancellationToken = default);
-
-    Task<long> DeleteBySourceAsync(
-        string source,
         CancellationToken cancellationToken = default);
 }
