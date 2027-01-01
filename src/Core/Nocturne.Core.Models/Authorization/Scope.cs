@@ -356,6 +356,10 @@ public static class Scope
         FullAccess,
     };
 
+    /// <summary>Every permission a role or a member may be given that does not run the site (<see cref="AdministrativePermissions"/>).</summary>
+    public static readonly IReadOnlySet<string> DataPermissions =
+        PermissionAtoms.Except(AdministrativePermissions).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Whether <paramref name="permissions"/> hold none of the <see cref="AdministrativePermissions"/>.</summary>
     public static bool IsDataOnly(IEnumerable<string> permissions) =>
         !permissions.Any(AdministrativePermissions.Contains);

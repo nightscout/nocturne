@@ -29,7 +29,9 @@ import {
   glucoseUnits,
 } from "#lib/stores/appearance-store.svelte.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { setDefaultFont } from "#lib/test-utils/default-font.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
+import { parsePlotSize, PLOT_SIZE_COOKIE } from "./plot-size.js";
 
 const mayWrite = () => {
   pageState.data = { effectivePermissions: ["treatments.readwrite"] };
@@ -69,6 +71,35 @@ describe("GlucoseChartCard access", () => {
     await expect.element(button("IOB")).toBeVisible();
     await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
   });
+});
+
+describe("GlucoseChartCard gutters", () => {
+  afterEach(async () => {
+    await setDefaultFont(16);
+    document.cookie = `${PLOT_SIZE_COOKIE}=; Path=/; Max-Age=0`;
+  });
+
+  it.each([
+    [16, false],
+    [24, true],
+  ])(
+    "narrow with the rest of the card, with a default font of %i px: %s",
+    async (font, compact) => {
+      await setDefaultFont(font);
+      await page.viewport(1280, 900);
+      await render(Harness, {
+        props: { initiallyDeferred: false, recordsPlotSize: true, onready: () => {} },
+      });
+
+      const recorded = () =>
+        parsePlotSize(document.cookie.match(new RegExp(`${PLOT_SIZE_COOKIE}=([^;]+)`))?.[1]);
+      await expect.poll(recorded).toMatchObject({ compact });
+      const plot = page.getByTestId("glucose-plot").element();
+      const card = plot.closest('[class*="@container/chart-card"]')!;
+      const wideRule = [...card.querySelectorAll('[class*="@2xl/chart-card:p-2"]')][0]!;
+      expect(getComputedStyle(wideRule).paddingBottom !== "0px").toBe(!compact);
+    }
+  );
 });
 
 describe("GlucoseChartCard inspection dialogs", () => {

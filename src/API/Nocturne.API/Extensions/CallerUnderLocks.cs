@@ -60,11 +60,7 @@ public static class CallerUnderLocks
 
         // Resolved with no credential to bound it, since what it is met with already carries the credential's bounds.
         var heldScopes = MemberScopeResolver.ResolveForMember(held.Access.EffectivePermissions);
-        var heldCeiling = GrantCeiling.Of(
-            held.Access, held.Direct, heldScopes,
-            MemberScopeResolver.IsHistoryClamped(
-                auth.CredentialLimitTo24Hours, held.Access.LimitTo24Hours, held.Access.EffectivePermissions, AuthType.SessionCookie),
-            AuthType.SessionCookie, new HashSet<string>(), auth.CredentialLimitTo24Hours);
+        var heldCeiling = GrantCeiling.OfMembership(held, auth.CredentialLimitTo24Hours);
 
         var ceiling = ceilingBefore is null || heldCeiling is null ? null : ceilingBefore.Within(heldCeiling);
         if (scopesBefore.All(scope => Scope.Satisfies(heldScopes, scope))

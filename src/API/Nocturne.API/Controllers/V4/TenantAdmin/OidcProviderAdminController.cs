@@ -63,7 +63,7 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateOidcProviderRequest request)
     {
-        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
             return Challenge();
 
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
@@ -80,7 +80,6 @@ public class OidcProviderAdminController : ControllerBase
             ClientSecret = request.ClientSecret,
             // Null scopes are filled with the protocol's defaults by the provider service.
             Scopes = request.Scopes ?? [],
-            DefaultRoles = request.DefaultRoles ?? ["readable"],
             IsEnabled = request.IsEnabled,
             DisplayOrder = request.DisplayOrder,
             Icon = request.Icon,
@@ -118,7 +117,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateOidcProviderRequest request, [FromQuery] bool force = false)
     {
-        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
             return Challenge();
 
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
@@ -163,7 +162,6 @@ public class OidcProviderAdminController : ControllerBase
         // Null leaves the stored secret as it is, which another save may have replaced since the read.
         existing.ClientSecret = request.ClientSecret;
         existing.Scopes = request.Scopes ?? existing.Scopes;
-        existing.DefaultRoles = request.DefaultRoles ?? existing.DefaultRoles;
         existing.IsEnabled = request.IsEnabled;
         existing.DisplayOrder = request.DisplayOrder;
         existing.Icon = request.Icon;
@@ -207,7 +205,7 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Enable(Guid id)
     {
-        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
             return Challenge();
 
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
@@ -390,7 +388,6 @@ public record CreateOidcProviderRequest(
     string ClientId,
     string? ClientSecret = null,
     List<string>? Scopes = null,
-    List<string>? DefaultRoles = null,
     bool IsEnabled = true,
     int DisplayOrder = 0,
     string? Icon = null,
@@ -408,7 +405,6 @@ public record CreateOidcProviderRequest(
 /// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
 /// <param name="ClientSecret">The secret the provider gave this app; for Apple, the <c>.p8</c> private key. Null keeps the stored one.</param>
 /// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for. Null keeps the stored ones.</param>
-/// <param name="DefaultRoles">The roles a new user from this provider gets. Null keeps the stored ones.</param>
 /// <param name="IsEnabled">Whether people can sign in through the provider; true when left out.</param>
 /// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first; 0 when left out.</param>
 /// <param name="Icon">An icon URL or CSS class for the sign-in button. Null removes the stored one.</param>
@@ -436,7 +432,6 @@ public record UpdateOidcProviderRequest(
     string ClientId,
     string? ClientSecret = null,
     List<string>? Scopes = null,
-    List<string>? DefaultRoles = null,
     bool IsEnabled = true,
     int DisplayOrder = 0,
     string? Icon = null,
@@ -456,7 +451,6 @@ public record UpdateOidcProviderRequest(
 /// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
 /// <param name="HasSecret">Whether a client secret is stored. The secret itself is never returned.</param>
 /// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for.</param>
-/// <param name="DefaultRoles">The roles a new user from this provider gets.</param>
 /// <param name="IsEnabled">Whether people can sign in through the provider.</param>
 /// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first.</param>
 /// <param name="Icon">An icon URL or CSS class for the sign-in button.</param>
@@ -479,7 +473,6 @@ public record OidcProviderResponse(
     string ClientId,
     bool HasSecret,
     List<string> Scopes,
-    List<string> DefaultRoles,
     bool IsEnabled,
     int DisplayOrder,
     string? Icon,
@@ -497,7 +490,6 @@ public record OidcProviderResponse(
         p.ClientId,
         HasSecret: !string.IsNullOrEmpty(p.ClientSecret) || p.ClientSecretUnreadable,
         p.Scopes,
-        p.DefaultRoles,
         p.IsEnabled,
         p.DisplayOrder,
         p.Icon,

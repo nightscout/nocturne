@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Hubs;
@@ -37,7 +38,7 @@ public class ConfigHub : TenantAwareHub
     public async Task Subscribe(string connectorName)
     {
         _logger.LogDebug("Client {ConnectionId} subscribing to config changes for {ConnectorName}",
-            Context.ConnectionId, connectorName);
+            Context.ConnectionId, LogText.Sanitize(connectorName));
 
         await Groups.AddToGroupAsync(Context.ConnectionId, TenantGroup(GetConfigGroupName(connectorName)));
     }
@@ -50,7 +51,7 @@ public class ConfigHub : TenantAwareHub
     public async Task Unsubscribe(string connectorName)
     {
         _logger.LogDebug("Client {ConnectionId} unsubscribing from config changes for {ConnectorName}",
-            Context.ConnectionId, connectorName);
+            Context.ConnectionId, LogText.Sanitize(connectorName));
 
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, TenantGroup(GetConfigGroupName(connectorName)));
     }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Demo;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -138,7 +139,7 @@ public class DemoSessionController : ControllerBase
         {
             _logger.LogWarning(
                 "Demo host {TenantId} has no subject for persona {Persona}, so no demo session is issued",
-                tenant.TenantId, persona ?? "member");
+                tenant.TenantId, LogText.Sanitize(persona ?? "member"));
         }
 
         return subjectId;

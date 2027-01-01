@@ -1216,6 +1216,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RemoveUnsupportedPumpSuspensionsJob>();
         services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
+        services.AddScheduledJob<Nocturne.API.Services.Uploads.RemoveStoredCredentialsJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
@@ -1403,6 +1404,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
+        services.AddScoped<AlertShowingService>();
         services.AddScoped<OpenAlertReader>();
         services.AddScoped<FollowReader>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
@@ -1436,6 +1438,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<Nocturne.API.Services.Alerts.Providers.ChatBotProvider>();
         services.AddScoped<Nocturne.API.Services.Alerts.Providers.HomeAssistantProvider>();
         services.AddSingleton<Nocturne.API.Hubs.HomeAssistantConnections>();
+        services.AddSingleton<Nocturne.API.Hubs.ClientDeviceConnections>();
         services.AddScoped<Nocturne.API.Services.Alerts.Providers.DeviceActionProvider>();
         services.AddAlertDeliveryClient(Nocturne.API.Services.Alerts.Providers.ChatBotProvider.HttpClientName);
 

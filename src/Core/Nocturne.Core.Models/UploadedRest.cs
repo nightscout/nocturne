@@ -83,10 +83,10 @@ public static class UploadedRest
     /// <summary>
     /// The fields of <paramref name="replaced"/>, the document an edit takes the place of, that the edit would
     /// lose, since <paramref name="edit"/> is of a record stored before any were kept. A record that keeps some
-    /// keeps them all, so one missing there was removed.
+    /// keeps them all, so one missing there was removed, unless the document is another app's.
     /// </summary>
     public static IEnumerable<KeyValuePair<string, object>> LostBy(Treatment edit, Treatment replaced) =>
-        edit.KeepsUploadedRest
+        edit.KeepsUploadedRest && edit.LeavesThere is null
             ? []
             : (replaced.AdditionalProperties ?? []).Where(field =>
                 IsKeepable(field.Key)
@@ -102,6 +102,7 @@ public static class UploadedRest
     /// </summary>
     public static void TakeLost(Treatment edit, Treatment replaced)
     {
+        TakeLeft(edit, replaced);
         if (edit.ExtendedPartIsTakenAway
             || !string.Equals(edit.EventType, replaced.EventType, StringComparison.OrdinalIgnoreCase)
             || edit.Insulin is > 0 != replaced.Insulin is > 0)
@@ -115,7 +116,7 @@ public static class UploadedRest
         }
 
         // An extended part was never stored without them.
-        if (edit.KeepsUploadedRest || ExtendedBolusPart.Of(edit) is not null)
+        if ((edit.KeepsUploadedRest && edit.LeavesThere is null) || ExtendedBolusPart.Of(edit) is not null)
             return;
 
         edit.IsAnnouncement ??= replaced.IsAnnouncement;
@@ -124,6 +125,25 @@ public static class UploadedRest
         edit.SplitExt ??= replaced.SplitExt;
         if (edit.RelativeOnWire is null)
             edit.Relative = replaced.SetRelative;
+    }
+
+    /// <summary>Gives <paramref name="edit"/> what it leaves in <paramref name="replaced"/> (<see cref="Treatment.LeavesThere"/>).</summary>
+    private static void TakeLeft(Treatment edit, Treatment replaced)
+    {
+        if (edit.LeavesThere is not { } left)
+            return;
+
+        if (left.Insulin && replaced.Insulin is not null)
+            (edit.Insulin, edit.EventType) = (replaced.Insulin, replaced.EventType);
+        if (left.Carbs && replaced.Carbs is not null)
+        {
+            (edit.Carbs, edit.EventType) = (replaced.Carbs, replaced.EventType);
+            (edit.Fat, edit.Protein, edit.FoodType) = (replaced.Fat, replaced.Protein, replaced.FoodType);
+            (edit.AbsorptionTime, edit.CarbTime) = (replaced.AbsorptionTime, replaced.CarbTime);
+        }
+
+        if (left.Notes)
+            edit.Notes = replaced.Notes;
     }
 
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>

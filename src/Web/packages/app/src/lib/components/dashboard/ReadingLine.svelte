@@ -167,7 +167,7 @@
     stroke-width: 6;
   }
 
-  @media (min-width: 768px) {
+  @media (width >= 48rem) {
     @container (min-width: 42rem) {
       .line {
         --surface: var(--card);

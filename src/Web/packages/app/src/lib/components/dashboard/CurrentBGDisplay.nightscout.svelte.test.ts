@@ -35,6 +35,7 @@ const {
       noteTreatmentWrite: () => {},
       readFailed: () => false,
       readRefused: () => false,
+      awaitsFirstRead: () => false,
       refreshTrackers: () => {},
     },
     pills: {

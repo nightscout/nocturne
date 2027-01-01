@@ -204,10 +204,6 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         await AssertTotalAsync(2, 30);
     }
 
-    private Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(
-        HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}",
-        And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
-
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
     [Theory]
     [InlineData(false, false)]
@@ -265,7 +261,7 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
     /// <summary>
     /// Reads show the dose of a pump, which is not sent, so that Nightscout has it from the app's meal alone, or that of
     /// another app, which has a document of its own. The meal's document loses its carbs alone, and Nightscout goes on
-    /// holding what each app sent it.
+    /// holding what each app sent it. Of a dose that Nightscout had before, the meal brought its carbs alone.
     /// </summary>
     [Theory]
     [MemberData(nameof(DeletesOfHiddenCarbs))]
@@ -286,7 +282,7 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         async Task AssertHeldAsync()
         {
             (await StoredAsync(Treatments)).Select(DoseOf).Where(dose => dose != (0, 0)).Should().Equal((2, 0));
-            (await HeldAsync()).Should().Equal(behind == "pump" ? [(2d, 0d)] : [(2d, 0d), (2d, 0d)]);
+            (await HeldAsync()).Should().Equal(behind == "app" ? [(2d, 0d), (2d, 0d)] : [(2d, 0d)]);
         }
     }
 
@@ -320,7 +316,7 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
 
         var grams = then switch { "restore" => 30, "note" => 0, _ => 35 };
         var held = await HeldAsync();
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behind == "pump" ? 2 : 4, grams));
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behind == "app" ? 4 : 2, grams));
     }
 
     /// <summary>
@@ -369,31 +365,28 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         Cross(["pump", "app", "pulled and pump"], ["edit", "note", "v1 delete", "v4 delete"]);
 
     /// <summary>
-    /// The carbs have a pulled copy and the dose has none, so the carbs would be left to that copy. That holds also when
-    /// somebody deleted the document of the meal in Nightscout.
+    /// The carbs have a pulled copy and the dose has none, so each half has a document of its own. That holds also when
+    /// somebody deleted that of the dose in Nightscout.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_GoesToTheDocumentOfTheMeal(bool isThere)
+    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_LeavesEachHalfInItsDocument(bool isThere)
     {
-        await WriteUpstreamAsync(Treatments, And(Uploaded(2, 30), d =>
-        {
-            d["eventType"] = "Carb Correction";
-            d.Remove("insulin");
-        }));
+        await WriteUpstreamAsync(Treatments, And(Without(Uploaded(2, 30), "insulin"), d => d["eventType"] = "Carb Correction"));
         await SyncAsync();
         await ReportFromPumpAsync(2);
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 30d)]);
+        (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 0d)]);
         if (!isThere)
-            await DeleteUpstreamAsync(d => DoseOf(d) == (2, 30));
+            await DeleteUpstreamAsync(d => DoseOf(d) == (2, 0));
 
         foreach (var grams in new[] { 40, 50 })
         {
             await EditCarbsAsync(await OneV4Async(Carbs), grams);
-            (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, (double)grams)]);
+            (await HeldAsync()).Should().BeEquivalentTo([(0d, (double)grams), (2d, 0d)]);
             await SyncAsync();
+            await AssertTotalAsync(2, grams);
         }
     }
 
@@ -421,7 +414,7 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
 
         async Task AssertHeldAsync(double carbs)
         {
-            (double, double)[] expected = behind == "pump" ? [(2, carbs)] : [(2, 0), (2, carbs)];
+            (double, double)[] expected = behind == "pump" ? [(2, carbs)] : [(2, 0), (0, carbs)];
             (await HeldAsync()).Should().BeEquivalentTo(expected);
         }
     }
@@ -474,7 +467,8 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         await HideTheNextMealAsync(behind);
         await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
         (double, double)[] ofTheOther = behind == "pump" ? [] : [(2, 0)];
-        (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (2d, 30d)]);
+        var insulin = behind == "pulled and pump" ? 0d : 2d;
+        (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (insulin, 30d)]);
 
         foreach (var grams in new[] { 40, 20 })
         {
@@ -486,7 +480,7 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
 
             async Task AssertHeldAsync()
             {
-                (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (2d, (double)grams)]);
+                (await HeldAsync()).Should().BeEquivalentTo([.. ofTheOther, (insulin, (double)grams)]);
                 (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(2d, 0d), (0d, (double)grams)]);
             }
         }
@@ -657,13 +651,6 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         held.Sum(d => d.Carbs).Should().Be(0);
         // Nightscout holds what each of two apps sent it.
         held.Sum(d => d.Insulin).Should().Be(sentAgain ? 4 : 2);
-    }
-
-    private async Task AssertTotalAsync(double insulin, double carbs)
-    {
-        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
-        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
-        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
     }
 }
 

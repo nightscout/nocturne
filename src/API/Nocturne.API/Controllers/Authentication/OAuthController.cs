@@ -356,8 +356,8 @@ public class OAuthController : ControllerBase
     {
         _logger.LogInformation(
             "OAuth token request: grant_type={GrantType}, client_id={ClientId}",
-            request.GrantType,
-            request.ClientId
+            LogText.Sanitize(request.GrantType),
+            LogText.Sanitize(request.ClientId)
         );
 
         OAuthTokenResult result;
@@ -505,7 +505,7 @@ public class OAuthController : ControllerBase
 
         _logger.LogInformation(
             "Device authorization initiated for client {ClientId}",
-            client_id
+            LogText.Sanitize(client_id)
         );
 
         return Ok(new OAuthDeviceAuthorizationResponse

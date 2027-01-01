@@ -258,7 +258,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (sent.Sum(d => d.Insulin), sent.Sum(d => d.Carbs)).Should().Be((insulin, 20));
     }
 
-    /// <summary>Up to 15.0.6 Nightscout refuses an edit of another app's document that changes its event type.</summary>
+    /// <summary>Up to 15.0.6 Nightscout takes another event type for a document only once the document is removed.</summary>
     [Fact]
     public async Task AnotherAppsCarbs_EditedIntoABolus_LeaveOneDocument()
     {
@@ -278,7 +278,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             d["insulin"] = 2;
         }));
 
-        DoseOf(await TreatmentUpstreamAsync()).Should().Be(IsOldest ? (0, 20) : (2, 0));
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be((2, 0));
     }
 
     [Fact]

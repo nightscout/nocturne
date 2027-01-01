@@ -48,4 +48,17 @@ describe("GlucoseSourceDefaultsDialog", () => {
       { match: "Loop", field: "device", processing: GlucoseProcessing.Smoothed },
     ]);
   });
+
+  it("removes the rule that its button names", async () => {
+    await render(GlucoseSourceDefaultsDialog, {
+      open: true,
+      rules: [...stored(), { ...stored()[0], match: "Loop" }],
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    });
+
+    await page.getByRole("button", { name: "Remove rule 1" }).click();
+
+    await expect.element(page.getByPlaceholder("Prefix to match...")).toHaveValue("Loop");
+  });
 });

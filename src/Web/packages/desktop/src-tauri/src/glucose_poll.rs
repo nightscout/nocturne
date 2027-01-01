@@ -138,13 +138,14 @@ pub async fn poll_once(
     let server = server.trim_end_matches('/');
     let hours = SUMMARY_HOURS.to_string();
     let asked = epoch_millis(std::time::SystemTime::now());
-    let resp = client
-        .get(format!("{server}/api/v4/summary"))
-        .query(&[("hours", hours.as_str()), ("includePredictions", "true")])
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| format!("Could not reach {server}: {}", crate::error_chain(&e)))?;
+    let resp = crate::http::send(
+        client
+            .get(format!("{server}/api/v4/summary"))
+            .query(&[("hours", hours.as_str()), ("includePredictions", "true")])
+            .bearer_auth(token),
+    )
+    .await
+    .map_err(|e| format!("Could not reach {server}: {}", crate::error_chain(&e)))?;
 
     if !resp.status().is_success() {
         return Err(format!("summary returned HTTP {}", resp.status().as_u16()));
@@ -316,7 +317,7 @@ mod tests {
             )
             .unwrap();
         });
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let client = crate::http::client().unwrap();
         let file = crate::glucose_file::tests::unused_path();
 
         let current = poll_once(&client, &url, "at", &file, || linked.load(Ordering::SeqCst))

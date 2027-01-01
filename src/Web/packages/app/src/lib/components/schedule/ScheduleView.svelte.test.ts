@@ -95,7 +95,9 @@ describe("ScheduleView, edited", () => {
   it("removes the block whose button was pressed", async () => {
     const onchange = await edit();
 
-    await block(2).getByRole("button").click();
+    await page
+      .getByRole("button", { name: "Remove the time block from 18:00, Basal rates" })
+      .click();
 
     await expect.poll(() => onchange.mock.calls).toEqual([[[night, morning]]]);
   });

@@ -2,6 +2,7 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -41,17 +42,18 @@ public static class RelayChannelRequirements
     /// <summary>
     /// Whether a rule with <paramref name="requirement"/> may not be saved with
     /// <paramref name="channels"/>: it needs one, and every channel at the lowest level among them
-    /// goes through the relay.
+    /// goes through the relay. An alert screen is not counted (<see cref="DeviceKinds.IsAlertScreen"/>).
     /// </summary>
     public static bool Refuses(
         RelayChannelRequirement requirement,
-        IReadOnlyCollection<(ChannelType Type, int FromLevel)> channels,
+        IEnumerable<(ChannelType Type, string Destination, int FromLevel)> channels,
         Func<ChannelType, bool> isRelayed)
     {
-        if (requirement != RelayChannelRequirement.NonRelayFirst || channels.Count == 0)
+        if (requirement != RelayChannelRequirement.NonRelayFirst)
             return false;
-        var lowest = channels.Min(c => c.FromLevel);
-        return channels.Where(c => c.FromLevel == lowest).All(c => isRelayed(c.Type));
+        var first = channels.Where(c => !ChannelDestinations.IsAlertScreen(c.Type, c.Destination))
+            .GroupBy(c => c.FromLevel).MinBy(g => g.Key);
+        return first is not null && first.All(c => isRelayed(c.Type));
     }
 
     /// <summary>
@@ -62,12 +64,12 @@ public static class RelayChannelRequirements
     public static bool LeftOnRelay(
         AlertRuleSeverity severity,
         bool alertsOnLow,
-        IReadOnlyCollection<AlertRuleChannelSnapshot> channels,
+        IEnumerable<AlertRuleChannelSnapshot> channels,
         AlertChannelStates states)
     {
-        if (Of(severity, alertsOnLow) != RelayChannelRequirement.NonRelayFirst || channels.Count == 0)
+        if (Of(severity, alertsOnLow) != RelayChannelRequirement.NonRelayFirst)
             return false;
-        var lowest = channels.Where(c => c.FromLevel == channels.Min(x => x.FromLevel)).Select(states.Of).ToList();
-        return lowest.Any(v => v.Relayed) && !lowest.Any(v => !v.Relayed && v.IsActive);
+        var first = channels.Where(c => !c.IsAlertScreen).GroupBy(c => c.FromLevel).MinBy(g => g.Key)?.Select(states.Of).ToList() ?? [];
+        return first.Any(v => v.Relayed) && !first.Any(v => !v.Relayed && v.IsActive);
     }
 }

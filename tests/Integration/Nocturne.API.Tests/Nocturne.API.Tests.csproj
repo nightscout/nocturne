@@ -38,6 +38,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/API/Nocturne.API/Nocturne.API.csproj" />
     <ProjectReference Include="../../../src/Infrastructure/Nocturne.Infrastructure.Data/Nocturne.Infrastructure.Data.csproj" />
+    <ProjectReference Include="../../../src/Tv/Nocturne.Tv.Core/Nocturne.Tv.Core.csproj" />
     <ProjectReference Include="../../Shared/Nocturne.Tests.Shared/Nocturne.Tests.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

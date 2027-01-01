@@ -141,6 +141,17 @@ public abstract class WriteBackTreatmentsTestBase<TNightscout>(
         (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
     }
 
+    private protected async Task AssertTotalAsync(double insulin, double carbs)
+    {
+        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+    }
+
+    private protected Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(
+        HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}",
+        And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
     private protected async Task SetWriteBackAsync(bool on)
     {
         await using var scope = OpenScope();

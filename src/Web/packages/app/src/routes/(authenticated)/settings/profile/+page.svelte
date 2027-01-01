@@ -299,7 +299,9 @@
                   data-sveltekit-reset="false"
                   data-sveltekit-replacestate
                   class="flex items-center gap-3 p-3 rounded-lg border text-left transition-colors
-                       {isSelected ? 'border-primary bg-primary/5' : 'hover:bg-accent/50'}"
+                       {isSelected
+                    ? 'border-primary bg-primary/5 system-mark'
+                    : 'hover:bg-accent/50'}"
                 >
                   <div
                     class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg

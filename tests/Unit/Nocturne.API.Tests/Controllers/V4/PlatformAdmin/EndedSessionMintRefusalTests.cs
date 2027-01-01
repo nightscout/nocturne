@@ -129,7 +129,7 @@ public sealed class EndedSessionMintRefusalTests
             ControllerContext = EndedSession(),
         };
 
-        (await controller.Create(new CreateTenantRequest("slug", "Slug"), CancellationToken.None))
+        (await controller.Create(new CreateTenantRequest("slug", "Slug"), Options.Create(new OperatorConfiguration()), CancellationToken.None))
             .Should().BeOfType<ChallengeResult>();
         (await controller.RemovePasskeyCredential(
                 TenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), subjects.Object, CancellationToken.None))
@@ -205,8 +205,7 @@ public sealed class EndedSessionMintRefusalTests
             Mock.Of<ISubjectRepository>(MockBehavior.Strict),
             Mock.Of<ISubjectDeletion>(MockBehavior.Strict),
             requests.Object,
-            new SettableTenantAccessor(),
-            Mock.Of<ITenantRepository>(MockBehavior.Strict),
+            Mock.Of<ITenantRoleService>(MockBehavior.Strict),
             NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = EndedSession(tenantResolved),
