@@ -43,6 +43,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     private const string AddressHeader = "X-Test-Address";
 
     private readonly RecordingLogs _logs = new();
+    private readonly SemaphoreSlim _begun = new(0);
     private readonly SemaphoreSlim _ended = new(0);
     private IHost _host = null!;
     private HttpClient _client = null!;
@@ -72,6 +73,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                 {
                     app.Use(async (context, next) =>
                     {
+                        _begun.Release();
                         context.SetClientAddress(IPAddress.Parse(context.Request.Headers[AddressHeader].ToString()));
                         try
                         {
@@ -352,6 +354,8 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     {
         using (await HalfARequestAsync())
         {
+            // Kestrel starts no request for a client that is gone before it reads the headers.
+            (await _begun.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server has the headers");
         }
 
         (await _ended.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server is done with the broken request");
