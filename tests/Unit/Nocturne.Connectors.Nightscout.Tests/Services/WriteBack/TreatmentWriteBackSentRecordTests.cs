@@ -149,6 +149,29 @@ public class TreatmentWriteBackSentRecordTests
         upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbs);
     }
 
+    /// <summary>The bolus is a copy of the document's, and the carbs are others of the same amount, unless the row is the document's own.</summary>
+    [Theory]
+    [InlineData(false, 60)]
+    [InlineData(true, 30)]
+    public async Task EqualCarbsThatAreNoCopy_GoBesideTheDocumentOfTheBolus(bool isTheDocumentsOwn, double carbs)
+    {
+        var upstream = HoldingOthers("\"insulin\":2,\"carbs\":30,\"notes\":\"theirs\"");
+        var meal = Meal(preBolus: null);
+        var row = Guid.NewGuid();
+        meal.CarbsRecordId = row;
+
+        await Sink(upstream, pulledCopy: OthersKey, configure: records =>
+        {
+            HasACopy(records);
+            if (isTheDocumentsOwn)
+                records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new Dictionary<Guid, Type> { [row] = typeof(Core.Models.V4.CarbIntake) });
+        }).OnCreatedAsync([meal]);
+
+        upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbs);
+        upstream.Documents.Sum(d => (double?)d["insulin"] ?? 0).Should().Be(2);
+    }
+
     /// <summary>Nightscout answers no read of that document, so nothing says that it holds the meal.</summary>
     [Fact]
     public async Task ANewMealWhoseDocumentCannotBeRead_IsSent()
