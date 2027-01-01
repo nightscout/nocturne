@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Services;
@@ -74,6 +75,8 @@ public class AlertSupersessionReaderTests
         { "in-app to somebody who left", [Channel(ChannelType.InApp, Guid.NewGuid().ToString())], false },
         { "in-app without a recipient", [Channel(ChannelType.InApp, "")], false },
         { "a kind with no delivery path", [Channel(ChannelType.WebPush)], false },
+        { "a companion", [Channel(ChannelType.DeviceAction, DeviceKinds.Companion)], true },
+        { "a TV", [Channel(ChannelType.DeviceAction, DeviceKinds.Tv)], false },
         { "a platform the bot reaches", [Channel(ChannelType.DiscordChannel)], true },
         { "a platform the bot lacks", [Channel(ChannelType.TelegramGroup)], false },
         { "a platform on the relay while it is down, whose fallback carries the alert", [Channel(ChannelType.SlackChannel)], true },

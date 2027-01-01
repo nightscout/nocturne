@@ -209,6 +209,18 @@ public class NotificationActionAccessTests
     }
 
     [Fact]
+    public async Task ServeAsync_NoAckToAnAlertScreenThatOnlyShows()
+    {
+        _acknowledgements
+            .Setup(a => a.IsScreenThatOnlyShowsAsync(Tenant, It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var result = await Served("device.notify", Notification(AlertFiring, "ack", "dismiss"));
+
+        result.Actions.Should().ContainSingle().Which.ActionId.Should().Be("dismiss");
+    }
+
+    [Fact]
     public async Task ServeAsync_AsksWhoTheAcknowledgementReachesWithTheCallersOwnAuthorityOncePerRead()
     {
         AcknowledgesForEveryone(true);

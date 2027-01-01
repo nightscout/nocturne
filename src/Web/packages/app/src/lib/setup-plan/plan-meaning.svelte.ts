@@ -73,6 +73,7 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   "windows-widget": LATER,
   "windows-tray": LATER,
   pebble: LATER,
+  "samsung-tv": LATER,
   alexa: LATER,
   sugarmate: LATER,
   sugarpixel: LATER,
@@ -120,6 +121,8 @@ function ownName(id: PlanViewId | PlanAlertId): string {
       return "The Windows tray app";
     case "pebble":
       return "The Pebble watchface";
+    case "samsung-tv":
+      return "The Samsung TV app";
     case "email":
       return "Email";
     case "webhook":

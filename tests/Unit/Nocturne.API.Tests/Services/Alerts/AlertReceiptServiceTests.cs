@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -81,6 +82,37 @@ public class AlertReceiptServiceTests
 
         await using var read = new NocturneDbContext(options) { TenantId = Tenant };
         (await read.AlertExcursionReceipts.ToListAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_receipt_from_a_members_TV_is_the_TVs_and_not_the_members()
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase($"alert_receipts_{Guid.NewGuid()}").Options;
+        var (excursion, owner, grant) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using (var db = new NocturneDbContext(options) { TenantId = Tenant })
+        {
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = excursion, TenantId = Tenant, AlertRuleId = Guid.CreateVersion7(), StartedAt = Now.AddMinutes(-5),
+            });
+            db.ClientDevices.Add(new ClientDeviceEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = Tenant, SubjectId = owner, InstallId = "tv-1", Kind = DeviceKinds.Tv,
+                GrantId = grant, Label = "Living room",
+            });
+            await db.SaveChangesAsync();
+        }
+        var contexts = new TestNocturneDbContextFactory(new NocturneDbContext(options) { TenantId = Tenant }.ActingAs(
+            new TestAuditActor { SubjectId = owner, AuthType = "OAuthAccessToken", TokenId = grant }));
+        var service = new AlertReceiptService(
+            contexts, new OAuthGrantRepository(contexts), new FakeTimeProvider(new DateTimeOffset(Now)));
+
+        await service.RecordAsync(excursion, new AlertActor(AlertActorKind.Member, owner), CancellationToken.None);
+
+        await using var read = new NocturneDbContext(options) { TenantId = Tenant };
+        (await read.AlertExcursionReceipts.SingleAsync()).Should().Match<AlertExcursionReceiptEntity>(r =>
+            r.ActorKind == AlertActorKind.App && r.ActorId == grant && r.ActorLabel == "Living room");
     }
 
     /// <summary>A guest has no account to name them, so the owner reads the name they gave the link.</summary>

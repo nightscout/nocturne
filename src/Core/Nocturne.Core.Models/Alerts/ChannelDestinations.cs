@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Nocturne.Core.Models.ClientDevices;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -139,6 +140,10 @@ public static partial class ChannelDestinations
     /// </summary>
     public static bool ReachesOutsideApp(ChannelType channelType) =>
         Platforms.ContainsKey(channelType) || channelType is ChannelType.Webhook or ChannelType.HomeAssistant;
+
+    /// <summary>Whether this channel goes to an alert screen (<see cref="DeviceKinds.IsAlertScreen"/>).</summary>
+    public static bool IsAlertScreen(ChannelType channelType, string destination) =>
+        channelType == ChannelType.DeviceAction && DeviceKinds.IsAlertScreen(destination);
 
     /// <summary>The channel types <see cref="ReachesOutsideApp"/> holds for.</summary>
     public static IReadOnlyList<ChannelType> OutsideApp { get; } = [.. Enum.GetValues<ChannelType>().Where(ReachesOutsideApp)];

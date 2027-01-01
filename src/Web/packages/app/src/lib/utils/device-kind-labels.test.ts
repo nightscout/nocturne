@@ -5,6 +5,7 @@ describe("deviceKindLabel", () => {
   it("maps known kinds to their display names", () => {
     expect(deviceKindLabel("companion")).toBe("Companion");
     expect(deviceKindLabel("prelude")).toBe("Prelude");
+    expect(deviceKindLabel("tv")).toBe("TV");
   });
 
   it("title-cases unknown kinds", () => {

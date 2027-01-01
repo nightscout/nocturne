@@ -4,6 +4,7 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -87,7 +88,10 @@ internal sealed class AlertSnoozeService(
             }
 
             if (!await repository.RecordSnoozesAsync(
-                    claims, actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext), now, ct))
+                    claims,
+                    await AlertScreenActor.OfGrantAsync(db, actingFor is null ? db.AuditContext.GrantId() : actingFor.GrantId, ct)
+                        ?? actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext),
+                    now, ct))
                 continue;
 
             await repository.ExpirePendingDeliveriesAsync(ids, ct);
