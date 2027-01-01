@@ -238,9 +238,13 @@ To see the full graph of one person, select the person and press **OK**.
 
 <Callout type="warning" title="Not tried yet: HDMI, a whole night, a power cut">
 
-  Nobody knows yet if alerts come up over a device on an HDMI input, if the app still runs
-  after a whole night, or if it starts again after a power cut. Do a test in each of these
-  situations before you use the TV as one of your alarms.
+  Nobody knows yet if the app works in these situations:
+
+  - A device on an HDMI input is playing.
+  - The app runs for a whole night.
+  - The power comes back after a power cut.
+
+  Do a test in each of them before you use the TV as one of your alarms.
 
 </Callout>
 
@@ -317,7 +321,8 @@ data.
 
 If your site can make a forecast, the graph shows it to the right of **Now**. It uses the
 forecast settings of the person who approved the TV: on or off, how many minutes, and the
-type. You can hide it in the list.
+type. You can hide it in the list. If the forecast was made from an old reading, the TV does
+not show it.
 
 <Callout type="warning" title="A forecast can be wrong">
 
@@ -342,7 +347,7 @@ Press **Left** to go to **Settings**.
 
 The app does not update itself. To install a new version:
 
-1. Download the source code again, and extract it.
+1. Download the source code again, and extract it into a new, empty folder.
 2. Do [step 5](#5-build-the-app) and [step 6](#6-install-it-on-the-tv) again, with the same
    certificate.
 
