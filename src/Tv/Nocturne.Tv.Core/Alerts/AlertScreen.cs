@@ -19,7 +19,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// </summary>
     public static readonly TimeSpan SoundEvery = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a small card stays.</summary>
+    /// <summary>How long a small card stays. Time in <see cref="ArtMode"/> does not count.</summary>
     public static readonly TimeSpan SmallCardFor = TimeSpan.FromSeconds(15);
 
     /// <summary>
@@ -127,6 +127,12 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     }
 
     /// <summary>
+    /// Whether the TV shows art. Nobody is watching it then, so a small card that comes up stays until someone
+    /// turns the art off, or the alert is over.
+    /// </summary>
+    public bool ArtMode { get; set; }
+
+    /// <summary>
     /// Takes note of the state of the TV, before each drawing. While the display is off nothing starts to show,
     /// so an alert that comes then has its card and its sound when the TV is on again. What was known before
     /// the TV was off or asleep can be hours old, so it shows only once the site says it again.
@@ -140,7 +146,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         var back = (displayOn && !_displayOn) || clock - _clockBefore >= SleptAfter;
         if (_displayOn && !displayOn)
         {
-            foreach (var tracked in _people.Values.SelectMany(p => p.Alerts.Values).Where(t => !t.Drawn))
+            foreach (var tracked in _people.Values.SelectMany(p => p.Alerts.Values).Where(t => !t.Drawn || Waits(t, now)))
                 (tracked.CardSince, tracked.SoundAsked) = (null, tracked.Sounded);
         }
 
@@ -225,6 +231,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
                     }
                 }
 
+                if (Waits(tracked, now))
+                    tracked.CardSince = now;
                 var critical = tracked.Alert.Severity == AlertSeverity.Critical;
                 if (now - tracked.CardSince < (critical ? LargeCardFor : SmallCardFor))
                     cards.Add((person, tracked));
@@ -362,6 +370,10 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// serious alert of the same person stays away. Another critical one still appears: a hidden "No data"
     /// must not keep back an "Urgent low".
     /// </summary>
+    /// <summary>Whether a small card that is up stays for someone to come and see it.</summary>
+    private bool Waits(Tracked tracked, DateTimeOffset now) =>
+        ArtMode && tracked.Alert.Severity != AlertSeverity.Critical && now - tracked.CardSince < SmallCardFor;
+
     private bool Shows(Person person, Tracked tracked)
     {
         var alert = tracked.Alert;

@@ -368,6 +368,49 @@ public class AlertScreenTests
     }
 
     [Fact]
+    public void A_warning_over_art_stays_until_the_art_is_off_and_someone_had_time_to_read_it()
+    {
+        _screen.ArtMode = true;
+        var alert = Alert(AlertSeverity.Warning);
+        Show(alert);
+        for (var i = 0; i < 60; i++)
+            CardsOf(After(10)).Should().Equal(alert.Key);
+
+        _screen.ArtMode = false;
+        After(14).Cards.Should().ContainSingle();
+        After(1).Cards.Should().BeEmpty();
+        _screen.ArtMode = true;
+        After(1).Cards.Should().BeEmpty("it was already there to read");
+    }
+
+    [Fact]
+    public void A_warning_over_art_is_back_after_the_display_was_off_and_goes_when_the_alert_is_over()
+    {
+        _screen.ArtMode = true;
+        var alert = Alert(AlertSeverity.Warning);
+        Show(alert);
+        _screen.Drawn(alert.Key);
+        _screen.Watch(displayOn: false, _now, _now);
+        After(300);
+        _screen.Watch(displayOn: true, _now, _now);
+
+        CardsOf(Show(alert)).Should().Equal(alert.Key);
+        _screen.Update(Alex, [], _now);
+        After(0).Cards.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_critical_alert_over_art_still_becomes_a_pill_after_a_minute()
+    {
+        _screen.ArtMode = true;
+        Show(Alert());
+
+        var view = After(60);
+
+        (view.Cards.Count, view.Pills.Count).Should().Be((0, 1));
+    }
+
+    [Fact]
     public void After_a_pause_only_what_the_site_says_since_then_shows()
     {
         var alert = Alert();

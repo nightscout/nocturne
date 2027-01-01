@@ -1,6 +1,6 @@
 # Third-party work
 
-The way `AlertOverlay` draws over what is playing follows Tizen Notifier, https://github.com/saue0/tizen-notifier, which has this license:
+The way `AlertOverlay` draws over what is playing, and the way `TvApp` tells that Art Mode is on, follow Tizen Notifier, https://github.com/saue0/tizen-notifier, which has this license:
 
 > MIT License
 >

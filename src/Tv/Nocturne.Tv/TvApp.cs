@@ -19,6 +19,9 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     private const uint TickMilliseconds = 50;
 
+    private const string ArtApp = "org.tizen.art-app";
+
+    private static readonly TimeSpan CheckArtEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SaveAgainEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ReadGlucoseEvery = TimeSpan.FromMinutes(1);
 
@@ -31,6 +34,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private AlertOverlay _overlay = null!;
     private SetupWindow _setup = null!;
     private Timer _tick = null!;
+    private DateTimeOffset _checkArtAt;
     private DateTimeOffset _saveAgainAt;
     private DateTimeOffset _readGlucoseAt;
     private bool _displayOn = true;
@@ -86,7 +90,16 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         Guard("Watch", Watch);
         while (_posted.TryDequeue(out var action))
             Guard("Posted", action);
-        Guard("Overlay", () => _overlay.Draw(_alerts.View(Now), Now));
+        Guard("Overlay", () =>
+        {
+            var view = _alerts.View(Now);
+            _overlay.Draw(view, Now);
+            if (view.Cards.Count > 0 && Now >= _checkArtAt)
+            {
+                _checkArtAt = Now + CheckArtEvery;
+                _ = CheckArtAsync();
+            }
+        });
         foreach (var request in _alerts.TakeRequests())
             Guard("Request", () => Do(request));
         Guard("Keyboard", _setup.WatchKeyboard);
@@ -134,6 +147,26 @@ internal sealed class TvApp : NUIApplication, ISetupActions
             _follower.ReadNow();
             _readGlucoseAt = Now;
         }
+    }
+
+    /// <summary>Art Mode is an app that the TV has in front. One that does not tell counts as not showing art.</summary>
+    private async Task CheckArtAsync()
+    {
+        var art = false;
+        try
+        {
+            foreach (var app in await Tizen.Applications.ApplicationManager.GetRunningApplicationsAsync().ConfigureAwait(false))
+            {
+                using (app)
+                    art |= app.ApplicationId == ArtApp && app.State == Tizen.Applications.ApplicationRunningContext.AppState.Foreground;
+            }
+        }
+        catch (Exception ex)
+        {
+            TizenLog($"Art Mode unknown: {ex.Message}");
+        }
+
+        _posted.Enqueue(() => _alerts.ArtMode = art);
     }
 
     /// <summary>A TV that does not tell counts as on: an alert kept back by mistake is worse than one on a dark screen.</summary>
