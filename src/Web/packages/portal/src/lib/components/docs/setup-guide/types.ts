@@ -20,6 +20,7 @@ export const QUESTION_IDS = [
   "pump",
   "runner",
   "places",
+  "viewer",
   "displays",
   "people",
   "chat",
@@ -63,6 +64,11 @@ export interface Question {
   readonly lead?: string;
   readonly several?: boolean;
   readonly options: readonly Option[];
+  /**
+   * Apps that do not fit the phone of an earlier answer. A search finds them, and nobody can select
+   * them.
+   */
+  readonly otherPhone?: readonly Option[];
   /** Shown for "I'm not sure": how to find the answer, and what the guide does without it. */
   readonly help: readonly string[];
 }

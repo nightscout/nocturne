@@ -254,7 +254,7 @@ describe("the question about a chat app", () => {
   });
 
   it("leads a caregiver out of a test alert that needs a chat app", async () => {
-    plan({ who: ["caregiver"], hosting: ["hosted"] });
+    plan({ who: ["caregiver"], viewer: ["iphone"], hosting: ["hosted"] });
     const rule = chapter("alerts")!.steps.find(({ kind }) => kind === "make-alert-rule")!;
     show(StepScreen, { place: guide.find(rule.id)!, stuck: true });
     await press("Select a chat app");

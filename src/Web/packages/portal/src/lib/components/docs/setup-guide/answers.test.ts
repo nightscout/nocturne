@@ -246,7 +246,12 @@ describe("a search at another question", () => {
     ["Zukka", "Zukka", "app"],
   ] as const)("finds %s, also when an earlier answer has to come first", (query, title, id) => {
     const answers = { insulin: ["pump"], pump: ["omnipod-5"], places: [...PLACE_IDS] };
-    expect(at(query)).toEqual({ title, question: question(id, readAnswers(answers).asker).title });
+    expect(at(query)).toEqual({
+      title,
+      id,
+      question: question(id, readAnswers(answers).asker).title,
+      otherPhone: false,
+    });
   });
 
   it("finds nothing that the guide does not have", () => {
