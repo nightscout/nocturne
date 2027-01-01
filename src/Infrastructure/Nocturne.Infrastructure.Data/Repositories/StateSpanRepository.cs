@@ -891,8 +891,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
     /// A Nightscout pull (<see cref="NightscoutPull"/>) is written as a v1/v3 fold is: it restates a whole site, whose
     /// records name every uploader that sent them there. It keeps the category a person gave a span
-    /// (<see cref="MovedByAPersonAsync"/>), and the whole span where the record makes one category alone
-    /// (<see cref="MakesOneCategory"/>), as a connector's sync does.
+    /// (<see cref="MovedByAPersonAsync"/>), and the whole span where Nocturne folded it (<see cref="IsFolded"/>). A
+    /// connector that sends a span itself leaves it whole where its record <see cref="MakesOneCategory"/>.
     /// </param>
     /// <param name="activities">Whether the spans are mapped from activities (<see cref="WithKeptLength"/>).</param>
     /// <param name="keepsMetadata">
@@ -1367,8 +1367,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// <paramref name="row"/>, the live row that holds its original id: one of a category another scope writes
     /// (<see cref="StateSpanCategoryScopes"/>), an override of a device status over one of any other origin, or one that
     /// <see cref="IsAnotherKind"/> names. The upload was authorized for its own kind, and the id is all it says about the
-    /// row. A pull and a connector's sync are held to <see cref="IsAnotherKind"/> alone, and only for a record that
-    /// <see cref="MakesOneCategory"/>; a v4 create names the categories its caller writes instead.
+    /// row. A pull and a connector's sync are held to <see cref="IsAnotherKind"/> alone, as <see cref="UpsertBatchAsync"/>
+    /// says for which spans; a v4 create names the categories its caller writes instead.
     /// </summary>
     private static bool IsAnotherKindOfRecord(StateSpanEntity row, StateSpan span)
     {

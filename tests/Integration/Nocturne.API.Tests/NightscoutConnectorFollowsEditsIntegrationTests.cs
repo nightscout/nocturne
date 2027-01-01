@@ -1002,7 +1002,11 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         });
         Treatment Stored(string legacyId, DateTimeOffset storedAt) => new()
         {
-            Id = legacyId, EventType = "Temporary Override", Duration = 30, CreatedAt = storedAt.ToString("O"), DataSource = NightscoutSource,
+            Id = legacyId,
+            EventType = "Temporary Override",
+            Duration = 30,
+            CreatedAt = storedAt.ToString("O"),
+            DataSource = NightscoutSource,
         };
         await PublishAsync(Stored(HashedKey, _started));
         await PublishAsync(Stored(id, at));

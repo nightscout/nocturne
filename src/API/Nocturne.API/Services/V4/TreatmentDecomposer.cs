@@ -891,7 +891,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var delete = new DecomposedDelete(
                 ids, Source: null, $"stored_twice;legacy_id={string.Join(",", ids)}", DuplicateDelete.PromoteSurvivor,
-                Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null) { JoinsCopies = true };
+                Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null)
+            {
+                JoinsCopies = true,
+            };
             (kept, removed) = await db.ExecuteInTransactionAsync(
                 async token =>
                 {
