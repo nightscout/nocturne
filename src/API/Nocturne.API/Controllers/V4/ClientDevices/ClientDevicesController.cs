@@ -136,13 +136,17 @@ public class ClientDevicesController : ControllerBase
         return updated is null ? NotFound() : Ok(updated);
     }
 
-    /// <summary>Revoke (remove) a device you own. Its future registrations start fresh.</summary>
+    /// <summary>
+    /// Revoke (remove) a device you own. Its future registrations start fresh. Removing an alert screen, such as
+    /// a TV, also ends its access. Only you, signed in, or the screen itself can do that: any other app gets 403.
+    /// </summary>
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetDevices", "Services_GetConnections"])]
     [Authorize]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Revoke(Guid id, CancellationToken cancellationToken)
     {
@@ -152,8 +156,21 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        var removed = await _deviceService.DeleteAsync(id, subjectId.Value, cancellationToken);
-        return removed ? NoContent() : NotFound();
+        var removal = await _deviceService.DeleteAsync(
+            id,
+            subjectId.Value,
+            HttpContext.GetGrantId(),
+            isAccountHolder: !RequireInteractiveSessionAttribute.Refuses(HttpContext),
+            cancellationToken);
+
+        return removal switch
+        {
+            DeviceRemoval.Removed => NoContent(),
+            DeviceRemoval.NotFound => NotFound(),
+            _ when RequireInteractiveSessionAttribute.IsHandedOff(HttpContext) =>
+                RequireInteractiveSessionAttribute.SignInRequired(HttpContext),
+            _ => Forbid(),
+        };
     }
 
     /// <summary>
