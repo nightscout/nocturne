@@ -103,14 +103,14 @@ public class NightscoutTreatmentWriteBackSink(
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item.StaysUnderItsId || item.GoesUnderItsId)
+        if (item.StaysUnderItsId)
             return new AsHeld(held);
 
         // Carbs left of a dose sent as another event stay in the document of that event, which would keep the deleted
         // insulin if they were written elsewhere.
         var isCarbsOfEvent = item is { HasDoseBeside: true, Insulin: null };
         IReadOnlyDictionary<Guid, Type>? ofDocument = null;
-        if (item.RecordId is { } recordId && await FindHeldCopyAsync(recordId, ct) is { } copy
+        if (!item.GoesUnderItsId && item.RecordId is { } recordId && await FindHeldCopyAsync(recordId, ct) is { } copy
             && !(isCarbsOfEvent && item.LegacyId is { } own && await sentRecords.IsWrittenOntoAsync(own, ct)))
         {
             held.LegacyId = copy.Key;
@@ -133,7 +133,7 @@ public class NightscoutTreatmentWriteBackSink(
             }
             else if (other is null && !item.HasDoseBeside && ofDocument is { Count: > 0 } && !ofDocument.ContainsKey(carbs))
             {
-                carbsApart = OwnCarbsOf(item, carbs);
+                carbsApart = await OwnCarbsOfAsync(item, carbs, ct);
                 (held.Carbs, held.Fat, held.Protein) = (null, null, null);
             }
         }
@@ -172,11 +172,15 @@ public class NightscoutTreatmentWriteBackSink(
         KeepsUploadedRest = meal.KeepsUploadedRest,
     };
 
-    /// <summary><see cref="CarbsOf"/> for the document of the meal's own record, which its bolus is not in.</summary>
-    private static Treatment OwnCarbsOf(Treatment meal, Guid row)
+    /// <summary>
+    /// <see cref="CarbsOf"/> for the document of their own row. When the row shares the legacy id of the meal, its bolus is
+    /// not in that document.
+    /// </summary>
+    private async Task<Treatment> OwnCarbsOfAsync(Treatment meal, Guid row, CancellationToken ct)
     {
-        var carbs = CarbsOf(meal, row, meal.LegacyId, TreatmentTypes.CarbCorrection);
-        carbs.IsHalfOfItsId = meal.LegacyId is not null;
+        var key = await sentRecords.GetLegacyIdAsync(row, ct);
+        var carbs = CarbsOf(meal, row, key, TreatmentTypes.CarbCorrection);
+        carbs.IsHalfOfItsId = key is not null && LegacyIdCase.Stored(key) == LegacyIdCase.Stored(meal.LegacyId);
         return carbs;
     }
 
@@ -294,7 +298,7 @@ public class NightscoutTreatmentWriteBackSink(
         }
         else if (item.CarbsRecordId is { } missing && ExtendedBolusPart.Of(item) is null)
         {
-            var alone = OwnCarbsOf(item, missing);
+            var alone = await OwnCarbsOfAsync(item, missing, ct);
             alone.Notes = item.Notes;
             creates.Add(alone);
         }
@@ -749,13 +753,16 @@ public class NightscoutTreatmentWriteBackSink(
             return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
-        if (item.LegacyId is { Length: > 0 } legacyId && !MongoObjectId.IsObjectId(legacyId))
+        if (item.LegacyId is { Length: > 0 } legacyId)
         {
             if (await FindAsync(config, StringIdQuery(legacyId), ct) is not { } byStringId)
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
                 await ReplacesAsync(edited, item, imported, ct);
+                // Up to 15.0.6 a POST by an app that gave the document this id stored it as a string.
+                if (MongoObjectId.IsObjectId(legacyId))
+                    return await RewriteAsync(config, item, imported, ct);
                 return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }

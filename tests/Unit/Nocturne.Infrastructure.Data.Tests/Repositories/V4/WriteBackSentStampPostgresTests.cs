@@ -1019,6 +1019,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         (await keys.GetLiveRowsUnderAsync("app-1")).Should().Equal(new Dictionary<Guid, Type> { [live.Id] = typeof(Bolus) });
         (await keys.GetLiveRowsUnderAsync("app-2")).Should().BeEmpty();
+        (await keys.GetLegacyIdAsync(live.Id)).Should().Be("app-1");
+        (await keys.GetLegacyIdAsync(gone.Id)).Should().BeNull();
     }
 
     [Fact]

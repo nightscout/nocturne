@@ -1084,8 +1084,8 @@ public class Treatment : ProcessableDocumentBase
     public bool StaysUnderItsId { get; set; }
 
     /// <summary>
-    /// Whether it goes whole to the document of its own legacy id, a new one if upstream has none, also when another app's
-    /// document holds its dose or its carbs.
+    /// Whether it goes to the document of its own legacy id, a new one if upstream has none, also when another app's
+    /// document holds its insulin.
     /// </summary>
     [JsonIgnore]
     public bool GoesUnderItsId { get; set; }

@@ -1112,6 +1112,23 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
+    public async Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    if (await table.IdsUnderAsync(db, [], [rowId], deleted: false, token) is [var (_, legacyId)])
+                        return legacyId;
+                }
+
+                return null;
+            },
+            ct);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

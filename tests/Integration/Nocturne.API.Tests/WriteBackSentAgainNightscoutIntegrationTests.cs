@@ -364,31 +364,28 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         Cross(["pump", "app", "pulled and pump"], ["edit", "note", "v1 delete", "v4 delete"]);
 
     /// <summary>
-    /// The carbs have a pulled copy and the dose has none, so the carbs would be left to that copy. That holds also when
-    /// somebody deleted the document of the meal in Nightscout.
+    /// The carbs have a pulled copy and the dose has none, so each half has a document of its own. That holds also when
+    /// somebody deleted that of the dose in Nightscout.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_GoesToTheDocumentOfTheMeal(bool isThere)
+    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_LeavesEachHalfInItsDocument(bool isThere)
     {
-        await WriteUpstreamAsync(Treatments, And(Uploaded(2, 30), d =>
-        {
-            d["eventType"] = "Carb Correction";
-            d.Remove("insulin");
-        }));
+        await WriteUpstreamAsync(Treatments, And(Without(Uploaded(2, 30), "insulin"), d => d["eventType"] = "Carb Correction"));
         await SyncAsync();
         await ReportFromPumpAsync(2);
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 30d)]);
+        (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 0d)]);
         if (!isThere)
-            await DeleteUpstreamAsync(d => DoseOf(d) == (2, 30));
+            await DeleteUpstreamAsync(d => DoseOf(d) == (2, 0));
 
         foreach (var grams in new[] { 40, 50 })
         {
             await EditCarbsAsync(await OneV4Async(Carbs), grams);
-            (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, (double)grams)]);
+            (await HeldAsync()).Should().BeEquivalentTo([(0d, (double)grams), (2d, 0d)]);
             await SyncAsync();
+            await AssertTotalAsync(2, grams);
         }
     }
 

@@ -12,12 +12,9 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private readonly string _pulledId = MongoObjectId.NewObjectId();
-
     /// <summary>The dose as the app wrote it at Nightscout.</summary>
     private JsonObject HeldThere(double? insulin, double? carbs) => And(Dated(_at), d =>
     {
-        d["_id"] = _pulledId;
         d["eventType"] = (insulin, carbs) switch
         {
             (null, _) => "Carb Correction",
@@ -31,10 +28,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         d["notes"] = "written there";
     });
 
-    private async Task PullAsync(double? insulin, double? carbs)
+    /// <returns>The <c>_id</c> Nightscout gave it.</returns>
+    private async Task<string> PullAsync(double? insulin, double? carbs)
     {
         await WriteUpstreamAsync(Treatments, HeldThere(insulin, carbs));
         await SyncAsync();
+        return (string)(await TreatmentUpstreamAsync())["_id"]!;
     }
 
     /// <summary>The dose as it reaches Nocturne, <paramref name="seconds"/> after the other.</summary>
@@ -78,7 +77,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     public async Task ADoseThatNightscoutHolds_IsNotSent_AndItsEditGoesOntoThatDocument(string over, (double, double?) dose, int seconds)
     {
         var (insulin, carbs) = dose;
-        await PullAsync(insulin, carbs);
+        var pulled = await PullAsync(insulin, carbs);
 
         await SendHereAsync(over, insulin, carbs, seconds);
 
@@ -89,8 +88,26 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await AssertTotalAsync(3, carbs ?? 0);
         var document = await TreatmentUpstreamAsync();
-        ((string?)document["_id"], (string?)document["notes"]).Should().Be((_pulledId, "written there"));
+        ((string?)document["_id"], (string?)document["notes"]).Should().Be((pulled, "written there"));
         await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>Up to 15.0.6 Nightscout keeps the id an app gives as a string, which it finds another way.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public async Task AnEditOfADoseHeldUnderAnIdItsAppGave_GoesOntoThatDocument(int seconds)
+    {
+        var id = MongoObjectId.NewObjectId();
+        await WriteUpstreamAsync(Treatments, And(HeldThere(2, 24), d => d["_id"] = id));
+        await SyncAsync();
+        await SendHereAsync("v1 POST", 2, 24, seconds);
+
+        await EditDoseAsync("insulin", 3);
+
+        await AssertTotalAsync(3, 24);
+        var document = await TreatmentUpstreamAsync();
+        ((string?)document["_id"], (string?)document["notes"]).Should().Be((id, "written there"));
     }
 
     /// <summary>Nocturne counts it as a second dose, unless two apps that name themselves report the one amount minutes apart.</summary>
@@ -205,13 +222,13 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     [MemberData(nameof(DeletedDocuments))]
     public async Task ADoseWhoseDocumentIsGone_IsSent(string over, double? carbs, bool overV3, bool fromThePumpToo)
     {
-        await PullAsync(2, carbs);
+        var pulled = await PullAsync(2, carbs);
         if (fromThePumpToo)
             await ReportFromPumpAsync(2);
         if (overV3)
-            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(2, carbs), d => d["isValid"] = false));
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(2, carbs), d => (d["_id"], d["isValid"]) = (pulled, false)));
         else
-            (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{_pulledId}")).EnsureSuccessStatusCode();
+            (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{pulled}")).EnsureSuccessStatusCode();
 
         await SendHereAsync(over, 2, carbs, 7);
 
@@ -225,8 +242,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     [Fact]
     public async Task ADoseWhoseDocumentHoldsAnotherAmount_IsSent()
     {
-        await PullAsync(2, null);
-        await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(0.5, null), _ => { }));
+        var pulled = await PullAsync(2, null);
+        await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", And(HeldThere(0.5, null), d => d["_id"] = pulled));
 
         await SendHereAsync("v1 POST", 2, null, 7);
 
