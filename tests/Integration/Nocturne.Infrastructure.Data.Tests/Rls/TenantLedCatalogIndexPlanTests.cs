@@ -149,32 +149,26 @@ public sealed class TenantLedCatalogIndexPlanTests(TenantLedCatalogIndexPlanTest
     }
 
     /// <summary>
-    /// The rule on the model (<c>ModelConventionTests.NoIndexOfARecordTable_LeavesOutTheTenant</c>) sees no index that
+    /// The rule on the model (<c>ModelConventionTests.NoIndexOfATenantTable_LeavesOutTheTenant</c>) sees no index that
     /// only a migration knows of.
     /// </summary>
     [Fact]
-    public async Task No_index_of_these_tables_leaves_out_the_tenant_unknown_to_the_model()
+    public async Task No_index_of_a_tenant_table_leaves_out_the_tenant_unknown_to_the_model()
     {
         await using var conn = await db.OpenMigratorConnectionAsync();
         await using var ctx = TestContexts.ContextOver(conn, db.Tenant);
-        var tables = V3CollectionTables.TableNames(ctx.Model).Append("connector_food_entries").ToArray();
-        var modelled = ctx.Model.GetEntityTypes().Where(e => tables.Contains(e.GetTableName()))
+        var modelled = ctx.Model.GetEntityTypes()
             .SelectMany(e => e.GetIndexes().Select(i => i.GetDatabaseName()).Concat(e.GetKeys().Select(k => k.GetName())))
             .ToHashSet();
 
-        await using var read = new NpgsqlCommand("""
-            SELECT indexname FROM pg_indexes
-            WHERE schemaname = 'public' AND tablename = ANY(@tables) AND indexdef NOT LIKE '% USING btree (tenant_id%'
-            """, conn);
-        read.Parameters.AddWithValue("tables", tables);
-        var stored = new List<string>();
-        await using (var reader = await read.ExecuteReaderAsync())
-        {
-            while (await reader.ReadAsync())
-                stored.Add(reader.GetString(0));
-        }
+        var stored = await conn.QueryAsync("""
+            SELECT i.indexname FROM pg_indexes i
+            JOIN information_schema.columns c ON c.table_schema = i.schemaname AND c.table_name = i.tablename AND c.column_name = 'tenant_id'
+            WHERE i.schemaname = 'public' AND i.indexdef NOT LIKE '% USING btree (tenant_id%'
+            """, reader => reader.GetString(0));
 
-        stored.Should().Contain("ix_aps_snapshots_correlation_id").And.OnlyContain(name => modelled.Contains(name));
+        stored.Should().Contain("ix_aps_snapshots_correlation_id");
+        stored.Except(modelled).Should().BeEmpty();
     }
 
     private static SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>

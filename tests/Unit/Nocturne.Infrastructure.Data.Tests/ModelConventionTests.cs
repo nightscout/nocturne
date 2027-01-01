@@ -84,19 +84,32 @@ public class ModelConventionTests
     }
 
     /// <summary>
-    /// An index that does not lead with the tenant holds the rows of every tenant, and the planner can walk the others'
-    /// to reach one tenant's. One that leads with another uuid is exempt: it is probed by a value that only one tenant's rows hold.
+    /// An index that holds the rows of every tenant without naming it lets the planner walk the others' to reach one
+    /// tenant's, and every write pays for it. One that leads with another uuid is exempt, and so is a unique one: each is
+    /// probed by a value that only one tenant's rows hold.
     /// </summary>
     [Fact]
-    public void NoIndexOfARecordTable_LeavesOutTheTenant()
+    public void NoIndexOfATenantTable_LeavesOutTheTenant()
     {
-        var model = Model();
-        V4RecordTables.Attributed.Select(t => t.Entity)
-            .Concat([typeof(FoodEntity), typeof(ConnectorFoodEntryEntity), typeof(SettingsEntity)])
-            .SelectMany(type => model.FindEntityType(type)!.GetIndexes()
-                .Where(i => i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
-                .Select(i => i.GetDatabaseName()))
-            .Should().BeEmpty();
+        string[] acrossTenants =
+        [
+            // Sweeps over every tenant.
+            "ix_job_ledger_due",
+            "ix_tenant_members_next_reason_lapse_at",
+            "ix_wrapped_link_routes_expires_at",
+            "IX_login_codes_expires_at",
+            "ix_oauth_authorization_codes_expires_at",
+            "ix_oauth_device_codes_expires_at",
+            "ix_oauth_refresh_tokens_expires_at",
+        ];
+
+        Model().GetEntityTypes()
+            .Where(e => e.FindProperty(nameof(ITenantScoped.TenantId)) is not null)
+            .SelectMany(e => e.GetIndexes())
+            .Where(i => !i.IsUnique && !Columns(i).Contains(nameof(ITenantScoped.TenantId))
+                && i.Properties[0].ClrType != typeof(Guid) && i.Properties[0].ClrType != typeof(Guid?))
+            .Select(i => i.GetDatabaseName())
+            .Should().BeEquivalentTo(acrossTenants);
     }
 
     /// <summary>Holds for every tenant table, the ones that are no record table included.</summary>
