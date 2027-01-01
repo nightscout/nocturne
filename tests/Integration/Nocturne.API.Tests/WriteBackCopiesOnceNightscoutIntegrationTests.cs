@@ -154,6 +154,34 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 24);
     }
 
+    /// <summary>The bolus stays in the other app's document and the carbs in Nocturne's, whatever changes either.</summary>
+    /// <param name="sentBefore">Whether Nocturne sent the meal whole, before it knew of the other document.</param>
+    [Theory]
+    [InlineData("v1 POST", false)]
+    [InlineData("v1 POST", true)]
+    [InlineData("v4", false)]
+    public async Task EachChangeOfAMealWhoseBolusNightscoutHolds_ArrivesThere(string over, bool sentBefore)
+    {
+        if (sentBefore)
+            await SendHereAsync(over, 2, 24, 7);
+        await WriteUpstreamAsync(Treatments, HeldThere(2, null));
+        await SyncAsync();
+        if (!sentBefore)
+            await SendHereAsync(over, 2, 24, 7);
+
+        await EditDoseAsync("carbs", 40);
+        await AssertTotalAsync(2, 40);
+        await EditDoseAsync("insulin", 3);
+        await AssertTotalAsync(3, 40);
+        await EditDoseAsync("carbs", 50);
+        await AssertTotalAsync(3, 50);
+        await SyncAsync();
+        await AssertTotalAsync(3, 50);
+
+        await DeleteAsync($"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}");
+        await AssertTotalAsync(3, 0);
+    }
+
     /// <summary>The document holds more than what is sent here.</summary>
     [Theory]
     [InlineData("v1 POST", true)]

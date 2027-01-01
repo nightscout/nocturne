@@ -1017,7 +1017,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await DeleteAsync(gone, byPerson: true);
         var keys = new DecomposedTreatmentKeys(Contexts(), _time);
 
-        (await keys.GetLiveRowsUnderAsync("app-1")).Should().Equal(new Dictionary<Guid, Type> { [live.Id] = typeof(Bolus) });
+        (await keys.GetLiveRowsUnderAsync("app-1")).Should().Equal(new Dictionary<Guid, Type> { [live.Id] = typeof(Core.Models.V4.Bolus) });
         (await keys.GetLiveRowsUnderAsync("app-2")).Should().BeEmpty();
         (await keys.GetLegacyIdAsync(live.Id)).Should().Be("app-1");
         (await keys.GetLegacyIdAsync(gone.Id)).Should().BeNull();
