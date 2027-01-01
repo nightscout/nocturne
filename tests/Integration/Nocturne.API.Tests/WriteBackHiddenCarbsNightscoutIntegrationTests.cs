@@ -328,4 +328,24 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             Device = Pump,
         };
     }
+
+    /// <summary>The carbs went in the document of a bolus the app sent, and in none of their own.</summary>
+    [Fact]
+    public async Task CarbsAddedToAnAppsBolus_StayInItsDocument_OnceThePumpTakesItsOwnBack()
+    {
+        await ReportCarbsFromPumpAsync(30);
+        await SendHereAsync("v1 POST", 2, null, 7);
+        Guid? group;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            group = (await db.Boluses.SingleAsync()).CorrelationId;
+        group.Should().NotBeNull();
+        await CreateV4Async(Carbs, And(CarbsOf(30, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await AssertTotalAsync(2, 30);
+        await EditDoseAsync("carbs", 45);
+        await AssertTotalAsync(2, 45);
+
+        await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().DeleteFromSourceAsync(Pump, new HashSet<string> { "pump-carbs" }));
+
+        await AssertTotalAsync(2, 30);
+    }
 }

@@ -578,6 +578,33 @@ public class V4TreatmentWritesTests
         (_updates[0].Insulin, _updates[0].Carbs, _updates[0].CarbsRecordId).Should().Be((4, 25, carbs.Id));
     }
 
+    /// <summary>A connector takes back its record of carbs that a person's document holds.</summary>
+    [Theory]
+    [InlineData(25, false, false)]
+    [InlineData(25, true, true)]
+    [InlineData(26, false, true)]
+    public async Task CarbsAConnectorTakesBack_AreWrittenAgain_OnlyWhenItGaveThemOtherwise(double grams, bool isEdited, bool written)
+    {
+        var carbs = Carbs(null);
+        carbs.CorrelationId = null;
+        var pumps = new CarbIntake
+        {
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = grams, LegacyId = "pump-1", DataSource = DataSources.GlookoConnector,
+            EditedFields = isEdited ? [nameof(CarbIntake.AbsorptionTime)] : null,
+        };
+        Copies(new TakenBackCopy(pumps.Id, "pump-1", IsSentAgain: false, carbs.Id, HadDocument: false, CopyHeldIn.ItsOwn));
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { pumps.Id });
+        Removes(_ => false);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, AreTakenBack = true };
+        changes.Deleted[pumps.Id] = V4TreatmentChanges.RowOf(pumps)!;
+
+        await SendAsync(changes, carbs);
+
+        _updates.Select(t => t.Carbs).Should().Equal(written ? [25d] : new double?[] { });
+    }
+
     /// <summary>A hidden dose its duplicate group is known by reads back as the connector's.</summary>
     [Theory]
     [InlineData(true)]

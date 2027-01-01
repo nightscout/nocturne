@@ -186,7 +186,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
 
     /// <summary>
-    /// Each live record a person or an app gave, in the duplicate groups of <paramref name="rowIds"/>, that reads hide behind
+    /// Each live bolus and carb intake a person or an app gave, in the duplicate groups of <paramref name="rowIds"/>, that reads hide behind
     /// a connector's. The connector's is not sent, so the document of the other is that of the dose reads show. None of a
     /// group with a copy that the Nightscout connector pulled (<see cref="GetHeldCopyKeyAsync"/>), nor of one whose
     /// connector's record has a document of its own, or one that stayed for it (<see cref="GetStayedDocumentsAsync"/>).

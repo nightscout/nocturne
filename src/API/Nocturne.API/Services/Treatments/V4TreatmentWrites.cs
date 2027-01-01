@@ -518,12 +518,26 @@ internal sealed class V4TreatmentWrites(
             .Where(copy => copy.IsSent && written.Contains(copy.Shown)).Select(copy => copy.Copy).ToHashSet();
         if (changes is { OnlySent: true, AreTakenBack: true })
         {
-            var takenBack = changes.Deleted.Values.Where(IsMainDose).Select(row => row.Key).ToHashSet();
-            copies.UnionWith((await sentRecords.GetCopiesOfTakenBackAsync(takenBack, ct)).Where(copy => copy.HeldIn == CopyHeldIn.ItsOwn).Select(copy => copy.Row));
+            var takenBack = (await sentRecords.GetCopiesOfTakenBackAsync([.. changes.Deleted.Values.Where(IsMainDose).Select(row => row.Key).Distinct()], ct))
+                .Where(copy => copy.HeldIn != CopyHeldIn.AnotherCopys && changes.Deleted.ContainsKey(copy.Of)).ToList();
+            var sent = await sentRecords.GetRowsWithASentCopyAsync([.. takenBack.Select(copy => copy.Row).Distinct()], ct);
+            var stored = (await StoredAsync(sent, ct)).ToDictionary(row => row.Id);
+            copies.UnionWith(takenBack
+                .Where(copy => stored.TryGetValue(copy.Row, out var row) && GaveAnother(changes.Deleted[copy.Of].Record, row.Record))
+                .Select(copy => copy.Row));
         }
 
         foreach (var row in await StoredAsync(copies, ct))
             changes.Written[row.Id] = row;
+
+        // The document of a copy that says the same is right as it is, and can have been changed upstream.
+        static bool GaveAnother(object gone, object left) =>
+            gone is IPersonEditable { EditedFields.Length: > 0 } || (gone, left) switch
+            {
+                (Bolus was, Bolus now) => was.Insulin != now.Insulin,
+                (CarbIntake was, CarbIntake now) => was.Carbs != now.Carbs,
+                _ => false,
+            };
     }
 
     private static bool IsMainDose(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);

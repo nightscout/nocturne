@@ -1135,7 +1135,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     ids = [.. ids.Union(await halves.Where(half => half.CorrelationId != null && meals.Contains(half.CorrelationId)).Select(half => half.Id).ToListAsync(token))];
                 }
 
-                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, token);
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, [RecordType.Bolus, RecordType.CarbIntake], ids, token);
                 if (links.Count == 0)
                     return [];
 
