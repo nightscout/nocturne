@@ -68,23 +68,23 @@ You need:
 - A Nocturne site that supports TVs, and an account on it that can see alerts. If your site
   is too old, the TV tells you so when you connect.
 
-For the tools on the computer, Samsung lists these systems:
+The tools on the computer need one of these systems:
 
 <ComputerOnly on={["windows"]}>
 
-Windows 10 and later, 64-bit.
+Windows 10 or later, 64-bit.
 
 </ComputerOnly>
 
 <ComputerOnly on={["macos"]}>
 
-macOS 11.4 (Big Sur) and 12.3 (Monterey).
+macOS 15 or later.
 
 </ComputerOnly>
 
 <ComputerOnly on={["linux"]}>
 
-Ubuntu 20.04 and later, 64-bit.
+Ubuntu 22.04 or later, 64-bit.
 
 </ComputerOnly>
 
@@ -191,8 +191,11 @@ Do not send these files to other people.
    [source code of Nocturne](https://github.com/nightscout/nocturne/archive/refs/heads/main.zip).
 2. Extract the file into a new folder, such as <ComputerText code windows="C:\nocturne" macos="~/nocturne" linux="~/nocturne" />.
 
-Open <ComputerText windows="PowerShell" macos="Terminal" linux="Terminal" />, and go to the
-folder that contains `global.json`.
+<ComputerOnly on={["macos", "linux"]}>
+
+`~/nocturne` is a new folder with the name `nocturne` in your user folder.
+
+</ComputerOnly>
 
 <ComputerOnly on={["windows"]}>
 
@@ -224,8 +227,11 @@ cd ~/nocturne/nocturne-main
 
 </ComputerOnly>
 
-Enter these commands. Then type the password of the certificate, and press **Enter**. The
-password does not show while you type it.
+This folder contains the file `global.json`. If you extracted the source code into another
+folder, change the command.
+
+Paste these commands, and press **Enter**. Wait until the window says **Certificate password**.
+Then type the password, and press **Enter**. The window does not show the password.
 
 <ComputerOnly on={["windows"]}>
 

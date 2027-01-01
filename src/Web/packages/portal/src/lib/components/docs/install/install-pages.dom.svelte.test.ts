@@ -288,6 +288,20 @@ it("says which computer can run the commands of the Kubernetes guide", () => {
   expect(oneLine(document.body)).toContain("On Windows, run the commands in WSL.");
 });
 
+it("asks for a secret only after the command runs", () => {
+  show("/docs/installation/kubernetes");
+  expect(oneLine(document.body)).toContain(
+    "Paste this command, and press Enter. Wait until the terminal says Database password."
+  );
+  expect(code()).toContain("printf 'Database password: '; read -rs ADMIN_PASSWORD; echo");
+  close();
+  show("/docs/installation/install-script");
+  const page = oneLine(document.body);
+  expect(page).toContain("Wait until it asks for the password. Then type the password");
+  expect(page).toContain("Paste the commands, and press Enter.");
+  expect(page).toContain("Wait for that before you paste the token.");
+});
+
 it("says which types of Home Assistant can install the app", () => {
   show("/docs/installation/home-assistant");
   expect(oneLine(document.body)).toContain("Home Assistant Core cannot install apps.");

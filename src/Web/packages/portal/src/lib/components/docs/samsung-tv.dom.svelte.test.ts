@@ -28,17 +28,16 @@ const COMMANDS: Record<Computer, string[]> = {
 /** Words that the page has for this system, and for no other one. */
 const OWN_WORDS: Record<Computer, string[]> = {
   windows: [
-    "Windows 10 and later",
+    "Windows 10 or later, 64-bit.",
     "Network & internet",
     "type PowerShell",
-    "Open PowerShell, and go to",
     "cannot find sdb.exe",
     "such as C:\\nocturne.",
     "folder SamsungCertificate\\nocturne-tv in",
     "starts with $cert,",
   ],
-  macos: ["macOS 11.4", "System Preferences", "Cmd + Shift + P", "Press Cmd + Space"],
-  linux: ["Ubuntu 20.04 and later", "the gear beside", "Open the list of apps"],
+  macos: ["macOS 15 or later.", "System Preferences", "Cmd + Shift + P", "Press Cmd + Space"],
+  linux: ["Ubuntu 22.04 or later, 64-bit.", "the gear beside", "Open the list of apps"],
 };
 const SYSTEMS = Object.keys(OWN_WORDS) as Computer[];
 
@@ -87,7 +86,7 @@ describe("the Samsung TV page", () => {
     }
     if (system !== "windows") {
       expect(text()).not.toMatch(/PowerShell|sdb\.exe|\\/);
-      expect(text()).toContain("Open Terminal, and go to");
+      expect(text()).toContain("a new folder with the name nocturne in your user folder");
     }
     if (system !== "macos") expect(text()).toContain("Ctrl + Shift + P");
     else expect(text()).not.toContain("Ctrl +");
@@ -99,7 +98,7 @@ describe("the Samsung TV page", () => {
     expect(new Set(code())).toEqual(new Set([...COMMANDS.windows, ...POSIX]));
     for (const words of Object.values(OWN_WORDS).flat()) {
       // In the sentences, the name of the system comes between the words.
-      if (!/^(Open P|such|folder|starts)/.test(words)) expect(text()).toContain(words);
+      if (!/^(such|folder|starts)/.test(words)) expect(text()).toContain(words);
     }
     expect(text()).toContain("press Ctrl + Shift + P (Windows and Linux) or Cmd + Shift + P (Mac)");
     const labels = all("p").map((el) => el.textContent);
@@ -138,6 +137,22 @@ describe("the Samsung TV page", () => {
       await tick();
     }
     expect(writeText.mock.calls.map(([copied]) => copied)).toEqual(COMMANDS[system]);
+  });
+
+  it("lets a person start the question before they type the password", () => {
+    show();
+    const order =
+      "Paste these commands, and press Enter. Wait until the window says Certificate password. " +
+      "Then type the password, and press Enter. The window does not show the password.";
+    const line = all("p").find((el) => el.textContent!.replace(/\s+/g, " ").trim() === order)!;
+    const secrets = all("pre").filter((el) => /Read-Host|read -rs/.test(el.textContent!));
+    expect(secrets).toHaveLength(2);
+    for (const block of secrets) {
+      expect(block.textContent).toContain("Certificate password");
+      // Nothing comes after the question in its block: a terminal could take it as the password.
+      expect(block.textContent!.trim().split("\n").at(-1)).toMatch(/Read-Host|read -rs/);
+      expect(line.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
   it("sends a person to the test that reaches the TV, and says which rules can do it", () => {

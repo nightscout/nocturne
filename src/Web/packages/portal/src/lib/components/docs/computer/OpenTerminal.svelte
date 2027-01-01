@@ -12,7 +12,7 @@
   Open the Start menu, type <strong>PowerShell</strong>, and press <strong>Enter</strong>.
 {:else if on === "macos"}
   Press <strong>Cmd + Space</strong>, type <strong>Terminal</strong>, and press
-  <strong>Enter</strong>.
+  <strong>Return</strong> (Enter).
 {:else}
   Open the list of apps, type <strong>Terminal</strong>, and press <strong>Enter</strong>.
 {/if}

@@ -33,11 +33,12 @@
   </li>
   <li>
     Enter this command, with your own user name in place of <code class={CODE}>root</code> and the
-    address of your server at the end:
+    address of your server at the end. Then press <strong>Enter</strong>.
     <CodeBlock code="ssh root@<the IP address of your server>" class="mt-3" />
   </li>
   <li>
     The first time, it wants to know if you trust the server. Enter <code class={CODE}>yes</code>.
-    Then enter the password. Nothing appears on the screen as you type it.
+    Wait until it asks for the password. Then type the password, and press <strong>Enter</strong>.
+    Nothing appears on the screen as you type it.
   </li>
 </ol>

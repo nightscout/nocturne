@@ -59,11 +59,12 @@ number, increase it.
 
 ## Step 2: Create the Secrets
 
-Run this command. Type the administrator password of the database and press Enter. The
-terminal shows nothing while you type.
+Paste this command, and press **Enter**. Wait until the terminal says **Database password**.
+Then type the administrator password of the database, and press **Enter**. The terminal shows
+nothing while you type.
 
 ```bash
-read -rs ADMIN_PASSWORD
+printf 'Database password: '; read -rs ADMIN_PASSWORD; echo
 ```
 
 Then create the Secrets. If the administrator is not `postgres`, change `admin-username`.
