@@ -129,8 +129,8 @@ describe("the check of the built page", () => {
     ["time zone", /("uploadDate":"[^"]*)Z"/, '$1"', "uploadDate is no time with a zone"],
     [
       "duration",
-      '"duration":"PT1M15S"',
-      '"duration":"PT75S"',
+      '"duration":"PT1M14S"',
+      '"duration":"PT74S"',
       "duration is not the length of the film",
     ],
     ["video file", /"contentUrl":"[^"]*"/, '"contentUrl":"x"', "no video file in the build"],

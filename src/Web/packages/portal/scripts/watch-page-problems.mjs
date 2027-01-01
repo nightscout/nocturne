@@ -98,7 +98,7 @@ export function watchPageProblems({ url, html, sitemap, video, inBuild }) {
 
   const [, minutes, seconds] = String(object.duration).match(/^PT(\d+)M(\d+)S$/) ?? [];
   const length = Number(minutes) * 60 + Number(seconds);
-  need(length === Math.round(video.duration), "duration is not the length of the film");
+  need(length === Math.floor(video.duration), "duration is not the length of the film");
   need(
     paragraphs.some((text) => text.split(/[\s,.]+/).includes(clock(length))),
     "duration is not shown"

@@ -17,7 +17,7 @@ function videoXml(site: string, { watch, ...video }: Video): string {
     title: watch.title,
     description: watch.description,
     content_loc: canonicalUrl(site, videoFile(video.video)),
-    duration: String(Math.round(video.duration)),
+    duration: String(Math.floor(video.duration)),
     publication_date: video.uploadDate,
   };
   const inner = Object.entries(tags).map(

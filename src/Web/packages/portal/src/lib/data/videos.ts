@@ -47,8 +47,8 @@ export function momentIn(search: string, duration: number): number | undefined {
   return seconds >= 0 && seconds < duration ? seconds : undefined;
 }
 
-/** A time in a video as a player shows it: 65 is `1:05`. */
+/** A time in a video as a player shows it: 65.9 is `1:05`. */
 export function clockTime(seconds: number): string {
-  const whole = Math.round(seconds);
+  const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }

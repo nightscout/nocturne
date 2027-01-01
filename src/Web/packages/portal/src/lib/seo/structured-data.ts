@@ -59,9 +59,12 @@ function docsTrail(page: SitePage): { title: string; path: string }[] {
   ];
 }
 
-/** A length as ISO 8601 writes it: 75 seconds are `PT1M15S`. */
+/**
+ * A length as ISO 8601 writes it, in the whole seconds that `clockTime()` shows: 75.9 are
+ * `PT1M15S`.
+ */
 function isoDuration(seconds: number): string {
-  const whole = Math.round(seconds);
+  const whole = Math.floor(seconds);
   return `PT${Math.floor(whole / 60)}M${whole % 60}S`;
 }
 
