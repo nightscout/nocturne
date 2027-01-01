@@ -64,9 +64,7 @@ function stepsFor(answers: Answers): string[] {
   const everyPhone = readAnswers({ ...answers, phone: [], viewer: [] }).selections;
   // The link does not say what domain the person has, and one of their own adds steps.
   const plans = [{}, { ownDomain: true }, { hasSite: true }].flatMap((more) =>
-    [selections, everyPhone].map((each) =>
-      planFor({ ...each, ...more })
-    )
+    [selections, everyPhone].map((each) => planFor({ ...each, ...more }))
   );
   return [
     ...plans.flatMap(({ chapters }) => chapters.flatMap(({ steps }) => steps.map(({ id }) => id))),

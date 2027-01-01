@@ -1,5 +1,4 @@
 import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
-import { formatList } from "@nocturne/app/utils/formatting";
 import type { Chapter, ChapterId } from "./plan.js";
 import type { LimitId, NeedId, OwnProductId, Phone, Support } from "./products.js";
 
@@ -159,10 +158,11 @@ export function phoneReason({ about, phone }: PhoneReason): string {
 }
 
 /** The phone that these apps need, when it is not the one of the answer. */
-export function otherPhoneText(apps: readonly string[], { phone }: PhoneReason): string {
-  const names = formatList([...new Set(apps)]);
+export function otherPhoneText(names: string, { phone }: PhoneReason): string {
   if (phone === "none") return `Needs a phone: ${names}.`;
-  return phone === "iphone" ? `Only for an Android phone: ${names}.` : `Only for an iPhone: ${names}.`;
+  return phone === "iphone"
+    ? `Only for an Android phone: ${names}.`
+    : `Only for an iPhone: ${names}.`;
 }
 
 /** Why a list does not have each app. */

@@ -1,6 +1,6 @@
 import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
-import { readMatrix } from "./matrix.js";
+import { matrix, readMatrix } from "./matrix.js";
 import { planFor, systemOptions, type ChapterId, type Plan, type Selections } from "./plan.js";
 import { PRODUCTS } from "./products.js";
 
@@ -303,22 +303,34 @@ describe("what runs the pump", () => {
   it("is asked with the pump's own automation among the answers", () => {
     const options = (pump: Parameters<typeof systemOptions>[0]) =>
       systemOptions(pump).map(({ id }) => id);
-    expect(options("omnipod-5")).toEqual([
-      "SmartAdjust",
-      "loop",
-      "trio",
-      "iaps",
-      "rockit",
-      "by-hand",
+    expect(options("omnipod-5")).toEqual(["SmartAdjust", "loop", "trio", "iaps", "by-hand"]);
+    expect(options("medtrum-nano")).toEqual(["TouchCare", "trio", "aaps", "iaps", "by-hand"]);
+  });
+
+  it("has iAPS only for the pumps that its project names, and Rockit for none", () => {
+    const pumpsOf = (app: string) =>
+      matrix.pumps.map(({ id }) => id).filter((id) => systemOptions(id).some((o) => o.id === app));
+    expect(pumpsOf("iaps").sort()).toEqual([
+      "dana-i",
+      "dana-rs",
+      "medtronic-paradigm",
+      "medtrum-nano",
+      "omnipod-5",
+      "omnipod-dash",
+      "omnipod-eros",
     ]);
-    expect(options("medtrum-nano")).toEqual([
-      "TouchCare",
-      "trio",
-      "aaps",
-      "iaps",
-      "rockit",
-      "by-hand",
-    ]);
+    expect(pumpsOf("rockit")).toEqual([]);
+  });
+
+  it("keeps an app of an older plan, and says that nobody checked it", () => {
+    const own = (pump: Parameters<typeof systemOptions>[0], app: string) =>
+      systemOptions(pump, matrix, [app]).find(({ id }) => id === app);
+    expect(own("equil", "iaps")).toMatchObject({ unchecked: true });
+    expect(own("omnipod-dash", "rockit")).toMatchObject({ unchecked: true });
+    expect(own("omnipod-dash", "iaps")).toMatchObject({ unchecked: false });
+    expect(own("tslim-x2", "iaps")).toBeUndefined();
+    const plan = planFor({ ...SITE, sensor: "dexcom-g7", pump: "equil", system: "iaps" });
+    expect(productsOf(plan, "glucose")).toEqual(["iaps"]);
   });
 
   it("is asked before anything is covered", () => {

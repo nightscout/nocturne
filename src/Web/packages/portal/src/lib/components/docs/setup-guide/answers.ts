@@ -49,14 +49,11 @@ const chatsOf = ({ chat = [] }: Answers) =>
   [...new Set(chat)].flatMap((id) => CHAT_APPS.find((app) => app === id) ?? []);
 
 /**
- * The apps that can read the sensor and send to Nocturne, for each phone. When the matrix has no apps
- * for the sensor, nobody knows which of them can, so the person sees each one. An app that the
+ * The apps that can read the sensor and send to Nocturne, for each phone. When the matrix has no
+ * apps for the sensor, nobody knows which of them can, so the person sees each one. An app that the
  * person selected stays when a newer matrix does not list it: a gap there is not a no.
  */
-function appsFor(
-  known: readonly SensorApp[],
-  selected: readonly string[] = []
-): AppChoice[] {
+function appsFor(known: readonly SensorApp[], selected: readonly string[] = []): AppChoice[] {
   const listed = known.flatMap(({ id, ...facts }) => {
     const app = SENSOR_APPS.find((other) => other === id);
     return app ? [{ id: app, ...facts }] : [];
@@ -69,8 +66,8 @@ function appsFor(
 
 /**
  * The answers after one of them changes. Another sensor asks again which app reads it, unless the
- * answer fits both sensors. An app for another phone stays as it is: see `misfits`. An empty answer is a question that waits, and a missing one is from a
- * guide that did not ask.
+ * answer fits both sensors. An app for another phone stays as it is: see `misfits`. An empty answer
+ * is a question that waits, and a missing one is from a guide that did not ask.
  */
 export function withAnswer(
   answers: Answers,
@@ -141,9 +138,9 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const hosting = hasSite ? undefined : answeredHosting;
 
   const followers: ProductId[] = [
-    ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)).filter((id) =>
-      fitsPhone(id, viewerPhone)
-    ),
+    ...places
+      .flatMap((place) => offered(DISPLAYS[place], answers.displays))
+      .filter((id) => fitsPhone(id, viewerPhone)),
     ...offered(["family", "school", "clinic"], answers.people).map((id) => PEOPLE[id]),
   ];
   const sensor = onlyMeter

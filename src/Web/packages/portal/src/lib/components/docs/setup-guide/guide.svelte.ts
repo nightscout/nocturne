@@ -215,7 +215,8 @@ export class SetupGuide {
   readonly asksForApp = $derived.by(() => {
     const { asker, questions } = this.reading;
     if (!this.mapped || asker.phone !== NO_PHONE) return false;
-    if (!questions.includes("app") || this.answered("app") || this.misfitsOf("app").length > 0) return false;
+    if (!questions.includes("app") || this.answered("app") || this.misfitsOf("app").length > 0)
+      return false;
     if (this.skippedApp && lacksGlucose(this.plan)) return true;
     const [withApp, without] = [MAKER_APP, NO_APP].map((app) =>
       planOf(this.read({ ...this.answers, app: [app] }), this.done)
@@ -522,6 +523,7 @@ export class SetupGuide {
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
     this.keepMakerApp(saved.mapped);
+    this.openViewer(saved.mapped);
     this.openApp();
     this.name = saved.name;
     this.done = saved.done
@@ -547,6 +549,16 @@ export class SetupGuide {
     if (!readAnswers(this.answers).questions.includes("app")) return;
     this.answers.app = this.reading.asker.phone === NO_PHONE ? [] : [MAKER_APP];
     this.open = this.open.filter((id) => id !== "app");
+  }
+
+  /**
+   * An older guide did not ask which phone the person looks at, and its plan is complete without
+   * it.
+   */
+  private openViewer(mapped: boolean): void {
+    if (mapped && this.reading.questions.includes("viewer") && this.waits("viewer")) {
+      this.open.push("viewer");
+    }
   }
 
   /** An older guide installed on Linux without an answer about the server. Another one starts again. */

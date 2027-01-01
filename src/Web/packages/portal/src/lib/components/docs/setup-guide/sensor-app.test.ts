@@ -338,7 +338,8 @@ describe.each(matrices)("a person without a phone, with %s", (_, from) => {
       planned({ ...NONE, ...more }, from)
         .chapters.find(({ id }) => id === "first-reading")!
         .steps.find(({ kind }) => kind === "check-glucose")?.product;
-    expect(first(pump("omnipod-dash", "loop"))).toBe("loop");
+    // Loop runs on a phone, so one of the two answers is wrong, and the guide asks.
+    expect(first(pump("omnipod-dash", "loop"))).toBeUndefined();
     // The account of the pump has them late.
     expect(first(pump("tslim-x2", "Control-IQ"))).toBe("tandem");
     expect(first({ start: ["nightscout"] })).toBe("nightscout");
@@ -361,7 +362,8 @@ describe.each(matrices)("a person without a phone, with %s", (_, from) => {
       withAnswer({ ...G7, phone: [before], app: [app] }, "phone", [now], from).app;
     expect(after("none", NO_APP, "iphone")).toEqual([]);
     expect(after("iphone", MAKER_APP, "none")).toEqual([]);
-    expect(after("iphone", "zukka", "none")).toEqual([]);
+    // It stays, and the guide says that it does not fit.
+    expect(after("iphone", "zukka", "none")).toEqual(["zukka"]);
     expect(after("none", NO_APP, "none")).toEqual([NO_APP]);
     expect(after("iphone", MAKER_APP, "android")).toEqual([MAKER_APP]);
   });

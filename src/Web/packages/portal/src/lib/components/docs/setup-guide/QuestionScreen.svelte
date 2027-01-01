@@ -72,10 +72,13 @@
     return phone && { about: phoneQuestion(question, asker), phone };
   };
   const reason = $derived(reasonFor(id));
-  const titles = (options: readonly { title: string }[]) => options.map(({ title }) => title);
+  const titles = (options: readonly { title: string }[]) =>
+    formatList([...new Set(options.map(({ title }) => title))]);
   const misfits = $derived(guide.misfitsOf(id));
   /** What the answer about a phone does to the apps that the person selected before. */
-  const asksAgain = $derived(id === "phone" || id === "viewer" ? guide.misfitsWith(id, chosen) : []);
+  const asksAgain = $derived(
+    id === "phone" || id === "viewer" ? guide.misfitsWith(id, chosen) : []
+  );
   const chosenPhone = $derived.by((): PhoneReason | undefined => {
     const phone = (["iphone", "android", "none"] as const).find((kind) => chosen.includes(kind));
     return phone && { about: id === "viewer" ? "viewer" : "phone", phone };
@@ -371,7 +374,7 @@
           {phoneReason(reason)}
         {:else if elsewhere?.otherPhone && reasonFor(elsewhere.id)}
           {@const other = reasonFor(elsewhere.id)!}
-          {otherPhoneText([elsewhere.title], other)}
+          {otherPhoneText(elsewhere.title, other)}
           {phoneReason(other)}
         {:else if elsewhere}
           {elsewhere.title} is an answer to a different question: “{elsewhere.question}”

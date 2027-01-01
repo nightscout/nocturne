@@ -73,7 +73,9 @@
     (["phone", "viewer"] as const).flatMap((about) => {
       const apps = guide.misfits.filter((misfit) => misfit.about === about);
       const phone = apps[0] && phoneFor(apps[0].question, asker);
-      return phone ? [{ reason: { about, phone }, names: apps.map((m) => m.option.title) }] : [];
+      return phone
+        ? [{ reason: { about, phone }, names: formatList(apps.map((m) => m.option.title)) }]
+        : [];
     })
   );
   const askAgain = $derived([...new Set(guide.misfits.map((misfit) => misfit.question))]);
