@@ -257,6 +257,7 @@
               <Button
                 variant="outline"
                 size="icon"
+                aria-label="Copy Nocturne URL"
                 onclick={() => setupResponse?.baseUrl && copy.copy(setupResponse.baseUrl, "url")}
               >
                 {#if copy.isCopied("url")}
@@ -286,6 +287,7 @@
                 <Button
                   variant="outline"
                   size="icon"
+                  aria-label="Copy API key"
                   onclick={() => apiToken && copy.copy(apiToken, "token")}
                 >
                   {#if copy.isCopied("token")}

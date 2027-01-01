@@ -146,6 +146,18 @@ describe("UploaderSetupView", () => {
       );
     });
 
+    it("copies what the name of each button says", async () => {
+      mocks.createGrant.mockResolvedValue({ token: "noc_created" });
+      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+      await renderView(AAPS, MANUAL_SETUP);
+
+      await page.getByRole("button", { name: "Copy Nocturne URL" }).click();
+      await page.getByRole("button", { name: "Copy API key" }).click();
+
+      expect(write.mock.calls).toEqual([["https://demo.example"], ["noc_created"]]);
+      write.mockRestore();
+    });
+
     it("offers the next page once the app sends data", async () => {
       live.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
       const onConnected = await renderView(AAPS, MANUAL_SETUP);

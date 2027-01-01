@@ -221,6 +221,9 @@
                 {:else}
                   {@const meal = row.meal}
                   {@const isExpanded = expandedRows.has(meal.carbIntakes?.[0]?.id ?? "")}
+                  {@const mealTime = meal.carbIntakes?.[0]?.mills
+                    ? time(meal.carbIntakes[0].mills, { timeZone: zone })
+                    : "—"}
                   {@const hasFoods = (meal.foods?.length ?? 0) > 0}
                   {@const totalCarbs = meal.totalCarbs ?? 0}
                   {@const mealSuggestions = (
@@ -238,6 +241,8 @@
                         <Button
                           variant="ghost"
                           size="icon-xs"
+                          aria-label="Show the foods of the meal at {mealTime}"
+                          aria-expanded={isExpanded}
                           onclick={(e: MouseEvent) => {
                             e.stopPropagation();
                             onToggleRow(meal.carbIntakes?.[0]?.id ?? "");
@@ -253,9 +258,7 @@
                     </Table.Cell>
                     <Table.Cell class="py-3">
                       <div class="text-lg font-semibold tabular-nums">
-                        {meal.carbIntakes?.[0]?.mills
-                          ? time(meal.carbIntakes[0].mills, { timeZone: zone })
-                          : "—"}
+                        {mealTime}
                       </div>
                     </Table.Cell>
                     <Table.Cell class="py-3">

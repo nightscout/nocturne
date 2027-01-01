@@ -28,20 +28,28 @@ export async function painted(): Promise<ImageData> {
 /**
  * How many pixels in `el` and up to `reach` pixels around it stand out in `after` from what
  * `before` has there, as a share of the length of its edge. A line of one pixel around it gives
- * about 1, a caret or an underline less.
+ * about 1, a caret or an underline less. `was` is the box of `el` in `before`, when it can have
+ * moved since.
  */
-export function markAround(el: Element, before: ImageData, after: ImageData, reach = 5): number {
+export function markAround(
+  el: Element,
+  before: ImageData,
+  after: ImageData,
+  { reach = 5, was = el.getBoundingClientRect() } = {}
+): number {
   const box = el.getBoundingClientRect();
   const [left, top] = [Math.floor(box.left) - reach, Math.floor(box.top) - reach];
   const [right, bottom] = [Math.ceil(box.right) + reach, Math.ceil(box.bottom) + reach];
   if (left < 0 || top < 0 || right > before.width || bottom > before.height)
     throw new Error(`Off the screen: ${left}, ${top} to ${right}, ${bottom}`);
+  const [dx, dy] = [Math.floor(was.left) - left - reach, Math.floor(was.top) - top - reach];
   let changed = 0;
   for (let y = top; y < bottom; y++)
     for (let x = left; x < right; x++) {
-      const at = (y * before.width + x) * 4;
+      const at = (y * after.width + x) * 4;
+      const from = ((y + dy) * before.width + x + dx) * 4;
       const apart = Math.max(
-        ...[0, 1, 2].map((k) => Math.abs(before.data[at + k]! - after.data[at + k]!))
+        ...[0, 1, 2].map((k) => Math.abs(before.data[from + k]! - after.data[at + k]!))
       );
       if (apart > 128) changed++;
     }

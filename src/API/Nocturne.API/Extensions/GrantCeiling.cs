@@ -47,13 +47,16 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
 
     /// <summary>
     /// What a member may give anyone else judged on their membership alone, as a new sign-in of theirs could; null when
-    /// they hold no direct reason in force. For something they gave earlier, when no request of theirs is at hand.
+    /// they hold no direct reason in force. For something they gave earlier, when no request of theirs is at hand, and
+    /// for a site that is not the request's.
     /// </summary>
-    public static GrantCeiling? OfMembership(TenantMembershipFacts held) => Of(
+    /// <param name="held">The membership.</param>
+    /// <param name="credentialLimitTo24Hours">The 24-hour flag of the credential at hand, if there is one.</param>
+    public static GrantCeiling? OfMembership(TenantMembershipFacts held, bool credentialLimitTo24Hours = false) => Of(
         held.Access, held.Direct, MemberScopeResolver.ResolveForMember(held.Access.EffectivePermissions),
         MemberScopeResolver.IsHistoryClamped(
-            credentialLimitTo24Hours: false, held.Access.LimitTo24Hours, held.Access.EffectivePermissions, AuthType.SessionCookie),
-        AuthType.SessionCookie, new HashSet<string>(), credentialLimitTo24Hours: false);
+            credentialLimitTo24Hours, held.Access.LimitTo24Hours, held.Access.EffectivePermissions, AuthType.SessionCookie),
+        AuthType.SessionCookie, new HashSet<string>(), credentialLimitTo24Hours);
 
     /// <summary>
     /// What a member may give anyone else: what their direct reason grants, never wider than the sum

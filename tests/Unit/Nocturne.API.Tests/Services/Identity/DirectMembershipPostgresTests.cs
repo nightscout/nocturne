@@ -99,6 +99,9 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         (await members.AddMemberAsync(
             new NewTenantMember(tenant, site.Owner, [await RoleAsync(RoleSeeds.Owner)]) { How = MembershipJoinHow.Direct, By = null }, Ct))
             .Should().BeTrue();
+        // The owner answers the access request, which only a platform administrator may.
+        if (pending)
+            await Subjects(tenant).UpdateAsync(site.Owner, new SubjectEdit(IsPlatformAdmin: true), Ct);
 
         if (held is not (Held.Nothing or Held.Team))
         {
