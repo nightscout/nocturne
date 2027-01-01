@@ -582,7 +582,7 @@ it("says where xDrip4iOS and Zukka have the settings, in their own words", () =>
   expect(body(follows)).not.toContain("Upload to Nightscout");
 });
 
-it("says that nobody checked CareLink without a phone, and does not let the person wait", () => {
+it("says that CareLink may get nothing without a phone, and does not let the person wait", () => {
   const step = (kind: "prepare" | "check-active"): PlanStep => ({
     id: "",
     kind,
@@ -592,13 +592,13 @@ it("says that nobody checked CareLink without a phone, and does not let the pers
   for (const reader of [{ phone: "none" }, { noApp: true }] as const) {
     for (const kind of ["prepare", "check-active"] as const) {
       const { body } = stepText(step(kind), "insulin", { ...SELF, ...reader });
-      expect(body.join(" "), kind).toContain("Nobody checked yet");
+      expect(body.join(" "), kind).toContain("CareLink may not get new data");
     }
     const { fixes } = stepText(step("check-active"), "insulin", { ...SELF, ...reader });
     expect(JSON.stringify(fixes)).toContain("do not wait");
   }
   const { body } = stepText(step("check-active"), "insulin", SELF);
-  expect(body.join(" ")).not.toContain("Nobody checked yet");
+  expect(body.join(" ")).not.toContain("CareLink may not get new data");
 });
 
 it("opens the site on the phone of a person, also when no phone shows the glucose", () => {

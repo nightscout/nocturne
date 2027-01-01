@@ -177,7 +177,7 @@ export interface SystemOption {
   readonly note?: string;
   readonly docs?: string;
   /** The person selected it, and no source says that it runs this pump. */
-  readonly unchecked?: boolean;
+  readonly withoutSource?: boolean;
 }
 
 /**
@@ -195,7 +195,7 @@ export function systemOptions(
     const runs = pumps.some((known) => known === pump);
     // A pump that no open-source system runs was never offered with one.
     if (!runs && !(open.length > 0 && selected.includes(id))) return [];
-    return [{ id, name: product(id).name, kind: "unlisted" as const, unchecked: !runs }];
+    return [{ id, name: product(id).name, kind: "unlisted" as const, withoutSource: !runs }];
   });
   return [
     ...matrix
@@ -692,7 +692,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         return { ...draft, status: "not-yet", waitsFor: stillOnNightscout, steps: [] };
       }
       const steps = draft.steps ?? [];
-      const unchecked = unique(steps.flatMap((s) => s.product ?? [])).filter(
+      const toCheck = unique(steps.flatMap((s) => s.product ?? [])).filter(
         (id) => !steps.some((s) => s.product === id && s.kind === "check-active")
       );
       return {
@@ -701,7 +701,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         steps: [
           ...(draft === first ? [nobodyLeft, ...alertsFirst] : []),
           ...steps,
-          ...unchecked.map((id) => step("check-active", [id], { product: id })),
+          ...toCheck.map((id) => step("check-active", [id], { product: id })),
         ],
       };
     });

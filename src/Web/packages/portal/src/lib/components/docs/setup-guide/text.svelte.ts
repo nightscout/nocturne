@@ -105,7 +105,7 @@ export function coveredText(what: string, by: string): string {
 
 /** Under a sensor or a pump of the picture that no known way connects, in the words of the plan. */
 export const noWayDetail = (fromNightscout: boolean) =>
-  fromNightscout ? "Only through Nightscout" : "Nobody checked this yet";
+  fromNightscout ? "Only through Nightscout" : "Nocturne may not get its data";
 
 /** For a search for a service that no question offers, because it ends. */
 export const endingText = ({ name, instead }: { name: string; instead: string }) => [
@@ -124,12 +124,12 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
   const texts: Record<Chapter["waitsFor"][number], string> = {
     glucose: "It waits for a way to get this glucose into Nocturne.",
     "late-glucose": "It waits, because the glucose would then arrive late.",
-    insulin: "It waits, because nobody checked yet that Nocturne can get this insulin.",
+    insulin: "It waits, because Nocturne may not get this insulin.",
     followers: "It waits, because a person or a screen can use only Nightscout for now.",
     alerts: "It waits, because an alert can come only from Nightscout for now.",
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
-  return waitsFor[0] ? texts[waitsFor[0]] : "Nobody checked yet that Nocturne can get this data.";
+  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne may not get this data.";
 }
 
 /**
@@ -143,10 +143,10 @@ export function noAppText(
 ): string {
   const why =
     account === null
-      ? `Nobody checked yet that Nocturne can read the ${sensor}.`
+      ? `Nocturne may not get glucose from the ${sensor}.`
       : account.onPhone
         ? `Nocturne gets the readings of the ${sensor} only from an app on a phone. A receiver or a reader is not sufficient.`
-        : `Nobody checked yet that ${account.name} gets the readings of the ${sensor} without an app on a phone.`;
+        : `${account.name} may not get the readings of the ${sensor} without an app on a phone.`;
   if (fromNightscout)
     return `${why} Until there is another way, Nocturne can get glucose only from Nightscout.`;
   return [
@@ -216,8 +216,8 @@ export const phoneText = () =>
 /** For a sensor that no connector is known to read, when no other app sends its glucose. */
 export function noWayText(sensor: string, hasSite: boolean): string {
   return hasSite
-    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`
-    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`;
+    ? `Nocturne may not get glucose from the ${sensor} directly. Select an app that sends it, or do not expect glucose from this sensor.`
+    : `Nocturne may not get glucose from the ${sensor} directly. Select an app that sends it, or do not expect glucose from this sensor. You can set up a site now.`;
 }
 
 /** The names of the products that have no brand. */

@@ -325,9 +325,9 @@ describe("what runs the pump", () => {
   it("keeps an app of an older plan, and says that nobody checked it", () => {
     const own = (pump: Parameters<typeof systemOptions>[0], app: string) =>
       systemOptions(pump, matrix, [app]).find(({ id }) => id === app);
-    expect(own("equil", "iaps")).toMatchObject({ unchecked: true });
-    expect(own("omnipod-dash", "rockit")).toMatchObject({ unchecked: true });
-    expect(own("omnipod-dash", "iaps")).toMatchObject({ unchecked: false });
+    expect(own("equil", "iaps")).toMatchObject({ withoutSource: true });
+    expect(own("omnipod-dash", "rockit")).toMatchObject({ withoutSource: true });
+    expect(own("omnipod-dash", "iaps")).toMatchObject({ withoutSource: false });
     expect(own("tslim-x2", "iaps")).toBeUndefined();
     const plan = planFor({ ...SITE, sensor: "dexcom-g7", pump: "equil", system: "iaps" });
     expect(productsOf(plan, "glucose")).toEqual(["iaps"]);

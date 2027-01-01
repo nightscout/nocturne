@@ -264,7 +264,7 @@ describe("the picture", () => {
     // Before the answer, nobody knows the app, and nobody checked each sensor.
     expect(way({})).toBe("Dexcom G7, then Nocturne.");
     expect(way({ glucose: ["dexcom-one-plus"], app: [MAKER_APP] })).toBe(
-      "Dexcom ONE+: Nobody checked this yet."
+      "Dexcom ONE+: Nocturne may not get its data."
     );
   });
 
@@ -333,9 +333,9 @@ describe("the picture", () => {
 
   it("does not say that data gets to Nocturne when no way is known", () => {
     expect(way({ ...run("medtrum-nano", "TouchCare") })).toContain(
-      "Medtrum Nano: Nobody checked this yet."
+      "Medtrum Nano: Nocturne may not get its data."
     );
-    expect(way({ ...run("equil", "by-hand") })).toContain("Equil: Nobody checked this yet.");
+    expect(way({ ...run("equil", "by-hand") })).toContain("Equil: Nocturne may not get its data.");
     // Nightscout can have it.
     const moving = way({ glucose: ["dexcom-one-plus"], start: ["nightscout"] });
     expect(moving).toBe("Dexcom ONE+: Only through Nightscout. Nightscout, then Nocturne.");

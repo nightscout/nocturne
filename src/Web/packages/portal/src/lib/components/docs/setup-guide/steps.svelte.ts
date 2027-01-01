@@ -415,7 +415,7 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
         ...(app
           ? []
           : [
-              `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+              `This token gives only a small access, and ${name} may need more. If data is missing in ${name}, create a new token and set only that data to Read.`,
             ]),
         KEEP_OPEN(),
       ],
@@ -566,10 +566,10 @@ interface About {
   readonly reader: StepReader;
 }
 
-/** What nobody knows about an account when no app on a phone can send to it. */
-function uncheckedWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
+/** What may not arrive in an account when no app on a phone can send to it. */
+function doubtWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
   return id === "carelink" && (phone === NO_PHONE || noApp)
-    ? ["Nobody checked yet that CareLink gets new data without an app on a phone."]
+    ? ["CareLink may not get new data without an app on a phone."]
     : [];
 }
 
@@ -696,7 +696,7 @@ function prepare(need: NeedId | undefined, { step, product, reader }: About): St
         ...account("The CareLink user name, the password and the region of the account."),
         body: [
           "You sign in on the page of CareLink later. Nocturne does not get the password. Do not enter it in this guide.",
-          ...uncheckedWithoutPhone("carelink", reader),
+          ...doubtWithoutPhone("carelink", reader),
         ],
       };
     case "tandem-account":
@@ -1642,7 +1642,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   }),
   "check-active": ({ product, reader }) => {
     const { name } = product;
-    const unchecked = uncheckedWithoutPhone(product.id, reader);
+    const doubt = doubtWithoutPhone(product.id, reader);
     const listed = nameInList(product);
     const onPhone = product.role === "app";
     return {
@@ -1657,7 +1657,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
               "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself.",
             ]
           : []),
-        ...unchecked,
+        ...doubt,
       ],
       device: "here",
       action: { label: "Open Connectors & apps", ...CONNECTORS },
@@ -1666,7 +1666,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         {
           problem: `${name} is not Active`,
           fix:
-            unchecked.length > 0
+            doubt.length > 0
               ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
               : isMoreSource(product.id) && !onPhone
                 ? `Look at the page of ${name} in Nocturne. Make sure that what you entered is correct. Then look again.`
