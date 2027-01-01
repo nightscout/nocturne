@@ -236,7 +236,7 @@ class Program
         }
 
         // ------------------------------------------------------------------
-        // Parameters. Each one takes a configured value in a local start.
+        // Parameters.
         // ------------------------------------------------------------------
         // Generated and kept in user secrets on first run; a value already set there wins. Publish
         // leaves it blank in the .env template.
@@ -1041,7 +1041,7 @@ class Program
 
             builder
                 .AddContainer("watchtower", "ghcr.io/nicholas-fedor/watchtower", "latest")
-                .WithBindMount(dockerSocket, dockerSocket)
+                .WithBindMount((await dockerSocketPath.Resource.GetValueAsync(CancellationToken.None))!, dockerSocket)
                 .WithEnvironment("WATCHTOWER_CLEANUP", "true")
                 .WithEnvironment("WATCHTOWER_POLL_INTERVAL", watchtowerPollInterval)
                 .WithEnvironment("WATCHTOWER_INCLUDE_STOPPED", "false")

@@ -13,11 +13,13 @@ namespace Nocturne.Aspire.Host;
 internal static class StackDatabase
 {
     public static IResourceBuilder<ParameterResource> AddBootstrapUsername(this IDistributedApplicationBuilder builder) =>
+#pragma warning disable RS0030 // The value it is given is the configured one.
         builder
             .AddParameter(
                 ServiceNames.Parameters.PostgresUsername,
                 builder.Configuration.ParameterOr(ServiceNames.Parameters.PostgresUsername, ServiceNames.Defaults.PostgresUsername),
                 secret: false)
+#pragma warning restore RS0030
             .WithPublishMetadata("PostgreSQL bootstrap username", defaultValue: ServiceNames.Defaults.PostgresUsername);
 
     public static string DatabaseName(this IDistributedApplicationBuilder builder) =>

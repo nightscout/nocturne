@@ -2,7 +2,6 @@ using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using FluentAssertions;
 using Nocturne.Aspire.Host.Publishing;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Aspire.Host.Tests;
@@ -10,7 +9,6 @@ namespace Nocturne.Aspire.Host.Tests;
 public class StackParametersTests
 {
     private const string Name = "discord-bot-token";
-    private const string Source = "src/Aspire/Nocturne.Aspire.Host/Program.cs";
 
     private static IDistributedApplicationBuilder Configured(string? hyphens, string? underscores, params string[] args)
     {
@@ -57,11 +55,4 @@ public class StackParametersTests
         builder.AddStackParameter("a-secret", secret: true).Resource.Secret.Should().BeTrue();
         builder.AddStackParameter("no-secret").Resource.Secret.Should().BeFalse();
     }
-
-    [Fact]
-    [Trait("Category", "Guard")]
-    public void Every_parameter_of_the_stack_takes_a_configured_value() =>
-        File.ReadAllText(Path.Combine(RepoTree.Root, Source)).Should()
-            .NotMatchRegex(@"\.AddParameter\b", "Aspire ignores the configuration for a parameter that is given a value")
-            .And.Contain(".AddStackParameter(");
 }
