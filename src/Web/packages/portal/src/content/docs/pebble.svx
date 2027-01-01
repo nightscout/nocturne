@@ -108,6 +108,31 @@ An alert with **Last:** before its name was open when the watch last heard from 
 If you use another watchface, send your alerts to a chat app on your phone, such as Telegram. The
 Pebble app shows the notifications of the phone on the watch. See [Alerts](/docs/alerts).
 
+## Show your values on another watchface
+
+The Nocturne watchface includes a plugin. With it, other watchfaces can show your glucose, its trend,
+your insulin on board and your carbs on board. The maker of the other watchface must support plugins.
+You need the Pebble app 2.1.0 or later.
+
+1. Install the Nocturne watchface and sign in to your site, as above. Both use the same sign-in.
+2. In the watchface settings, turn on **Share values with other watchfaces** and select **Save**. Index, the
+   assistant in the Pebble app, can then also read the values. See the
+   [privacy policy](/docs/pebble-privacy).
+3. Change to the other watchface.
+4. In the settings of the other watchface, select the values of Nocturne. Some watchfaces show what you
+   select in the Pebble app, under **Settings > Plugins > Complications**.
+5. When the Pebble app asks if the watchface can read your glucose, insulin and carbs, allow it only if
+   you trust the watchface. A watchface with internet access can send the values to other places.
+
+Keep the Nocturne watchface installed, because the plugin is a part of it. It does not have to be on the
+watch.
+
+The values are in your units. When your last reading is too old, Nocturne takes the value away. If the
+other watchface or the connection to the phone fails, an old value can stay on the watch. Look at the
+time of the reading, and do not use the watchface as your alarm.
+
+If you make watchfaces, see [Nocturne values for watchface authors](/docs/pebble-authors).
+
 ## Send steps and heart rate
 
 The watchface can send the steps and the heart rate that your watch records to your Nocturne

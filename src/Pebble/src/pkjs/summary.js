@@ -59,13 +59,13 @@ function staleAfterSeconds(summary) {
     : wire.DEFAULT_STALE_AFTER_SECONDS;
 }
 
-// One byte per five-minute slot ending at the current reading, oldest first: mg/dL halved, so
-// 1..255 spans 2..510 mg/dL; 0 marks a slot with no reading.
-function graphSlots(summary) {
+// The glucose of each five-minute slot in mg/dL, oldest first, the last at the current reading; null
+// for a slot with no reading.
+function slots(summary) {
   var current = summary.current;
-  var slots = [];
+  var out = [];
   for (var i = 0; i < wire.GRAPH_SLOTS; i++) {
-    slots.push(0);
+    out.push(null);
   }
   var readings = (summary.history || []).slice();
   readings.sort(function (a, b) { return a.mills - b.mills; });
@@ -77,10 +77,18 @@ function graphSlots(summary) {
     }
     var index = wire.GRAPH_SLOTS - 1 - Math.round((current.mills - reading.mills) / SLOT_MILLS);
     if (index >= 0) {
-      slots[index] = Math.max(1, Math.min(255, Math.round(reading.sgv / 2)));
+      out[index] = reading.sgv;
     }
   });
-  return slots;
+  return out;
+}
+
+// The slots as the watch takes them, one byte each: mg/dL halved, so 1..255 spans 2..510 mg/dL; 0 marks
+// a slot with no reading.
+function graphSlots(summary) {
+  return slots(summary).map(function (mgdl) {
+    return mgdl === null ? 0 : Math.max(1, Math.min(255, Math.round(mgdl / 2)));
+  });
 }
 
 // What a CGM shows for a reading past what its sensor can measure; `sgv` is then a stand-in.
@@ -134,7 +142,11 @@ module.exports = {
   formatGlucose: formatGlucose,
   formatDelta: formatDelta,
   formatLoop: formatLoop,
+  hasValue: hasValue,
+  staleAfterSeconds: staleAfterSeconds,
+  slots: slots,
   graphSlots: graphSlots,
+  PAST_RANGE_TEXT: PAST_RANGE_TEXT,
   toWatchMessage: toWatchMessage,
   nextPollDelay: nextPollDelay
 };

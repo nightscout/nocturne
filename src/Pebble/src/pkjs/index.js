@@ -57,6 +57,7 @@ Pebble.addEventListener('showConfiguration', function () {
     serverKey: settings.SettingKey.ServerUrl,
     Feature: nocturne.Feature,
     features: config.features,
+    consents: settings.CONSENTS,
     buttonId: settings.ItemId.SignInButton,
     statusId: settings.ItemId.SignInStatus,
     status: feeder.signInStatus()

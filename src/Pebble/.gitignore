@@ -1,4 +1,5 @@
 build/
+/plugin.js
 node_modules/
 .lock-waf*
 package-lock.json

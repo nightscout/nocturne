@@ -164,11 +164,7 @@ module.exports = function () {
       edited = true;
       openWhenReady = false;
       // The yes was for the server that stood there.
-      toggles.forEach(function (toggle) {
-        if (toggle.feature === data.Feature.Health) {
-          toggle.item.set(false);
-        }
-      });
+      data.consents.forEach(function (key) { clay.getItemByMessageKey(key).set(false); });
       render();
     });
 

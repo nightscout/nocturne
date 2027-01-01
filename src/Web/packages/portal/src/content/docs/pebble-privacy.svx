@@ -50,6 +50,20 @@ counts (`stepcount.readwrite`) and heart rates (`heartrate.readwrite`).
 The watchface has a part that runs in the Pebble app on your phone. That part sends these
 requests to the site that you connected. It uses no other servers.
 
+## What other watchfaces get
+
+Nothing, until you turn on **Share values with other watchfaces** in the settings of the watchface. You
+turn it on again after you sign out or change to another site.
+
+Then other watchfaces can read your glucose, insulin on board, carbs on board, basal rate and last
+long-acting dose through the plugin of the Nocturne watchface. The Pebble app asks you about each
+watchface first, unless you set it to never ask. The plugin gives them no sign-in and no address.
+What they do with the values is not under the control of Nocturne.
+
+The Pebble app itself does not ask. Its settings show the values, and Index, the assistant in the
+Pebble app, can read them to answer a question. Index can then send them to the service that makes its
+answers. If you do not want this, keep the setting off.
+
 ## Who operates your site
 
 - If you host your site yourself, the people who make and publish the watchface do not get
@@ -67,6 +81,8 @@ The Pebble app keeps this data for the watchface:
 - The client identifier that your site gave the watchface when it connected
 - Your watchface settings, and the units of your site
 - The time up to which your steps and heart rate are sent
+- While another watchface reads your values: the last answer of your site, to give it again when the
+  connection fails. It is deleted when you sign out or change to another site
 
 The watch keeps the last reading, the data for the graph, and the last alert. It can then show them again
 after a restart.

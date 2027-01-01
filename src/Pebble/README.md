@@ -75,6 +75,31 @@ How an alert of the server can reach a watch without Prelude:
 The last one needs nothing from this app, and is the one to name to a person who uses another
 watchface.
 
+## Plugin
+
+`src/plugin` gives the values to other watchfaces, as the source `glucose/reading` of a
+[Pebble plugin](https://developer.repebble.com/guides/plugins/preview/). `src/pkjs/values.js` is the
+list: to add a value, add an entry there and its shapes to `pebble.plugin` in `package.json`, which a
+test compares. The page for authors is `pebble-authors.svx` in the portal docs.
+
+- **In this package, not on its own.** PebbleKit JS and the plugin of one package share `localStorage`,
+  so one sign-in does for both. A package of its own would need a second sign-in, and a plugin has no
+  timers to wait for the approval with.
+- **Old values.** The Pebble app passes `validUntilMs` on and removes nothing itself (libpebble3
+  `JsPlugin.kt`, mobile app 2.3.0). So a failed read is not an error: the plugin repeats the last answer
+  while it holds, and then answers without the values, which clears them.
+- **Who may read.** Nobody, until the person turns on **Share values with other watchfaces**. Then each
+  reading app needs the permission `ReadGlucose`. Its kind is `write`, because the
+  Pebble app grants a `read` permission without a question to an app that has no network access.
+  `dangerous`, which asks also when the person chose never to be asked, would fit better. The SDK refuses
+  it (pebble-tool 5.5.1). The setting is there because the Pebble app and its assistant
+  Index read any plugin without the permission (libpebble3 `PluginClient.kt`, `PluginCaller.Host`).
+- **Pebble app 2.1.0 or later.** Before it, one of the two scripts could overwrite the tokens that the
+  other had just renewed, which ends the sign-in.
+- **Bundling.** The SDK copies the plugin's script as it is, so `bundle.js` makes one file of the
+  modules (`plugin.js`, not committed) before the build.
+- **Prelude** cannot be a provider: the guide lists PebbleKit Android 2 plugins as future work.
+
 ## Steps and heart rate
 
 Off until the person turns it on. The phone asks for the minutes after a stored position
@@ -114,6 +139,7 @@ watch/            Rust workspace (no_std)
   core/           face logic: message keys, state and persistence, layout, graph, arrows, text
   app/            the SDK binding: FFI, callbacks, drawing; a static library per platform
 src/pkjs/         PebbleKit JS, see below
+src/plugin/       the plugin: Nocturne's values for other watchfaces, see below
 test/             node tests for src/pkjs; fixtures/ is shared with Prelude
 build.sh          builds the .pbw inside the SDK image, and checks that the firmware can load it
 store/            the store listing, its screenshots, and how to publish
@@ -230,6 +256,7 @@ Every value is a uint unless shown otherwise.
 | 10030 | ShowAlerts | settings only | Show the server's alerts on the watch |
 | 10031 | AlertTime | phone > watch | Unix seconds at which the server's alert opened. The same one again does not buzz |
 | 10032 | AlertsFor | phone > watch | For how many seconds the server's alerts are known from now; `0` when it sends none. After that the face says "Alerts not working" |
+| 10033 | ShareValues | settings only | Give the values to other watchfaces through the plugin |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 
@@ -241,9 +268,8 @@ Prelude's `:wear:pebble` module (its ADR 0015) sends the keys above to this app'
 server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its chart's target
 band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
 Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
-an alert leaves the footer when it lapses, ten minutes after it arrived. It is not
-confirmed that Prelude sends `Forget`; if it does not, its last reading stays on the face after
-a sign-out there, and its alert until it lapses. Change the contract on both sides at once.
+an alert leaves the footer when it lapses, ten minutes after it arrived. Prelude sends `Forget` when it
+has no current reading. Prelude's tests hold a copy of `contract.json`: a change here is copied there.
 
 ## Why not the Rust SDK
 
