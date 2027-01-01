@@ -57,22 +57,36 @@ function takeThumbnail(name, source, { thumbnailAt }) {
   ]);
 }
 
-function republishWatch(name, script) {
-  const film = Object.hasOwn(manifest, name) && asPublished(script, manifest[name]);
-  if (!film)
-    throw new Error(`${name} is not published, or its scenes changed since: render it again.`);
-  const watch = watchOf(film);
-  takeThumbnail(name, `${out}${name}.mp4`, watch);
-  const { transcript, ...entry } = manifest[name];
-  manifest[name] = { ...entry, ...watch, transcript };
+/**
+ * Every film is looked at before anything is written, so that a film that cannot be done leaves the
+ * others whole.
+ */
+async function republishWatch() {
+  const pages = [];
+  const renderAgain = [];
+  for (const name of names) {
+    const film =
+      Object.hasOwn(manifest, name) &&
+      films[name] &&
+      asPublished(await films[name](), manifest[name]);
+    if (film) pages.push([name, watchOf(film)]);
+    else renderAgain.push(name);
+  }
+  if (renderAgain.length) {
+    const why = `Not published, or its scenes changed since. Render again: ${renderAgain.join(" ")}.`;
+    if (ids.length) throw new Error(why);
+    console.log(why);
+  }
+  for (const [name, watch] of pages) {
+    takeThumbnail(name, `${out}${name}.mp4`, watch);
+    const { transcript, ...entry } = manifest[name];
+    manifest[name] = { ...entry, ...watch, transcript };
+    console.log(`published the page of ${name}`);
+  }
 }
 
-for (const name of names) {
-  if (watchOnly) {
-    republishWatch(name, await films[name]());
-    console.log(`published the page of ${name}`);
-    continue;
-  }
+if (watchOnly) await republishWatch();
+for (const name of watchOnly ? [] : names) {
   const render = fileURLToPath(new URL(`../renders/${name}.mp4`, import.meta.url));
   if (!existsSync(render))
     throw new Error(

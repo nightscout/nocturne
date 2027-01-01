@@ -1,8 +1,8 @@
-// Fails the deploy when the prerendered site has no copy: a build whose
-// translations compile to empty strings still succeeds and prerenders blank
-// headings. It also fails when a page in the sitemap was not built, or its head lacks what search
-// engines and link previews read, or when a docs video has no page that they can read it on. Run after `pnpm run build`, before uploading the artifact. Pass a
-// build directory as the first argument (defaults to `build`).
+// Fails the deploy when the prerendered site has no copy: a build whose translations compile to
+// empty strings still succeeds and prerenders blank headings. It also fails when a page in the
+// sitemap was not built, or its head lacks what search engines and link previews read, or when a
+// docs video has no page that they can read it on. Run after `pnpm run build`, before uploading the
+// artifact. Pass a build directory as the first argument (defaults to `build`).
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";

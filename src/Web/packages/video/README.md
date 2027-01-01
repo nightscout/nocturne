@@ -45,7 +45,8 @@ either by hand: to change a published film, render it again.
 Each published film also has a page of its own in the docs, `/docs/videos/<id>`, which search engines read. The film
 says what the page shows: `watch` has its title, its description and the beat that the thumbnail is taken at, and
 `chapter` of each scene says what happens in it, for a reader who has not seen the film. None of this is in the film
-itself, so a change to it needs no render: `node scripts/publish.js --watch <name>`.
+itself, so a change to it needs no render: `node scripts/publish.js --watch <name>`. A docs page must show each
+published film, with `<Video id="<name>" />`: the page of the film links back to it.
 
 - The `Render films` workflow (`.github/workflows/film-render.yml`) renders the films that you name and
   opens a pull request with them. Look at each film from start to end before you merge it.

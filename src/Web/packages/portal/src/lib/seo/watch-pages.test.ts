@@ -62,7 +62,8 @@ describe("the published videos", () => {
       { title: "Glucose profile (AGP)", slug: "reports/agp" },
     ]);
     expect(pagesWithVideo("overview")).toEqual([{ title: "Reports", slug: "reports" }]);
-    expect(WATCH_PAGES.filter(({ section }) => !section).map(({ path }) => path)).toEqual([]);
+    const unused = WATCH_PAGES.filter(({ section }) => !section).map(({ path }) => path);
+    expect(unused, 'no docs page shows it with <Video id="..." />').toEqual([]);
   });
 });
 

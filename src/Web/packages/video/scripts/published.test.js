@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asPublished, chosen, films, watchOf, withOldNotes, wordsOf } from "./published.js";
+import {
+  asPublished,
+  chosen,
+  films,
+  readManifest,
+  watchOf,
+  withOldNotes,
+  wordsOf,
+} from "./published.js";
 
 const film = (change = {}) => ({
   intro: { title: "Title", line: "Line" },
@@ -96,6 +104,23 @@ test("every film says what its page shows", async () => {
     assert.ok(thumbnailAt > chapters[0].start, `${id}: a thumbnail`);
     assert.equal(new Set(chapters.map(({ name }) => name || id)).size, script.scenes.length, id);
   }
+});
+
+test("the page of each published film says what its script says", async () => {
+  let compared = 0;
+  for (const [name, entry] of Object.entries(readManifest())) {
+    const script = films[name] && asPublished(await films[name](), entry);
+    // Its scenes changed after the render, which then no longer follows from the script.
+    if (!script) continue;
+    const { watch, thumbnailAt, chapters } = entry;
+    assert.deepEqual(
+      { watch, thumbnailAt, chapters },
+      watchOf(script),
+      `run \`node scripts/publish.js --watch ${name}\` and commit the result`
+    );
+    compared++;
+  }
+  assert.ok(compared > 0);
 });
 
 test("every film of both kinds loads with the words the manifest keeps", async () => {
