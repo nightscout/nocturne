@@ -39,7 +39,7 @@ describe("a color key with forced colors", () => {
   it.each<[string, Component<never>, object, string, number]>([
     ["one color", Swatch, { swatch: solid }, "span", 1],
     ["colored by range", Swatch, { swatch: { kind: "glucose" } }, "span", 1],
-    ["hatched", Swatch, { swatch: { ...solid, texture: "insulin-bolus" } }, "span", 1],
+    ["hatched", Swatch, { swatch: { ...solid, texture: "insulin-temp-basal" } }, "span", 1],
     ["a color to choose", ColorSwatchInput, { color: solid.color, label: "" }, "span", 1],
     ["the scale", ColorFocusRange, {}, "[data-testid=color-focus-track]", 1],
     ["the ends of the scale", ColorFocusRange, {}, "[data-testid^=color-range-]", 2],
