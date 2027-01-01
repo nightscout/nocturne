@@ -21,7 +21,12 @@ function browserQuery(
       ...(referer === undefined ? {} : { referer }),
     },
   });
-  const hookEvent = { isRemoteRequest: true, request, url: new URL(ENDPOINT) };
+  const hookEvent = {
+    isRemoteRequest: true,
+    isDataRequest: false,
+    request,
+    url: new URL(ENDPOINT),
+  };
   return {
     isShareHost,
     isGuestSession,

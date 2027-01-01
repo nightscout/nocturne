@@ -99,6 +99,7 @@ public class ReportSpecRunnerTests
                 var data = ChartData(from, to);
                 data.BasalSeries[3].Rate = 1080;
                 data.BasalSeries[3].IsMomentary = true;
+                (data.BasalSeries[4].Rate, data.BasalSeries[4].ExtendedBolusRate) = (2.5, 1.7);
                 return data;
             });
 
@@ -107,7 +108,7 @@ public class ReportSpecRunnerTests
               { "dataset": { "name": "glucose_series" }, "mark": "line", "bindings": { "x": "time", "y": ["basalRate"] } } ] } ] } ] }
             """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
 
-        layer.Rows.Select(r => r["basalRate"]).Should().Contain(1080d);
+        layer.Rows.Select(r => r["basalRate"]).Should().Contain(1080d).And.NotContain(2.5, "the bolus is no basal");
         layer.Fields.Single(f => f.Name == "basalRate").AxisMax.Should().Be(0.8);
     }
 

@@ -480,7 +480,7 @@ public class EntriesController : ControllerBase
                 + "timestamp or non-sgv type; they are echoed but not stored. Client {UserAgent}",
             refused,
             submitted,
-            LogText.Sanitize(Request?.Headers.UserAgent.ToString())
+            Request?.Headers.UserAgent.ToString()
         );
     }
 

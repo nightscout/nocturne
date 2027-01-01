@@ -61,8 +61,40 @@ public partial class CredentialPathRedactionTests
     {
         _factory.Services.GetServices<ILoggerProvider>().Should().NotContain(p => p is OpenTelemetryLoggerProvider);
         _factory.Services.GetServices<ILoggerProvider>()
-            .Should().Contain(p => p.GetType().Name == "RequestPathRedactingLoggerProvider");
+            .Should().Contain(p => p.GetType().Name == "CleaningLoggerProvider");
         _otlpFactory.Services.GetServices<ILoggerProvider>().Should().ContainSingle(p => p is OpenTelemetryLoggerProvider);
+    }
+
+    [Fact]
+    public void A_credential_with_a_line_break_in_it_is_redacted_whole_and_stays_on_one_line()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenCredential");
+
+            logger.LogWarning("Broken credential {Path} of {Name}", $"/api/v1/entries?token=a\u0001{guid}", "a\nb");
+
+            var log = factory.Logs.Single(l => l.Message.StartsWith("Broken credential"));
+            log.Message.Should().Be("Broken credential /api/v1/entries?token={token} of a b", "the {0} sink is clean", sink);
+            log.AllText.Should().NotContain(text => text.Contains(guid) || text.Contains('\n'));
+        }
+    }
+
+    [Fact]
+    public void A_share_host_that_the_length_limit_breaks_leaves_no_token()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var start = guid[..8];
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenHost");
+
+            for (var at = 7940; at < 8000; at += 7)
+                logger.LogWarning("Broken host {Value}", $"/clock/{new string('a', at - 8)} https://{guid}.share.example.com/{new string('b', 9000)}");
+
+            factory.Logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(start), "the {0} sink is redacted", sink);
+        }
     }
 
     [Theory]
@@ -213,7 +245,7 @@ public partial class CredentialPathRedactionTests
     [InlineData("[\"?a=1\",true,\"/api/v4/alert-invites/{0}\"]", "[\"?a=1\",true,\"/api/v4/alert-invites/{token}\"]")]
     [InlineData("[\"?a=1\",7,\"?token={0}\"]", "[\"?a=1\",7,\"?token={token}\"]")]
     [InlineData("{\"url\":\"/api/v1/entries?a=1\\u0026token={0}\\u0026b=2\"}", "{\"url\":\"/api/v1/entries?a=1\\u0026token={token}\\u0026b=2\"}")]
-    [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token}\nsecond line")]
+    [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token} second line")]
     public void ExceptionText_HasItsCredentialsRedacted(string format, string expected)
     {
         foreach (var (sink, factory) in Sinks)

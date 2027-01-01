@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -458,7 +457,7 @@ public class DataOverviewService : IDataOverviewService
         _logger.LogDebug(
             "Getting eHbA1c timeline for year {Year}, dataSources={DataSources}",
             year,
-            dataSources != null ? string.Join(",", dataSources.Select(LogText.Sanitize)) : "(all)"
+            dataSources != null ? string.Join(",", dataSources) : "(all)"
         );
 
         var named = dataSources is { Length: > 0 }

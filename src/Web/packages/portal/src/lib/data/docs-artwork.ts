@@ -77,4 +77,5 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "browser-extension-privacy": { artwork: "shield", palette: "water" },
   pebble: { artwork: "clock", palette: "moss" },
   "pebble-privacy": { artwork: "shield", palette: "water" },
+  "samsung-tv": { artwork: "moonlit-shoreline", palette: "dusk" },
 };

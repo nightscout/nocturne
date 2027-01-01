@@ -6,6 +6,7 @@ using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.GoldenFiles.V3;
 

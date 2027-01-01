@@ -107,7 +107,7 @@ public class StepUpCodeAttemptsTests
                 () =>
                 {
                     ready.Signal();
-                    go.Wait(Eventually.DefaultPatience).Should().BeTrue("the attempts start together");
+                    Assert.True(go.Wait(Eventually.DefaultPatience), "the attempts start together");
                     return attempt(n);
                 },
                 TaskCreationOptions.LongRunning))

@@ -709,6 +709,19 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     ],
   },
   {
+    id: "samsung-tv",
+    title: "Samsung TV app",
+    items: [
+      {
+        href: "/docs/samsung-tv",
+        label: "Overview & setup",
+        title: "Samsung TV app",
+        description:
+          "See Nocturne alerts on a Samsung TV over what is playing, and your glucose in the app. Install it from a computer while it is not in Samsung's store yet.",
+      },
+    ],
+  },
+  {
     id: "connecting-apps",
     title: "Connecting apps",
     items: [

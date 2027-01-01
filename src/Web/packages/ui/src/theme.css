@@ -247,6 +247,22 @@
   }
 }
 
+/* Marks today in a calendar, where a chosen day has the system mark. */
+@utility today-mark {
+  @media (forced-colors: active) {
+    border: 2px dashed CanvasText;
+  }
+}
+
+/* Marks the place where a dragged item lands, and what is chosen where the mark goes from one to the
+   next. An outline moves nothing. */
+@utility drop-mark {
+  @media (forced-colors: active) {
+    outline: 3px solid CanvasText;
+    outline-offset: -3px;
+  }
+}
+
 @font-face {
   font-family: "Montserrat";
   src: url("/fonts/Montserrat-VariableFont_wght.ttf") format("truetype-variations");

@@ -13,6 +13,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -1701,6 +1702,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             if (treatment.RecordId is { } recordId && servedAs.TryGetValue(recordId, out var identity))
                 treatment.Id = identity;
         }
+
+        if (_repositories.Reader.IsShare)
+            treatments.ForEach(TempBasalToTreatmentMapper.WithholdScheduledRate);
 
         return treatments;
     }

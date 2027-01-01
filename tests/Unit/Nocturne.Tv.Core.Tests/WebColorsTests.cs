@@ -52,6 +52,8 @@ public partial class WebColorsTests
             ["iob-basal"] = chart.Iob, ["carbs"] = chart.Carbs, ["chart-1"] = chart.Profile, ["chart-2"] = chart.Override,
             ["pump-mode-automatic"] = modes.Automatic, ["pump-mode-limited"] = modes.Limited, ["pump-mode-manual"] = modes.Manual,
             ["pump-mode-boost"] = modes.Boost, ["pump-mode-ease-off"] = modes.EaseOff, ["pump-mode-sleep"] = modes.Sleep,
+            ["pred-main"] = chart.Forecast.Main, ["pred-iob"] = chart.Forecast.Iob, ["pred-zt"] = chart.Forecast.ZeroTemp,
+            ["pred-uam"] = chart.Forecast.Uam, ["pred-cob"] = chart.Forecast.Cob,
             ["pump-mode-exercise"] = modes.Exercise, ["pump-mode-suspended"] = modes.Suspended, ["pump-mode-off"] = modes.Off,
             ["pump-mode-liberty"] = modes.Liberty,
             ["system-event-alarm"] = chart.Alarms.Alarm, ["system-event-hazard"] = chart.Alarms.Hazard,

@@ -37,4 +37,13 @@
     background: var(--story-ink);
     transform-origin: left;
   }
+  @media (forced-colors: active) {
+    .segment {
+      height: 6px;
+      border: 1px solid CanvasText;
+    }
+    .segment i {
+      background: CanvasText;
+    }
+  }
 </style>

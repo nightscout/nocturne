@@ -90,7 +90,6 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  useResourceContext: () => {},
   contextResource: (read: () => unknown) => {
     analysis.read = read;
     return contextQuery(

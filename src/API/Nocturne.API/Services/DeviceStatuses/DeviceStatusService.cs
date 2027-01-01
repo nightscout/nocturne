@@ -1,4 +1,3 @@
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -356,7 +355,7 @@ internal sealed class DeviceStatusService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Created device status {Id} could not be read back", LogText.Sanitize(id));
+            logger.LogWarning(ex, "Created device status {Id} could not be read back", id);
             return null;
         }
     }

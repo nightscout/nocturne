@@ -151,8 +151,8 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
         var table = WireHashBackfill.Tables(ctx).FindIndex(t => t.Name == "temp_basals");
         var step = await new WireHashBackfill(new TestNocturneDbContextFactory(ctx))
-            .RunAsync(new WireHashBackfillPosition(table, DateTime.UtcNow.AddHours(-48), Guid.Empty));
-        step.Hashed.Should().Be(47);
+            .RunAsync(new TableWalkPosition(table, DateTime.UtcNow.AddHours(-48), Guid.Empty));
+        step.Changed.Should().Be(47);
 
         foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, capture.Command!), await QueryPlans.ExplainGenericAsync(conn, capture.Command!) })
             plan.Descendants("Index Name").Distinct().Should().Equal(["ix_temp_basals_tenant_history"], plan.ToString());

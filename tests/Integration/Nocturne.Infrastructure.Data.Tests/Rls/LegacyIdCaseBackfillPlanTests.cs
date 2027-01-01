@@ -48,7 +48,7 @@ public class LegacyIdCaseBackfillPlanTests() : MigratedDatabase("legacy_id_backf
         var backfill = new LegacyIdCaseBackfill(new TestNocturneDbContextFactory(ctx), 5_000);
         var table = LegacyIdCaseBackfill.Tables(ctx).FindIndex(t => t.Name == Table);
 
-        var first = await backfill.RunAsync(LegacyIdCaseScope.Records, LegacyIdCaseBackfillPosition.Start with { Table = table });
+        var first = await backfill.RunAsync(LegacyIdCaseScope.Records, TableWalkPosition.Start with { Table = table });
         readers.Commands.Clear();
         writes.Commands.Clear();
         var second = await backfill.RunAsync(LegacyIdCaseScope.Records, first.Next!);

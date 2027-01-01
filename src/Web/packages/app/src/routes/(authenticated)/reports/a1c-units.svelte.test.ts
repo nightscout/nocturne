@@ -7,18 +7,15 @@ import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import { reportsOverviewScopes } from "#lib/navigation/report-navigation.svelte.js";
 
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getReadingCount: vi.fn(),
   getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  useResourceContext: () => {},
   contextResource: () =>
     contextQuery(
       () => ({
-        readingCount: 0,
         analysis: {
           basicStats: { mean: 154 },
           glycemicVariability: {

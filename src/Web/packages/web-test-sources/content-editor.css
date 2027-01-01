@@ -1,0 +1,3 @@
+/* The site's own build finds the editor from its root, which a test of the app does not have. */
+@import "../portal/src/app.css";
+@import "../cms/src/lib/components/edra/editor.css";

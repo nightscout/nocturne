@@ -26,9 +26,9 @@ function during(component: Component, check: () => void) {
   void unmount(shown);
 }
 
-it("stays off until the beta", async () => {
+it("is on", async () => {
   const actual = await vi.importActual("./setup-guide-launch.js");
-  expect(actual).toMatchObject({ SETUP_GUIDE_LISTED: false });
+  expect(actual).toMatchObject({ SETUP_GUIDE_LISTED: true });
 });
 
 describe.each([false, true])("with the switch at %s", (listed) => {
@@ -47,7 +47,7 @@ describe.each([false, true])("with the switch at %s", (listed) => {
     const { sitePage } = await import("#lib/seo/pages.js");
     const { sitemapXml } = await import("#lib/seo/sitemap.js");
     const { llmsTxt } = await import("#lib/llms.js");
-    expect(sitePage(PATH, [])?.kind).toBe(listed ? "page" : "unlisted");
+    expect(sitePage(PATH, [])?.kind).toBe(listed ? "docs" : "unlisted");
     expect(sitemapXml(SITE, []).includes(`<loc>${SITE}${PATH}</loc>`)).toBe(listed);
     expect(llmsTxt(SITE, []).includes(`(${SITE}${PATH})`)).toBe(listed);
   });

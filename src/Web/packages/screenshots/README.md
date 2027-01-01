@@ -20,6 +20,7 @@ pnpm --filter @nocturne/screenshots exec playwright install chromium  # once per
 pnpm --filter @nocturne/screenshots run capture                       # seed, shoot, write manifest.json
 pnpm --filter @nocturne/screenshots run capture --only a,b           # those ids only; manifest.json keeps the rest
 pnpm --filter @nocturne/screenshots run validate                      # definitions only; no stack, no browser
+pnpm --filter @nocturne/screenshots run test                          # what counts as settled, in a browser; no stack
 pnpm --filter @nocturne/screenshots run check-refs                    # markdown references vs images on disk
 pnpm --filter @nocturne/screenshots run check-embeds                  # docs <Screenshot> ids and anchors vs the manifest
 pnpm --filter @nocturne/screenshots run diff-stats                    # what a capture just changed, against HEAD
