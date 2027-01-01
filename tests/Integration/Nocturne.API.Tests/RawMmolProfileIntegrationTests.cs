@@ -113,6 +113,17 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task ASensitivity_StaysListed_WhenItsTargetStartedAtAnotherTimeAndIsCorrected()
+    {
+        await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "12"));
+        await ExecuteAsync("UPDATE target_range_schedules SET timestamp = timestamp + interval '1 day'");
+
+        await CorrectAsync((await ItemsAsync())[0], "mg/dl", 110, 110, 0);
+
+        (await ListedAsync()).Should().Be("Day sensitivity 12");
+    }
+
+    [Fact]
     public async Task SettingsThatStartLater_AreListed_WhileNoneStartedYet()
     {
         await SyncAsync("a", -2, Mgdl, ("Day", "6.1-6.1", "12"));
