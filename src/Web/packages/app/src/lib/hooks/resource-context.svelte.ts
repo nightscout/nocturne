@@ -30,11 +30,6 @@ interface ContextResourceWithDate<T> extends ContextResourceBase<T> {
 
 interface ContextResourceOptions {
   errorTitle?: string;
-  /**
-   * Whether the resource reports to the guard; while false it is unregistered, so a panel off
-   * screen neither blanks the page with its error nor holds it loading.
-   */
-  active?: () => boolean;
 }
 
 interface ContextResourceOptionsWithDate extends ContextResourceOptions {
@@ -130,59 +125,11 @@ export function getResourceContext(): ResourceContext | undefined {
  * `$effect.pre` — before render — because the layout's ResourceGuard conditionally renders children
  * off this state.
  */
-function registerWith(
-  ctx: ResourceContext | undefined,
-  read: () => ResourceRegistration,
-  active: () => boolean = () => true
-): void {
+function registerWith(ctx: ResourceContext | undefined, read: () => ResourceRegistration): void {
   if (!ctx) return;
   const key = Symbol("resource-registration");
-  $effect.pre(() => {
-    if (active()) ctx.register(key, read());
-    else ctx.unregister(key);
-  });
+  $effect.pre(() => ctx.register(key, read()));
   onDestroy(() => ctx.unregister(key));
-}
-
-/**
- * Registers a resource's state with the context. Call this from pages to integrate with
- * layout-level ResourceGuard.
- *
- * Example:
- *
- * ```svelte
- * <script>
- *   import { useResourceContext } from "#lib/hooks/resource-context.svelte.js";
- *   import { resource } from "runed";
- *
- *   const myResource = resource(...);
- *
- *   // Register with context for layout-level loading/error handling
- *   useResourceContext({
- *     loading: () => myResource.loading,
- *     error: () => myResource.error,
- *     hasData: () => !!myResource.current,
- *     errorTitle: "Error Loading My Data",
- *     refetch: () => myResource.refetch(),
- *   });
- * </script>
- * ```
- */
-export function useResourceContext(config: {
-  loading: () => boolean;
-  error: () => unknown;
-  hasData: () => boolean;
-  errorTitle?: string;
-  refetch: () => void;
-}): void {
-  registerWith(getResourceContext(), () => ({
-    loading: config.loading(),
-    error: config.error(),
-    hasData: config.hasData(),
-    refreshing: config.loading() && config.hasData(),
-    errorTitle: config.errorTitle ?? "Error loading data",
-    refetch: config.refetch,
-  }));
 }
 
 /**
@@ -228,7 +175,7 @@ export function contextResource<T>(
   queryFn: () => QueryResult<T>,
   options: ContextResourceOptions & { dateParams?: ReportsParamsReturn } = {}
 ): ContextResourceBase<T> | ContextResourceWithDate<T> {
-  const { errorTitle = "Error loading data", dateParams, active } = options;
+  const { errorTitle = "Error loading data", dateParams } = options;
 
   // Create the query in a $derived tracking context so reactive queries
   // are never constructed inside an $effect (which would trigger a Svelte warning).
@@ -248,18 +195,14 @@ export function contextResource<T>(
   const current = $derived(query.current ?? retained);
   const stale = $derived(query.current === undefined && retained !== undefined);
 
-  registerWith(
-    getResourceContext(),
-    () => ({
-      loading: query.loading,
-      error: query.error,
-      hasData: current !== undefined && current !== null,
-      refreshing: query.loading && current !== undefined && current !== null,
-      errorTitle,
-      refetch: () => query.refresh(),
-    }),
-    active
-  );
+  registerWith(getResourceContext(), () => ({
+    loading: query.loading,
+    error: query.error,
+    hasData: current !== undefined && current !== null,
+    refreshing: query.loading && current !== undefined && current !== null,
+    errorTitle,
+    refetch: () => query.refresh(),
+  }));
 
   const base = {
     get loading() {
