@@ -3,7 +3,7 @@
 
   export const progressVariants = tv({
     slots: {
-      root: "relative h-2 w-full overflow-hidden rounded-full",
+      root: "relative h-2 w-full overflow-hidden rounded-full forced-colors:border",
       indicator: "h-full w-full flex-1 translate-x-(--progress-offset) transition-all",
     },
     variants: {
@@ -21,7 +21,7 @@
       // `--hatch-size` on the root, from the texture source of its charts.
       hatched: {
         true: { indicator: "bg-(image:--hatch) bg-size-(--hatch-size)" },
-        false: {},
+        false: { indicator: "forced-colors:bg-system-text!" },
       },
     },
     defaultVariants: { tone: "default", hatched: false },

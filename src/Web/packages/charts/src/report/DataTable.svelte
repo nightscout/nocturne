@@ -62,7 +62,7 @@
         {#each panel.rows as row, i (i)}
           {#if onselect}
             <tr
-              class="cursor-pointer border-b border-border/50 last:border-0 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted"
+              class="cursor-pointer border-b border-border/50 last:border-0 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted forced-colors:aria-selected:border-b-3!"
               tabindex="0"
               aria-selected={selected === i}
               onclick={() => onselect(row, i)}

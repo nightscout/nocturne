@@ -239,6 +239,14 @@
   --lane-color: var(--chart-5);
 }
 
+/* Marks what is pressed, chosen or open where forced colors remove the fill that says so. They remove
+   a gradient too, and a fill in a system color would need words and icons that fit on it. */
+@utility system-mark {
+  @media (forced-colors: active) {
+    border-bottom: 3px solid CanvasText !important;
+  }
+}
+
 @font-face {
   font-family: "Montserrat";
   src: url("/fonts/Montserrat-VariableFont_wght.ttf") format("truetype-variations");
