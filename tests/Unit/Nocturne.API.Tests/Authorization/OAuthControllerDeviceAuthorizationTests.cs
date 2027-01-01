@@ -88,6 +88,25 @@ public class OAuthControllerDeviceAuthorizationTests
     }
 
     [Fact]
+    public async Task ATokenRequest_WritesNoLineBreakOfTheCallerToTheLog()
+    {
+        var logger = new ListLogger<OAuthController>();
+        var controller = new OAuthController(
+            Mock.Of<IOAuthClientService>(),
+            Mock.Of<IOAuthGrantService>(),
+            Mock.Of<IOAuthTokenService>(),
+            Mock.Of<IOAuthDeviceCodeService>(),
+            Mock.Of<ISubjectService>(),
+            Mock.Of<IJwtService>(),
+            Mock.Of<IOAuthTokenRevocationCache>(),
+            logger);
+
+        await controller.Token(new OAuthTokenRequest { GrantType = "a\nb", ClientId = "c\nd" });
+
+        logger.Messages.Should().Contain("OAuth token request: grant_type=a b, client_id=c d");
+    }
+
+    [Fact]
     public async Task AHostOutsideTheBaseDomainNamesTheConfiguredApex()
     {
         var body = await Authorize(

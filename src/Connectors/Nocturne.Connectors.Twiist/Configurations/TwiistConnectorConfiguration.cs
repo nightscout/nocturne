@@ -15,7 +15,7 @@ namespace Nocturne.Connectors.Twiist.Configurations;
     DataSources.TwiistConnector,
     "twiist",
     ConnectorCategory.Cgm,
-    "Connect to Twiist Insight (Omnipod 5 / Tidepool Loop) via the follower API",
+    "Read data from a twiist pump through a Twiist Insight account that follows the person who wears the pump",
     "Twiist Insight",
     Manufacturer = null, Relay = false, RelaysGlucoseOnly = true,
     SupportsHistoricalSync = false,

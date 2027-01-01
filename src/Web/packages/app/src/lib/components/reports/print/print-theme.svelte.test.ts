@@ -125,4 +125,16 @@ describe("print paper theme", () => {
       expect(token("--glucose-field-high")).toBe(token("--glucose-high"));
     }
   );
+
+  it.each(["nightscout-theme", "nightscout-theme dark"])(
+    "keeps the Clarity text colours of %s, which stays black on paper",
+    async (classes) => {
+      root.classList.add(RANGE_PALETTE_CLASS, ...classes.split(" "));
+      const background = token("--background");
+      const veryLow = token("--glucose-very-low-text");
+      await emulateMedia("print");
+      expect(token("--background")).toBe(background);
+      expect(token("--glucose-very-low-text")).toBe(veryLow);
+    }
+  );
 });

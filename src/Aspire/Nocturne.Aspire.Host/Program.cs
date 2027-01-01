@@ -236,8 +236,7 @@ class Program
         }
 
         // ------------------------------------------------------------------
-        // Secret parameters. AddParameter handles dashboard prompting and
-        // env var override (Parameters__name) for free.
+        // Parameters.
         // ------------------------------------------------------------------
         // Generated and kept in user secrets on first run; a value already set there wins. Publish
         // leaves it blank in the .env template.
@@ -261,21 +260,17 @@ class Program
         // features are enabled for a deployment. Empty-string defaults let
         // AppHost start without requiring users to invent values they won't
         // use.
-        var discordBotToken = builder.AddParameter("discord-bot-token", "", secret: true);
-        var discordPublicKey = builder.AddParameter("discord-public-key", "", secret: false);
-        var discordApplicationId = builder.AddParameter(
-            "discord-application-id",
-            "",
-            secret: false
-        );
-        var discordClientSecret = builder.AddParameter("discord-client-secret", "", secret: true);
+        var discordBotToken = builder.AddStackParameter("discord-bot-token", secret: true);
+        var discordPublicKey = builder.AddStackParameter("discord-public-key");
+        var discordApplicationId = builder.AddStackParameter("discord-application-id");
+        var discordClientSecret = builder.AddStackParameter("discord-client-secret", secret: true);
 
         // Platform base domain — the single hostname all services derive URLs from.
-        // Production should set this to e.g. "nocturne.run" via user-secrets. Reaches the API and
+        // A published setup sets it in its .env file. Reaches the API and
         // SvelteKit as BASE_DOMAIN in publish mode only; run mode overrides it further down with a
         // value derived from the live gateway endpoint.
         // Stryker disable once String : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed variable name, and publish leaves the value blank whatever the default
-        var baseDomainParameter = builder.AddParameter("base-domain", "");
+        var baseDomainParameter = builder.AddStackParameter("base-domain");
         // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
         var baseDomain = baseDomainParameter.WithPublishMetadata(
             "Base domain",
@@ -285,7 +280,7 @@ class Program
         // CDN/proxy ranges the bundled Caddy will believe a client-address header from. Empty
         // means only the socket peer counts, which is right whenever Caddy is the outermost hop.
         // Loopback is never the peer of a proxied request, so the default trusts nothing.
-        var trustedProxies = builder.AddParameter("trusted-proxies", "127.0.0.1/32")
+        var trustedProxies = builder.AddStackParameter("trusted-proxies", "127.0.0.1/32")
             .WithPublishMetadata(
                 "Trusted proxy ranges",
                 "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare's published ranges. Decides whose X-Forwarded-For header is believed; leave as-is unless a CDN is present, and never set it empty.",
@@ -293,20 +288,20 @@ class Program
 
         // Sources allowed to frame the signed-in app. Empty forbids framing it; share links and
         // the clock face are frameable regardless (see security-headers.ts in the web app).
-        var allowedFrameAncestors = builder.AddParameter("allowed-frame-ancestors", "", secret: false)
+        var allowedFrameAncestors = builder.AddStackParameter("allowed-frame-ancestors")
             .WithPublishMetadata(
                 "Allowed frame ancestors",
                 "Space-separated origins allowed to embed the signed-in app in an iframe, e.g. https://ha.example.com:8123 for a Home Assistant dashboard. Leave empty to forbid it; share links can always be embedded.");
 
         // One value for both containers, so the web app never sends what the settings turn off in the API.
         // Blank leaves the choice to the switch on the platform admin page.
-        var pageCountsEnabled = builder.AddParameter("page-counts-enabled", "", secret: false)
+        var pageCountsEnabled = builder.AddStackParameter("page-counts-enabled")
             .WithPublishMetadata(
                 "Count page views",
                 "Leave empty to count how often each page of the app is opened per day, summed across all sites, with nothing about who opened it, until an administrator opts out of usage tracking. false never counts; true keeps counting on this server after an opt-out.",
                 defaultValue: "");
 
-        var installType = builder.AddParameter("nocturne-install-type", "docker", secret: false)
+        var installType = builder.AddStackParameter("nocturne-install-type", "docker")
             .WithPublishMetadata(
                 "Install type",
                 "How this server was installed, for the usage report. Leave as-is; Podman is detected.",
@@ -317,26 +312,18 @@ class Program
         // values. Empty-string defaults let AppHost start cleanly; the
         // individual bot integrations no-op when their credentials are
         // absent.
-        var telegramBotToken = builder.AddParameter("telegram-bot-token", "", secret: true);
-        var telegramWebhookSecretToken = builder.AddParameter(
-            "telegram-webhook-secret-token",
-            "",
-            secret: true
-        );
-        var slackBotToken = builder.AddParameter("slack-bot-token", "", secret: true);
-        var slackSigningSecret = builder.AddParameter("slack-signing-secret", "", secret: true);
-        var whatsappAccessToken = builder.AddParameter("whatsapp-access-token", "", secret: true);
-        var whatsappVerifyToken = builder.AddParameter("whatsapp-verify-token", "", secret: true);
-        var whatsappAppSecret = builder.AddParameter("whatsapp-app-secret", "", secret: true);
-        var whatsappPhoneNumberId = builder.AddParameter(
-            "whatsapp-phone-number-id",
-            "",
-            secret: false
-        );
-        var resendApiKey = builder.AddParameter("resend-api-key", "", secret: true);
-        var resendFromAddress = builder.AddParameter("resend-from-address", "", secret: false);
-        var resendFromName = builder.AddParameter("resend-from-name", "", secret: false);
-        var resendWebhookSecret = builder.AddParameter("resend-webhook-secret", "", secret: true);
+        var telegramBotToken = builder.AddStackParameter("telegram-bot-token", secret: true);
+        var telegramWebhookSecretToken = builder.AddStackParameter("telegram-webhook-secret-token", secret: true);
+        var slackBotToken = builder.AddStackParameter("slack-bot-token", secret: true);
+        var slackSigningSecret = builder.AddStackParameter("slack-signing-secret", secret: true);
+        var whatsappAccessToken = builder.AddStackParameter("whatsapp-access-token", secret: true);
+        var whatsappVerifyToken = builder.AddStackParameter("whatsapp-verify-token", secret: true);
+        var whatsappAppSecret = builder.AddStackParameter("whatsapp-app-secret", secret: true);
+        var whatsappPhoneNumberId = builder.AddStackParameter("whatsapp-phone-number-id");
+        var resendApiKey = builder.AddStackParameter("resend-api-key", secret: true);
+        var resendFromAddress = builder.AddStackParameter("resend-from-address");
+        var resendFromName = builder.AddStackParameter("resend-from-name");
+        var resendWebhookSecret = builder.AddStackParameter("resend-webhook-secret", secret: true);
 
         // OpenTelemetry export. Optional and off by default: the OTLP exporters
         // (API .NET SDK and web Node SDK) only start when the endpoint is set, so
@@ -345,11 +332,11 @@ class Program
         // publish mode only — in run mode Aspire injects its own dashboard
         // endpoint, which we must not override. Protocol defaults to grpc so the
         // .NET and Node SDKs agree (their out-of-the-box defaults differ).
-        var otelExporterEndpoint = builder.AddParameter("otel-exporter-otlp-endpoint", "", secret: false)
+        var otelExporterEndpoint = builder.AddStackParameter("otel-exporter-otlp-endpoint")
             .WithPublishMetadata(
                 "OpenTelemetry OTLP endpoint",
                 "Collector URL to export metrics/traces/logs to, e.g. http://otel-collector:4317. Leave empty to disable telemetry.");
-        var otelExporterProtocol = builder.AddParameter("otel-exporter-otlp-protocol", "grpc", secret: false)
+        var otelExporterProtocol = builder.AddStackParameter("otel-exporter-otlp-protocol", "grpc")
             .WithPublishMetadata(
                 "OpenTelemetry OTLP protocol",
                 "grpc (port 4317) or http/protobuf (port 4318). Only used when the endpoint is set.",
@@ -702,8 +689,7 @@ class Program
         if (builder.ExecutionContext.IsPublishMode)
         {
             const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
-            var gatewayImage = builder
-                .AddParameter("gateway-image", gatewayImageDefault)
+            var gatewayImage = builder.AddStackParameter("gateway-image", gatewayImageDefault)
                 .WithPublishMetadata("Gateway image", defaultValue: gatewayImageDefault);
             gateway.PublishAsDockerComposeService((resource, service) =>
             {
@@ -1040,15 +1026,14 @@ class Program
                 .WithPublishMetadata(
                     "Watchtower API token",
                     "Optional. Any random string, e.g. from openssl rand -hex 24. Lets the API read when Watchtower last checked for updates, so update notices show the install time.");
-            var watchtowerPollInterval = builder.AddParameter("watchtower-poll-interval", "86400")
+            var watchtowerPollInterval = builder.AddStackParameter("watchtower-poll-interval", "86400")
                 .WithPublishMetadata(
                     "Watchtower poll interval",
                     "Seconds between Watchtower's checks for new images. The API uses it to tell owners when an update installs.",
                     defaultValue: "86400");
 
             const string dockerSocket = "/var/run/docker.sock";
-            var dockerSocketPath = builder
-                .AddParameter("docker-socket-path", dockerSocket)
+            var dockerSocketPath = builder.AddStackParameter("docker-socket-path", dockerSocket)
                 .WithPublishMetadata(
                     "Docker socket path",
                     "The socket on the host that Watchtower uses to update the containers. For Podman as root: /run/podman/podman.sock. For Podman without root: /run/user/<your user ID>/podman/podman.sock.",
@@ -1056,7 +1041,7 @@ class Program
 
             builder
                 .AddContainer("watchtower", "ghcr.io/nicholas-fedor/watchtower", "latest")
-                .WithBindMount(dockerSocket, dockerSocket)
+                .WithBindMount((await dockerSocketPath.Resource.GetValueAsync(CancellationToken.None))!, dockerSocket)
                 .WithEnvironment("WATCHTOWER_CLEANUP", "true")
                 .WithEnvironment("WATCHTOWER_POLL_INTERVAL", watchtowerPollInterval)
                 .WithEnvironment("WATCHTOWER_INCLUDE_STOPPED", "false")
