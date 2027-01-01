@@ -1,6 +1,5 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
-using Microsoft.Extensions.Configuration;
 using Nocturne.Aspire.Host.Publishing;
 using Nocturne.Core.Constants;
 
@@ -23,13 +22,4 @@ internal static class StackDatabase
 
     public static string DatabaseName(this IDistributedApplicationBuilder builder) =>
         builder.Configuration.ParameterOr(ServiceNames.Parameters.PostgresDatabase, ServiceNames.Defaults.PostgresDatabase);
-
-    /// <summary>
-    /// The configured value of parameter <paramref name="name"/> in each form that Aspire accepts: with hyphens, then with
-    /// the underscores a shell needs, an empty one counting as none. Aspire looks for neither when it is given a value.
-    /// </summary>
-    private static string ParameterOr(this IConfiguration configuration, string name, string otherwise) =>
-        configuration[$"Parameters:{name}"] is { Length: > 0 } value ? value
-        : configuration[$"Parameters:{name.Replace('-', '_')}"] is { Length: > 0 } exported ? exported
-        : otherwise;
 }
