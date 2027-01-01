@@ -81,6 +81,21 @@ public partial class CredentialPathRedactionTests
         }
     }
 
+    [Fact]
+    public void A_share_host_that_the_length_limit_breaks_leaves_no_token()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.BrokenHost");
+
+            for (var at = 7940; at < 8000; at += 7)
+                logger.LogWarning("Broken host {Value}", $"/clock/{new string('a', at - 8)} https://{guid}.share.example.com/{new string('b', 9000)}");
+
+            factory.Logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(guid[..8]), "the {0} sink is redacted", sink);
+        }
+    }
+
     [Theory]
     [InlineData("GET", "/api/v2/authorization/request/{0}", "/api/v2/authorization/request/{accessToken}")]
     [InlineData("GET", "/api/v4/member-invites/{0}/info", "/api/v4/member-invites/{token}/info")]

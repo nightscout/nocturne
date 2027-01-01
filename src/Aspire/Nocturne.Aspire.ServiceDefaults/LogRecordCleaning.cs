@@ -141,15 +141,23 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
 
     /// <summary>
     /// <paramref name="text"/> redacted and cut to <paramref name="length"/>. The redactor reads no more than
-    /// twice of that, since its cost grows with the text and a caller sets the length. What the end of that
-    /// part breaks is past the cut.
+    /// twice of that, since its cost grows with the text and a caller sets the length. A host at the end of
+    /// that part can have lost the label that tells its token, so an end that shows is taken off.
     /// </summary>
     private string Redacted(string text, int length, bool isValue = false)
     {
         var read = ColumnText.Fit(text, 2 * length);
         var redacted = redactor is null ? read : isValue ? redactor.RedactValue(read) : redactor.RedactText(read);
-        return read.Length < text.Length || redacted.Length > length ? ColumnText.Fit(redacted, length) + "..." : redacted;
+        if (redacted.Length > length)
+        {
+            return ColumnText.Fit(redacted, length) + "...";
+        }
+
+        return read.Length < text.Length ? redacted.TrimEnd(HostCharacters) + "..." : redacted;
     }
+
+    private static readonly char[] HostCharacters =
+        [.. "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz-.%"];
 
     private static string? Changed(string raw, string cleaned) => cleaned == raw ? null : cleaned;
 
@@ -186,7 +194,8 @@ internal sealed class LogRecordCleaner(IRequestPathRedactor? redactor)
     /// <summary>
     /// The text of an exception with each line folded. A line that is no stack frame of one in
     /// <paramref name="chain"/>, and no heading of one, is text that the type adds to its own, such as the
-    /// details of a database error. It gets a mark, so it does not read as a frame or as another record.
+    /// details of a database error. It gets a mark, so it does not read as a frame or as another record. Only a
+    /// line that names a type of the chain as an inner exception passes without one.
     /// </summary>
     private string FoldLines(string text, Exception[] chain)
     {
