@@ -19,9 +19,9 @@ namespace Nocturne.API.Controllers.V1;
 /// Provides 1:1 compatibility with Nightscout status endpoint. For detailed JSON status, use the V4 status
 /// endpoint at <c>/api/v4/status</c>.
 /// <para>
-/// A client checks a new address and credential with this call, so a refused credential
-/// (<see cref="LegacyCredentialExtensions.HasRefusedCredential"/>) answers 401 in every format. No credential
-/// answers 200, which uptime monitors and the install scripts rely on.
+/// A client checks a new address and credential with this call, so a refused or empty credential
+/// (<see cref="LegacyCredentialExtensions.HasRefusedCredential"/>) answers 401 in every format. A request that names
+/// no credential answers 200, which uptime monitors, the install scripts and xDrip4iOS rely on.
 /// </para>
 /// </remarks>
 /// <seealso cref="IStatusService"/>
@@ -78,7 +78,7 @@ public class StatusController : ControllerBase
     /// Nightscout's order: HTML, PNG, SVG, JavaScript, plain text, then JSON. A wildcard-only
     /// header therefore gets HTML, and JSON needs <c>application/json</c> (or <c>.json</c>).
     /// A <c>?token=</c> that the access-token exchange accepts puts that exchange's result in
-    /// <c>authorized</c>, as Nightscout does. A wrong, revoked or expired token or secret answers 401.
+    /// <c>authorized</c>, as Nightscout does. An empty, wrong, revoked or expired token or secret answers 401.
     /// </summary>
     /// <returns>The status as HTML, plain text, JavaScript or JSON, or a redirect to a badge.</returns>
     [HttpGet]
