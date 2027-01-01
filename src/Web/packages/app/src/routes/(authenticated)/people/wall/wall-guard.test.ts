@@ -22,6 +22,7 @@ function eventFor(signedIn: boolean, address: string) {
           url: new URL(address),
           request: new Request(address),
           isRemoteRequest: false,
+          isDataRequest: false,
         }),
       isGuestSession: false,
       isShareHost: false,
