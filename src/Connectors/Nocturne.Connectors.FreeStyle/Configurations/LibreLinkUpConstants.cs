@@ -1,3 +1,6 @@
+using System.Reflection;
+using Nocturne.Connectors.Core.Extensions;
+
 namespace Nocturne.Connectors.FreeStyle.Configurations;
 
 /// <summary>
@@ -6,21 +9,20 @@ namespace Nocturne.Connectors.FreeStyle.Configurations;
 public static class LibreLinkUpConstants
 {
     /// <summary>
-    ///     Known LibreLinkUp regional endpoints
+    ///     The server of each region that <see cref="LibreLinkUpConnectorConfiguration.Region"/> offers, which is
+    ///     the one list of regions.
     /// </summary>
-    public static class Endpoints
-    {
-        public const string Ae = "api-ae.libreview.io";
-        public const string Ap = "api-ap.libreview.io";
-        public const string Au = "api-au.libreview.io";
-        public const string Ca = "api-ca.libreview.io";
-        public const string De = "api-de.libreview.io";
-        public const string Eu = "api-eu.libreview.io";
-        public const string Eu2 = "api-eu2.libreview.io";
-        public const string Fr = "api-fr.libreview.io";
-        public const string Jp = "api-jp.libreview.io";
-        public const string Us = "api-us.libreview.io";
-    }
+    public static Dictionary<string, string> ServerMapping { get; } =
+        typeof(LibreLinkUpConnectorConfiguration)
+            .GetProperty(nameof(LibreLinkUpConnectorConfiguration.Region))!
+            .GetCustomAttribute<ConnectorPropertyAttribute>()!
+            .AllowedValues!
+            .ToDictionary(region => region, ServerOf);
+
+    /// <summary>
+    ///     The host of a region's server
+    /// </summary>
+    public static string ServerOf(string region) => $"api-{region.ToLowerInvariant()}.libreview.io";
 
     /// <summary>
     ///     API endpoints for LibreLinkUp
