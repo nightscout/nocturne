@@ -91,23 +91,23 @@ public class GuestSessionHandler : IAuthHandler
         if (!_sessionCache.TryGet(tenantCtx.TenantId, grantId, out var session)
             || OAuthGrantState.IsExpiredAt(session?.ExpiresAt, _time.GetUtcNow().UtcDateTime))
         {
-            using var scope = _scopeFactory.CreateScope();
+            (session, var paused) = await _sessionCache.LoadAsync(tenantCtx.TenantId, grantId, async () =>
+            {
+                using var scope = _scopeFactory.CreateScope();
 
-            // Propagate tenant context into the child scope so RLS allows
-            // the oauth_grants query. Without this, a context created in the scope has
-            // TenantId = Guid.Empty and RLS silently filters out the row.
-            var tenantAccessor = scope.ServiceProvider.GetRequiredService<ITenantAccessor>();
-            tenantAccessor.SetTenant(tenantCtx);
+                // Propagate tenant context into the child scope so RLS allows
+                // the oauth_grants query. Without this, a context created in the scope has
+                // TenantId = Guid.Empty and RLS silently filters out the row.
+                var tenantAccessor = scope.ServiceProvider.GetRequiredService<ITenantAccessor>();
+                tenantAccessor.SetTenant(tenantCtx);
 
-            var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
-            (session, var paused) = await guestLinkService.ReadSessionAsync(grantId);
+                var guestLinkService = scope.ServiceProvider.GetRequiredService<IGuestLinkService>();
+                return await guestLinkService.ReadSessionAsync(grantId);
+            });
 
-            // A code works once, so the guest could not come back after the resume without the cookie. Not cached
-            // either, so the link works again at once on every instance of the API.
+            // A code works once, so the guest could not come back after the resume without the cookie.
             if (paused)
                 return AuthResult.Failure(PausedSessionError);
-
-            _sessionCache.Set(tenantCtx.TenantId, grantId, session);
         }
 
         if (session is null)
