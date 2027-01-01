@@ -22,10 +22,16 @@ internal enum DeviceActionOutcome
     LeftToLocalEngine,
 
     /// <summary>
-    /// No device that alerts for it was connected, or the rate limit kept the push back. A connected device
-    /// then takes it from its next snapshot, which records it delivered.
+    /// No device that alerts for it was connected. One that connects takes it from its snapshot, which records
+    /// it delivered.
     /// </summary>
     NotConnected,
+
+    /// <summary>
+    /// The rate limit kept the push back from a connected device, which takes it from its next snapshot. That
+    /// records it delivered.
+    /// </summary>
+    RateLimited,
 
     /// <summary>The kind runs its own engine, and no device of it that alerts for this is set up.</summary>
     NotSetUp,
@@ -74,6 +80,12 @@ internal sealed class DeviceActionProvider(
     /// </summary>
     internal const string NotConnected = "No device that can show this alert was connected";
 
+    /// <summary>
+    /// The reason a delivery records for <see cref="DeviceActionOutcome.RateLimited"/>. It turns to delivered
+    /// as <see cref="NotConnected"/> does.
+    /// </summary>
+    internal const string RateLimited = "Too many alerts went to this kind of device within a minute";
+
     /// <summary>The reason a delivery records for <see cref="DeviceActionOutcome.NotSetUp"/>.</summary>
     internal const string NotSetUp = "No device that can show this alert is set up";
 
@@ -115,8 +127,8 @@ internal sealed class DeviceActionProvider(
         return await GrantsThatAlertAsync(targetKind, payload, channelMetadata, ct) switch
         {
             null => DeviceActionOutcome.Unconfirmed,
-            { } grants when pushed && grants.Exists(g => g is { } grant && connections.IsConnected(payload.TenantId, grant)) =>
-                DeviceActionOutcome.Sent,
+            { } grants when grants.Exists(g => g is { } grant && connections.IsConnected(payload.TenantId, grant)) =>
+                pushed ? DeviceActionOutcome.Sent : DeviceActionOutcome.RateLimited,
             _ => DeviceActionOutcome.NotConnected,
         };
     }

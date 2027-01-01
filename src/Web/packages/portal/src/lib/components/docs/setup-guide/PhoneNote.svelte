@@ -32,6 +32,6 @@
   {:else if reason.about === "phone"}
     Change the phone that shows the readings
   {:else}
-    Change the phone to see the glucose on
+    {reason.helps ? "Change the phone of that person" : "Change your own phone"}
   {/if}
 </Button>

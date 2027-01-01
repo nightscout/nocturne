@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Alerts;
@@ -69,6 +70,7 @@ public class ClientDeviceDeliveryPostgresTests(ClientDeviceDeliveryPostgresTests
         return new ClientDeviceService(
             contexts,
             new OAuthGrantRepository(contexts),
+            Mock.Of<IOAuthGrantService>(),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             TestRelayGate.Off,
             DeliveryServices.Build(contexts, SettableTenantAccessor.Resolved(tenant), new ServiceCollection().BuildServiceProvider()),

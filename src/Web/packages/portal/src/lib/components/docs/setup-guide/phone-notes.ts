@@ -1,6 +1,6 @@
 import { formatList } from "@nocturne/app/utils/formatting";
 import type { Misfit } from "./answers.js";
-import { otherPhoneText, type PhoneReason } from "./text.svelte.js";
+import { otherPhoneText, phoneReason, type PhoneReason } from "./text.svelte.js";
 
 export interface PhoneNote {
   readonly reason: PhoneReason;
@@ -22,3 +22,9 @@ export const misfitNotes = (misfits: readonly Misfit[], helps?: boolean): PhoneN
     const options = apps.map(({ option }) => option);
     return [noteOf(options, { about, phone: first.phone, helps })];
   });
+
+/** The same notes in one text. */
+export const misfitText = (misfits: readonly Misfit[], helps?: boolean): string =>
+  misfitNotes(misfits, helps)
+    .map(({ reason, text }) => `${phoneReason(reason)} ${text}`)
+    .join(" ");

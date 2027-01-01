@@ -12,12 +12,14 @@ import {
   text,
   type,
 } from "#lib/test-stubs/guide-screen.js";
+import ChapterDone from "./ChapterDone.svelte";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
 import PlanMap from "./PlanMap.svelte";
 import QuestionScreen from "./QuestionScreen.svelte";
 import { questionText } from "./question-text.svelte.js";
 import SetupGuide from "./SetupGuide.svelte";
+import StepScreen from "./StepScreen.svelte";
 import { chapterTitle } from "./text.svelte.js";
 import type { QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
@@ -247,6 +249,37 @@ describe("the parts of a plan with an app for another phone", () => {
     guide.reachMap();
     expect(guide.misfits.map(({ option }) => option.id)).toEqual(["zukka"]);
     expect(guide.asksForApp).toBe(false);
+  });
+
+  it("go from a new server to its site, also when an app does not fit", async () => {
+    answer({ phone: ["android"], hosting: ["self-hosted"], server: ["linux"] });
+    guide.reachMap();
+    const steps = guide.plan.chapters[0].steps;
+    for (const step of steps.slice(0, -1)) guide.finish(step);
+    show(StepScreen, { place: guide.find(steps.at(-1)!.id)!, stuck: false });
+    await press("I see this");
+    expect(opened().at(-1)).toBe("step/self-hosted/open-site");
+  });
+
+  it("open the question when each step is done", async () => {
+    answer({ phone: ["android"], hosting: ["self-hosted"], server: ["linux"], displays: [] });
+    guide.reachMap();
+    for (const step of guide.plan.chapters[0].steps) guide.finish(step);
+    show(PlanMap, {});
+    await press(chapterTitle("get-ready"));
+    expect(opened().at(-1)).toBe("runner");
+  });
+
+  it("are not called left for later when they wait for an app", () => {
+    answer();
+    guide.reachMap();
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+    guide.answer("phone", ["android"]);
+    guide.answer("runner", ["by-hand"]);
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+    expect(guide.misfits).toHaveLength(1);
+    show(ChapterDone, { chapter: guide.plan.chapters.find(({ id }) => id === "alerts")! });
+    expect(text()).not.toContain("left for later");
   });
 
   it("have the open question one time", () => {

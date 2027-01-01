@@ -61,6 +61,8 @@ export interface Selections {
    * glucose waits: another source in its place would be a choice that nobody made.
    */
   unfit?: readonly Extract<Question, "app" | "system">[];
+  /** The selected ways to look at the glucose that are for another phone. */
+  unfitViews?: readonly ProductId[];
   products?: readonly ProductId[];
   /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
@@ -379,7 +381,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       listedApps.includes(id) && !PRODUCTS.some((known) => known.id === id && known.role === "view")
   );
 
-  const followers = [...views, ...followerApps.map(ofApp)];
+  // A way that does not fit the phone can still read Nightscout.
+  const followers = [...views, ...(selections.unfitViews ?? []), ...followerApps.map(ofApp)];
 
   function followersChapter(): Draft | null {
     const steps = followerApps.flatMap((followerApp) =>
@@ -494,14 +497,15 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   /** Nocturne's own first-run setup is one step, with its answers in the guide. */
   function siteChapter(): Draft {
     if (!hosting) return { id: "site", status: "needs-answer", asks: ["hosting"] };
-    // The setup asks for the source.
-    if (unfit.length > 0 && !fromNightscout) {
-      return { id: "site", status: "needs-answer", asks: unfit };
-    }
     const create =
       hosting === "hosted"
         ? (["sign-up-provider", "open-site"] as const)
         : (["open-site"] as const);
+    if (unfit.length > 0 && !fromNightscout) {
+      // Only the source waits. The first person who opens a new server owns it, so that cannot wait.
+      const steps = create.map((kind) => step(kind, [hosting]));
+      return { id: "site", status: "needs-answer", asks: unfit, steps };
+    }
     // Each site has its own first-run setup.
     const about = [firstSource ?? (onlyMeter ? "meter" : "nocturne"), hosting];
     const ofSource = firstSource ? { product: firstSource } : {};

@@ -25,6 +25,13 @@ public enum AlertActorKind
     [EnumMember(Value = "clock"), JsonStringEnumMemberName("clock")]
     Clock,
 
+    /// <summary>
+    /// An alert screen, such as a TV, named by the device's label, for anyone in the room. Only read from the
+    /// screen's own record, never stored as an actor.
+    /// </summary>
+    [EnumMember(Value = "screen"), JsonStringEnumMemberName("screen")]
+    Screen,
+
     /// <summary>A credential that acts for no member, such as an app's token, named by its grant.</summary>
     [EnumMember(Value = "app"), JsonStringEnumMemberName("app")]
     App,
@@ -53,10 +60,10 @@ public enum AlertActorKind
 /// </summary>
 /// <param name="Kind">The kind of access the actor had.</param>
 /// <param name="Id">
-/// The member's subject, the guest link's or app's grant, the Public subject or the clock face, by
+/// The member's subject, the guest link's or app's grant, the Public subject, the clock face or the alert screen's device, by
 /// <paramref name="Kind"/>; null for a credential, a Nightscout client or the system.
 /// </param>
-/// <param name="Label">The guest link's label, the clock face's name, the credential's fingerprint or the job's name.</param>
+/// <param name="Label">The guest link's label, the clock face's or alert screen's name, the credential's fingerprint or the job's name.</param>
 /// <param name="GrantId">For a member, the grant they acted through (an app's token); null for a session.</param>
 public sealed record AlertActor(AlertActorKind Kind, Guid? Id, string? Label = null, Guid? GrantId = null)
 {

@@ -12,7 +12,8 @@ const revoke = vi.fn().mockResolvedValue({ success: true });
 let devicesCurrent: unknown[] = [];
 let unread: unknown;
 const catalogCurrent = {
-  kinds: ["companion", "prelude"],
+  kinds: ["companion", "prelude", "tv"],
+  alertScreenKinds: ["tv"],
   capabilities: [
     {
       key: "notify",
@@ -139,6 +140,18 @@ describe("ClientDevices", () => {
         request: { label: "Work Desktop" },
       });
     });
+  });
+
+  it.each([
+    { kind: "companion", until: "It stops receiving alerts until it connects again." },
+    { kind: "tv", until: "It stops showing alerts until you pair it again." },
+  ])("says when a revoked $kind gets alerts again", async ({ kind, until }) => {
+    devicesCurrent = [makeDevice({ kind })];
+    await render(ClientDevices);
+
+    await page.getByRole("button", { name: "Revoke" }).first().click();
+
+    await expect.element(page.getByText(until, { exact: false })).toBeVisible();
   });
 
   it("revokes a device after confirming the dialog", async () => {
