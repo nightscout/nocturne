@@ -120,11 +120,13 @@
 
   function go(chapter: Chapter) {
     const step = guide.nextStep(chapter);
-    if (step) {
+    const asks = chapter.asks[0];
+    // A part can wait for an answer after its steps are done.
+    if (step && !(asks && guide.isDone(step))) {
       guide.takeUp(chapter);
       open({ kind: "step", id: step.id, stuck: false });
-    } else if (chapter.asks.length > 0) {
-      open({ kind: "question", id: QUESTION_OF[chapter.asks[0]] });
+    } else if (asks) {
+      open({ kind: "question", id: QUESTION_OF[asks] });
     }
   }
 

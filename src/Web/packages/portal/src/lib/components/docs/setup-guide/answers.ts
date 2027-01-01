@@ -139,10 +139,9 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const [answeredHosting] = offered(["hosted", "self-hosted"], answers.hosting);
   const hosting = hasSite ? undefined : answeredHosting;
 
+  const views = places.flatMap((place) => offered(DISPLAYS[place], answers.displays));
   const followers: ProductId[] = [
-    ...places
-      .flatMap((place) => offered(DISPLAYS[place], answers.displays))
-      .filter((id) => fitsPhone(id, viewerPhone)),
+    ...views.filter((id) => fitsPhone(id, viewerPhone)),
     ...offered(["family", "school", "clinic"], answers.people).map((id) => PEOPLE[id]),
   ];
   const sensor = onlyMeter
@@ -180,6 +179,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     caregiver: chose(answers, "who", "caregiver"),
     system: runner.system,
     unfit: [...(appFits ? [] : (["app"] as const)), ...(runner.fits ? [] : (["system"] as const))],
+    unfitViews: views.filter((id) => !fitsPhone(id, viewerPhone)),
     products: [...new Set([...followers, ...readers])],
   } satisfies Selections;
   // A place for alerts is of no use without a rule.

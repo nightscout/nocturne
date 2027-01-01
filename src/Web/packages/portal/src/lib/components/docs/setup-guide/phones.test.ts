@@ -198,6 +198,40 @@ describe("picks that do not fit the phone", () => {
     mapped: true,
   });
 
+  it("let a person claim a new server, and wait only with its source", () => {
+    const own = { ...LOOP, phone: ["android"], hosting: ["self-hosted"], server: ["linux"] };
+    const site = (answers: Answers) =>
+      planOf(readAnswers(answers), []).chapters.find(({ id }) => id === "site")!;
+    expect(site(own).asks).toEqual(["app", "system"]);
+    expect(site(own).steps.map(({ kind }) => kind)).toEqual(["open-site"]);
+    expect(site({ ...own, hosting: ["hosted"] }).steps.map(({ kind }) => kind)).toEqual([
+      "sign-up-provider",
+      "open-site",
+    ]);
+    // The source of a person with Nightscout is Nightscout.
+    expect(site({ ...own, start: ["nightscout"] })).toMatchObject({ status: "to-do", asks: [] });
+  });
+
+  it("do not stop a person who uses a meter", () => {
+    const meter = { ...LOOP, glucose: ["meter"], phone: ["android"], insulin: ["none"] };
+    expect(wrong(meter)).toEqual([]);
+    expect(readAnswers(meter).selections.unfit).toEqual([]);
+  });
+
+  it("stay among the things that can still read Nightscout", () => {
+    const moving = {
+      ...LOOP,
+      app: [MAKER_APP],
+      runner: ["by-hand"],
+      start: ["nightscout"],
+      displays: ["loopfollow"],
+    };
+    const checks = (answers: Answers) =>
+      stepsOf(answers).filter((id) => /nobody-uses|check-every-app/.test(id));
+    expect(checks(moving).some((id) => id.includes("loopfollow"))).toBe(true);
+    expect(checks({ ...moving, phone: ["android"] })).toEqual(checks(moving));
+  });
+
   it("go into a copied plan, with every finished step", () => {
     const done = stepsOf(LOOP);
     expect(done.some((id) => id.includes("loop"))).toBe(true);
