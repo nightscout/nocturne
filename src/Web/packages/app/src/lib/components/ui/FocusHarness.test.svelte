@@ -5,7 +5,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Slider } from "#lib/components/ui/slider/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { Textarea, TextareaAutosize } from "#lib/components/ui/textarea/index.js";
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as Accordion from "#lib/components/ui/accordion/index.js";
   import * as Command from "#lib/components/ui/command/index.js";
@@ -23,7 +23,6 @@
   import * as Tabs from "#lib/components/ui/tabs/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import ColorSwatchInput from "#lib/components/reports/year-overview/ColorSwatchInput.svelte";
-  import TextareaAutosize from "@nocturne/ui/ui/textarea/textarea-autosize.svelte";
 
   let { code = $bindable("") }: { code?: string } = $props();
 </script>
