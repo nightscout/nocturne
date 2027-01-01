@@ -31,6 +31,8 @@
     chapterNeeds,
     chapterResult,
     chapterWait,
+    connectorAction,
+    leftOutText,
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
@@ -64,6 +66,9 @@
   /** The list below names the pump itself, when an app has the data of the pump. */
   const covered = $derived(
     plan.covered.some(({ what }) => what === "pump") ? [] : plan.chapters.filter(isCovered)
+  );
+  const leftAccounts = $derived(
+    plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
@@ -242,6 +247,26 @@
       {/if}
     {/if}
 
+    {#each guide.stillOn as account (account.what)}
+      <section
+        class="mt-6 rounded-xl border border-border bg-card p-6"
+        aria-labelledby="map-still-on-{account.what}"
+        data-still-on
+      >
+        <p class="text-sm text-muted-foreground">Do this first</p>
+        <h2 id="map-still-on-{account.what}" class="mt-1 text-xl font-semibold">
+          Turn {product(account.what).name} off in Nocturne
+        </h2>
+        {#each leftOutText(account) as line (line)}<p class="mt-3">{line}</p>{/each}
+        <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SiteButton {...connectorAction(product(account.what))} field={false} />
+          <Button variant="outline" size="cta" onclick={() => guide.turnedOff(account.what)}>
+            It is off now
+          </Button>
+        </div>
+      </section>
+    {/each}
+
     {#if misfits.length > 0}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
@@ -380,7 +405,7 @@
       </details>
     {/if}
 
-    {#if plan.covered.length + covered.length > 0}
+    {#if plan.covered.length + leftAccounts.length + covered.length > 0}
       <section class="mt-10" aria-labelledby="map-covered">
         <h2 id="map-covered" class="text-lg font-semibold">Already covered</h2>
         <dl class="mt-3 space-y-3">
@@ -390,6 +415,14 @@
             <div>
               <dt class="font-medium">{name}</dt>
               <dd class="text-sm text-muted-foreground">{coveredText(name, product(by).name)}</dd>
+            </div>
+          {/each}
+          {#each leftAccounts as account (account.what)}
+            <div data-left-off>
+              <dt class="font-medium">{product(account.what).name}</dt>
+              {#each leftOutText(account) as line (line)}
+                <dd class="text-sm text-muted-foreground">{line}</dd>
+              {/each}
             </div>
           {/each}
           {#each covered as chapter (chapter.id)}

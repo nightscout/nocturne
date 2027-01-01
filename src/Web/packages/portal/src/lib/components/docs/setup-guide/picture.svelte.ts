@@ -115,9 +115,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       ]
     : [];
   const [runner] = selected("runner");
-  const added = plan.chapters
-    .filter(({ id }) => id === "more-data")
-    .flatMap(({ steps }) => steps.map((step) => step.product));
+  const added = plan.chapters.flatMap(({ steps }) => steps.map((step) => step.product));
 
   const sends: PictureNode[] = [
     ...(hub

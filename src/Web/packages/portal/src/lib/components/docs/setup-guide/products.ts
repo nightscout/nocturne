@@ -751,6 +751,12 @@ export const MORE_SOURCES = [
   "oura",
 ] as const satisfies readonly (ConnectorId | UploaderId)[];
 
+/**
+ * The accounts that send their treatments as one batch: one switch of a treatment brings all of
+ * them. Beside another source of the insulin or the carbs, each of these switches must be off.
+ */
+export const ONE_BATCH: readonly ProductId[] = ["nightscout", "gluroo"];
+
 /** The apps that read a sensor and send its glucose. */
 export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
   ({ category }) => category === "Cgm"

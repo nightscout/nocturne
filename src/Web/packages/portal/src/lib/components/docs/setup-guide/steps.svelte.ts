@@ -24,10 +24,11 @@ import { permissionRows } from "../known-client-rows.js";
 import { tokenPath } from "./app-screens.js";
 import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
-import type { Chapter, ChapterId, PlanStep } from "./plan.js";
+import type { Chapter, ChapterId, Plan, PlanStep } from "./plan.js";
 import {
   CHAT_APPS,
   MORE_SOURCES,
+  ONE_BATCH,
   PHONE_ACCOUNTS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
@@ -138,7 +139,7 @@ const isConnector = (id: string): id is ConnectorId =>
   CONNECTOR_SOURCES.some((source) => source.id === id);
 
 /** The page of a connector, which has its sign-in and its switch. */
-function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
+export function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
   if (!isConnector(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
   // @wc-ignore
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors/${id}` as const };
@@ -241,19 +242,17 @@ export function syncSwitches(): Readonly<Record<string, SyncSwitch>> {
   };
 }
 
-/** The switches that the page of this account has, in the order of the list above. */
-function switchesOf(
+/** The types that an account has a switch for, in the order of the list above. */
+const typesOf = (
   product: ProductId | undefined,
   when: (goesWith: SyncSwitch["goesWith"]) => boolean
-): string {
-  const types: readonly string[] =
-    CONNECTOR_SOURCES.find(({ id }) => id === product)?.dataTypes ?? [];
-  return formatList(
-    Object.entries(syncSwitches())
-      .filter(([type, { goesWith }]) => types.includes(type) && when(goesWith))
-      .map(([, { label }]) => `“${label}”`)
-  );
-}
+) =>
+  Object.entries(syncSwitches())
+    .filter(([type, { goesWith }]) => hasType(product, type) && when(goesWith))
+    .map(([type]) => type);
+
+const switchesOf = (...of: Parameters<typeof typesOf>): string =>
+  formatList(typesOf(...of).map((type) => `“${syncSwitches()[type].label}”`));
 
 function hasType(product: ProductId | undefined, type: string): boolean {
   const types: readonly string[] =
@@ -265,6 +264,36 @@ const goesWithOne =
   (kinds: readonly DataKind[]) =>
   (goesWith: SyncSwitch["goesWith"]): boolean =>
     kinds.some((kind) => kind === goesWith);
+
+/** Which switches an account leaves off. One that sends a batch leaves off all its treatments. */
+function leftOff(product: ProductId | undefined, leavesOff: LeavesOff) {
+  const isOff = goesWithOne(leavesOff.map(({ kind }) => kind));
+  const isBatch = product !== undefined && ONE_BATCH.includes(product);
+  return isBatch && (isOff("insulin") || isOff("carbs"))
+    ? (goesWith: SyncSwitch["goesWith"]) => goesWith !== "glucose" || isOff("glucose")
+    : isOff;
+}
+
+/** The types that the step of an account keeps on. */
+export const keepsOn = ({ product, leavesOff = [] }: PlanStep): readonly string[] => {
+  const isOff = leftOff(product, leavesOff);
+  return typesOf(product, (goesWith) => !isOff(goesWith));
+};
+
+/** Why the plan has no steps for an account, and what to do when it is connected already. */
+export function leftOutText({ what, by, later }: Plan["leftOut"][number]): string[] {
+  const { name } = productOf(what);
+  const twice = "because a dose or a meal can count two times";
+  return later
+    ? [
+        `Nightscout sends this data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
+        `If ${name} is connected in Nocturne already, turn it off until then, ${twice}.`,
+      ]
+    : [
+        `${formatList(by.map((id) => productOf(id).name))} already ${by.length === 1 ? "sends" : "send"} this data. Do not connect ${name}.`,
+        `If ${name} is connected in Nocturne already, turn it off, ${twice}.`,
+      ];
+}
 
 /** Why an account leaves off its therapy settings, and where they come from then. */
 function therapyText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
@@ -315,7 +344,8 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
       : [];
   }
   const kinds = leavesOff.map(({ kind }) => kind);
-  const isOff = goesWithOne(kinds);
+  const isOff = leftOff(product, leavesOff);
+  const isBatch = product !== undefined && ONE_BATCH.includes(product);
   const from = formatList(
     [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name)
   );
@@ -334,6 +364,11 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
       ? [
           `Before you save, leave only ${switchesOf(product, (goesWith) => !isOff(goesWith))} on. Turn off all the other switches that start with “Sync”.`,
           `The other data comes from ${from}. ${twice}`,
+          ...(isBatch
+            ? [
+                `Nocturne then gets only the glucose from ${productOf(product).name}, and no insulin, carbs, meter values or notes.`,
+              ]
+            : []),
         ]
       : [
           `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,

@@ -21,7 +21,7 @@ import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
-import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
+import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
 import {
   connections,
   isDone,
@@ -81,6 +81,10 @@ const TOPICS: readonly TopicId[] = [
   "more",
   "hosting",
 ];
+
+/** An id starts with what the step is about, and that can be more than the product. */
+const isStepOf = (product: ProductId, id: string) =>
+  id.split("/", 1)[0].split("+").includes(product);
 
 /** The parts that a chat app adds steps to. */
 const CHAT_PARTS: readonly string[] = ["server", "alerts", "more-alerts"] satisfies ChapterId[];
@@ -430,6 +434,19 @@ export class SetupGuide {
     const { selections } = this.reading;
     this.pace.finished(chapter, selections);
     if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
+  }
+
+  /** Accounts that the person turned on, and that the plan now leaves out. */
+  readonly stillOn = $derived(
+    this.plan.leftOut.filter(({ what }) =>
+      this.done.some((id) => isStepOf(what, id) && id.endsWith("/turn-on-connector"))
+    )
+  );
+
+  /** The account is off, so each of its steps is to do again when the plan needs it. */
+  turnedOff(what: ProductId): void {
+    this.done = this.done.filter((id) => !isStepOf(what, id));
+    this.save();
   }
 
   /** The person opened a step, or its help. */

@@ -10,6 +10,7 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import type { Question } from "./plan.js";
+  import { product } from "./products.js";
   import { isExtra } from "./progress.js";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -18,6 +19,7 @@
     chapterReason,
     chapterResult,
     chapterWait,
+    leftOutText,
     placeText,
     stepText,
     type StepReader,
@@ -226,6 +228,16 @@
         </li>
       {/each}
       {#if pumpBefore === undefined}{@render pumpWaits()}{/if}
+      {#each guide.plan.leftOut as account (account.what)}
+        <li class="break-inside-avoid print:flow-root" data-left-off>
+          <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+            {product(account.what).name}
+          </h2>
+          {#each leftOutText(account) as line (line)}
+            <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>
+          {/each}
+        </li>
+      {/each}
     </ol>
   </div>
 </div>
