@@ -4,6 +4,7 @@ import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { checkOnboarding } from "#lib/server/onboarding-check.js";
 import { startPageOpening } from "#lib/server/page-opening.js";
 import { readReportTimeZone } from "#lib/server/patient-timezone.js";
+import { requestPage } from "#lib/server/request-sign-in.js";
 import { getRequestStatus } from "#lib/server/request-status.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
@@ -82,6 +83,7 @@ export const load: LayoutServerLoad = async ({
   route,
   params,
   isDataRequest,
+  request,
 }) => {
   depends(SHELL_DATA_KEY);
 
@@ -190,7 +192,8 @@ export const load: LayoutServerLoad = async ({
   if (!locals.isAuthenticated || !locals.user) {
     if (!publicViewAllowed) {
       if (locals.guestLinkExpired) refuseExpiredGuestLink();
-      const returnUrl = pathname + search;
+      const page = { url: { pathname, search }, request, isDataRequest, isRemoteRequest: false };
+      const returnUrl = requestPage(page) ?? pathname + search;
       const endpoint = autoLoginEndpoint(status, locals.isShareHost);
       throw redirect(
         303,

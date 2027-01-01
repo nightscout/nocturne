@@ -242,6 +242,7 @@ internal sealed class V4TreatmentWrites(
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), changes, ct), ct);
+        var notSent = await HeldByAnotherAloneAsync(outgoing, changes, ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
         List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
@@ -290,7 +291,8 @@ internal sealed class V4TreatmentWrites(
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
             ? []
-            : outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
+            : outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id) || notSent.Contains(r.Id))
+                && o.Rows.Any(r => changes.Created.ContainsKey(r.Id))).ToList();
         if (created.Count > 0)
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
         // The records sent again first, for which their documents move away from what they had held. A hidden meal last: it
@@ -304,6 +306,24 @@ internal sealed class V4TreatmentWrites(
         return outgoing;
 
         IReadOnlyList<SentDocument> StayedFor(Guid id) => changes.Stayed.GetValueOrDefault(id) ?? [];
+    }
+
+    /// <summary>
+    /// The boluses beside new carbs that were not sent, since another app's document holds them: the meal is as new to
+    /// upstream as its carbs are.
+    /// </summary>
+    private async Task<HashSet<Guid>> HeldByAnotherAloneAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        Guid[] boluses = [.. outgoing.Where(o => o.Rows.Any(r => changes.Created.ContainsKey(r.Id)))
+            .SelectMany(o => o.Rows).Where(r => r.Model == typeof(Bolus) && !changes.Created.ContainsKey(r.Id)).Select(r => r.Id)];
+        var notSent = boluses.Except(await sentRecords.GetSentRowsAsync(boluses, ct)).ToHashSet();
+        foreach (var bolus in notSent.ToList())
+        {
+            if (await sentRecords.GetHeldCopyKeyAsync(bolus, ct) is null)
+                notSent.Remove(bolus);
+        }
+
+        return notSent;
     }
 
     /// <summary>
@@ -853,17 +873,19 @@ internal sealed class V4TreatmentWrites(
         IReadOnlyDictionary<SentDocument, IReadOnlyList<Row>> stay, CancellationToken ct)
     {
         var gone = changes.Deleted.Values
-            .Where(r => !IsWrittenUnder(r.Key))
             .Where(r => !unsure.Any(other => IsLeftOf(r, other)))
             // What an app took back went with all of its id, so a live row of that id was sent again since. A connector
             // can delete the bolus of an id and keep the carbs.
             .Where(r => !changes.AreTakenBack || changes.OnlySent || rows.All(live => live.Key != r.Key))
             .ToDictionary(r => r.Id);
         var absorbedByNone = new List<(Row Row, SentDocument Document)>();
-        foreach (var (id, document, heldLive, _, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
+        foreach (var (id, document, heldLive, isBesideALiveHalf, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
         {
             var row = gone[id];
-            if (IsWrittenUnder(document.Id))
+            // Carbs in a document of their own, when the bolus under their id is written onto another app's.
+            if (isBesideALiveHalf && outgoing.FirstOrDefault(o => o.Key == document.Id) is { } bolus)
+                bolus.Absorbs.Add(document);
+            if (IsWrittenUnder(row.Key) || IsWrittenUnder(document.Id))
                 continue;
             if (stay.TryGetValue(document, out var sentWith))
                 outgoing.FirstOrDefault(o => o.Rows.Any(r => sentWith.Any(with => with.Id == r.Id)))?.Absorbs.Add(document);
@@ -940,7 +962,8 @@ internal sealed class V4TreatmentWrites(
     /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, or serve with
     /// carbs that were added, where the meal is one document: that of a record sent again, one written onto a document
     /// that had stayed, and one that has a document, which holds what a delete took out until the rest is written there.
-    /// Without its bolus the rest of it would go to a document of its own, and count twice.
+    /// Without its bolus the rest of it would go to a document of its own, and count twice. So is a bolus a person or an app
+    /// gave that no document holds, since the copy reads show is a connector's, which is not sent.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
         ITreatmentUpstream to, IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, V4TreatmentChanges changes, CancellationToken ct)
@@ -964,7 +987,7 @@ internal sealed class V4TreatmentWrites(
                 continue;
 
             List<int> meal = [.. beside.Where(at => Carries(document, rows[at]))];
-            if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase))
+            if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase) && !await IsInNoDocumentAsync(bolus))
             {
                 var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
                 if (meal.Count < 2 && !hasLostAHalf && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
@@ -1003,6 +1026,13 @@ internal sealed class V4TreatmentWrites(
         }
 
         return whole;
+
+        async Task<bool> IsInNoDocumentAsync(Row bolus) =>
+            changes is { Touched: null, OnlySent: false, SentAgain.Count: 0 }
+            && !DataSources.IsNightscoutConnector(bolus.DataSource)
+            && !(await sentRecords.GetConnectorsOwnRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
+            && !(await sentRecords.GetRowsWithASentCopyAsync([bolus.Id], ct)).Contains(bolus.Id)
+            && (await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not { } held || await to.HoldsAsync(held, ct) == false);
 
         async Task<bool> IsInTheDocumentOfItsMealAsync(Row bolus, Guid? carbs)
         {
