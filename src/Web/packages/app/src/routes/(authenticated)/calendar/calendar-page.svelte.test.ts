@@ -102,21 +102,6 @@ describe("calendar page", () => {
     }
   });
 
-  it("names the buttons that change the month", async () => {
-    const name = (offset: number) =>
-      new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date(year, month + offset, 1));
-    const title = (offset: number) =>
-      page.getByText(`${name(offset)} ${new Date(year, month + offset, 1).getFullYear()}`, {
-        exact: true,
-      });
-    await render(CalendarPage, {});
-
-    await page.getByRole("button", { name: "Previous month" }).click();
-    await expect.element(title(-1)).toBeVisible();
-    await page.getByRole("button", { name: "Next month" }).click();
-    await expect.element(title(0)).toBeVisible();
-  });
-
   it("shows the month it opens on without a change of month", async () => {
     await render(CalendarPage, {});
 
@@ -140,6 +125,21 @@ describe("calendar page", () => {
     flushSync();
 
     await vi.waitFor(() => expect(history.refresh).toHaveBeenCalledOnce());
+  });
+
+  it("names the buttons that change the month", async () => {
+    const name = (offset: number) =>
+      new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date(year, month + offset, 1));
+    const title = (offset: number) =>
+      page.getByText(`${name(offset)} ${new Date(year, month + offset, 1).getFullYear()}`, {
+        exact: true,
+      });
+    await render(CalendarPage, {});
+
+    await page.getByRole("button", { name: "Previous month" }).click();
+    await expect.element(title(-1)).toBeVisible();
+    await page.getByRole("button", { name: "Next month" }).click();
+    await expect.element(title(0)).toBeVisible();
   });
 
   it.each([360, 412])("fits the seven days of a week in %ipx", async (width) => {
