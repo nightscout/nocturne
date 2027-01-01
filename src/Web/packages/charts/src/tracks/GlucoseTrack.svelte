@@ -3,6 +3,7 @@
     Spline,
     Area,
     Circle,
+    Path,
     Axis,
     LinearGradient,
     ChartClipPath,
@@ -151,9 +152,20 @@
   });
   const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
 
-  const unsmoothedData = $derived(
-    ctx.legend?.unsmoothed ? drawnData.filter((d) => d.unsmoothed !== undefined) : []
-  );
+  /** One ring for each unsmoothed value, each begun with a move, so that nothing joins them. */
+  const unsmoothedRings = $derived.by(() => {
+    if (!ctx.legend?.unsmoothed) return "";
+    const r = pointRadius * UNSMOOTHED_SHARE;
+    const half = `a${r},${r} 0 1,0`;
+    return drawnData
+      .flatMap(({ time, unsmoothed }) => {
+        if (unsmoothed === undefined) return [];
+        const left = (chartCtx.xScale(time) - r).toFixed(1);
+        const middle = chartCtx.yScale(glucoseScale(unsmoothed)).toFixed(1);
+        return `M${left},${middle}${half} ${2 * r},0${half} ${-2 * r},0`;
+      })
+      .join("");
+  });
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(
@@ -249,15 +261,12 @@
 {/snippet}
 
 <ChartClipPath>
-  {#if unsmoothedData.length > 0}
-    <!-- Behind the line and hollow, so that a shown value is told from it without color. -->
-    <Circle
-      data={unsmoothedData}
-      key={(d) => d.time.getTime()}
-      cx={(d) => d.time}
-      cy={(d) => glucoseScale(d.unsmoothed)}
-      r={pointRadius * UNSMOOTHED_SHARE}
-      data-testid="unsmoothed-point"
+  {#if unsmoothedRings}
+    <!-- Behind the line and hollow, so that a shown value is told from it without color. One mark for
+         all of them: a mark for each doubles the time a day of readings a minute apart takes. -->
+    <Path
+      pathData={unsmoothedRings}
+      data-testid="unsmoothed-points"
       class="fill-none stroke-foreground opacity-45 [stroke-width:1]"
     />
   {/if}

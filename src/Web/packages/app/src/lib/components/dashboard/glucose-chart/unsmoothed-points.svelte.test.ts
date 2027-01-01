@@ -40,12 +40,17 @@ const smoothed: Reading[] = Array.from({ length: 13 }, (_, i) => ({
 }));
 const plain = smoothed.map(({ unsmoothedBehindMgdl: _, ...reading }) => reading);
 
-const points = () => [
-  ...page
+const ring = () =>
+  page
     .getByTestId("glucose-plot")
     .element()
-    .querySelectorAll<SVGCircleElement>("circle.fill-none"),
-];
+    .querySelector<SVGPathElement>("[data-testid=unsmoothed-points]");
+/** The left and the middle of each ring. */
+const points = () =>
+  [...(ring()?.getAttribute("d") ?? "").matchAll(/M([-\d.]+),([-\d.]+)/g)].map(([, x, y]) => ({
+    x: Number(x),
+    y: Number(y),
+  }));
 const entry = () => page.getByRole("button", { name: "Unsmoothed", exact: true });
 
 async function chart(
@@ -94,15 +99,13 @@ describe("the unsmoothed values on the chart", () => {
     await chart(smoothed);
 
     await expect.poll(() => points().length).toBe(smoothed.length);
-    const shown = [
-      ...page.getByTestId("glucose-plot").element().querySelectorAll("circle:not(.fill-none)"),
-    ];
-    const [point] = points();
-    expect(Number(point.getAttribute("cy"))).toBeLessThan(Number(shown[0].getAttribute("cy")));
-    expect(getComputedStyle(point).fill).toBe("none");
-    expect(getComputedStyle(point).stroke).not.toBe("none");
+    const shown = page.getByTestId("glucose-plot").element().querySelector("circle")!;
+    expect(points()[0].y).toBeLessThan(Number(shown.getAttribute("cy")));
+    const drawn = ring()!;
+    expect(getComputedStyle(drawn).fill).toBe("none");
+    expect(getComputedStyle(drawn).stroke).not.toBe("none");
     const line = page.getByTestId("glucose-plot").element().querySelector("path.stroke-2")!;
-    expect(point.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(drawn.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it.each([
@@ -112,6 +115,9 @@ describe("the unsmoothed values on the chart", () => {
     const brushDomain: [Date, Date] | null = zoom ? [zoom[0], zoom[1]] : null;
     const legend = await chart(smoothed, { brushDomain });
     await expect.poll(() => points().length).toBe(smoothed.length);
+    expect(ring()!.getAttribute("d")).toMatch(
+      /^(M[-\d.]+,[-\d.]+(a[-\d.]+,[-\d.]+ 0 1,0 [-\d.]+,0){2})+$/
+    );
     await expect.poll(() => lines().length).toBeGreaterThan(0);
     const withPoints = lines();
 

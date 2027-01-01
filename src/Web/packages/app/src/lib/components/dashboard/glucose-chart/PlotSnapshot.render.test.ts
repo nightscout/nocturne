@@ -139,11 +139,15 @@ describe("PlotSnapshot", () => {
       glucoseData: readings.map((r) => ({ ...r, unsmoothedBehindMgdl: r.sgv + 9 })),
       thresholds,
     });
-    const points = (showUnsmoothed: boolean) =>
-      circleXs(snapshot(props({ showUnsmoothed }, { chartData }))).length;
+    const rings = (showUnsmoothed: boolean) =>
+      (
+        snapshot(props({ showUnsmoothed }, { chartData })).match(
+          /a[\d.]+,[\d.]+ 0 1,0 [\d.]+,0/g
+        ) ?? []
+      ).length;
 
-    expect(points(true)).toBe(2 * readings.length);
-    expect(points(false)).toBe(readings.length);
+    expect(rings(true)).toBe(readings.length);
+    expect(rings(false)).toBe(0);
   });
 
   it("labels the glucose axis in the viewer's units", () => {
