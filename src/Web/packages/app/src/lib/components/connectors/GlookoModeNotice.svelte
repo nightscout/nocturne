@@ -36,6 +36,8 @@
 
   /** The change that the dialog asks about. It stays while the dialog closes. */
   let question = $state<GlookoModeStatus | null>(null);
+  /** Whether the dialog asks again, because the settings changed after the last answer. */
+  let askedAgain = $state(false);
   /** What waits for the answer. */
   let waiting = $state<((yes: boolean) => void) | null>(null);
   let confirming = $state(false);
@@ -50,8 +52,9 @@
     formatList((types ?? []).map(dataTypeLabel));
   const otherMode = (of: GlookoModeStatus) => of.asked !== of.inUse;
 
-  function ask(about: GlookoModeStatus): Promise<boolean> {
+  function ask(about: GlookoModeStatus, again = false): Promise<boolean> {
     question = about;
+    askedAgain = again;
     return new Promise((resolve) => {
       waiting = resolve;
     });
@@ -65,12 +68,12 @@
 
   /**
    * Asks before settings with another mode are saved. Resolves to false when the person cancels, to
-   * the mode they agreed to, or to null when these settings need no question here.
+   * the change they agreed to, or to null when these settings need no question here.
    */
   export async function askBeforeSave(
     settings: Record<string, unknown>,
     syncs: boolean
-  ): Promise<GlookoReadMode | false | null> {
+  ): Promise<GlookoModeStatus | false | null> {
     failure = null;
     if (!canManage || !syncs) return null;
 
@@ -82,7 +85,7 @@
     if (wanted.asked === status?.asked || !wanted.needsConfirmation || !otherMode(wanted)) {
       return null;
     }
-    return (await ask(wanted)) ? (wanted.asked ?? null) : false;
+    return (await ask(wanted)) ? wanted : false;
   }
 
   /** Reads the state again, after a write that changes it. */
@@ -91,20 +94,32 @@
   }
 
   /**
-   * Makes the change that the person agreed to, after its settings are saved. Resolves to whether
-   * it was made.
+   * Makes the change that the person agreed to, after its settings are saved. Asks again when the
+   * settings now ask for another change. Resolves to whether it was made.
    */
-  export async function confirm(mode: GlookoReadMode): Promise<boolean> {
+  export async function confirm(agreed: GlookoModeStatus): Promise<boolean> {
     confirming = true;
     failure = null;
     try {
-      const { outcome } = await confirmGlookoMode({ mode });
-      if (outcome === GlookoModeChangeOutcome.Changed) {
-        // The page does not wait for the import. When it stops, a scheduled sync does it again.
-        void triggerConnectorSync({ id: connectorId, request: {} }).then(refresh, refresh);
-        return true;
+      for (let change = agreed; change.asked;) {
+        const { outcome } = await confirmGlookoMode({
+          mode: change.asked,
+          types: change.deletesTypes ?? [],
+        });
+        if (outcome === GlookoModeChangeOutcome.Changed) {
+          // The page does not wait for the import. When it stops, a scheduled sync does it again.
+          void triggerConnectorSync({ id: connectorId, request: {} }).then(refresh, refresh);
+          return true;
+        }
+
+        const now = outcome === GlookoModeChangeOutcome.NotWaiting ? await current() : change;
+        if (!now?.deletesTypes?.length || sameChange(now, change)) {
+          failure = outcomeText(outcome);
+          return false;
+        }
+        if (!(await ask(now, true))) return false;
+        change = now;
       }
-      failure = outcomeText(outcome);
     } catch (e) {
       failure = describeSubmitError(e, "Nocturne could not change the sync mode. Try again.");
     } finally {
@@ -113,11 +128,22 @@
     return false;
   }
 
+  async function current(): Promise<GlookoModeStatus | undefined> {
+    await statusQuery.refresh();
+    return statusQuery.current;
+  }
+
+  function sameChange(one: GlookoModeStatus, other: GlookoModeStatus): boolean {
+    return (
+      one.asked === other.asked && typeNames(one.deletesTypes) === typeNames(other.deletesTypes)
+    );
+  }
+
   async function review() {
     if (!status?.asked) return;
     failure = null;
-    const mode = status.asked;
-    if (await ask(status)) await confirm(mode);
+    const reviewed = status;
+    if (await ask(reviewed)) await confirm(reviewed);
   }
 
   function outcomeText(outcome: GlookoModeChangeOutcome | undefined): string {
@@ -233,6 +259,10 @@
           {#if status.needsConfirmation && !status.onlyTurnedOn}
             After the change above, records of these types stay stored twice, because the settings
             of this connector do not import them: {typeNames(status.notImportedTwice)}.
+          {:else if (status.repairedTwice?.length ?? 0) > 0}
+            The import above repairs only these types: {typeNames(status.repairedTwice)}. The other
+            records stay as they are, because Nocturne cannot repair them while this connector does
+            not import these types: {typeNames(status.notImportedTwice)}.
           {:else}
             All these records stay as they are, because Nocturne cannot repair them while this
             connector does not import these types: {typeNames(status.notImportedTwice)}.
@@ -283,9 +313,13 @@
   {/snippet}
   {#if question}
     <div class="space-y-3 text-sm" data-testid="glooko-mode-question">
-      {#if question.onlyTurnedOn}
-        <p>This change is only for these types: {typeNames(question.turnedOn)}.</p>
-      {:else}
+      {#if askedAgain}
+        <p>The settings changed after the last question, so Nocturne deleted nothing yet.</p>
+      {/if}
+      {#if question.deletesTypes?.length}
+        <p>This change is only for these types: {typeNames(question.deletesTypes)}.</p>
+      {/if}
+      {#if !question.onlyTurnedOn}
         <p>Records that this sync mode does not import stay.</p>
       {/if}
       <p class="font-medium">
