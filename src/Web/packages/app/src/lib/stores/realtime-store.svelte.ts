@@ -23,7 +23,7 @@ import {
   initialReadsStash,
   releaseInitialReads,
 } from "./initial-reads";
-import { relativeAge, toDate } from "#lib/utils/formatting.js";
+import { toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
 import type {
   Entry,
@@ -811,9 +811,6 @@ export class RealtimeStore {
 
   /** When the current reading was taken; null when there is none, or it carries no time. */
   lastUpdated = $derived(this.currentEntry?.mills || null);
-
-  /** Human readable time since {@link lastUpdated}, empty when that is not known. */
-  timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: serverTime(this.now) }));
 
   /**
    * `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every

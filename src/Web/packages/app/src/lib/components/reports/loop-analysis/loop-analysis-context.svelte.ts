@@ -1,6 +1,7 @@
 import { getContext, setContext } from "svelte";
 import { page } from "$app/state";
 import type { LoopAnalysisResponse } from "#lib/api/index.js";
+import { shownAddress } from "#lib/navigation/shown-address.js";
 import { getEnvelope } from "#lib/api/generated/loopAnalysis.generated.remote.js";
 import type { ReportsParamsReturn } from "#lib/hooks/date-params.svelte.js";
 import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
@@ -26,7 +27,7 @@ export class LoopAnalysisState {
     readonly stale: boolean;
   };
 
-  readonly filter = $derived(readLoopAnalysisFilter(page.url.searchParams));
+  readonly filter = $derived(readLoopAnalysisFilter(shownAddress().searchParams));
   #lastQuery: ReturnType<typeof dailyProfileQuery> | undefined;
   /**
    * The request every page makes, over the report range's local days. A URL that asks for the same
@@ -72,7 +73,7 @@ export class LoopAnalysisState {
 
   /** The path of `target` under the filters on screen. */
   path(target: LoopAnalysisPage, hash = ""): string {
-    return loopAnalysisPath(target, page.url.searchParams, hash);
+    return loopAnalysisPath(target, shownAddress().searchParams, hash);
   }
 }
 

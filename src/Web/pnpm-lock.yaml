@@ -14,6 +14,7 @@ patchedDependencies:
   bits-ui@2.18.2: d6bc798c146d2e020903360fbfc7ce25e55a9428ee02b73815c4ab0a4c86ad07
   layerchart@2.15.0: 45526adf94d1cfec241b1cba3f894bc40ef88d5f485b082951cb805d7f1351aa
   pofile@1.1.4: 222710c73c75ce00a37c0cae5b18ff5e304396f11b62c7bea8165efe657d7ea5
+  runed@0.38.0: af5f5ee785bfc2398e70b1ef806d07f0c5993307e884610d46abfa481e75f182
 
 importers:
 
@@ -266,7 +267,7 @@ importers:
         version: 1.0.2(svelte@5.61.1(@typescript-eslint/types@8.59.3))
       runed:
         specifier: ^0.38.0
-        version: 0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
+        version: 0.38.0(patch_hash=af5f5ee785bfc2398e70b1ef806d07f0c5993307e884610d46abfa481e75f182)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
       socket.io-client:
         specifier: ^4.8.3
         version: 4.8.3
@@ -1079,7 +1080,7 @@ importers:
         version: 1.0.2(svelte@5.61.1(@typescript-eslint/types@8.59.3))
       runed:
         specifier: ^0.38.0
-        version: 0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
+        version: 0.38.0(patch_hash=af5f5ee785bfc2398e70b1ef806d07f0c5993307e884610d46abfa481e75f182)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
       svelte:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.59.3)
@@ -14780,7 +14781,7 @@ snapshots:
     optionalDependencies:
       '@sveltejs/kit': 3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0))
 
-  runed@0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7):
+  runed@0.38.0(patch_hash=af5f5ee785bfc2398e70b1ef806d07f0c5993307e884610d46abfa481e75f182)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7):
     dependencies:
       dequal: 2.0.3
       esm-env: 1.2.2
@@ -14790,7 +14791,7 @@ snapshots:
       '@sveltejs/kit': 3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0))
       zod: 4.6.7
 
-  runed@0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7):
+  runed@0.38.0(patch_hash=af5f5ee785bfc2398e70b1ef806d07f0c5993307e884610d46abfa481e75f182)(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.4.5(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7):
     dependencies:
       dequal: 2.0.3
       esm-env: 1.2.2
