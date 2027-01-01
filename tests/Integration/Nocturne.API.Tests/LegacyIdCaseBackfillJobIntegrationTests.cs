@@ -16,7 +16,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// The <c>legacy-id-case-backfill</c> job lower-cases each tenant's uuid-shaped legacy ids stored in another
+/// The <c>legacy-id-case-backfill-v2</c> job lower-cases each tenant's uuid-shaped legacy ids stored in another
 /// case, window by window, retiring a live row whose id a live row already holds in another case first, and
 /// leaves every other id as it is.
 /// </summary>
@@ -37,7 +37,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         var otherIds = await SeedMixedAsync(other);
         var stampsBefore = await UpdateStampsAsync(main);
 
-        await RunToDoneAsync(main, rowsPerStep: 2);
+        await WalkAsync(main, rowsPerStep: 2);
 
         (await LegacyIdsAsync(main, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(Lowered(mainIds));
         (await LegacyIdsAsync(main, "state_spans", "original_id")).Should().BeEquivalentTo(
@@ -47,7 +47,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             otherIds, "a run changes its own tenant's rows only");
         (await UpdateStampsAsync(main)).Should().Equal(stampsBefore, "what a row serves does not change, so history is not sent it again");
 
-        await RunToDoneAsync(other, rowsPerStep: 2);
+        await WalkAsync(other, rowsPerStep: 2);
         (await LegacyIdsAsync(other, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(Lowered(otherIds));
     }
 
@@ -63,14 +63,14 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             Lowered(ids), "one window of two rows does not reach every row");
 
         var runs = 1;
-        for (var outcome = await RunOnceAsync(tenant, cursor, 2, 1); outcome is JobOutcome.Resumed resumed; runs++)
-            outcome = await RunOnceAsync(tenant, resumed.Cursor, 2, 1);
+        for (var outcome = await RunOnceAsync(tenant, cursor, 2, 1); !HasWalked(outcome); runs++)
+            outcome = await RunOnceAsync(tenant, CursorOf(outcome), 2, 1);
 
         runs.Should().BeGreaterThan(1);
         (await LegacyIdsAsync(tenant, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(Lowered(ids));
 
         var after = await RowsAsync(tenant);
-        await RunToDoneAsync(tenant, rowsPerStep: 2);
+        await WalkAsync(tenant, rowsPerStep: 2);
         (await RowsAsync(tenant)).Should().Equal(after, "a second pass finds nothing to change");
     }
 
@@ -88,7 +88,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         await InsertGlucoseAsync(tenant, mixed, deleted: false, arrivedHoursAgo: 1);
         await InsertGlucoseAsync(tenant, uuid.ToUpperInvariant().Replace("-", ""), deleted: true, arrivedHoursAgo: 4);
 
-        await RunToDoneAsync(tenant, rowsPerStep: 2);
+        await WalkAsync(tenant, rowsPerStep: 2);
 
         var rows = await GlucoseAsync(tenant);
         rows.Select(r => r.LegacyId).Should().BeEquivalentTo([uuid, uuid, uuid, uuid.Replace("-", "")]);
@@ -123,7 +123,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             ("tenant", tenant.TenantId), ("twiceUpper", twice.ToUpperInvariant()), ("twice", twice),
             ("onceUpper", once.ToUpperInvariant()), ("originalId", originalId), ("objectId", ObjectId));
 
-        await RunToDoneAsync(tenant, rowsPerStep: 1);
+        await WalkAsync(tenant, rowsPerStep: 1);
 
         await using var conn = await OpenPostgresAsync();
         (await conn.QueryAsync(
@@ -163,7 +163,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             ("tenant", tenant.TenantId), ("upperKey", uuid + ":Weekday-ABC"), ("lowerKey", uuid.ToLowerInvariant() + ":Weekday-ABC"),
             ("objectKey", objectId), ("upper", uuid));
 
-        await RunToDoneAsync(tenant, rowsPerStep: 1);
+        await WalkAsync(tenant, rowsPerStep: 1);
         foreach (var table in ProfileTables)
         {
             (await LegacyIdsAsync(tenant, table, "legacy_id")).Should().BeEquivalentTo(
@@ -174,7 +174,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         (await BlockKeysAsync(tenant)).Should().Contain(
             [$"therapy_settings:{uuid}:Weekday-ABC", $"boluses:{uuid.ToLowerInvariant()}"], "the records job lowers the blocks of the other tables only");
 
-        await RunToDoneAsync(tenant, rowsPerStep: 1, profile: true);
+        await WalkAsync(tenant, rowsPerStep: 1, profile: true);
 
         foreach (var table in ProfileTables)
         {
@@ -188,7 +188,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             $"therapy_settings:{objectId}:", $"boluses:{uuid.ToLowerInvariant()}:");
 
         var after = await ProfileRowsAsync(tenant);
-        await RunToDoneAsync(tenant, rowsPerStep: 1, profile: true);
+        await WalkAsync(tenant, rowsPerStep: 1, profile: true);
         (await ProfileRowsAsync(tenant)).Should().Equal(after, "a second pass finds nothing to change");
     }
 
@@ -211,7 +211,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         await InsertProfileRowAsync(tenant, "carb_ratio_schedules", older + ":Night", deleted: false, writtenHoursAgo: 7);
         await InsertProfileRowAsync(tenant, "sensitivity_schedules", older + ":Default", deleted: true, writtenHoursAgo: 8);
 
-        await RunToDoneAsync(tenant, rowsPerStep: 1, profile: true);
+        await WalkAsync(tenant, rowsPerStep: 1, profile: true);
 
         var live = new List<(string Table, Guid Id, string LegacyId)>();
         foreach (var table in ProfileTables)
@@ -249,7 +249,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             loserRows.Add(await InsertProfileRowAsync(tenant, table, loser + ":Weekday-ABC", deleted: false, writtenHoursAgo: 7, arrivedHoursAgo: 3));
         }
 
-        await RunToDoneAsync(tenant, rowsPerStep: 1, profile: true);
+        await WalkAsync(tenant, rowsPerStep: 1, profile: true);
 
         var live = new List<ProfileRowState>();
         var retired = new List<ProfileRowState>();
@@ -278,7 +278,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
 
         var outcome = await RunOnceAsync(tenant, CursorAt(spans), rowsPerStep: 2, stepsPerRun: 1000);
 
-        outcome.Should().Be(JobOutcome.Done);
+        HasWalked(outcome).Should().BeTrue();
         (await LegacyIdsAsync(tenant, "state_spans", "original_id")).Should().Contain(Lowered(ids).First(), "the table of the cursor is lower-cased");
         (await LegacyIdsAsync(tenant, "sensor_glucose", "legacy_id")).Should().Contain(
             id => id != id.ToLowerInvariant(), "a table before the one the cursor names is not walked again");
@@ -294,13 +294,13 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
 
         var records = await RunOnceAsync(tenant, CursorAt(await TableIndexAsync(tenant, "basal_schedules")), rowsPerStep: 2, stepsPerRun: 1000);
 
-        records.Should().Be(JobOutcome.Done);
+        HasWalked(records).Should().BeTrue();
         (await LegacyIdsAsync(tenant, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(Lowered(ids));
         (await ProfileRowStatesAsync(tenant, "target_range_schedules")).Single().LegacyId.Should().Be(uuid + ":Default", "the records job leaves profile tables to the profile job");
 
         var profile = await RunOnceAsync(tenant, CursorAt(await TableIndexAsync(tenant, "target_range_schedules")), 2, 1000, profile: true);
 
-        profile.Should().Be(JobOutcome.Done);
+        HasWalked(profile).Should().BeTrue();
         (await ProfileRowStatesAsync(tenant, "target_range_schedules")).Single().LegacyId.Should().Be(uuid.ToLowerInvariant() + ":Default");
     }
 
@@ -321,19 +321,68 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         var cursor = new JobCursor(
             At: new DateTimeOffset(DateTime.SpecifyKind(writtenAt, DateTimeKind.Utc), TimeSpan.Zero), Id: saved, Page: cursorTable);
 
-        (await RunOnceAsync(tenant, cursor, rowsPerStep: 2, stepsPerRun: 1000)).Should().Be(JobOutcome.Done);
+        HasWalked(await RunOnceAsync(tenant, cursor, rowsPerStep: 2, stepsPerRun: 1000)).Should().BeTrue();
 
         (await LegacyIdsAsync(tenant, "sensor_glucose", "legacy_id")).Should().Equal(
             [upper.ToLowerInvariant()], "the keyset belongs to the profile table, so a row written before it is still walked");
     }
 
+    /// <summary>
+    /// A version from before the rule asks for the id as sent, so after a rollback it misses the lower-cased row of a record
+    /// that is uploaded again and stores it a second time.
+    /// </summary>
+    [Fact]
+    public async Task A_record_an_older_version_stored_again_after_the_walks_is_held_once_when_this_one_runs_again()
+    {
+        var tenant = await TenantAsync();
+        var (again, added, unread) = (Uuid(), Uuid(), Uuid());
+        var kept = await InsertGlucoseAsync(tenant, again, deleted: false, arrivedHoursAgo: 400);
+        await InsertGlucoseAsync(tenant, unread.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 300);
+        await InsertGlucoseAsync(tenant, again.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 100);
+        var alone = await InsertGlucoseAsync(tenant, added.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 90);
+
+        var outcome = await RunOnceAsync(tenant, LastRun(hoursAgo: 200), rowsPerStep: 1, stepsPerRun: 1);
+
+        var rows = await GlucoseAsync(tenant);
+        rows.Where(r => r.Live && r.LegacyId == again).Select(r => r.Id).Should().Equal([kept], "a reading or dose held twice counts twice");
+        rows.Single(r => r.Id == alone).Should().Be(new GlucoseRow(alone, added, true));
+        rows.Should().NotContain(r => r.LegacyId == again.ToUpperInvariant());
+        rows.Should().Contain(r => r.LegacyId == unread.ToUpperInvariant(), "what was written long before the last run is not read again");
+        CursorOf(outcome).Should().Match<JobCursor>(c => c.Page == -1 && c.At > DateTimeOffset.UtcNow.AddMinutes(-5));
+    }
+
+    /// <summary>The first profile table is not the first of the one list the cursor indexes.</summary>
+    [Fact]
+    public async Task A_profile_an_older_version_stored_again_after_the_walks_is_held_once_when_the_profile_job_runs_again()
+    {
+        var tenant = await TenantAsync();
+        var (again, unread) = (Uuid(), Uuid().ToUpperInvariant() + ":Default");
+        var newer = new List<Guid>();
+        foreach (var table in ProfileTables)
+        {
+            await InsertProfileRowAsync(tenant, table, again + ":Default", deleted: false, writtenHoursAgo: 400);
+            await InsertProfileRowAsync(tenant, table, unread, deleted: false, writtenHoursAgo: 300);
+            newer.Add(await InsertProfileRowAsync(tenant, table, again.ToUpperInvariant() + ":Default", deleted: false, writtenHoursAgo: 100));
+        }
+
+        await RunOnceAsync(tenant, LastRun(hoursAgo: 200), rowsPerStep: 1, stepsPerRun: 1, profile: true);
+
+        foreach (var (table, id) in ProfileTables.Zip(newer))
+        {
+            var rows = await ProfileRowStatesAsync(tenant, table);
+            rows.Where(r => r.Live && r.LegacyId == again + ":Default").Select(r => r.Id).Should().Equal(id);
+            rows.Should().NotContain(r => r.LegacyId == again.ToUpperInvariant() + ":Default");
+            rows.Should().Contain(r => r.LegacyId == unread, $"{table} is read from a day before the last run only");
+        }
+    }
+
     private static JobCursor CursorAt(int table) =>
-        new(At: new DateTimeOffset(LegacyIdCaseBackfillPosition.Start.At, TimeSpan.Zero), Id: LegacyIdCaseBackfillPosition.Start.After, Page: table);
+        new(At: new DateTimeOffset(TableWalkPosition.Start.At, TimeSpan.Zero), Id: TableWalkPosition.Start.After, Page: table);
 
     /// <summary>The index a v0.4.1 cursor saved for <paramref name="table"/>: its place in the list of every table the backfill walks.</summary>
     private async Task<int> TableIndexAsync(TenantContext tenant, string table)
     {
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf("legacy-id-case-backfill"));
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(LegacyIdCaseBackfillJob.JobName));
         await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         return LegacyIdCaseBackfill.Tables(db).FindIndex(t => t.Name == table);
     }
@@ -341,7 +390,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
     /// <summary>The first table from <paramref name="from"/> on that the records job walks.</summary>
     private async Task<int> FirstRecordsTableFromAsync(TenantContext tenant, int from)
     {
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf("legacy-id-case-backfill"));
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(LegacyIdCaseBackfillJob.JobName));
         await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         return LegacyIdCaseBackfill.FirstTableOf(LegacyIdCaseBackfill.Tables(db), from, LegacyIdCaseScope.Records);
     }
@@ -455,13 +504,19 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
         return id;
     }
 
-    private async Task<int> RunToDoneAsync(TenantContext tenant, int rowsPerStep, bool profile = false)
+    private static JobCursor? CursorOf(JobOutcome outcome) => outcome.Should().BeOfType<JobOutcome.Resumed>().Subject.Cursor;
+
+    private static bool HasWalked(JobOutcome outcome) => CursorOf(outcome) is { Page: < 0 };
+
+    /// <summary>The cursor of a job whose walks are done and that last ran <paramref name="hoursAgo"/>.</summary>
+    private static JobCursor LastRun(int hoursAgo) => new(At: DateTimeOffset.UtcNow.AddHours(-hoursAgo), Page: -1);
+
+    private async Task<int> WalkAsync(TenantContext tenant, int rowsPerStep, bool profile = false)
     {
         var runs = 1;
         var outcome = await RunOnceAsync(tenant, null, rowsPerStep, stepsPerRun: 1000, profile);
-        for (; outcome is JobOutcome.Resumed resumed; runs++)
-            outcome = await RunOnceAsync(tenant, resumed.Cursor, rowsPerStep, 1000, profile);
-        outcome.Should().Be(JobOutcome.Done);
+        for (; !HasWalked(outcome); runs++)
+            outcome = await RunOnceAsync(tenant, CursorOf(outcome), rowsPerStep, 1000, profile);
         return runs;
     }
 
