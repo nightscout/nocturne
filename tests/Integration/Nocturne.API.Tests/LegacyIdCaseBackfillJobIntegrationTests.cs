@@ -77,29 +77,28 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Of_live_rows_holding_one_uuid_in_different_cases_only_the_first_to_arrive_stays_live(bool upperFirst)
+    public async Task Of_live_rows_holding_one_uuid_in_different_cases_only_the_one_written_last_stays_live(bool upperLast)
     {
         var tenant = await TenantAsync();
         var uuid = Uuid();
-        var (first, second) = upperFirst ? (uuid.ToUpperInvariant(), uuid) : (uuid, uuid.ToUpperInvariant());
+        var (last, other) = upperLast ? (uuid.ToUpperInvariant(), uuid) : (uuid, uuid.ToUpperInvariant());
         var mixed = uuid[..9].ToUpperInvariant() + uuid[9..];
-        var kept = await InsertGlucoseAsync(tenant, first, deleted: false, arrivedHoursAgo: 3);
-        await InsertGlucoseAsync(tenant, second, deleted: false, arrivedHoursAgo: 2);
-        await InsertGlucoseAsync(tenant, mixed, deleted: false, arrivedHoursAgo: 1);
+        await InsertGlucoseAsync(tenant, mixed, deleted: false, arrivedHoursAgo: 3);
+        await InsertGlucoseAsync(tenant, other, deleted: false, arrivedHoursAgo: 2);
+        var kept = await InsertGlucoseAsync(tenant, last, deleted: false, arrivedHoursAgo: 1);
         await InsertGlucoseAsync(tenant, uuid.ToUpperInvariant().Replace("-", ""), deleted: true, arrivedHoursAgo: 4);
 
         await WalkAsync(tenant, rowsPerStep: 2);
 
         var rows = await GlucoseAsync(tenant);
         rows.Select(r => r.LegacyId).Should().BeEquivalentTo([uuid, uuid, uuid, uuid.Replace("-", "")]);
-        rows.Where(r => r.Live).Select(r => r.Id).Should().Equal(
-            [kept], "the unique index allows one live row per id, and the copy that arrived first is the record");
+        rows.Where(r => r.Live).Select(r => r.Id).Should().Equal([kept], "as if each upload had been written onto one row");
 
         await using var conn = await OpenPostgresAsync();
         (await conn.QueryAsync(
                 """
                 SELECT deleted_by_user, sys_updated_at > now() - interval '10 minutes' FROM sensor_glucose
-                WHERE tenant_id = @tenant AND deleted_at IS NOT NULL AND sys_created_at > now() - interval '150 minutes'
+                WHERE tenant_id = @tenant AND deleted_at IS NOT NULL AND sys_created_at > now() - interval '210 minutes'
                 """,
                 r => (ByUser: r.GetBoolean(0), Stamped: r.GetBoolean(1)), ("tenant", tenant.TenantId)))
             .Should().Equal([(false, true), (false, true)], "a retired copy is the system's delete, re-creatable and sent to history");
@@ -336,9 +335,9 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
     {
         var tenant = await TenantAsync();
         var (again, added, unread) = (Uuid(), Uuid(), Uuid());
-        var kept = await InsertGlucoseAsync(tenant, again, deleted: false, arrivedHoursAgo: 400);
+        await InsertGlucoseAsync(tenant, again, deleted: false, arrivedHoursAgo: 400);
         await InsertGlucoseAsync(tenant, unread.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 300);
-        await InsertGlucoseAsync(tenant, again.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 100);
+        var kept = await InsertGlucoseAsync(tenant, again.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 100);
         var alone = await InsertGlucoseAsync(tenant, added.ToUpperInvariant(), deleted: false, arrivedHoursAgo: 90);
 
         var outcome = await RunOnceAsync(tenant, LastRun(hoursAgo: 200), rowsPerStep: 1, stepsPerRun: 1);

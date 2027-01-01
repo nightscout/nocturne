@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Caching;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
@@ -16,7 +18,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// time: every table but the profile tables here, and only those in <see cref="LegacyIdCaseProfileBackfillJob"/>. Both save
 /// a position as an index into the one table list of <see cref="LegacyIdCaseBackfill"/>.
 /// </remarks>
-[WriteBackEffect(WriteBackEffect.ChangesIdentityKeepingUpstreamResolvable, "Lower-cases the uuid-shaped legacy ids of every record table and retires the row of a pair that held one id in two cases, as a system soft-delete that stays local. Write-back resolves the upstream copy through LegacyIdCase.NamesUpstream and UpstreamForms, which compare and list the id in every case, so the upstream copy under the old case is still found.")]
+[WriteBackEffect(WriteBackEffect.ChangesIdentityKeepingUpstreamResolvable, "Lower-cases the uuid-shaped legacy ids of every record table. Of the rows of one source that hold one id in two cases it keeps one and retires the others, as a system soft-delete that stays local, and the one kept takes what it lacks from them, which can be a dose or a time; upstream keeps what it was sent. Write-back resolves the upstream copy through LegacyIdCase.NamesUpstream and UpstreamForms, which compare and list the id in every case, so the upstream copy under the old case is still found.")]
 internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJobBase.StepsPerRun)
     : LegacyIdCaseBackfillJobBase(logger, LegacyIdCaseScope.Records, stepsPerRun)
 {
@@ -46,8 +48,17 @@ internal abstract class LegacyIdCaseBackfillJobBase(ILogger logger, LegacyIdCase
 {
     internal const int StepsPerRun = 20;
 
-    protected override Task<LegacyIdCaseBackfillStep> StepAsync(JobRun run, TableWalkPosition position, CancellationToken ct) =>
-        run.Services.GetRequiredService<ILegacyIdCaseBackfill>().RunAsync(scope, position, ct);
+    protected override async Task<LegacyIdCaseBackfillStep> StepAsync(JobRun run, TableWalkPosition position, CancellationToken ct)
+    {
+        var step = await run.Services.GetRequiredService<ILegacyIdCaseBackfill>().RunAsync(scope, position, ct);
+        if (step.Retired > 0)
+        {
+            await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync(step.RetiredOf);
+            await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, CancellationToken.None);
+        }
+
+        return step;
+    }
 
     protected override void Report(JobRun run, IReadOnlyList<LegacyIdCaseBackfillStep> steps) =>
         logger.LogInformation(

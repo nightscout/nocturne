@@ -158,7 +158,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 tenant, position.At, position.After, rowsPerStep)
             .SingleOrDefaultAsync(ct);
         if (through is null)
-            return new LegacyIdCaseBackfillStep(TableWalkPosition.Start with { Table = position.Table + 1 }, 0, 0, 0);
+            return new LegacyIdCaseBackfillStep(TableWalkPosition.Start with { Table = position.Table + 1 }, 0, 0, 0, []);
 
         // Stryker disable once String : the profile pass and its SQL are exercised only by the Postgres integration tests, which Stryker.NET does not run
         var window = " tenant_id = {0} AND " + TenantHistoryKeyset.After(1, 2) + " AND " + TenantHistoryKeyset.Through(3, 4)
@@ -201,7 +201,15 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
         foreach (var (copy, kept) in retired)
             logger.LogInformation(
                 "Soft-deleted row {Copy} of {Table}, whose id row {Kept} holds in another case, for tenant {TenantId}", copy, name, kept, tenant);
-        return new LegacyIdCaseBackfillStep(position with { At = through.At, After = through.Id }, lowered, retired.Count, 0);
+        return new LegacyIdCaseBackfillStep(
+            position with { At = through.At, After = through.Id }, lowered, retired.Count, 0, retired.Count == 0 ? [] : ModelsOf(db, table));
+    }
+
+    /// <summary>The models a window of <paramref name="table"/> can delete rows of: a document has rows in every profile table.</summary>
+    private static IReadOnlyList<Type> ModelsOf(NocturneDbContext db, Table table)
+    {
+        var entities = (table.Documents ? Tables(db, LegacyIdCaseScope.ProfileDocuments) : [table]).Select(t => t.Entity).ToList();
+        return [.. V4RecordTables.All.Where(t => entities.Contains(t.Entity)).Select(t => t.Model)];
     }
 
     /// <summary>The window of a profile table, in the transaction of the caller.</summary>
@@ -317,7 +325,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                 rowsPerStep, profileTables)
             .ToListAsync(ct);
         if (groups.Count == 0)
-            return new LegacyIdCaseBackfillStep(null, 0, 0, 0);
+            return new LegacyIdCaseBackfillStep(null, 0, 0, 0, []);
 
         object[] arguments =
         [
@@ -346,7 +354,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
                         arguments, token));
             },
             ct: ct);
-        return new LegacyIdCaseBackfillStep(position, changed, 0, merged);
+        return new LegacyIdCaseBackfillStep(position, changed, 0, merged, []);
     }
 
     private sealed record ProfileRow(int Table, Guid Id, string Document, DateTime Written, string Source);

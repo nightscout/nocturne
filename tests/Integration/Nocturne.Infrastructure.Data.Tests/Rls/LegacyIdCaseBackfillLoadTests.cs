@@ -47,10 +47,11 @@ public class LegacyIdCaseBackfillLoadTests(ITestOutputHelper output) : MigratedD
         var sinceRecords = await WalkAsync(tenant, LegacyIdCaseScope.Records, DateTime.UtcNow.AddDays(-2));
         var sinceProfiles = await WalkAsync(tenant, LegacyIdCaseScope.ProfileDocuments, DateTime.UtcNow.AddDays(-2));
 
-        _seen.Should().BeEmpty();
+        records.Windows.Should().Be(Readings / RowsPerStep + (Boluses / RowsPerStep) + sinceRecords.Windows);
+        profiles.Windows.Should().Be(sinceProfiles.Windows);
+        sinceRecords.Commands.Should().Be(sinceRecords.Windows, "with nothing changed, each table and the blocks cost one read");
+        sinceProfiles.Commands.Should().Be(sinceProfiles.Windows);
     }
-
-    private readonly List<string> _seen = [];
 
     private async Task<(int Windows, int Commands)> WalkAsync(Guid tenant, LegacyIdCaseScope scope, DateTime from)
     {
@@ -69,7 +70,7 @@ public class LegacyIdCaseBackfillLoadTests(ITestOutputHelper output) : MigratedD
                 next = start with { At = from };
         }
 
-        _seen.Add($"{scope} since {from:u}: {windows} windows, {counter.Count} commands, {watch.ElapsedMilliseconds} ms");
+        output.WriteLine($"{scope} since {from:u}: {windows} windows, {counter.Count} commands, {watch.ElapsedMilliseconds} ms");
         return (windows, counter.Count);
     }
 

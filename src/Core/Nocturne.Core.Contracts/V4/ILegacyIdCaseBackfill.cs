@@ -34,6 +34,7 @@ public interface ILegacyIdCaseBackfill
 /// <param name="Next">Where the next window starts, or null once no uuid-shaped legacy id is left in another case.</param>
 /// <param name="Lowered">The rows and blocks whose legacy id was lower-cased.</param>
 /// <param name="Retired">The live rows soft-deleted because another live row held their id in another case.</param>
+/// <param name="RetiredOf">The models of the rows in <paramref name="Retired"/>.</param>
 /// <param name="Merged">The recreation blocks deleted because another block held their id in another case.</param>
-public sealed record LegacyIdCaseBackfillStep(TableWalkPosition? Next, int Lowered, int Retired, int Merged)
+public sealed record LegacyIdCaseBackfillStep(TableWalkPosition? Next, int Lowered, int Retired, int Merged, IReadOnlyList<Type> RetiredOf)
     : TableWalkStep(Next, Lowered + Retired + Merged);

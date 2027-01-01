@@ -208,7 +208,7 @@ internal static class LegacyIdCaseCopies
     {
         if (entity == typeof(CarbIntakeEntity))
             await TakeFoodsAsync(db, copies, kept, ct);
-        if (entity == typeof(BolusEntity) || entity == typeof(DeviceEventEntity))
+        if (entity == typeof(BolusEntity) || entity == typeof(DeviceEventEntity) || entity == typeof(BasalInjectionEntity))
             await TakeSitesAsync(db, copies, kept, ct);
 
         (Type From, string Property)[] links = entity.Name switch
@@ -254,18 +254,24 @@ internal static class LegacyIdCaseCopies
     {
         Guid[] all = [.. copies, .. kept];
         var sites = await db.SitePlacements.AsTracking()
-            .Where(p => (p.BolusId != null && all.Contains(p.BolusId.Value)) || (p.DeviceEventId != null && all.Contains(p.DeviceEventId.Value)))
+            .Where(p => (p.BolusId != null && all.Contains(p.BolusId.Value)) || (p.DeviceEventId != null && all.Contains(p.DeviceEventId.Value))
+                || (p.BasalInjectionId != null && all.Contains(p.BasalInjectionId.Value)))
             .ToListAsync(ct);
         foreach (var (copy, row) in copies.Zip(kept))
         {
-            if (sites.Exists(p => p.BolusId == row || p.DeviceEventId == row) || sites.Find(p => p.BolusId == copy || p.DeviceEventId == copy) is not { } site)
+            if (sites.Exists(p => IsOf(p, row)) || sites.Find(p => IsOf(p, copy)) is not { } site)
                 continue;
 
-            if (site.BolusId is not null)
+            if (site.BolusId == copy)
                 site.BolusId = row;
-            else
+            else if (site.DeviceEventId == copy)
                 site.DeviceEventId = row;
+            else
+                site.BasalInjectionId = row;
         }
+
+        static bool IsOf(SitePlacementEntity site, Guid record) =>
+            site.BolusId == record || site.DeviceEventId == record || site.BasalInjectionId == record;
 
         await db.SaveChangesAsync(ct);
     }
