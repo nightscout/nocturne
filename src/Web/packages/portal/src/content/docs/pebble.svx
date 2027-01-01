@@ -70,7 +70,7 @@ The watchface gets these permissions on your site:
 | `glucose.read`    | The current glucose and the graph   |
 | `treatments.read` | Insulin on board and carbs on board |
 
-When you turn on [Send steps and heart rate](#send-steps-and-heart-rate), it also asks for
+When you turn on [Send steps and heart rate](#send-steps-and-heart-rate), it also gets
 `stepcount.readwrite` and `heartrate.readwrite`. With the two permissions of the table alone, the
 watchface cannot change your data.
 
