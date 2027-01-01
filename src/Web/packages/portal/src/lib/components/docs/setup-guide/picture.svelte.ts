@@ -77,7 +77,11 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     ({ id, status }) => (id === "glucose" || id === "first-reading") && status === "needs-answer"
   );
   const open = { detail: "Needs an answer first", silent: true, apart: true };
-  const noWay = { detail: noWayDetail(fromNightscout), silent: true, apart: true };
+  const noWay = {
+    detail: noWayDetail(fromNightscout && !plan.nightscoutIsOff),
+    silent: true,
+    apart: true,
+  };
   const sensors: PictureNode[] =
     measures && meter.length === 0
       ? [

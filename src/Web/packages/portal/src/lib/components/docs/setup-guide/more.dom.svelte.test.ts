@@ -383,6 +383,20 @@ describe("the steps", () => {
     if (!isOn) expect(notes()).toBe(0);
   });
 
+  it("do not say to keep Nightscout on after it is off", () => {
+    answer({ start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    answer({ insulin: ["pump"], pump: ["equil"], runner: ["by-hand"], start: ["nightscout"] });
+    guide.answer("more", ["gluroo"]);
+    for (const page of [PlanMap, OnePage]) {
+      show(page, {});
+      expect(text()).not.toContain("Keep Nightscout on.");
+      expect(text()).toContain("so do not expect it in Nocturne.");
+    }
+    expect(JSON.stringify(guide.picture)).not.toContain("Only if Nightscout has it");
+  });
+
   it("say that the glucose has no source when Nightscout was the last one", () => {
     answer({ ...TANDEM, start: ["nightscout"], more: ["gluroo"] });
     guide.reachMap();

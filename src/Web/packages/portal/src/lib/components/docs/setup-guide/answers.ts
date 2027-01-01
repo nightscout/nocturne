@@ -302,6 +302,7 @@ export function planOf(reading: Reading, done: readonly string[]): Plan {
   const now = (by: ProductId | undefined) => (by === "nightscout" ? after : by);
   return {
     ...plan,
+    nightscoutIsOff: true,
     dosesBy: now(plan.dosesBy),
     glucoseBy: now(plan.glucoseBy),
     leftOut: leftOut.flatMap((each) => {

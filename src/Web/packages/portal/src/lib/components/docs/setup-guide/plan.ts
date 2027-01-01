@@ -177,6 +177,8 @@ export interface Plan {
     /** The part that turns Nightscout off connects it. */
     readonly later: boolean;
   }[];
+  /** The person turned its connection off, so nothing comes from there. */
+  readonly nightscoutIsOff?: true;
   /** Who brings the insulin and the glucose now, also an account beside the main plan. */
   readonly dosesBy?: ProductId;
   readonly glucoseBy?: ProductId;

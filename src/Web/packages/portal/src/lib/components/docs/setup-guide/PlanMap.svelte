@@ -170,7 +170,7 @@
   {:else if guide.aside.includes(chapter.id)}
     You left this part for later.
   {:else if chapter.status !== "to-do"}
-    {chapterWait(chapter, guide.moves)}
+    {chapterWait(chapter, guide.hasNightscout)}
   {:else if count > 0}
     {count} of {chapter.steps.length} steps done
   {:else if isExtra(chapter, guide.done)}

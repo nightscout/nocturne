@@ -178,7 +178,7 @@
               class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
               data-waits
             >
-              {chapterWait(chapter, guide.moves)}
+              {chapterWait(chapter, guide.hasNightscout)}
               {#if chapter.asks.length > 0}{@render answerFirst(chapter.asks)}{/if}
             </p>
           {/if}

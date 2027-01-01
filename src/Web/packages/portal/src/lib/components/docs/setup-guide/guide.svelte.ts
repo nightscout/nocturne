@@ -171,6 +171,8 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.opening.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** Nightscout can still send what nothing else sends. */
+  readonly hasNightscout = $derived(this.moves && !this.plan.nightscoutIsOff);
   /**
    * A test alert arrived, so the alerts work without a chat app too. A caregiver can need the app
    * for the test alert itself, and then the step before it is sufficient.
