@@ -57,12 +57,13 @@ function clearSignOut(store) {
   store.set(CLAY_KEY, values);
 }
 
-// The person agreed to send health data to one server, and to share the values of one. Another server
-// needs a new yes.
+// What the person agreed to for one server. Another one needs a new yes, also in the open settings page,
+// whose Save writes the toggles as they stand there.
+var CONSENTS = Object.freeze([SettingKey.SendHealth, SettingKey.ShareValues]);
+
 function withdrawConsent(store) {
   var values = store.get(CLAY_KEY) || {};
-  values[SettingKey.SendHealth] = false;
-  values[SettingKey.ShareValues] = false;
+  CONSENTS.forEach(function (key) { values[key] = false; });
   store.set(CLAY_KEY, values);
 }
 
@@ -77,6 +78,7 @@ module.exports = {
   ItemId: ItemId,
   UnitsSetting: UnitsSetting,
   FEATURE_SETTINGS: FEATURE_SETTINGS,
+  CONSENTS: CONSENTS,
   read: read,
   features: features,
   saveServerUrl: saveServerUrl,

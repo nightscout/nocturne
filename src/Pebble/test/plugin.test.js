@@ -79,6 +79,13 @@ test('an answer that comes after the sign-out is neither given nor kept', async 
   s.store.set('nocturne.session', { server: SERVER, clientId: 'c' });
   assert.deepEqual(Object.keys(shown(await reading)), ['name']);
   assert.equal(s.store.get('nocturne.plugin'), null);
+
+  const failed = setup([summary(), new NetworkError('network')]);
+  await failed.source.answer();
+  failed.clock.now += MINUTE;
+  const last = failed.source.answer();
+  failed.store.set('nocturne.session', { server: SERVER, clientId: 'c' });
+  assert.deepEqual(Object.keys(shown(await last)), ['name']);
 });
 
 test('nothing is read or given until the person shares the values, and nothing is kept after', async () => {

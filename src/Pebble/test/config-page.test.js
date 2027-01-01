@@ -41,7 +41,8 @@ function open(status, bridge, address, toggle) {
     [SettingKey.ServerUrl]: item(address || ''),
     [ItemId.SignInButton]: item(),
     [ItemId.SignInStatus]: item(),
-    steps: item(toggle)
+    steps: item(toggle),
+    share: item(toggle)
   };
   let build;
   let poll;
@@ -51,6 +52,7 @@ function open(status, bridge, address, toggle) {
       userData: {
         Phase, MessageType, status, Feature,
         features: [{ key: 'steps', feature: Feature.Health, name: 'send your steps' }],
+        consents: ['steps', 'share'],
         serverKey: SettingKey.ServerUrl, buttonId: ItemId.SignInButton, statusId: ItemId.SignInStatus
       }
     },
@@ -67,6 +69,7 @@ function open(status, bridge, address, toggle) {
   return {
     server: items[SettingKey.ServerUrl],
     button: items[ItemId.SignInButton],
+    share: items.share,
     toggle: { set(value) { items.steps.type(value, 'change'); }, get: () => items.steps.get() },
     text: () => items[ItemId.SignInStatus].element.textContent,
     poll: async () => { poll(); await settle(); }
@@ -229,10 +232,11 @@ test('the page says when the permission was refused or could not be asked for', 
   assert.match(failed.text(), /Cannot connect to Nocturne\. Try again/);
 });
 
-test('another address turns the sending of health data off in the page too', () => {
+test('another address turns off in the page too what the person agreed to for the last one', () => {
   const page = open({ ...signedIn, allowed: [Feature.Health] }, pebble([signedIn]), 'you.nocturne.run', true);
   page.server.type('you.nocturne.run');
   assert.equal(page.toggle.get(), true, 'the same address is no change');
   page.server.type('other.nocturne.run');
   assert.equal(page.toggle.get(), false, 'or Save would turn it on for the new server');
+  assert.equal(page.share.get(), false);
 });

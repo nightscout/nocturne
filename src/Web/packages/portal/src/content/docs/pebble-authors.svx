@@ -84,7 +84,8 @@ There is one instance, `current`. A value that is not known is missing. It is ne
 | `insulin_on_board` | `shortText`, `longText`, `numericValue` | In units, `U` |
 | `carbs_on_board` | `shortText`, `longText`, `numericValue` | In grams, `g` |
 | `basal_rate` | `shortText`, `longText`, `numericValue` | The basal rate now, `U/h` |
-| `long_acting_dose`, `long_acting_time` | `shortText`, `longText`, `numericValue`; `timestamp` | The last long-acting dose, for a person who uses injections |
+| `long_acting_dose` | `shortText`, `longText`, `numericValue` | The last long-acting dose, for a person who uses injections |
+| `long_acting_time` | `timestamp` | The time of that dose |
 
 ## Units
 
@@ -98,7 +99,8 @@ gets fewer decimal places or has no `shortText`. It is never cut.
   person's site sets, usually 12 minutes. Insulin, carbs and basal rate have ends of their own. The
   target range and the last long-acting dose end when the site gives no answer for the same time.
 - **`reading_time` has no end.**
-- **`validUntilMs` is the first of the ends of the values you asked for.** The Pebble app does not remove a value for you.
+- **`validUntilMs` is the first of the ends of the values in your `properties`.** The Pebble app does not
+  remove a value for you.
 - **After its end, a value is missing** from the next update. `instances` still has its one entry, so
   clear the values that it does not have.
 - The plugin sends an update about each minute while your watchface subscribes. When it cannot read the

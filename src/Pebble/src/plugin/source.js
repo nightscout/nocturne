@@ -65,7 +65,7 @@ Source.prototype._latest = function () {
       deps.store.remove(CACHE_KEY);
       return null;
     }
-    return cached;
+    return self._server() === server ? cached : null;
   });
 };
 
