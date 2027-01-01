@@ -82,14 +82,6 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         await AssertNightscoutHoldsWhatIsStoredAsync((2, 0));
     }
 
-    /// <summary>The dose of the document that stayed, with carbs, as another app reports it.</summary>
-    private JsonObject MealOfALoop(string id, bool? isValid = null) => And(Uploaded(2, 30, isValid), d =>
-    {
-        var at = _at.AddSeconds(7);
-        (d["_id"], d["identifier"], d["created_at"], d["date"]) = (id, id, Iso(at), at.ToUnixTimeMilliseconds());
-        (d["app"], d["enteredBy"], d["data_source"]) = ("Loop", "loop://phone", DataSources.Loop);
-    });
-
     [Theory]
     [InlineData("v1 POST")]
     [InlineData("v1 PUT")]
@@ -597,21 +589,6 @@ public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTe
         await EditCarbsAsync(await OneV4Async(Carbs), 40);
 
         (await HeldAsync()).Should().Equal((2, 40));
-    }
-
-    /// <summary>Another copy of the dose is stored first, which reads serve in place of the one of the next meal.</summary>
-    private async Task HideTheNextMealAsync(string behind)
-    {
-        if (behind == "app")
-            await UploadAsync("v1 POST", Uploaded(2));
-        if (behind == "pulled and pump")
-        {
-            await WriteUpstreamAsync(Treatments, Uploaded(2));
-            await SyncAsync();
-        }
-
-        if (behind != "app")
-            await ReportFromPumpAsync(2);
     }
 
     private async Task EditNoteAsync(string text) => await V4Async(

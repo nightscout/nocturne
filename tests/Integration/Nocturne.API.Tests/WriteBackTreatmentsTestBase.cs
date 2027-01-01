@@ -41,6 +41,46 @@ public abstract class WriteBackTreatmentsTestBase<TNightscout>(
             d["isValid"] = isValid;
     });
 
+    /// <summary>The dose of the document that stayed, with carbs, as another app reports it.</summary>
+    private protected JsonObject MealOfALoop(string id, bool? isValid = null) => And(Uploaded(2, 30, isValid), d =>
+    {
+        var at = _at.AddSeconds(7);
+        (d["_id"], d["identifier"], d["created_at"], d["date"]) = (id, id, Iso(at), at.ToUnixTimeMilliseconds());
+        (d["app"], d["enteredBy"], d["data_source"]) = ("Loop", "loop://phone", DataSources.Loop);
+    });
+
+    /// <summary>Another copy of the dose is stored first, which reads serve in place of the one of the next meal.</summary>
+    private protected async Task HideTheNextMealAsync(string behind)
+    {
+        if (behind == "app")
+            await UploadAsync("v1 POST", Uploaded(2));
+        if (behind == "pulled and pump")
+        {
+            await WriteUpstreamAsync(Treatments, Uploaded(2));
+            await SyncAsync();
+        }
+
+        if (behind != "app")
+            await ReportFromPumpAsync(2);
+    }
+
+    private protected JsonObject SentWithDose(string eventType, double insulin, double? carbs) => And(Dated(_at), d =>
+    {
+        d["_id"] = "6a1f0000000000000000d002";
+        d["eventType"] = eventType;
+        d["insulin"] = insulin;
+        d["carbs"] = carbs;
+        d["notes"] = "synthetic text";
+        d["duration"] = 30;
+        if (eventType == TempBasal)
+            (d["absolute"], d["rate"], d["temp"]) = (1.2, 1.2, "absolute");
+        if (eventType == TreatmentTypes.BgCheck)
+            (d["glucose"], d["glucoseType"], d["units"]) = (120, "Finger", "mg/dl");
+    });
+
+    private protected Task UploadWithDoseAsync(string eventType, double insulin, double? carbs) => SendAsync(
+        AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentWithDose(eventType, insulin, carbs)));
+
     /// <summary>Uploads over v1's POST or PUT, or v3's POST.</summary>
     private protected Task UploadAsync(string over, JsonObject document) => over switch
     {
