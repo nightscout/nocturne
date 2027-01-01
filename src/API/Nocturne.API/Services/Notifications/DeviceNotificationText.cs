@@ -85,6 +85,7 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                     NotificationLabel.DosesUnread => "Nocturne could not read a dose",
                     NotificationLabel.BasalProgramUnread => "Nocturne could not read your basal program",
                     NotificationLabel.RotateApiKey => "Rotate your API key",
+                    NotificationLabel.ApiKeyInRecords => "Replace an API key",
                     NotificationLabel.KeyRefused => "Nocturne refused a key",
                     _ => null,
                 };
@@ -180,6 +181,14 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "Nocturne gets no data from the connector until you act.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
+            NotificationLabel.ApiKeyInRecordsSubtitle =>
+                "An API key was in old records, so others possibly read it.",
+            NotificationLabel.ApiKeyInRecordsMemberSubtitle =>
+                "The API key of a member was in old records, so others possibly read it.",
+            NotificationLabel.ApiKeyInRecordsFullAccessSubtitle =>
+                "An API key was in old records, so others possibly read it and got API tokens that work without it.",
+            NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle =>
+                "The API key of a member was in old records, so others possibly read it and got API tokens that work without it.",
             NotificationLabel.KeyRefusedSubtitle when Flag(metadata, NotificationParameters.RefusedOnlyPausedMembers) =>
                 "An app or a device sends the key of a paused member, so its data does not arrive.",
             NotificationLabel.KeyRefusedSubtitle =>
