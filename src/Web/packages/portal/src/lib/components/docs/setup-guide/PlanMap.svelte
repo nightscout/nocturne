@@ -268,7 +268,7 @@
           Turn {product(account.what).name} off in Nocturne
         </h2>
         {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
-        <div class="mt-5">
+        <div class="@container mt-5">
           <SiteButton
             {...connectorAction(product(account.what))}
             variant={turnOffFirst ? "default" : "outline"}

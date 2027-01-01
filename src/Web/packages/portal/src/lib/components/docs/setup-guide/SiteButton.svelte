@@ -61,7 +61,7 @@
     }}
   >
     {label}
-    <ExternalLink aria-hidden="true" />
+    <ExternalLink class="@max-[12rem]:hidden" aria-hidden="true" />
   </Button>
 {/snippet}
 

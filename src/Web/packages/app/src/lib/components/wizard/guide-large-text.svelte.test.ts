@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   guide,
+  PlanMap,
   QuestionScreen,
   SetupPicture,
   SiteHeader,
@@ -70,6 +71,40 @@ describe.each([320, 390])("on a phone that is %i pixels wide", (width) => {
       }
     }
   );
+
+  it("keeps the words of each button of the plan in the button at 200% text", async () => {
+    root.style.fontSize = "200%";
+    for (const [id, option] of [
+      ["start", "new"],
+      ["glucose", "dexcom-g7"],
+      ["insulin", "pump"],
+      ["pump", "tslim-x2"],
+      ["runner", "Control-IQ"],
+      ["more", "gluroo"],
+      ["hosting", "hosted"],
+    ]) {
+      guide.answer(id, [option]);
+    }
+    guide.done = ["gluroo/enter-account", "gluroo/turn-on-connector"];
+    // SetupGuide.svelte lets the words of each button wrap.
+    const within = document.createElement("div");
+    within.className = ["h-auto", "max-w-full", "py-2", "whitespace-normal"]
+      .map((rule) => `@max-[18rem]:[&_[data-slot=button]]:${rule}`)
+      .join(" ");
+    target.append(within);
+    await render(PlanMap, { target: within });
+    await expect.poll(() => target.querySelector("[data-still-on]")).not.toBeNull();
+    await document.fonts.ready;
+
+    const card = target.querySelector("[data-still-on]")!;
+    for (const button of card.querySelectorAll("button, a")) {
+      const words = document.createRange();
+      words.selectNodeContents(button);
+      const [inside, outside] = [words.getBoundingClientRect(), button.getBoundingClientRect()];
+      expect(inside.left).toBeGreaterThanOrEqual(outside.left);
+      expect(inside.right).toBeLessThanOrEqual(outside.right);
+    }
+  });
 
   it("breaks no name in the picture of the setup at 200% text", async () => {
     root.style.fontSize = "200%";
