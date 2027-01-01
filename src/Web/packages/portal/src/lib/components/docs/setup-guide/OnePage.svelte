@@ -146,9 +146,9 @@
                       : placeText(step, chapter.id, reader)}. You see:
                     {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
                   </span>
-                  {#if step.kind === "check-nobody-uses-nightscout"}
-                    <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
-                  {/if}
+                  {#each text.onPaper as line (line)}
+                    <span class="block text-sm font-medium print:text-xs">{line}</span>
+                  {/each}
                   {#if text.access}
                     <span class="block text-sm print:text-xs">
                       Permissions of the token:

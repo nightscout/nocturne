@@ -177,6 +177,8 @@ export interface StepText {
   readonly title: string;
   /** What a person must know to do it. */
   readonly body: readonly string[];
+  /** The part of the text that the printed page has too, which else leaves it out. */
+  readonly onPaper?: readonly string[];
   /** The access of the token that the step makes, as a list between two parts of the text. */
   readonly access?: {
     readonly lead: string;

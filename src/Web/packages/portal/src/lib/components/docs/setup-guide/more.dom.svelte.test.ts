@@ -153,6 +153,14 @@ describe("the steps", () => {
     }
   });
 
+  it("have the same warning on paper", () => {
+    answer({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] });
+    guide.answer("more", ["gluroo", "googlehealth"]);
+    show(OnePage, {});
+    expect(text()).toContain("“Sync glucose”, “Sync boluses”, and “Sync carb intake”");
+    expect(text()).toContain("leave “Count meals as carbs” off");
+  });
+
   it("say nothing of the kind when nothing else brings the data", () => {
     answer({ glucose: [], more: ["gluroo"] });
     showStep("gluroo/enter-account");

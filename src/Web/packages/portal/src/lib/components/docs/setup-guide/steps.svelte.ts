@@ -755,6 +755,11 @@ const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", questio
 const OPEN_CHAT_ACCOUNTS = () =>
   ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
 
+const OLD_NUMBER = () =>
+  "Nightscout gets no new data from an app that you move. A person who still looks at it then sees an old number, and gets no alarm from it.";
+const COUNTS_TWICE = () =>
+  "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times.";
+
 const inviteFixes = (): Fix[] => [
   {
     problem: "The link does not work for them",
@@ -1103,6 +1108,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             ...leaveOffText(step),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
           ],
+      onPaper: leaveOffText(step),
       device: "here",
       picture:
         id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
@@ -1181,8 +1187,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: [
       "Select “Connect Google Health”. Select the Google account, and allow Nocturne to read the data.",
       "Then select the data that you want in Nocturne, and “Save selection and import”.",
-      "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times.",
+      COUNTS_TWICE(),
     ],
+    onPaper: [COUNTS_TWICE()],
     device: "here",
     action: { label: "Open Google Health in Nocturne", path: "/settings/connectors/google-health" },
     sees: "Google Health is connected.",
@@ -1399,6 +1406,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             ]
           : []),
       ],
+      onPaper:
+        id === "nightscout-uploader" ? whereInApp({ id, name }, sends, siteWords(reader), key) : [],
       device: sends ? "wearer" : "viewer",
       site: true,
       sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
@@ -1834,10 +1843,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
 
   "check-nobody-uses-nightscout": () => ({
     title: "Does anyone still look at Nightscout?",
-    body: [
-      "Nightscout gets no new data from an app that you move. A person who still looks at it then sees an old number, and gets no alarm from it.",
-      "Think of family, school, a care team, and old phones or tablets.",
-    ],
+    body: [OLD_NUMBER(), "Think of family, school, a care team, and old phones or tablets."],
+    onPaper: [OLD_NUMBER()],
     device: "here",
     sees: "Nobody uses Nightscout now.",
     fixes: [],
