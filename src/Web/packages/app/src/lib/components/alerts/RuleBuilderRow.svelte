@@ -206,10 +206,10 @@
     drag.begin(parent, index);
   }
 
+  // Each place keeps the event, or the group around it would mark itself instead.
   function onDragOverAbove(e: DragEvent): void {
     if (!drag.source) return;
     e.preventDefault();
-    // The group around it would mark itself instead.
     e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     drag.overKey = `above:${rowKey}`;
@@ -226,6 +226,7 @@
     if (inner.type !== "composite" || !inner.composite) return;
     if (drag.containsSource(child)) return;
     e.preventDefault();
+    e.stopPropagation();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     drag.overKey = `into:${inner._uid ?? ""}`;
   }

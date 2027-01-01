@@ -310,29 +310,41 @@ describe("RuleBuilder wrapped conditions", () => {
   });
 
   it("marks each place a dragged condition lands, with forced colors", async () => {
+    const group = (conditions: ConditionNode[]): ConditionNode => ({
+      ...defaultPayload("composite"),
+      composite: { operator: "or", conditions },
+    });
     await build({
       type: "composite",
       composite: {
         operator: "and",
         conditions: [
           defaultPayload("threshold"),
-          { type: "composite", composite: { operator: "or", conditions: [defaultPayload("iob")] } },
-          defaultPayload("cob"),
+          group([defaultPayload("iob"), group([defaultPayload("cob")])]),
         ],
       },
     });
     const rows = page.getByTestId("alert-condition-row");
     await expect.poll(() => rows.elements().length).toBe(3);
-    const source = rows.elements()[0];
-    await startDrag(source);
-    const group = page.getByTestId("alert-condition-group").element();
-    // Above the group, above the row in it, and at its end.
-    const [above, inside, end] = group.parentElement!.querySelectorAll('[role="presentation"]');
+    await startDrag(rows.elements()[0]);
+    const [outer, inner] = page.getByTestId("alert-condition-group").elements();
+    const original = [window.innerWidth, window.innerHeight] as const;
+    await page.viewport(original[0], 1200);
+    try {
+      // Above the outer group and above the row in it; the last one is the end of the outer group.
+      const places = [...outer.parentElement!.querySelectorAll('[role="presentation"]')];
 
-    expect(await markedBy(group, () => dragOver(group))).toBeGreaterThan(1);
-    expect(await markedBy(above, () => dragOver(above))).toBeGreaterThan(0.5);
-    expect(await markedBy(inside, () => dragOver(inside))).toBeGreaterThan(0.5);
-    expect(await markedBy(end, () => dragOver(end))).toBeGreaterThan(1);
+      for (const line of [places[0], places[1]])
+        expect(await markedBy(line, () => dragOver(line))).toBeGreaterThan(0.5);
+      expect(await markedBy(places.at(-1)!, () => dragOver(places.at(-1)!))).toBeGreaterThan(1);
+      expect(await markedBy(outer, () => dragOver(outer))).toBeGreaterThan(1);
+
+      await dragOver(inner);
+      await expect.element(inner).toHaveClass("drop-mark");
+      await expect.element(outer).not.toHaveClass("drop-mark");
+    } finally {
+      await page.viewport(...original);
+    }
   });
 
   it("adds a condition to a group inside a NOT", async () => {

@@ -49,7 +49,7 @@
   );
 
   const href = "alerts/dnd";
-  let isActive = $derived(page.url.pathname.startsWith(href));
+  let isActive = $derived(page.url.pathname.startsWith(`/${href}`));
 
   let reads = 0;
 
