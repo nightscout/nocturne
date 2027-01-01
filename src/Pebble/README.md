@@ -18,12 +18,12 @@ The watch has no network, so the phone feeds it with AppMessages. Two feeders se
 message:
 
 - **Prelude** (Android) sends glucose and alerts over PebbleKit Android 2, as `Source = 2`. Prelude
-  keeps the armed alarm; the watch's buzz is extra. Without Prelude the watch gets no alerts: the
-  summary carries none for glucose.
+  keeps the armed alarm; the watch's buzz is extra.
 - **PebbleKit JS** (`src/pkjs`, in the Pebble phone app on Android and iOS) reads a Nocturne server's
   `GET /api/v4/summary`, as `Source = 1`. The person signs in with the OAuth device flow, from
   the settings page (see [Sign-in](#sign-in)) or with the code the watch shows. The client registers as the
   known client `dev.nocturne.pebble` (`KnownOAuthClients`) with `glucose.read treatments.read`.
+  With alerts turned on it also reads the open alert (see [Alerts](#alerts)).
   `package.json` declares only `nocturne.run` for Internet access. The Pebble app asks the person
   the first time the face reaches any other server, and the request fails until they answer, so
   the feeder keeps retrying and shows "Cannot connect to Nocturne" meanwhile.
@@ -45,6 +45,35 @@ The page and PebbleKit JS talk through the Pebble app's `Pebble.sendMessage`, `P
 `configmessage` (`config-page.js`, `config-messages.js`). A Pebble app without them shows no button:
 the person saves, then takes the code from the watch, or from the settings page opened again. The
 watch hides the code while it has a fresh reading from Prelude.
+
+## Alerts
+
+The server's alert engine decides what is an alert, and Prelude runs the same rules on the phone. The
+watch and PebbleKit JS judge no glucose. `alerts.js` reads the open alert from the summary (`alarm`,
+with `alerts.read`): the most severe one that sounds now, of the warning and critical rules. One that
+is acknowledged, snoozed or held back is silenced there, so it leaves the watch with the next poll.
+
+- **Once.** The watch keeps one alert for each feeder. The server's is known again by the time it
+  opened, also after a restart. The same name at the same or a lower level from the other feeder within
+  10 minutes does not buzz again. A worse one, or another name, does, and so does Prelude when it
+  repeats its own. When the most severe alert ends and another is still open, that one buzzes.
+- **Not calm by mistake.** With each answer the phone says for how long the alerts are known. When that
+  time is over, the footer says "Alerts not working", and an alert it still holds is "Last: ...". An
+  alert known to be open goes before it. Each start of a feed gives two minutes for the first answer.
+- **Delay.** PebbleKit JS polls each minute while alerts are on, so up to about a minute and a half
+  after the server raises the alert, when the phone lets the script run on time.
+
+How an alert of the server can reach a watch without Prelude:
+
+| Way | Delay | With another watchface | iPhone |
+| --- | --- | --- | --- |
+| This face polls (built) | about 1 minute | no: the script runs only for the face on the watch | yes |
+| A plugin that calls `Pebble.showNotification` at its refresh | the refresh interval | only a face that shows one of our values: [a plugin runs only while something reads from it](https://developer.repebble.com/guides/plugins/preview/) | yes |
+| A timeline pin with a notification | as the script that inserts it | as that script | yes |
+| A chat app that Nocturne sends alerts to (Telegram, Discord and others), which the Pebble app mirrors | seconds | yes | yes |
+
+The last one needs nothing from this app, and is the one to name to a person who uses another
+watchface.
 
 ## Steps and heart rate
 
@@ -99,6 +128,7 @@ Dockerfile        SDK and emulator image (the SDK does not run on Windows)
 | `nocturne.js`, `http.js` | The server: registration, tokens and their refresh, the endpoints |
 | `sign-in.js` | The device flow, from asking for a code to the answer |
 | `reading.js` | When to read the summary, and in which unit |
+| `alerts.js` | The server's open alert as the message for the watch |
 | `summary.js`, `models.js` | The summary as the message for the watch |
 | `outbox.js` | One message in flight, merged and sent again |
 | `health.js` | Which minutes the server has, and the records for the next ones |
@@ -181,7 +211,7 @@ Every value is a uint unless shown otherwise.
 | 10011 | RangeLow  | phone > watch | mg/dL, the low bound; 0 draws no target band |
 | 10012 | RangeHigh | phone > watch | mg/dL, the high bound |
 | 10013 | LoopText  | phone > watch | cstring, IOB and COB ("IOB 1.35U  COB 18g"), or empty. Hidden while the reading is stale |
-| 10014 | AlertLevel | phone > watch | `0` none (clears), `1` info, `2` warning (double pulse, not in Quiet Time), `3` urgent (long pattern). The footer shows the alert for 10 minutes |
+| 10014 | AlertLevel | phone > watch | `0` none (clears), `1` info, `2` warning (double pulse, not in Quiet Time), `3` urgent (long pattern). In a message with `Source = 1` it is the server's alert, which stays until it is cleared. Without a `Source` it is Prelude's, which the footer shows for 10 minutes |
 | 10015 | AlertText | phone > watch | cstring, the alert's title |
 | 10016 | AuthCode  | phone > watch | cstring, the device sign-in code; empty ends the sign-in screen. PebbleKit JS repeats the empty code with every reading. The code does not cover a fresh reading from another feeder |
 | 10017 | AuthUrl   | phone > watch | cstring, where to enter it, without the scheme; up to 95 bytes |
@@ -189,7 +219,7 @@ Every value is a uint unless shown otherwise.
 | 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
-| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. From Prelude, which alone sends alerts, it also drops the alert. Every feeder should send its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS sends it |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. It also drops that feeder's alert. Every feeder should send its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS sends it |
 | 10023 | SendHealth | settings only | Send steps and heart rate to the server |
 | 10024 | HealthFrom | phone > watch | Unix seconds: send the health minutes from here on |
 | 10025 | HealthStart | watch > phone | Unix seconds of the first minute in the two byte arrays |
@@ -197,6 +227,9 @@ Every value is a uint unless shown otherwise.
 | 10027 | HealthSteps | watch > phone | bytes, up to 120: the steps of each minute; 255 is a minute without data |
 | 10028 | HealthHeart | watch > phone | bytes, up to 120: the heart rate of each minute; 0 is no reading |
 | 10029 | HealthAccess | watch > phone | `0` allowed, `1` refused by the person, `2` the watch has no health data. No answer: the read failed |
+| 10030 | ShowAlerts | settings only | Show the server's alerts on the watch |
+| 10031 | AlertTime | phone > watch | Unix seconds at which the server's alert opened. The same one again does not buzz |
+| 10032 | AlertsFor | phone > watch | For how many seconds the server's alerts are known from now; `0` when it sends none. After that the face says "Alerts not working" |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 

@@ -9,7 +9,8 @@ var SettingKey = Object.freeze({
   ServerUrl: 'ServerUrl',
   Units: 'Units',
   SignOut: 'SignOut',
-  SendHealth: 'SendHealth'
+  SendHealth: 'SendHealth',
+  ShowAlerts: 'ShowAlerts'
 });
 
 // The settings page's items that hold no setting.
@@ -34,7 +35,10 @@ function read(store) {
 }
 
 // Which setting turns on which nocturne.js `Feature`.
-var FEATURE_SETTINGS = Object.freeze({ SendHealth: nocturne.Feature.Health });
+var FEATURE_SETTINGS = Object.freeze({
+  SendHealth: nocturne.Feature.Health,
+  ShowAlerts: nocturne.Feature.Alerts
+});
 
 // The features that the person turned on.
 function features(store) {

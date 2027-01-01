@@ -13,7 +13,7 @@ use core::ptr;
 
 use nocturne_pebble_core::geometry::Rect;
 use nocturne_pebble_core::message::Key;
-use nocturne_pebble_core::state::{AlertLevel, GlucoseState, Graph, Reading};
+use nocturne_pebble_core::state::{Alert, AlertLevel, GlucoseState, Graph, Reading};
 
 use crate::dict::Received;
 use crate::draw::Canvas;
@@ -41,6 +41,8 @@ const URGENT_PATTERN: [u32; 5] = [600, 200, 600, 200, 600];
 enum PersistKey {
     Reading = 1,
     Graph = 2,
+    ServerAlert = 3,
+    SendsAlerts = 4,
 }
 
 struct App {
@@ -98,6 +100,17 @@ fn load_state(state: &mut GlucoseState) {
     {
         state.graph = graph;
     }
+    let sends_alerts = read_persisted::<1>(PersistKey::SendsAlerts) == Some([1]);
+    let alert = read_persisted::<{ Alert::ENCODED_LEN }>(PersistKey::ServerAlert)
+        .and_then(|b| Alert::decode(&b))
+        .unwrap_or_default();
+    state.restore_server_alerts(alert, sends_alerts, now());
+}
+
+fn save_alerts(state: &GlucoseState) {
+    let (alert, sends_alerts) = state.server_alerts();
+    write_persisted(PersistKey::ServerAlert, &alert.encode());
+    write_persisted(PersistKey::SendsAlerts, &[u8::from(sends_alerts)]);
 }
 
 fn save_state(state: &GlucoseState) {
@@ -195,6 +208,9 @@ extern "C" fn on_inbox_received(iterator: *mut DictionaryIterator, _context: *mu
         let applied = app.state.apply(&message, now());
         if applied.persist {
             save_state(&app.state);
+        }
+        if applied.persist_alert {
+            save_alerts(&app.state);
         }
         if let Some(level) = applied.buzz {
             buzz(level);

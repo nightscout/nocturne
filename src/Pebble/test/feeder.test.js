@@ -33,6 +33,16 @@ function setup(options) {
   const server = scriptedServer(options.routes || routes);
   const timers = manualTimers();
   const outbox = recordingOutbox();
+  const send = outbox.send;
+  // What the watch may expect of the alerts goes apart from the rest: [AlertsFor, ...].
+  const expected = [];
+  outbox.send = function (message) {
+    if (message[Key.AlertsFor] !== undefined && message[Key.Notice] === undefined) {
+      expected.push(message[Key.AlertsFor]);
+    } else {
+      send.call(outbox, message);
+    }
+  };
   const feeder = new Feeder({
     client: new NocturneClient(server.request, store, () => NOW),
     outbox,
@@ -42,7 +52,7 @@ function setup(options) {
     cancel: timers.cancel,
     now: () => NOW
   });
-  return { feeder, server, timers, outbox, store };
+  return { feeder, server, timers, outbox, store, expected };
 }
 
 const configured = { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.Server };
@@ -510,4 +520,73 @@ test('a sign-out or another server turns the sending of health data off', async 
   const kept = setup({ settings: sendsHealth, store: mayHealth });
   await kept.feeder.settingsSaved(SERVER);
   assert.equal(kept.store.get('clay-settings')[SettingKey.SendHealth], true);
+});
+
+const showsAlerts = Object.assign({}, configured, { [SettingKey.ShowAlerts]: true });
+const mayAlerts = { 'nocturne.session': { ...signedIn['nocturne.session'], scope: `${SCOPES} alerts.read` } };
+const withAlarm = (alarm) => ({
+  status: 200, json: { ...routes['GET /api/v4/summary'].json, alarmKnown: true, alarm }
+});
+const urgentLow = { level: 2, message: 'Urgent low', triggeredMills: NOW - 1000, isSilenced: false };
+
+test('with alerts on, the server is read each minute, and what is new is sent at once', async () => {
+  const s = setup({
+    settings: showsAlerts, store: mayAlerts,
+    routes: Object.assign({}, routes, { 'GET /api/v4/summary': [withAlarm(null), withAlarm(null), withAlarm(urgentLow), withAlarm(null)] })
+  });
+  let now = NOW;
+  s.feeder._now = () => now;
+  const minute = async () => { now += 60 * 1000; await s.timers.runAll(); };
+  s.feeder.start();
+  await settle();
+  assert.deepEqual(s.timers.delays(), [60 * 1000]);
+  assert.equal(s.outbox.sent.length, 1);
+  await minute();
+  assert.equal(s.outbox.sent.length, 1, 'nothing new');
+  await minute();
+  assert.equal(s.outbox.sent.at(-1)[Key.AlertText], 'Urgent low');
+  await minute();
+  assert.equal(s.outbox.sent.at(-1)[Key.AlertLevel], 0);
+  const sent = s.outbox.sent.length;
+  for (let i = 0; i < 4; i++) await minute();
+  assert.equal(s.outbox.sent.length, sent + 1, 'the watch hears within ten minutes that the alerts are still read');
+});
+
+test('the watch hears that alerts were turned on or off also when the server does not answer', async () => {
+  const down = Object.assign({}, routes, { 'GET /api/v4/summary': new NetworkError('network') });
+  const on = setup({ settings: showsAlerts, store: mayAlerts, routes: down });
+  on.feeder.start();
+  await settle();
+  on.feeder.refresh();
+  assert.deepEqual(on.expected, [120, 1], 'the last read failed, so none is due');
+  on.store.set('clay-settings', configured);
+  await on.feeder.settingsSaved(SERVER);
+  await settle();
+  assert.deepEqual(on.expected, [120, 1, 0]);
+  on.feeder.refresh();
+  assert.deepEqual(on.expected, [120, 1, 0, 0], 'a watch that was out of reach asks when it is back');
+
+  const signedOut = setup({ settings: showsAlerts, routes: down });
+  signedOut.feeder.start();
+  await settle();
+  assert.equal(signedOut.feeder.phase(), Phase.SigningIn);
+  signedOut.feeder.refresh();
+  assert.deepEqual(signedOut.expected, [120, 1]);
+  signedOut.store.set('clay-settings', configured);
+  await signedOut.feeder.settingsSaved(SERVER);
+  assert.deepEqual(signedOut.expected, [120, 1, 0], 'also while the sign-in waits for approval');
+  const noServer = setup({ settings: { [SettingKey.ShowAlerts]: true } });
+  noServer.feeder.start();
+  assert.deepEqual(noServer.expected, [0]);
+});
+
+test('an alert that the watch did not take is sent again with the next read', async () => {
+  const s = setup({
+    settings: showsAlerts, store: mayAlerts, routes: Object.assign({}, routes, { 'GET /api/v4/summary': withAlarm(urgentLow) })
+  });
+  s.feeder.start();
+  await settle();
+  s.outbox.onDropped();
+  await s.timers.runAll();
+  assert.equal(s.outbox.sent.filter((m) => m[Key.AlertText] === 'Urgent low').length, 2);
 });

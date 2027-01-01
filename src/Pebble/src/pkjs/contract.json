@@ -29,7 +29,10 @@
     "HealthEnd": { "id": 10026, "to": "phone", "type": "uint" },
     "HealthSteps": { "id": 10027, "to": "phone", "type": "bytes", "bytes": 120 },
     "HealthHeart": { "id": 10028, "to": "phone", "type": "bytes", "bytes": 120 },
-    "HealthAccess": { "id": 10029, "to": "phone", "type": "uint" }
+    "HealthAccess": { "id": 10029, "to": "phone", "type": "uint" },
+    "ShowAlerts": { "id": 10030, "to": "settings", "type": "uint" },
+    "AlertTime": { "id": 10031, "to": "watch", "type": "uint" },
+    "AlertsFor": { "id": 10032, "to": "watch", "type": "uint" }
   },
   "enums": {
     "Trend": {

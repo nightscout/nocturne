@@ -88,7 +88,7 @@ fn the_buffers_hold_what_the_contract_lets_a_feeder_send() {
         ("DeltaText", reading.delta.raw().len()),
         ("Graph", GRAPH_SLOTS),
         ("LoopText", reading.loop_text.raw().len()),
-        ("AlertText", Alert::default().text.raw().len()),
+        ("AlertText", Alert::new().text.raw().len()),
         ("AuthCode", state.auth_code.raw().len()),
         ("AuthUrl", state.auth_url.raw().len()),
         ("Notice", state.notice.raw().len()),

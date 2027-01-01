@@ -23,7 +23,7 @@ The text and answers to enter in the Pebble Developer Dashboard
 >
 > You need a Nocturne site and an account on it. To connect, open the watchface settings in the Pebble app, type the address of your site, and select Sign in. Then approve the sign-in in your browser. The watchface can read your glucose and treatments. It cannot change them.
 >
-> THIS WATCHFACE DOES NOT SEND GLUCOSE ALERTS. Do not use it as an alarm. A reading can be late or missing when the watch, the phone or your site loses its connection. Do not use the watchface to make treatment decisions. It is not a medical device and does not give medical advice.
+> DO NOT USE THIS WATCHFACE AS AN ALARM. It can show the alerts of your Nocturne site, but an alert can come late or not at all. Keep the alarms of your phone and of your sensor app on. A reading can be late or missing when the watch, the phone or your site loses its connection. Do not use the watchface to make treatment decisions. It is not a medical device and does not give medical advice.
 >
 > The watchface sends data only to the site that you connect. It has no analytics and no tracking.
 > Privacy policy: https://getnocturne.dev/docs/pebble-privacy

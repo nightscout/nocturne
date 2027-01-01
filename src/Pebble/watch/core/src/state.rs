@@ -14,8 +14,16 @@ pub const DEFAULT_STALE_AFTER: u16 = 12 * 60;
 /// would otherwise hold the face on a reading that never ages, since an older one never replaces it.
 pub const FUTURE_TOLERANCE_SECONDS: i64 = 5 * 60;
 
-/// The phone sends no alert end (Prelude's alert sink is fire-and-forget), so a banner lapses.
+/// Prelude sends no end of an alert (its alert sink is fire-and-forget), so its alert lapses. The
+/// other feeder's copy of an alert counts as the same one for as long.
 pub const ALERT_SHOW_SECONDS: i64 = 10 * 60;
+
+/// An alert of the server stays until it ends there. Without word from the server for this long, the
+/// face says that it is the last one known.
+pub const ALERT_CONFIRM_SECONDS: i64 = 10 * 60;
+
+/// After a start, how long the phone has to answer before the face says that alerts do not work.
+pub const ALERTS_START_SECONDS: u32 = 2 * 60;
 
 /// Bump when an encoded [`Reading`] or [`Graph`] changes shape: a stored value of another schema
 /// is dropped rather than misread.
@@ -314,12 +322,77 @@ impl Default for Graph {
     }
 }
 
+/// The alert that one feeder holds open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Alert {
     pub level: AlertLevel,
-    /// Watch time the alert arrived.
+    /// Unix seconds at which it opened; 0 when the feeder does not say.
+    pub opened: u32,
+    /// Watch time it first arrived.
     pub received: i64,
+    /// Watch time the feeder last said that it is open.
+    pub confirmed: i64,
     pub text: Text<48>,
+}
+
+impl Alert {
+    pub const ENCODED_LEN: usize = 1 + 1 + 4 + 8 + 48;
+
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            level: AlertLevel::None,
+            opened: 0,
+            received: 0,
+            confirmed: 0,
+            text: Text::new(),
+        }
+    }
+
+    const fn is_open(&self) -> bool {
+        !matches!(self.level, AlertLevel::None)
+    }
+
+    const fn is_confirmed(&self, now: i64) -> bool {
+        now.saturating_sub(self.confirmed) <= ALERT_CONFIRM_SECONDS
+    }
+
+    /// Without `confirmed`: an alert read back after a restart is the last one known until the phone
+    /// speaks.
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::ENCODED_LEN] {
+        let mut out = Writer::new([0; Self::ENCODED_LEN]);
+        out.put(&[SCHEMA, self.level as u8]);
+        out.put(&self.opened.to_le_bytes());
+        out.put(&self.received.to_le_bytes());
+        out.put(self.text.raw());
+        out.into_inner()
+    }
+
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut input = Reader::new(bytes);
+        if input.array::<1>()? != [SCHEMA] || bytes.len() != Self::ENCODED_LEN {
+            return None;
+        }
+        let [level] = input.array()?;
+        Some(Self {
+            level: AlertLevel::from_wire(u32::from(level)),
+            opened: u32::from_le_bytes(input.array()?),
+            received: i64::from_le_bytes(input.array()?),
+            confirmed: 0,
+            text: Text::from_raw(&input.array::<48>()?),
+        })
+    }
+}
+
+/// What the footer shows of the alerts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShownAlert<'a> {
+    pub level: AlertLevel,
+    pub text: &'a Text<48>,
+    /// The server has not said for a while whether it is still open.
+    pub is_last_known: bool,
 }
 
 /// What [`GlucoseState::apply`] did.
@@ -329,6 +402,8 @@ pub struct Applied {
     pub redraw: bool,
     /// The reading or graph changed: persist them.
     pub persist: bool,
+    /// The server's alert, or whether it sends any, changed: persist them.
+    pub persist_alert: bool,
     /// A new alert arrived at this level.
     pub buzz: Option<AlertLevel>,
     /// PebbleKit JS has started: ask it for data.
@@ -341,7 +416,11 @@ pub struct Applied {
 pub struct GlucoseState {
     pub reading: Reading,
     pub graph: Graph,
-    pub alert: Alert,
+    /// Each feeder's own, so that neither ends or hides what the other raised.
+    prelude_alert: Alert,
+    server_alert: Alert,
+    /// Watch time from which the server's alerts are no longer known; 0 when it sends none.
+    alerts_until: i64,
     pub auth_code: Text<16>,
     pub auth_url: Text<96>,
     pub notice: Text<64>,
@@ -361,11 +440,9 @@ impl GlucoseState {
         Self {
             reading: Reading::new(),
             graph: Graph::new(),
-            alert: Alert {
-                level: AlertLevel::None,
-                received: 0,
-                text: Text::new(),
-            },
+            prelude_alert: Alert::new(),
+            server_alert: Alert::new(),
+            alerts_until: 0,
             auth_code: Text::new(),
             auth_url: Text::new(),
             notice: Text::new(),
@@ -397,11 +474,47 @@ impl GlucoseState {
                 || i64::from(self.reading.time) > now.saturating_add(FUTURE_TOLERANCE_SECONDS))
     }
 
+    /// The most severe open alert, and of two alike the newer one. One that is only the last known does
+    /// not hide one that is known to be open.
     #[must_use]
-    pub fn alert_showing(&self, now: i64) -> bool {
-        self.alert.level != AlertLevel::None
-            && !self.alert.text.is_empty()
-            && now.saturating_sub(self.alert.received) < ALERT_SHOW_SECONDS
+    pub fn shown_alert(&self, now: i64) -> Option<ShownAlert<'_>> {
+        let server = self.server_alert.is_open().then_some(&self.server_alert);
+        let alert = [self.fresh_prelude_alert(now), server]
+            .into_iter()
+            .flatten()
+            .filter(|alert| !alert.text.is_empty())
+            .max_by_key(|alert| (alert.is_confirmed(now), alert.level, alert.received))?;
+        Some(ShownAlert {
+            level: alert.level,
+            text: &alert.text,
+            is_last_known: !alert.is_confirmed(now),
+        })
+    }
+
+    fn fresh_prelude_alert(&self, now: i64) -> Option<&Alert> {
+        Some(&self.prelude_alert).filter(|alert| {
+            alert.is_open() && now.saturating_sub(alert.received) < ALERT_SHOW_SECONDS
+        })
+    }
+
+    /// The person expects alerts from the server, and the phone has not read them in time.
+    #[must_use]
+    pub const fn alerts_not_working(&self, now: i64) -> bool {
+        self.alerts_until != 0 && now >= self.alerts_until
+    }
+
+    /// The server's alert as it is persisted, and whether the server sends alerts.
+    #[must_use]
+    pub const fn server_alerts(&self) -> (&Alert, bool) {
+        (&self.server_alert, self.alerts_until != 0)
+    }
+
+    /// Takes back what [`Self::server_alerts`] gave before a restart.
+    pub fn restore_server_alerts(&mut self, alert: Alert, sends_alerts: bool, now: i64) {
+        self.server_alert = alert;
+        if sends_alerts {
+            self.alerts_until = now.saturating_add(i64::from(ALERTS_START_SECONDS));
+        }
     }
 
     /// Applies one message from the phone. A reading older than the one held is ignored, so
@@ -421,10 +534,18 @@ impl GlucoseState {
             applied.persist = true;
         }
 
-        // Only Prelude sends alerts, so an alert needs no source of its own.
-        if forgotten == Some(Source::Prelude) && self.alert.level != AlertLevel::None {
-            self.alert = Alert::default();
-            applied.redraw = true;
+        match forgotten {
+            Some(Source::Prelude) if self.prelude_alert.is_open() => {
+                self.prelude_alert = Alert::new();
+                applied.redraw = true;
+            }
+            Some(Source::Nocturne) if self.server_alert.is_open() || self.alerts_until != 0 => {
+                self.server_alert = Alert::new();
+                self.alerts_until = 0;
+                applied.redraw = true;
+                applied.persist_alert = true;
+            }
+            _ => {}
         }
 
         let clock_was_behind = self.clock_behind;
@@ -437,18 +558,7 @@ impl GlucoseState {
         }
         applied.redraw |= self.clock_behind != clock_was_behind;
 
-        if let Some(level) = message.uint(Key::AlertLevel) {
-            let level = AlertLevel::from_wire(level);
-            self.alert = Alert {
-                level,
-                received: now,
-                text: Text::from_bytes(message.text(Key::AlertText).unwrap_or_default()),
-            };
-            applied.redraw = true;
-            if level != AlertLevel::None {
-                applied.buzz = Some(level);
-            }
-        }
+        self.apply_alert(message, now, &mut applied);
 
         if let Some(code) = message.text(Key::AuthCode) {
             self.auth_code.set(code);
@@ -463,6 +573,78 @@ impl GlucoseState {
         }
 
         applied
+    }
+
+    /// Prelude sends its alerts without a `Source`.
+    fn apply_alert(&mut self, message: &impl Message, now: i64, applied: &mut Applied) {
+        let from_server =
+            message.uint(Key::Source).map(Source::from_wire) == Some(Source::Nocturne);
+
+        if let Some(seconds) = message.uint(Key::AlertsFor).filter(|_| from_server) {
+            let was_on = self.alerts_until != 0;
+            let was_late = self.alerts_not_working(now);
+            self.alerts_until = match seconds {
+                0 => 0,
+                // A feeder that cannot read the alerts sends 1, which is over at once.
+                seconds => now.saturating_add(i64::from(seconds) - 1),
+            };
+            applied.persist_alert |= was_on != (self.alerts_until != 0);
+            applied.redraw |= was_late != self.alerts_not_working(now);
+        }
+
+        let Some(level) = message.uint(Key::AlertLevel).map(AlertLevel::from_wire) else {
+            return;
+        };
+        let (held, other) = if from_server {
+            (self.server_alert, self.fresh_prelude_alert(now).copied())
+        } else {
+            (
+                self.prelude_alert,
+                Some(self.server_alert).filter(|alert| {
+                    alert.is_open() && now.saturating_sub(alert.received) < ALERT_SHOW_SECONDS
+                }),
+            )
+        };
+        let mut alert = Alert {
+            level,
+            opened: message.uint(Key::AlertTime).unwrap_or(0),
+            received: now,
+            confirmed: now,
+            text: Text::from_bytes(message.text(Key::AlertText).unwrap_or_default()),
+        };
+        if !alert.is_open() {
+            alert = Alert::new();
+        }
+
+        // The server's alert comes again with every poll, and after a restart of either side.
+        // Prelude sends one only to say it again.
+        let is_held =
+            from_server && held.is_open() && held.opened == alert.opened && held.text == alert.text;
+        if is_held {
+            alert.received = held.received;
+        }
+        // So when both hold the same alert already, Prelude wants it to buzz.
+        let is_known = (is_held && level <= held.level)
+            || other.is_some_and(|other| {
+                let is_repeat = !from_server
+                    && held.text == alert.text
+                    && other.received.saturating_sub(held.received) < ALERT_SHOW_SECONDS;
+                level <= other.level && alert.text == other.text && !is_repeat
+            });
+        if alert.is_open() && !is_known {
+            applied.buzz = Some(level);
+        }
+
+        applied.redraw |= alert != held;
+        if from_server {
+            applied.persist_alert |= Alert {
+                confirmed: held.confirmed,
+                ..alert
+            } != held;
+            self.server_alert = alert;
+        } else {
+            self.prelude_alert = alert;
+        }
     }
 
     /// True when the reading or graph changed. A reading dated in the future is refused, and one
@@ -691,12 +873,11 @@ mod tests {
         state.apply(&Fake(&alert), 1_000);
 
         state.apply(&Fake(&[(Key::Forget, Value::Int(1))]), 1_000);
-        assert!(state.alert_showing(1_000));
+        assert!(state.shown_alert(1_000).is_some());
 
         let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
         assert!(applied.redraw && applied.buzz.is_none());
-        assert!(!state.alert_showing(1_000));
-        assert_eq!(state.alert, Alert::default());
+        assert!(state.shown_alert(1_000).is_none());
 
         let again = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
         assert!(
@@ -760,8 +941,8 @@ mod tests {
         );
 
         assert_eq!(applied.buzz, Some(AlertLevel::Urgent));
-        assert!(state.alert_showing(100 + ALERT_SHOW_SECONDS - 1));
-        assert!(!state.alert_showing(100 + ALERT_SHOW_SECONDS));
+        assert!(state.shown_alert(100 + ALERT_SHOW_SECONDS - 1).is_some());
+        assert!(state.shown_alert(100 + ALERT_SHOW_SECONDS).is_none());
     }
 
     #[test]
@@ -769,7 +950,217 @@ mod tests {
         let mut state = GlucoseState::new();
         let applied = state.apply(&Fake(&[(Key::AlertLevel, Value::Uint(0))]), 100);
         assert_eq!(applied.buzz, None);
-        assert!(!state.alert_showing(100));
+        assert!(state.shown_alert(100).is_none());
+    }
+
+    fn server_alert(level: i32, opened: i32, text: &[u8]) -> [(Key, Value<'_>); 5] {
+        [
+            (Key::Source, Value::Int(1)),
+            (Key::AlertsFor, Value::Int(600)),
+            (Key::AlertLevel, Value::Int(level)),
+            (Key::AlertTime, Value::Int(opened)),
+            (Key::AlertText, Value::Text(text)),
+        ]
+    }
+
+    fn prelude_alert(level: u32, text: &[u8]) -> [(Key, Value<'_>); 2] {
+        [
+            (Key::AlertLevel, Value::Uint(level)),
+            (Key::AlertText, Value::Text(text)),
+        ]
+    }
+
+    #[test]
+    fn the_servers_alert_buzzes_once_and_stays_until_it_ends() {
+        let mut state = GlucoseState::new();
+        let low = server_alert(3, 90, b"Urgent low");
+        assert_eq!(state.apply(&Fake(&low), 100).buzz, Some(AlertLevel::Urgent));
+        let again = state.apply(&Fake(&low), 400);
+        assert_eq!((again.buzz, again.persist_alert), (None, false));
+        assert!(state.shown_alert(100 + 2 * ALERT_SHOW_SECONDS).is_some());
+
+        let ended = state.apply(&Fake(&server_alert(0, 0, b"")), 500);
+        assert!(ended.redraw && ended.persist_alert && ended.buzz.is_none());
+        assert!(state.shown_alert(500).is_none());
+    }
+
+    #[test]
+    fn a_worse_or_a_new_alert_buzzes_and_a_milder_one_does_not() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(2, 90, b"Low")), 100);
+        assert_eq!(
+            state.apply(&Fake(&server_alert(3, 90, b"Low")), 160).buzz,
+            Some(AlertLevel::Urgent)
+        );
+        assert_eq!(
+            state.apply(&Fake(&server_alert(2, 90, b"Low")), 220).buzz,
+            None
+        );
+        assert_eq!(
+            state.apply(&Fake(&server_alert(2, 200, b"Low")), 280).buzz,
+            Some(AlertLevel::Warning)
+        );
+    }
+
+    #[test]
+    fn an_alert_that_sounds_again_after_a_snooze_buzzes_again() {
+        let mut state = GlucoseState::new();
+        let low = server_alert(3, 90, b"Urgent low");
+        state.apply(&Fake(&low), 100);
+        state.apply(&Fake(&server_alert(0, 0, b"")), 200);
+        assert_eq!(state.apply(&Fake(&low), 900).buzz, Some(AlertLevel::Urgent));
+    }
+
+    #[test]
+    fn one_alert_from_both_feeders_buzzes_once_in_either_order() {
+        let server = server_alert(3, 90, b"Urgent low");
+        let prelude = prelude_alert(3, b"Urgent low");
+        let mut state = GlucoseState::new();
+        assert!(state.apply(&Fake(&prelude), 100).buzz.is_some());
+        assert_eq!(state.apply(&Fake(&server), 160).buzz, None);
+
+        let mut state = GlucoseState::new();
+        assert!(state.apply(&Fake(&server), 100).buzz.is_some());
+        assert_eq!(state.apply(&Fake(&prelude), 160).buzz, None);
+    }
+
+    #[test]
+    fn another_or_a_worse_alert_from_the_other_feeder_buzzes() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&prelude_alert(2, b"Low")), 100);
+        for (level, text) in [(2, &b"No signal"[..]), (3, b"Low")] {
+            let mut state = state;
+            assert!(
+                state
+                    .apply(&Fake(&server_alert(level, 90, text)), 160)
+                    .buzz
+                    .is_some()
+            );
+        }
+        let late = 100 + ALERT_SHOW_SECONDS;
+        assert!(
+            state
+                .apply(&Fake(&server_alert(2, 90, b"Low")), late)
+                .buzz
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn prelude_repeats_its_own_alert_with_a_buzz() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&prelude_alert(3, b"Urgent low")), 100);
+        assert!(
+            state
+                .apply(&Fake(&prelude_alert(3, b"Urgent low")), 400)
+                .buzz
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn prelude_repeats_an_alert_that_the_server_has_too() {
+        let mut state = GlucoseState::new();
+        let low = prelude_alert(3, b"Urgent low");
+        assert!(state.apply(&Fake(&low), 100).buzz.is_some());
+        let copy = server_alert(3, 90, b"Urgent low");
+        assert!(state.apply(&Fake(&copy), 160).buzz.is_none());
+        assert!(state.apply(&Fake(&low), 400).buzz.is_some());
+        assert!(state.apply(&Fake(&low), 790).buzz.is_some());
+    }
+
+    #[test]
+    fn an_old_alert_of_prelude_does_not_make_the_copy_of_a_new_one_a_repeat() {
+        let mut state = GlucoseState::new();
+        let low = prelude_alert(3, b"Urgent low");
+        state.apply(&Fake(&low), 100);
+        let new = server_alert(3, 90_000, b"Urgent low");
+        assert!(state.apply(&Fake(&new), 90_010).buzz.is_some());
+        assert!(state.apply(&Fake(&low), 90_020).buzz.is_none());
+    }
+
+    #[test]
+    fn the_last_known_alert_does_not_hide_a_fresh_one() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 100);
+        state.apply(&Fake(&prelude_alert(2, b"High")), 90_000);
+        let shown = state.shown_alert(90_000).unwrap();
+        assert_eq!(shown.text.as_bytes(), b"High");
+        assert!(!shown.is_last_known);
+        assert!(state.shown_alert(91_000).unwrap().is_last_known);
+    }
+
+    #[test]
+    fn two_alerts_that_opened_together_each_buzz() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 100);
+        let second = state.apply(&Fake(&server_alert(3, 90, b"Falling fast")), 160);
+        assert!(second.buzz.is_some());
+    }
+
+    #[test]
+    fn the_end_of_the_servers_alert_leaves_preludes() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&prelude_alert(2, b"High")), 100);
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 110);
+        assert_eq!(
+            state.shown_alert(110).unwrap().text.as_bytes(),
+            b"Urgent low"
+        );
+        state.apply(&Fake(&server_alert(0, 0, b"")), 120);
+        assert_eq!(state.shown_alert(120).unwrap().text.as_bytes(), b"High");
+    }
+
+    #[test]
+    fn a_restart_keeps_the_servers_alert_without_a_buzz_and_marks_it() {
+        let mut state = GlucoseState::new();
+        let low = server_alert(3, 90, b"Urgent low");
+        state.apply(&Fake(&low), 1_000);
+        let (alert, sends) = state.server_alerts();
+        let alert = Alert::decode(&alert.encode()).unwrap();
+
+        let mut restarted = GlucoseState::new();
+        restarted.restore_server_alerts(alert, sends, 2_000);
+        assert!(restarted.shown_alert(2_000).unwrap().is_last_known);
+        assert!(!restarted.alerts_not_working(2_000));
+        assert!(restarted.alerts_not_working(2_000 + i64::from(ALERTS_START_SECONDS)));
+        let confirmed = restarted.apply(&Fake(&low), 2_010);
+        assert!(confirmed.buzz.is_none() && confirmed.redraw);
+        assert!(!restarted.shown_alert(2_010).unwrap().is_last_known);
+    }
+
+    #[test]
+    fn without_word_from_the_phone_the_alerts_do_not_work() {
+        let mut state = GlucoseState::new();
+        assert!(!state.alerts_not_working(1_000), "nobody turned them on");
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 1_000);
+        assert!(!state.alerts_not_working(1_598));
+        assert!(state.alerts_not_working(1_599));
+        assert!(state.shown_alert(1_601).unwrap().is_last_known);
+
+        let back = state.apply(&Fake(&server_alert(0, 0, b"")), 1_700);
+        assert!(back.redraw && !state.alerts_not_working(1_700));
+        let unread = [
+            (Key::Source, Value::Int(1)),
+            (Key::AlertsFor, Value::Int(1)),
+        ];
+        let unread = state.apply(&Fake(&unread), 1_750);
+        assert!(unread.redraw && state.alerts_not_working(1_750));
+        let off = [
+            (Key::Source, Value::Int(1)),
+            (Key::AlertsFor, Value::Int(0)),
+        ];
+        assert!(state.apply(&Fake(&off), 1_800).persist_alert);
+        assert!(!state.alerts_not_working(9_000));
+    }
+
+    #[test]
+    fn forgetting_the_server_drops_its_alert_and_expects_no_more() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&server_alert(3, 90, b"Urgent low")), 1_000);
+        let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(1))]), 1_010);
+        assert!(applied.persist_alert && state.shown_alert(1_010).is_none());
+        assert!(!state.alerts_not_working(9_000));
     }
 
     #[test]

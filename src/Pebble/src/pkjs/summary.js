@@ -113,10 +113,11 @@ function toWatchMessage(summary, unit) {
   return message;
 }
 
-// When to read again: just after the next reading should have reached the server.
-function nextPollDelay(summary, nowMills) {
+// When to read again: just after the next reading should have reached the server, and within
+// `longest` milliseconds when that is given.
+function nextPollDelay(summary, nowMills, longest) {
   var MIN = 30 * 1000;
-  var MAX = 5 * 60 * 1000;
+  var MAX = longest || 5 * 60 * 1000;
   var OVERDUE = 60 * 1000;
   if (!summary || !summary.current || !isNumber(summary.current.mills)) {
     return OVERDUE;

@@ -51,6 +51,16 @@ var items = [
       },
       {
         type: 'toggle',
+        messageKey: SettingKey.ShowAlerts,
+        label: 'Show alerts on the watch',
+        description: 'The watch shows the warning and critical alerts of your Nocturne server, and ' +
+          'vibrates. An alert can come late or not at all: the watch must be near your phone, the ' +
+          'phone needs the internet, and this watchface must be on the watch. Keep the alarms of ' +
+          'your phone and of your sensor app on.',
+        defaultValue: false
+      },
+      {
+        type: 'toggle',
         messageKey: SettingKey.SendHealth,
         label: 'Send steps and heart rate',
         description: 'Sends the steps and the heart rate that the watch records each minute to your ' +
@@ -81,6 +91,11 @@ var items = [
 // The toggles that need scopes of their own: { key, feature, name }, `name` as the settings page
 // says it after "To".
 var features = [
+  {
+    key: SettingKey.ShowAlerts,
+    feature: settings.FEATURE_SETTINGS.ShowAlerts,
+    name: 'show alerts'
+  },
   {
     key: SettingKey.SendHealth,
     feature: settings.FEATURE_SETTINGS.SendHealth,

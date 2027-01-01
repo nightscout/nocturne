@@ -92,3 +92,13 @@ test('after the last retry the message is dropped and the next one goes', () => 
   outbox.send({ 2: 'b' });
   assert.deepEqual(p.calls[4].message, { 2: 'b' });
 });
+
+test('a message that is given up is reported', () => {
+  const waiting = [];
+  const outbox = new Outbox((message, onSuccess, onFailure) => onFailure(), (callback) => waiting.push(callback));
+  let dropped = 0;
+  outbox.onDropped = () => { dropped++; };
+  outbox.send({ 1: 'a' });
+  while (waiting.length) waiting.shift()();
+  assert.equal(dropped, 1);
+});

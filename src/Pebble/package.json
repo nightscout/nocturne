@@ -65,7 +65,10 @@
       "HealthEnd": 10026,
       "HealthSteps": 10027,
       "HealthHeart": 10028,
-      "HealthAccess": 10029
+      "HealthAccess": 10029,
+      "ShowAlerts": 10030,
+      "AlertTime": 10031,
+      "AlertsFor": 10032
     },
     "usesPermissions": [
       {

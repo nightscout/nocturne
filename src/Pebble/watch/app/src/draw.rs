@@ -8,7 +8,7 @@ use nocturne_pebble_core::format;
 use nocturne_pebble_core::geometry::{Point, Rect};
 use nocturne_pebble_core::graph::Plot;
 use nocturne_pebble_core::layout::{self, Layout, Metrics};
-use nocturne_pebble_core::state::{AlertLevel, Band, GlucoseState, Trend};
+use nocturne_pebble_core::state::{AlertLevel, Band, GlucoseState, ShownAlert, Trend};
 use nocturne_pebble_core::text::Text;
 use nocturne_pebble_core::trend;
 
@@ -523,11 +523,20 @@ fn draw_waiting(canvas: &Canvas, fonts: &Fonts, area: Rect, text: &CStr) {
 fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, footer: Footer<'_>) {
     let pad = metrics.pad;
     match footer {
-        Footer::Alert { level, text } => {
+        Footer::Alert(ShownAlert {
+            level,
+            text,
+            is_last_known,
+        }) => {
+            let mut shown = Text::<56>::new();
+            if is_last_known {
+                shown.push(b"Last: ");
+            }
+            shown.push(text.as_bytes());
             canvas.fill_rect(row, 4, alert_color(level));
             let inner = Rect::new(row.x + pad, row.y - 2, row.w - pad * 2, row.h);
             canvas.text(
-                text.as_c_str(),
+                shown.as_c_str(),
                 fonts.small_bold,
                 inner,
                 GTextOverflowMode::TrailingEllipsis,
@@ -540,6 +549,7 @@ fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, foo
             let (left_text, left_color) = match left {
                 FooterLeft::NoPhone => (c"No phone", Color::White),
                 FooterLeft::ClockBehind => (c"Watch clock is behind", Color::White),
+                FooterLeft::AlertsNotWorking => (c"Alerts not working", Color::White),
                 FooterLeft::Notice(notice) => (notice.as_c_str(), Color::White),
                 FooterLeft::Date => (date.as_c_str(), secondary()),
             };
