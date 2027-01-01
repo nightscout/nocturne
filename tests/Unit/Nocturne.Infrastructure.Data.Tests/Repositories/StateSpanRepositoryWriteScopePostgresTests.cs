@@ -357,6 +357,7 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
             (await RowAsync(tenant, "jogging")).StartTimestamp.Should().Be(Start.AddMinutes(5));
     }
 
+    /// <summary>The audit log alone names the move, as of an edit that marks nothing on the row and so refuses no write.</summary>
     /// <param name="pull">Whether a Nightscout pull folds the status again, or a connector sends the span itself.</param>
     /// <param name="moved">Whether a person moves the span while the sync runs.</param>
     [Theory]
@@ -371,8 +372,18 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         {
             await using var moving = Context(tenant);
             await moving.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
-                .SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion))
-                .SetProperty(s => s.EditedFields, [nameof(StateSpan.Category)]));
+                .SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)));
+            moving.MutationAuditLog.Add(new MutationAuditLogEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                EntityType = "StateSpan",
+                EntityId = id,
+                Action = "update",
+                CreatedAt = Start,
+                ChangesJson = """{"Category":{"old":"Override","new":"DataExclusion"}}""",
+            });
+            await moving.SaveChangesAsync();
         });
         var repository = new StateSpanRepository(
             new SuppliedContextFactory(() => moved ? TestContexts.Context(database.AppConnectionString, tenant, [move]) : Context(tenant)),
