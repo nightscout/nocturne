@@ -148,7 +148,13 @@ describe("appearance-store preference sync", () => {
       colorTheme: "aaps",
       nightModeSchedule: true,
       prediction: { enabled: false, minutes: 60, displayMode: "lines" },
-      chart: { lineColor: "#000000", pointColor: "#ffffff", showPoints: false, lookback: 4 },
+      chart: {
+        lineColor: "#000000",
+        pointColor: "#ffffff",
+        showPoints: false,
+        showUnsmoothed: false,
+        lookback: 4,
+      },
     };
 
     applyPreferences(source);
@@ -159,6 +165,7 @@ describe("appearance-store preference sync", () => {
     expect(collected.nightModeSchedule).toBe(true);
     expect(collected.prediction?.displayMode).toBe("lines");
     expect(collected.chart?.showPoints).toBe(false);
+    expect(collected.chart?.showUnsmoothed).toBe(false);
   });
 
   it("replaces a unit this device held once the person follows their region again", () => {

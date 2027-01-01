@@ -1114,8 +1114,8 @@
             <div class="space-y-0.5">
               <Label for="show-unsmoothed">Show unsmoothed points</Label>
               <p class="text-sm text-muted-foreground">
-                When the chart shows the smoothed value, it also draws what the sensor read as a faint
-                point.
+                When the chart shows the smoothed value, it also draws what the sensor read as a
+                faint point.
               </p>
             </div>
             <Switch

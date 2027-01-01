@@ -153,7 +153,7 @@ public sealed class TenantAppearanceControllerTests
         PropertyNames(typeof(PredictionPreferences)).Should().BeEquivalentTo(
             "Enabled", "Minutes", "DisplayMode");
         PropertyNames(typeof(ChartPreferences)).Should().BeEquivalentTo(
-            "LineColorMode", "LineColor", "PointColorMode", "PointColor", "ShowPoints",
+            "LineColorMode", "LineColor", "PointColorMode", "PointColor", "ShowPoints", "ShowUnsmoothed",
             "AreaMode", "AreaOpacity", "AlwaysShowPatterns", "Lookback");
     }
 

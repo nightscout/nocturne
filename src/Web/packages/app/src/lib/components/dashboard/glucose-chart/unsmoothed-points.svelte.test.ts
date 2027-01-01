@@ -1,0 +1,198 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryById: vi.fn(), getEntries: vi.fn() }));
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
+}));
+
+import { createLegendState, GlucoseChart } from "@nocturne/charts";
+import { transformChartData } from "@nocturne/charts/core";
+import { hoverUntil } from "#lib/test-stubs/hover-until.js";
+import { chartShowUnsmoothed } from "#lib/stores/appearance-store.svelte.js";
+import { glucoseChartLabels } from "./chart-labels.svelte";
+import Harness from "./DeferredPlotHarness.test.svelte";
+
+const MINUTE = 60_000;
+const start = Date.UTC(2026, 9, 29, 6);
+const at = (minutes: number) => new Date(start + minutes * MINUTE);
+
+interface Reading {
+  time: number;
+  sgv: number;
+  startsRun?: boolean;
+  unsmoothedBehindMgdl?: number;
+}
+
+/** Thirteen readings in an hour, with a gap before the eighth; the sensor read 30 more each time. */
+const smoothed: Reading[] = Array.from({ length: 13 }, (_, i) => ({
+  time: at(i * 5).getTime(),
+  sgv: 120,
+  startsRun: i === 7,
+  unsmoothedBehindMgdl: 150,
+}));
+const plain = smoothed.map(({ unsmoothedBehindMgdl: _, ...reading }) => reading);
+
+const points = () => [
+  ...page
+    .getByTestId("glucose-plot")
+    .element()
+    .querySelectorAll<SVGCircleElement>("circle.fill-none"),
+];
+const entry = () => page.getByRole("button", { name: "Unsmoothed", exact: true });
+
+async function chart(
+  glucoseData: Reading[],
+  {
+    brushDomain = null,
+    variant = "default",
+  }: { brushDomain?: [Date, Date] | null; variant?: "default" | "nightscout" } = {}
+) {
+  const legend = createLegendState();
+  await render(GlucoseChart, {
+    data: transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData,
+    }),
+    xDomain: { from: at(0), to: at(60) },
+    legend,
+    brushDomain,
+    variant,
+    glucoseUnits: "mg/dl",
+    labels: glucoseChartLabels(),
+    format: { locale: "en-US", hour12: true },
+    heightClass: "h-[400px] w-[600px]",
+    padding: { left: 0, right: 0, top: 8, bottom: 30 },
+  });
+  await vi.waitFor(() =>
+    expect(page.getByTestId("glucose-plot").element().querySelector("circle")).not.toBeNull()
+  );
+  return legend;
+}
+
+const lines = () =>
+  [...page.getByTestId("glucose-plot").element().querySelectorAll("path.stroke-2")].map((path) =>
+    path.getAttribute("d")
+  );
+
+afterEach(() => {
+  chartShowUnsmoothed.current = true;
+});
+
+describe("the unsmoothed values on the chart", () => {
+  it("are one hollow point for each reading, above the line and behind it", async () => {
+    await chart(smoothed);
+
+    await expect.poll(() => points().length).toBe(smoothed.length);
+    const shown = [
+      ...page.getByTestId("glucose-plot").element().querySelectorAll("circle:not(.fill-none)"),
+    ];
+    const [point] = points();
+    expect(Number(point.getAttribute("cy"))).toBeLessThan(Number(shown[0].getAttribute("cy")));
+    expect(getComputedStyle(point).fill).toBe("none");
+    expect(getComputedStyle(point).stroke).not.toBe("none");
+    const line = page.getByTestId("glucose-plot").element().querySelector("path.stroke-2")!;
+    expect(point.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ["whole", null],
+    ["zoomed across the gap", [at(20), at(50)]],
+  ] as const)("are joined by no line, %s", async (_, zoom) => {
+    const brushDomain: [Date, Date] | null = zoom ? [zoom[0], zoom[1]] : null;
+    const legend = await chart(smoothed, { brushDomain });
+    await expect.poll(() => points().length).toBe(smoothed.length);
+    await expect.poll(() => lines().length).toBeGreaterThan(0);
+    const withPoints = lines();
+
+    legend.toggle("unsmoothed");
+
+    await expect.poll(() => points().length).toBe(0);
+    expect(lines()).toEqual(withPoints);
+  });
+
+  it("are drawn in the Nightscout theme's chart too", async () => {
+    await chart(smoothed, { variant: "nightscout" });
+
+    await expect.poll(() => points().length).toBe(smoothed.length);
+  });
+
+  it("leave no trace for readings with one value", async () => {
+    await chart(plain);
+
+    await expect.element(page.getByRole("button", { name: "IOB", exact: true })).toBeVisible();
+    expect(points()).toHaveLength(0);
+    await expect.element(entry()).not.toBeInTheDocument();
+  });
+
+  it("have a legend entry only while one is in view", async () => {
+    const early = smoothed.map((reading, i) => (i < 3 ? reading : plain[i]));
+    await chart(early, { brushDomain: [at(30), at(60)] });
+
+    await expect.element(page.getByRole("button", { name: "IOB", exact: true })).toBeVisible();
+    await expect.element(entry()).not.toBeInTheDocument();
+  });
+
+  it("are in the tooltip beside the shown value, until the legend hides them", async () => {
+    const legend = await chart(smoothed);
+    const plot = page.getByTestId("glucose-plot");
+    const box = plot.element().getBoundingClientRect();
+    const tooltip = (text: RegExp) =>
+      hoverUntil(plot, { x: box.width / 2, y: box.height / 2 }, () => {
+        const shown = document.querySelector<HTMLElement>(".lc-tooltip-root");
+        expect(shown?.textContent).toMatch(text);
+        return shown!;
+      });
+
+    expect((await tooltip(/Glucose\s*120 mg\/dL/)).textContent).toMatch(/Unsmoothed\s*150 mg\/dL/);
+
+    legend.toggle("unsmoothed");
+    await expect
+      .poll(() => document.querySelector(".lc-tooltip-root")?.textContent ?? "")
+      .not.toContain("Unsmoothed");
+  });
+});
+
+describe("the legend entry and the setting", () => {
+  const card = () =>
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseData: [10, 5].map((minutes) => ({
+          time: Date.now() - minutes * MINUTE,
+          sgv: 110,
+          unsmoothedBehindMgdl: 130,
+        })),
+        onready: () => {},
+      },
+    });
+
+  it("are one: the entry changes the setting, and the setting the chart", async () => {
+    const view = await card();
+    await expect.poll(() => points().length).toBe(2);
+
+    await entry().click();
+    await expect.poll(() => points().length).toBe(0);
+    expect(chartShowUnsmoothed.current).toBe(false);
+    await expect.element(entry()).toBeVisible();
+
+    chartShowUnsmoothed.current = true;
+    await expect.poll(() => points().length).toBe(2);
+
+    await entry().click();
+    await view.unmount();
+    await card();
+    await expect.element(entry()).toBeVisible();
+    expect(points()).toHaveLength(0);
+  });
+});

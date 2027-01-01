@@ -125,6 +125,29 @@ public class GlucoseProcessingResolverTests
         model.Mgdl.Should().Be(118);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(GlucoseProcessing.Smoothed, 0, 118, 125, 125)]
+    [InlineData(GlucoseProcessing.Smoothed, 0, 118, 118, 118)]
+    [InlineData(GlucoseProcessing.Unsmoothed, 0, 118, 125, null)]
+    [InlineData(GlucoseProcessing.Unsmoothed, 118, 118, 125, null)]
+    [InlineData(null, 0, 118, 125, 125)]
+    [InlineData(null, 118, 118, 125, 125)]
+    [InlineData(null, 125, 118, 125, null)]
+    [InlineData(null, 120, 118, 125, null)]
+    [InlineData(GlucoseProcessing.Smoothed, 0, 118, null, null)]
+    [InlineData(GlucoseProcessing.Smoothed, 0, null, 125, null)]
+    public async Task Resolve_TheUnsmoothedValueStandsBehindOnlyTheSmoothedOne(
+        GlucoseProcessing? preference, double payload, int? smoothed, int? unsmoothed, int? behind)
+    {
+        _configProvider.Setup(x => x.GetPreferredProcessingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(preference);
+        var model = new SensorGlucose { Mgdl = payload };
+
+        await _resolver.ResolveAsync(model, null, smoothed, unsmoothed);
+
+        model.UnsmoothedBehindMgdl.Should().Be(behind);
+    }
+
     // Row 7: Only smoothedMgdl typed field, preference unsmoothed — fallback to smoothed
     [Fact]
     [Trait("Category", "Unit")]
