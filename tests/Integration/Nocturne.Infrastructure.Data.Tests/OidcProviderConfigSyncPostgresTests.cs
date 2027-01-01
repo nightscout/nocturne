@@ -28,7 +28,7 @@ public class OidcProviderConfigSyncPostgresTests
     private NocturneDbContext Context() => TestContexts.Context(_fx.AppConnectionString);
 
     private static NewOidcProvider Configured(Guid id, string issuer) =>
-        new("Sync IdP", "oidc", issuer, "nocturne", Id: id, Scopes: ["openid"], DefaultRoles: []);
+        new("Sync IdP", "oidc", issuer, "nocturne", Id: id, Scopes: ["openid"]);
 
     private async Task<IReadOnlyDictionary<string, Guid>> SyncAsync(params NewOidcProvider[] providers)
     {

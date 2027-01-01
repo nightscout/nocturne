@@ -356,7 +356,7 @@
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing
-                ? 'bg-primary/5 font-medium'
+                ? 'bg-primary/5 font-medium system-mark'
                 : ''}"
               class:opacity-40={dimmed}
               class:text-muted-foreground={isSuppressed}

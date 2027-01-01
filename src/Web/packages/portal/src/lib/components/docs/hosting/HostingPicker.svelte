@@ -42,7 +42,7 @@
 
   // @wc-ignore
   const LINK_CARD =
-    "relative flex flex-col items-start gap-2 rounded-lg border-2 border-border p-4 text-left no-underline focus-visible:outline-hidden transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-accent/30";
+    "relative flex flex-col items-start gap-2 rounded-lg border-2 border-border p-4 text-left no-underline focus-visible:outline-hidden transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-[current=page]:border-primary aria-[current=page]:bg-accent/30 aria-[current=page]:system-mark";
 </script>
 
 {#snippet card(option: (typeof OPTIONS)[number])}

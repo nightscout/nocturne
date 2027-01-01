@@ -79,6 +79,7 @@ public class RemoteSessionRefusalTests
     private static readonly IReadOnlyDictionary<string, string> DeniedByName = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["MyTenantsController.CreateTenant"] = "makes a site, which only an account holder of this server owns",
+        ["TenantController.Create"] = "makes a site, which only an account holder of this server owns",
         ["MemberInviteController.AcceptInvite"] = "joins by an invite, a membership that would outlast the link to the home server",
         ["MembershipRequestController.CreateRequest"] = "asks to join, for a membership that would outlast the link to the home server",
         ["TenantCreationInviteController.Redeem"] = "makes a site from a creation link, which only an account holder of this server owns",

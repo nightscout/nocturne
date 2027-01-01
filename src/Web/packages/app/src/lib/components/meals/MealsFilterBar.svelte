@@ -77,6 +77,7 @@
             type="button"
             size="sm"
             variant={filterMode === "all" ? "default" : "outline"}
+            aria-pressed={filterMode === "all"}
             onclick={() => (filterMode = "all")}
           >
             All
@@ -85,6 +86,7 @@
             type="button"
             size="sm"
             variant={filterMode === "unattributed" ? "default" : "outline"}
+            aria-pressed={filterMode === "unattributed"}
             onclick={() => (filterMode = "unattributed")}
           >
             Unattributed only

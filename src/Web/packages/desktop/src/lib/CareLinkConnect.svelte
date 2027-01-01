@@ -303,6 +303,7 @@
         <div class="flex gap-2">
           <Button
             variant={region === "EU" ? "default" : "outline"}
+            aria-pressed={region === "EU"}
             size="sm"
             onclick={() => (region = "EU")}
             disabled={busy}
@@ -311,6 +312,7 @@
           </Button>
           <Button
             variant={region === "US" ? "default" : "outline"}
+            aria-pressed={region === "US"}
             size="sm"
             onclick={() => (region = "US")}
             disabled={busy}

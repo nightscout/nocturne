@@ -81,7 +81,7 @@
                 aria-current={index === current ? "step" : undefined}
                 class="flex size-6 items-center justify-center rounded-full border text-xs font-medium no-underline transition-colors
                                     {index === current
-                  ? 'border-primary bg-primary text-primary-foreground'
+                  ? 'border-primary bg-primary text-primary-foreground system-mark'
                   : index < current
                     ? 'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/20'
                     : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground'}"

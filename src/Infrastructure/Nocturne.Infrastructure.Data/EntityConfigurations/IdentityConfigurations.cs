@@ -116,6 +116,7 @@ internal sealed class OidcProviderEntityConfiguration : IEntityTypeConfiguration
         entity.Property(e => e.ClientSecretUnreadable).HasDefaultValue(false);
         entity.Property(e => e.IsEnabled).HasDefaultValue(true);
         entity.Property(e => e.DisplayOrder).HasDefaultValue(0);
+        entity.Property(e => e.DefaultRoles).HasDefaultValue("[]");
     }
 }
 
