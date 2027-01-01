@@ -3,11 +3,11 @@
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import UserMenu from "./UserMenu.svelte";
 
-  const props: ComponentProps<typeof UserMenu> = $props();
+  const menu: ComponentProps<typeof UserMenu> = $props();
 </script>
 
 <Sidebar.Provider>
   <Sidebar.Menu>
-    <UserMenu {...props} />
+    <UserMenu {...menu} />
   </Sidebar.Menu>
 </Sidebar.Provider>
