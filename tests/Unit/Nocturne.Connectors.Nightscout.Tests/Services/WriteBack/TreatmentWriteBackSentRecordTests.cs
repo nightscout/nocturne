@@ -165,7 +165,7 @@ public class TreatmentWriteBackSentRecordTests
             HasACopy(records);
             if (isTheDocumentsOwn)
                 records.Setup(r => r.GetLiveRowsUnderAsync(OthersKey, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new Dictionary<Guid, Type> { [row] = typeof(Core.Models.V4.CarbIntake) });
+                    .ReturnsAsync(new Dictionary<Guid, Type> { [row] = typeof(Nocturne.Core.Models.V4.CarbIntake) });
         }).OnCreatedAsync([meal]);
 
         upstream.Documents.Sum(d => (double?)d["carbs"] ?? 0).Should().Be(carbs);
