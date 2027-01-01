@@ -7,11 +7,11 @@
 
   interface Props {
     surface: Component<Record<string, unknown>>;
-    props?: Record<string, unknown>;
+    given?: Record<string, unknown>;
     onstore: (store: RealtimeStore) => void;
   }
 
-  let { surface: Surface, props = {}, onstore }: Props = $props();
+  let { surface: Surface, given = {}, onstore }: Props = $props();
 
   // The store outlives a test, so a first read of the last test would still count.
   const store = createTestRealtimeStore();
@@ -21,5 +21,5 @@
 </script>
 
 <Sidebar.Provider>
-  <div class="@container w-full"><Surface {...props} /></div>
+  <div class="@container w-full"><Surface {...given} /></div>
 </Sidebar.Provider>

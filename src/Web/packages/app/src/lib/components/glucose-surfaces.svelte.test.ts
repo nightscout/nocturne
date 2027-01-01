@@ -58,10 +58,10 @@ const SURFACES: [string, number, Component<never>, Record<string, unknown>?][] =
   ],
 ];
 
-describe.each(SURFACES)("%s", (_, width, surface, props) => {
+describe.each(SURFACES)("%s", (_, width, surface, given) => {
   const show = (prepare: (store: RealtimeStore) => void = () => {}) =>
     render(Harness, {
-      props: { surface: surface as Component<Record<string, unknown>>, props, onstore: prepare },
+      props: { surface: surface as Component<Record<string, unknown>>, given, onstore: prepare },
     });
 
   beforeEach(async () => {
