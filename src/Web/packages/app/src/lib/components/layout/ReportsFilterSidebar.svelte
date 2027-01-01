@@ -205,6 +205,7 @@
             {#each dayPresets as preset (preset.days)}
               <Button
                 variant={selectedDays === preset.days ? "default" : "outline"}
+                aria-pressed={selectedDays === preset.days}
                 size="xs"
                 onclick={() => selectPreset(preset.days)}
               >

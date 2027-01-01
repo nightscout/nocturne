@@ -1237,6 +1237,30 @@ describe("ChannelsSection", () => {
     });
   });
 
+  describe("a rule that goes only to a TV", () => {
+    const device = (kind: string): ChannelDef => ({
+      _uid: kind,
+      channelType: ChannelType.DeviceAction,
+      destination: kind,
+      destinationLabel: "",
+      metadata: { capabilities: ["notify"] },
+    });
+
+    it.each([
+      { kinds: ["tv"], warns: true },
+      { kinds: ["tv", "companion"], warns: false },
+      { kinds: ["companion"], warns: false },
+      { kinds: [], warns: false },
+    ])("warns for $kinds: $warns", async ({ kinds, warns }) => {
+      catalogCurrent = { ...catalog, alertScreenKinds: ["tv"] };
+      const channels = $state<ChannelDef[]>(kinds.map(device));
+      await render(ChannelsSection, { channels });
+
+      await expect.element(page.getByRole("button", { name: "Add channel" })).toBeVisible();
+      expect(page.getByTestId("screens-only-warning").elements()).toHaveLength(warns ? 1 : 0);
+    });
+  });
+
   describe("channels on Nocturne Relay", () => {
     function relayedStatuses(): ChannelStatusResponse {
       const statuses = loadedStatuses();
@@ -1421,6 +1445,55 @@ describe("ChannelsSection", () => {
     });
 
     const levelOne = { steps: [{ after: 1, level: 1 }] };
+
+    const tv = (): ChannelDef => ({
+      _uid: "tv",
+      channelType: ChannelType.DeviceAction,
+      destination: "tv",
+      destinationLabel: "",
+    });
+
+    it("does not count a TV as a channel off the relay when it warns that all use it", async () => {
+      catalogCurrent = { ...catalog, alertScreenKinds: ["tv"] };
+      await render(ChannelsSection, {
+        channels: [discord(), tv()],
+        severity: AlertRuleSeverity.Warning,
+        requirement: RelayChannelRequirement.Warn,
+      });
+
+      await expect.element(page.getByTestId("relay-only-warning")).toBeVisible();
+    });
+
+    it.each([0, 1])(
+      "warns when only a TV is beside a relay channel at level %i",
+      async (fromLevel) => {
+        catalogCurrent = { ...catalog, alertScreenKinds: ["tv"] };
+        await render(ChannelsSection, {
+          channels: [tv(), { ...discord(), fromLevel }],
+          severity: AlertRuleSeverity.Critical,
+          requirement: RelayChannelRequirement.NonRelayFirst,
+          renotify: levelOne,
+        });
+
+        await expect
+          .element(page.getByTestId("relay-non-relay-first"))
+          .toMatchTextContent("Add a channel that does not use Nocturne Relay first.");
+      }
+    );
+
+    it("holds back a relay channel that would have only a TV beside it", async () => {
+      catalogCurrent = { ...catalog, alertScreenKinds: ["tv"] };
+      await render(ChannelsSection, {
+        channels: [tv()],
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+      });
+
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
+        .toHaveAttribute("aria-disabled", "true");
+    });
 
     it.each([
       {

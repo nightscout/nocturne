@@ -369,7 +369,8 @@ public class AlertsController : ControllerBase
     /// <c>givenAt</c> from before a long gap in the data left the alert open.
     /// Returns 404 when the excursion does not exist for the current tenant. Also accepts
     /// <c>device.notify</c>, which a registered client device and every member holding a permission
-    /// has, but not a guest link.
+    /// has, but not a guest link. Returns 403 to an alert screen, such as a TV, that was connected without
+    /// <c>alerts.readwrite</c>.
     /// </summary>
     /// <remarks>
     /// Accepts <see cref="Scope.DeviceNotify"/> as well as <see cref="Scope.AlertsReadWrite"/>:
@@ -385,6 +386,7 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
     [RemoteCommand(Invalidates = ["GetActiveAlerts"])]
     [ProducesResponseType(typeof(AcknowledgeExcursionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AcknowledgeExcursionResponse>> AcknowledgeExcursion(
         Guid excursionId, [FromBody] AcknowledgeRequest request, CancellationToken ct)
@@ -582,7 +584,8 @@ public class HistoryExcursionResponse
     public List<AlertReceiptResponse> Receipts { get; set; } = [];
 
     /// <summary>
-    /// What was done to it and who did it (snoozed, acknowledged, muted, seen), oldest first: every
+    /// What was done to it and who did it (snoozed, acknowledged, muted, seen), the screens that showed it and
+    /// the kinds of device it did not reach, oldest first: every
     /// actor's entries for a caller with an account, only its own for a share or guest link.
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
@@ -647,8 +650,8 @@ public class AlertTimelineEntryResponse
     public AlertActorKind ActorKind { get; set; }
 
     /// <summary>
-    /// The member's name, the guest link's or app's label, the clock face's name or the credential's
-    /// fingerprint; null for the public link, a Nightscout client, the system, and a credential with
+    /// The member's name, the guest link's or app's label, the clock face's or alert screen's name or the
+    /// credential's fingerprint; null for the public link, a Nightscout client, the system, and a credential with
     /// no fingerprint.
     /// </summary>
     public string? ActorName { get; set; }
@@ -660,6 +663,15 @@ public class AlertTimelineEntryResponse
     /// when it was gone; null for any other entry.</summary>
     public string? SupersededBy { get; set; }
 
+    /// <summary>For a <c>shown</c> entry, whether the screen played a sound; null for any other entry.</summary>
+    public bool? SoundPlayed { get; set; }
+
+    /// <inheritdoc cref="AlertTimelineEntry.UndeliveredTo"/>
+    public string? UndeliveredTo { get; set; }
+
+    /// <inheritdoc cref="AlertTimelineEntry.UndeliveredReason"/>
+    public AlertUndeliveredReason? UndeliveredReason { get; set; }
+
     internal static List<AlertTimelineEntryResponse> From(IEnumerable<AlertTimelineEntry> entries) =>
         entries.Select(e => new AlertTimelineEntryResponse
         {
@@ -669,6 +681,9 @@ public class AlertTimelineEntryResponse
             ActorName = e.ActorName,
             SnoozedUntil = e.SnoozedUntil,
             SupersededBy = e.SupersededBy,
+            SoundPlayed = e.SoundPlayed,
+            UndeliveredTo = e.UndeliveredTo,
+            UndeliveredReason = e.UndeliveredReason,
         }).ToList();
 }
 

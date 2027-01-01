@@ -39,8 +39,8 @@ public sealed class WireHashBackfill : IWireHashBackfill
     }
 
     /// <summary>
-    /// Whether each row of <paramref name="db"/>'s tenant has its hash, but for those an older version wrote behind the
-    /// first walk during an update, which the second walk reaches a day later.
+    /// Whether each row of <paramref name="db"/>'s tenant has its hash, but for those an older version wrote since the
+    /// first walk, which the job reaches at its next run.
     /// </summary>
     internal static Task<bool> HasWalkedAsync(NocturneDbContext db, CancellationToken ct) =>
         JobLedgerRepository.HasReachedAsync(db, IWireHashBackfill.JobName, cursor => cursor.Page < 0, ct);

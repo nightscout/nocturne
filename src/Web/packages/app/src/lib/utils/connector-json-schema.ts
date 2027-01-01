@@ -27,6 +27,8 @@ const JsonSchemaPropertySchema = z.looseObject({
   "x-secret": optional(z.boolean()),
   /** The secret this property does nothing without (x-needsSecret extension) */
   "x-needsSecret": optional(z.string()),
+  /** Whether this property makes the connector send records to its source (x-sendsRecords extension) */
+  "x-sendsRecords": optional(z.boolean()),
   /** Whether this property is part of what the connector signs in with (x-signsIn extension) */
   "x-signsIn": optional(z.boolean()),
   /** Whether the API can list the people this property chooses from (x-listsPeople extension) */

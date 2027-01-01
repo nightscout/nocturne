@@ -84,6 +84,12 @@ public interface IJobLedger
     Task EnrolPlatformAsync(string job, DateTimeOffset dueAt, CancellationToken ct);
 
     /// <summary>
+    /// Makes each row of <paramref name="job"/> that waits for a later time due at <paramref name="now"/>. A finished row
+    /// and one under a lease keep theirs.
+    /// </summary>
+    Task BringForwardAsync(string job, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
     /// Makes the row of <paramref name="job"/> for <paramref name="tenantId"/> (null for the platform
     /// row) due now, adding it if absent, a finished row included; a row due sooner keeps its time.
     /// A request made during a run is honoured when the run completes or fails.

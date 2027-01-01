@@ -3,11 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import OidcProviderDialog from "./OidcProviderDialog.svelte";
-import {
-  OidcProviderType,
-  type OidcProviderResponse,
-  type TenantRoleDto,
-} from "@nocturne/api-client";
+import { OidcProviderType, type OidcProviderResponse } from "@nocturne/api-client";
 
 function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProviderResponse {
   return {
@@ -17,7 +13,6 @@ function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProvi
     clientId: "client-123",
     hasSecret: true,
     scopes: ["openid", "profile", "email"],
-    defaultRoles: ["readable"],
     isEnabled: true,
     displayOrder: 5,
     icon: "google",
@@ -26,13 +21,10 @@ function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProvi
   };
 }
 
-const NO_ROLES: TenantRoleDto[] = [];
-
 function default_props(overrides: Record<string, unknown> = {}) {
   return {
     open: false,
     editingProvider: null,
-    roles: NO_ROLES,
     onSave: vi.fn(async () => true),
     onCancel: vi.fn(),
     ...overrides,
@@ -136,7 +128,7 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Client ID")).toBeVisible();
     await expect.element(page.getByLabelText("Client secret", { exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Scopes")).toBeVisible();
-    await expect.element(page.getByLabelText("Default roles")).toBeVisible();
+    expect(page.getByLabelText("Default roles").elements()).toHaveLength(0);
     await expect.element(page.getByLabelText("Icon")).toBeVisible();
     await expect.element(page.getByLabelText("Button color")).toBeVisible();
     await expect.element(page.getByLabelText("Display order")).toBeVisible();
@@ -263,7 +255,6 @@ describe("OidcProviderDialog", () => {
       issuerUrl: "https://accounts.google.com",
       clientId: "google-client-id",
       scopes: ["openid", "profile"],
-      defaultRoles: ["readable", "admin"],
       icon: "google",
       buttonColor: "#4285f4",
       displayOrder: 3,
@@ -279,7 +270,6 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Client ID")).toHaveValue("google-client-id");
     await expect.element(page.getByLabelText("Client secret", { exact: true })).toHaveValue("");
     await expect.element(page.getByLabelText("Scopes")).toHaveValue("openid, profile");
-    await expect.element(page.getByLabelText("Default roles")).toHaveValue("readable, admin");
     await expect.element(page.getByLabelText("Icon")).toHaveValue("google");
     await expect.element(page.getByLabelText("Button color")).toHaveValue("#4285f4");
   });
@@ -300,12 +290,6 @@ describe("OidcProviderDialog", () => {
     await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByLabelText("Scopes")).toHaveValue("openid profile email");
-  });
-
-  it("shows default roles value for new provider", async () => {
-    await render(OidcProviderDialog, default_props({ open: true }));
-
-    await expect.element(page.getByLabelText("Default roles")).toHaveValue("readable");
   });
 
   describe("removing the stored client secret", () => {

@@ -512,6 +512,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         var iRow = await _db.SubjectOidcIdentities.AsNoTracking().SingleAsync();
         iRow.SubjectId.Should().Be(subject.Id);
         iRow.OidcSubjectId.Should().Be("new-ext");
+        (await _db.SubjectRoles.AsNoTracking().AnyAsync(r => r.SubjectId == subject.Id)).Should().BeFalse();
     }
 
     [Fact]

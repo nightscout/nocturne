@@ -26,6 +26,8 @@ public sealed class UpstreamCopy
     /// </summary>
     public bool IsStringId { get; init; }
 
+    internal JsonElement Json => _document;
+
     public string? Identifier => Text("identifier");
 
     public string? CreatedAt => Text("created_at");

@@ -307,7 +307,6 @@ public class MyTenantsController : ControllerBase
     [HttpPost]
     [DenyDemoSubject]
     [DenyRemoteSession]
-    [RemoteCommand(Invalidates = ["GetMyTenants"])]
     [ProducesResponseType(typeof(TenantCreatedDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> CreateTenant(

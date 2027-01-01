@@ -159,6 +159,7 @@
               variant="ghost-destructive"
               size="icon-sm"
               class="shrink-0"
+              aria-label="Remove rule {index + 1}"
               onclick={() => removeRule(index)}
             >
               <Trash2 class="h-4 w-4" />

@@ -53,6 +53,13 @@ public class DeviceActionIntent
     /// </summary>
     public bool? AcknowledgesForEveryone { get; set; }
 
+    /// <summary>
+    /// Whether a channel of the rule asks for this device kind now. Always so but for an alert screen
+    /// (<see cref="DeviceKinds.IsAlertScreen"/>), which gets every open alert and shows one no channel asked
+    /// for only from the severity set on the screen.
+    /// </summary>
+    public bool RequestedByRule { get; set; } = true;
+
     public DateTime StartedAt { get; set; }
 
     /// <summary>

@@ -15,6 +15,7 @@ import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
 import { makeDetail, makePerson, minutesAgo } from "./people-fixtures.js";
 import { handlers } from "./people-overview-mock.js";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { setDefaultFont } from "#lib/test-utils/default-font.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined }>({
   data: undefined,
@@ -627,6 +628,21 @@ describe("reading the person", () => {
 describe("where the panel sits", () => {
   beforeEach(() => {
     response.data = makeDetail(amy);
+  });
+
+  it("waits for the room that a larger default font needs before it sits beside the list", async () => {
+    await setDefaultFont(24);
+    try {
+      await page.viewport(1300, 900);
+      await openAt("?person=amy");
+
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await page.viewport(1600, 900);
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await expect.element(panel()).toBeVisible();
+    } finally {
+      await setDefaultFont(16);
+    }
   });
 
   it("sits beside the list at a wide container, about 24rem wide", async () => {

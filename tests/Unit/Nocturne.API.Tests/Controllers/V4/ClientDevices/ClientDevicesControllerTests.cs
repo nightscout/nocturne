@@ -1,8 +1,11 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.ClientDevices;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
@@ -77,7 +80,7 @@ public class ClientDevicesControllerTests
         var subjectId = _controller.HttpContext.GetSubjectId()!.Value;
         var deviceId = Guid.CreateVersion7();
         _service
-            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<DeviceActionIntent>
             {
                 new() { ExcursionId = Guid.CreateVersion7() },
@@ -96,5 +99,97 @@ public class ClientDevicesControllerTests
             .Which.Value.Should().BeAssignableTo<List<DeviceActionIntent>>().Subject;
         intents.Should().HaveCount(2)
             .And.OnlyContain(i => i.AcknowledgesForEveryone == forEveryone);
+    }
+
+    [Theory]
+    [InlineData(Scope.DeviceNotify, false)]
+    [InlineData(Scope.AlertsRead, true)]
+    [InlineData(Scope.AlertsReadWrite, true)]
+    public async Task GetActiveIntents_says_whether_the_credential_may_read_alerts(string scope, bool reads)
+    {
+        var subjectId = _controller.HttpContext.GetSubjectId()!.Value;
+        var deviceId = Guid.CreateVersion7();
+        _controller.HttpContext.SetGrantedScopes(new HashSet<string> { scope });
+        _service
+            .Setup(s => s.GetActiveIntentsAsync(deviceId, subjectId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await _controller.GetActiveIntents(deviceId, CancellationToken.None);
+
+        _service.Verify(s => s.GetActiveIntentsAsync(deviceId, subjectId, reads, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetActiveIntents_tells_an_alert_screen_which_scope_it_lacks()
+    {
+        _service
+            .Setup(s => s.GetActiveIntentsAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<DeviceActionIntent>?)null);
+
+        var result = await _controller.GetActiveIntents(Guid.CreateVersion7(), CancellationToken.None);
+
+        var problem = result.Result.Should().BeOfType<ScopeForbiddenResult>().Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(403);
+        problem.Extensions["code"].Should().Be(ScopeForbiddenResult.MissingScopeCode);
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, false, true)]
+    [InlineData(AuthType.SessionCookie, true, false)]
+    [InlineData(AuthType.RemoteSession, false, false)]
+    [InlineData(AuthType.OAuthAccessToken, false, false)]
+    [InlineData(AuthType.DirectGrant, false, false)]
+    public async Task Revoke_says_who_asks(AuthType type, bool handedOff, bool accountHolder)
+    {
+        var (subjectId, deviceId, tokenId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        _controller.HttpContext.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = true, AuthType = type, SubjectId = subjectId, TokenId = tokenId, IsHandedOff = handedOff,
+        });
+        Guid? grantId = type is AuthType.OAuthAccessToken or AuthType.DirectGrant ? tokenId : null;
+        _service
+            .Setup(s => s.DeleteAsync(deviceId, subjectId, grantId, accountHolder, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DeviceRemoval.Removed);
+
+        (await _controller.Revoke(deviceId, CancellationToken.None)).Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task Revoke_asks_a_session_from_a_sign_in_link_to_sign_in()
+    {
+        var factory = new Mock<ProblemDetailsFactory>();
+        factory
+            .Setup(f => f.CreateProblemDetails(
+                It.IsAny<HttpContext>(), 403, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new ProblemDetails());
+        _controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(factory.Object).BuildServiceProvider();
+        _controller.HttpContext.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = Guid.CreateVersion7(), IsHandedOff = true,
+        });
+        _service
+            .Setup(s => s.DeleteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DeviceRemoval.NeedsAccountHolder);
+
+        var answer = (await _controller.Revoke(Guid.CreateVersion7(), CancellationToken.None)).Should().BeOfType<ObjectResult>().Subject;
+
+        answer.StatusCode.Should().Be(403);
+        answer.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Extensions["code"].Should().Be(RequireInteractiveSessionAttribute.SignInRequiredCode);
+    }
+
+    [Theory]
+    [InlineData(DeviceRemoval.NotFound, typeof(NotFoundResult))]
+    [InlineData(DeviceRemoval.NeedsAccountHolder, typeof(ForbidResult))]
+    public async Task Revoke_answers_why_the_device_stays(DeviceRemoval removal, Type answer)
+    {
+        _service
+            .Setup(s => s.DeleteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(removal);
+
+        (await _controller.Revoke(Guid.CreateVersion7(), CancellationToken.None)).Should().BeOfType(answer);
     }
 }
