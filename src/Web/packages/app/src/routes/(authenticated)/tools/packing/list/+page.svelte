@@ -2,6 +2,7 @@
   import { Key } from "@nocturne/ui/keys";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -107,7 +108,7 @@
 
   function updateUrl() {
     const encoded = encodePackingEntries(items);
-    const url = new URL(page.url.href);
+    const url = new URL(shownAddress().href);
     url.searchParams.set("d", encodeURIComponent(encoded));
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
     goto(url.toString(), { replace: true, reset: false });
@@ -270,7 +271,12 @@
                     onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                   />
                   <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
-                  <Button variant="ghost" size="icon-sm" onclick={() => (addingToCategory = null)}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Cancel"
+                    onclick={() => (addingToCategory = null)}
+                  >
                     <X class="h-4 w-4" />
                   </Button>
                 </div>
@@ -298,7 +304,12 @@
                   onkeydown={(e: KeyboardEvent) => e.key === Key.Enter && addItem()}
                 />
                 <Button size="sm" onclick={addItem} disabled={!newLabel.trim()}>Add</Button>
-                <Button variant="ghost" size="icon-sm" onclick={() => (addingToCategory = null)}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Cancel"
+                  onclick={() => (addingToCategory = null)}
+                >
                   <X class="h-4 w-4" />
                 </Button>
               </div>

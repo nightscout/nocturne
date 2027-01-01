@@ -360,7 +360,7 @@ internal sealed class AlertDeliveryService(
     }
 
     /// <summary>What a provider did with one delivery.</summary>
-    /// <param name="Taken">Whether the provider took the alert; null when the row stays pending, for a bot that has yet to report or a channel with no provider here.</param>
+    /// <param name="Taken">Whether the provider took the alert; null when the row stays pending, for a bot that has yet to report, a device action whose devices could not be read, or a channel with no provider here.</param>
     /// <param name="Error">Why the alert was not sent, for one not taken.</param>
     /// <param name="Failure">Whether an alert not taken may be sent again.</param>
     /// <param name="FallBack">Why a chat delivery that was not taken falls back, or null when it does not.</param>
@@ -409,7 +409,8 @@ internal sealed class AlertDeliveryService(
             {
                 logger.LogWarning(ex, "Could not record the outcome of delivery {DeliveryId}; trying again", delivery.Id);
             }
-            catch (Exception ex) when (taken)
+            // A device action was pushed whatever its outcome says, so it may not stop the channels after it.
+            catch (Exception ex) when (taken || delivery.ChannelType == ChannelType.DeviceAction)
             {
                 logger.LogError(ex,
                     "Delivery {DeliveryId} via {ChannelType} was sent and could not be recorded; it stays pending",
@@ -1235,14 +1236,17 @@ internal sealed class AlertDeliveryService(
             case ChannelType.DeviceAction:
                 if (serviceProvider.GetService<Providers.DeviceActionProvider>() is not { } deviceActionProvider)
                     return SendOutcome.Unsettled;
-                // Destination is the target device kind. The provider suppresses local-engine
-                // kinds and broadcasts to push-mode devices; either of those is "handled" (the
-                // active-intents snapshot is the source of truth for reconcile). A false result
-                // means a misconfigured channel (unknown kind), recorded as failed so History
-                // doesn't show a silent success.
-                return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct)
-                    ? SendOutcome.Delivered
-                    : SendOutcome.Failed("The device_action channel names no known device kind");
+                return await deviceActionProvider.SendAsync(delivery.Destination, payload, channel.Metadata, ct) switch
+                {
+                    Providers.DeviceActionOutcome.Sent or Providers.DeviceActionOutcome.LeftToLocalEngine =>
+                        SendOutcome.Delivered,
+                    Providers.DeviceActionOutcome.Unconfirmed => SendOutcome.Unsettled,
+                    Providers.DeviceActionOutcome.NotConnected =>
+                        SendOutcome.Failed(Providers.DeviceActionProvider.NotConnected),
+                    Providers.DeviceActionOutcome.NotSetUp =>
+                        SendOutcome.Failed(Providers.DeviceActionProvider.NotSetUp),
+                    _ => SendOutcome.Failed("The device_action channel names no known device kind"),
+                };
 
             default:
                 logger.LogWarning("Unsupported channel type '{ChannelType}' for delivery {DeliveryId}",

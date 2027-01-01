@@ -79,7 +79,6 @@ Declare providers under the `Oidc:Providers` array. Keep the client **secret** o
       "IssuerUrl": "https://your-org.okta.com",
       "ClientId": "0oaxxxxxxxxxxxxxxxxx",
       "Scopes": ["openid", "profile", "email"],
-      "DefaultRoles": ["readable"],
       "Icon": "https://your-org.okta.com/favicon.ico",
       "ButtonColor": "#007dc1",
       "DisplayOrder": 0,
@@ -109,7 +108,6 @@ Oidc__Providers__0__ClientSecret=your-client-secret
 | **Client ID** | Yes | OAuth2 client ID registered with the provider. |
 | **Client secret** | Yes | OAuth2 client secret. Supply via secrets manager / env, never in `appsettings.json`. |
 | **Scopes** | No | Scopes to request. Defaults to `openid`, `profile`, `email`. |
-| **Default roles** | No | Roles assigned to new users from this provider. Defaults to `readable`. |
 | **Icon** | No | One of the known slugs `google`, `apple`, `microsoft`, `github`, or a URL to a logo. Anything else falls back to a generic icon. |
 | **Button color** | No | CSS color for the button background. |
 | **Display order** | No | Lower numbers appear first. Defaults to `0`. |
@@ -135,13 +133,14 @@ Oidc__Providers__0__ClientSecret=your-client-secret
 
 </Callout>
 
-## New accounts and roles
+## New accounts and access
 
 A provider sign-in does not create an account. Nocturne creates an account only from an
 invite, a site creation link, or setup. A person who signs in through a provider with no
-account is refused. When an account is created with a provider, Nocturne assigns the
-provider's **Default roles** (`readable` unless you change it). Adjust this list to control
-what new users can do before an admin grants them more access.
+account is refused.
+
+A provider gives an account no access to a site. Access comes from the invite that the person
+accepts, or from the site: a person who manages its members approves a request or changes a role.
 
 ## See also
 

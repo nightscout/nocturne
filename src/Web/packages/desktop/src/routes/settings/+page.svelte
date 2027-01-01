@@ -214,6 +214,7 @@
         {#each UNIT_OPTIONS as option (option.value)}
           <Button
             variant={preferences.units === option.value ? "default" : "outline"}
+            aria-pressed={preferences.units === option.value}
             size="sm"
             onclick={() => (preferences.units = option.value)}
           >

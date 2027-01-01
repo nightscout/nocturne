@@ -8,20 +8,6 @@ internal sealed class ClockFaceEntityConfiguration : IEntityTypeConfiguration<Cl
 {
     public void Configure(EntityTypeBuilder<ClockFaceEntity> entity)
     {
-        entity
-            .HasIndex(cf => cf.UserId)
-            .HasDatabaseName("ix_clock_faces_user_id");
-
-        entity
-            .HasIndex(cf => cf.CreatedAt)
-            .HasDatabaseName("ix_clock_faces_created_at")
-            .IsDescending();
-
-        entity
-            .HasIndex(cf => new { cf.UserId, cf.CreatedAt })
-            .HasDatabaseName("ix_clock_faces_user_created_at")
-            .IsDescending(false, true);
-
         entity.Property(e => e.ConfigJson).HasDefaultValue("{}");
     }
 }

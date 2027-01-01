@@ -164,14 +164,14 @@ describe("CommandPalette", () => {
     pageState.data = { user: MEMBER, effectivePermissions: ["audit.read"] };
     await render(CommandPalette, { open: true });
 
-    await expect.element(item("Audit")).toBeVisible();
+    await expect.element(item("Audit log")).toBeVisible();
   });
 
   it("offers Audit to a viewer holding audit.manage", async () => {
     pageState.data = { user: MEMBER, effectivePermissions: ["audit.manage"] };
     await render(CommandPalette, { open: true });
 
-    await expect.element(item("Audit")).toBeVisible();
+    await expect.element(item("Audit log")).toBeVisible();
   });
 
   it("withholds Audit from a viewer holding neither audit scope", async () => {
@@ -179,7 +179,7 @@ describe("CommandPalette", () => {
     await render(CommandPalette, { open: true });
 
     await expect.element(item("Dashboard")).toBeVisible();
-    await expect.element(item("Audit")).not.toBeInTheDocument();
+    await expect.element(item("Audit log")).not.toBeInTheDocument();
   });
 
   it("offers Alerts to a viewer holding alerts.readwrite", async () => {

@@ -37,7 +37,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { statusPills } from "#lib/stores/status-pills.svelte.js";
@@ -85,7 +85,7 @@
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
   const rawBgDelta = $derived(glucose.bgDelta);
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
+  const shownAt = $derived(glucose.mills);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
 
   // Format values based on user's unit preference
@@ -99,7 +99,7 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(isCurrentReadingStale(realtimeStore));
+  const isStale = $derived(isShownReadingStale(realtimeStore, glucose));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const trend = $derived(shownTrend(glucose, isStale));
   const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
@@ -126,7 +126,7 @@
   }));
 
   function formatTimeSinceLastReading(): string {
-    return relativeAge(lastUpdated, {
+    return relativeAge(shownAt, {
       now: serverTime(realtimeStore.now),
       fallback: "Unknown",
     });
@@ -157,9 +157,7 @@
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated
-      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
-      : null
+    shownAt ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - shownAt) / 60000)) : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
