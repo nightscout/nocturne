@@ -243,8 +243,8 @@ the new value after a restart.
 If your database has another name, use that name in place of `nocturne` after `-d`
 and after `DATABASE`.
 
-**Docker Compose.** Run this in the directory with the Compose files. When `psql` asks
-for the password, type the value of `POSTGRES_PASSWORD` from `.env`, and press
+**Docker Compose.** Run this in the directory with the Compose files. When `psql` wants
+the password, type the value of `POSTGRES_PASSWORD` from `.env`, and press
 **Enter**. If you changed
 `POSTGRES_USERNAME`, use that name in place of `nocturne` after `-U`. If the
 install script made your server, the directory is `/opt/nocturne`. Put `sudo`
@@ -257,7 +257,7 @@ docker compose restart nocturne-api
 
 **Portainer.** Open the console of the container of the `nocturne-postgres-server`
 service, and run this command. The user name is the variable `POSTGRES_USERNAME` of
-your stack. When `psql` asks for the password, type the value of `POSTGRES_PASSWORD`
+your stack. When `psql` wants the password, type the value of `POSTGRES_PASSWORD`
 from your stack, and press **Enter**. Then restart the container of the `nocturne-api` service.
 
 ```bash
@@ -265,7 +265,7 @@ psql -U nocturne -d nocturne -c "ALTER DATABASE nocturne SET random_page_cost = 
 ```
 
 **Helm chart, with the bundled database.** Use the names of your PostgreSQL pod and
-of your API deployment, and add `-n` with your namespace. When `psql` asks for the
+of your API deployment, and add `-n` with your namespace. When `psql` wants the
 password, type the value of `postgres-password` from the Secret of the database, and
 press **Enter**.
 

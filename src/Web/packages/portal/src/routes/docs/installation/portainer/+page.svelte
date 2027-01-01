@@ -103,7 +103,7 @@
         Open the console of the container of the
         <code class={CODE}>nocturne-postgres-server</code> service, and run this command. It deletes
         the encrypted keys and the data that only they can read. When
-        <code class={CODE}>psql</code> asks for the password, type the value of
+        <code class={CODE}>psql</code> wants the password, type the value of
         <code class={CODE}>POSTGRES_PASSWORD</code> from the variables of your stack, and press
         <strong class="text-foreground">Enter</strong>. If you changed
         <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of

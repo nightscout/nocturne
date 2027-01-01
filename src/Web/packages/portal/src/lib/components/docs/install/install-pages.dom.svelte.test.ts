@@ -297,7 +297,7 @@ it("asks for a secret only after the command runs", () => {
   close();
   show("/docs/installation/install-script");
   const page = oneLine(document.body);
-  expect(page).toContain("Wait until it asks for the password. Then type the password");
+  expect(page).toContain("Wait until it wants the password. Then type the password");
   expect(page).toContain("Paste the commands, and press Enter.");
   expect(page).toContain("Wait for that before you paste the token.");
   expect(page).toContain("The password does not show while you type it.");
@@ -309,7 +309,7 @@ it("asks for a secret only after the command runs", () => {
     close();
     show(`/docs/installation/${id}`);
     expect(oneLine(document.body), id).toMatch(
-      /When psql asks for the password, type the value of POSTGRES_PASSWORD from [^.]*(\.env)?, and press Enter\./
+      /When psql wants the password, type the value of POSTGRES_PASSWORD from [^.]*(\.env)?, and press Enter\./
     );
   }
 });

@@ -38,7 +38,7 @@
   </li>
   <li>
     The first time, it wants to know if you trust the server. Enter <code class={CODE}>yes</code>.
-    Wait until it asks for the password. Then type the password, and press <strong>Enter</strong>.
+    Wait until it wants the password. Then type the password, and press <strong>Enter</strong>.
     Nothing appears on the screen as you type it.
   </li>
 </ol>

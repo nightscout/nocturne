@@ -39,7 +39,7 @@
   </details>
 </Only>
 <p class="text-muted-foreground mb-4">
-  Paste the commands, and press <strong>Enter</strong>. If <code class={CODE}>sudo</code> asks for a
+  Paste the commands, and press <strong>Enter</strong>. If <code class={CODE}>sudo</code> wants a
   password, type the password of your user on the server, and press <strong>Enter</strong>. The
   password does not show while you type it.
 </p>
