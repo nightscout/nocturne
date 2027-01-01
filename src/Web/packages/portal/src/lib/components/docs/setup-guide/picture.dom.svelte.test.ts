@@ -131,6 +131,15 @@ describe("the lines", () => {
     expect(drawn()["t:slim X2"]).toEqual([true, true]);
   });
 
+  it("are solid on the whole way of the glucose while nobody said what runs the pump", () => {
+    answer({ glucose: ["guardian-4"], app: ["maker-app"], pump: ["minimed-780g"], runner: [] });
+    finishAll();
+    expect(guide.glucoseShows).toBe(true);
+    const after = drawn();
+    expect(after["Guardian 4"]).toEqual([true, true]);
+    expect(after["MiniMed 780G"]).toEqual([true, true]);
+  });
+
   it("draw from the sensor to Nocturne", () => {
     answer();
     finishAll();

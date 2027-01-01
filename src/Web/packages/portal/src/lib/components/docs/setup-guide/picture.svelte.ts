@@ -97,7 +97,14 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const insulin = plan.chapters.find(({ id }) => id === "insulin");
   const pumpHasNoWay = insulin?.status === "not-yet" && insulin.waitsFor.length === 0;
   const pumps = pumpOption
-    ? [node("pump", pumpOption, [sources.insulin], pumpHasNoWay ? noWay : {})]
+    ? [
+        node(
+          "pump",
+          pumpOption,
+          [sources.insulin ?? (pumpReads ? sources.glucose : undefined)],
+          pumpHasNoWay ? noWay : {}
+        ),
+      ]
     : [];
   const [runner] = selected("runner");
 
