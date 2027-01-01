@@ -66,6 +66,9 @@ internal static class PreBolusSplitCopy
         return ids;
     }
 
+    public static bool IsCopy(UpstreamCopy document, Treatment treatment, string createdAt) =>
+        IsCopy(document.Json, treatment, createdAt);
+
     private static bool IsCopy(JsonElement document, Treatment treatment, string createdAt)
     {
         if (document.ValueKind != JsonValueKind.Object)

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -97,7 +98,7 @@ public class BatteryController : ControllerBase
     {
         _logger.LogDebug(
             "Battery readings requested for device: {Device}, from: {From}, to: {To}",
-            device,
+            LogText.Sanitize(device),
             from,
             to
         );
@@ -133,7 +134,7 @@ public class BatteryController : ControllerBase
     {
         _logger.LogDebug(
             "Battery statistics requested for device: {Device}, from: {From}, to: {To}",
-            device,
+            LogText.Sanitize(device),
             from,
             to
         );
@@ -173,7 +174,7 @@ public class BatteryController : ControllerBase
 
         _logger.LogDebug(
             "Charge cycles requested for device: {Device}, from: {From}, to: {To}, limit: {Limit}",
-            device,
+            LogText.Sanitize(device),
             from,
             to,
             limit
