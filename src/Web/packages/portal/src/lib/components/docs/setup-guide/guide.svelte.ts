@@ -420,6 +420,11 @@ export class SetupGuide {
     const before = chapter && this.finished(chapter);
     // A domain that comes later can add a step to an installation that is finished.
     for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
+    // The page of the account has one state, so the same step with other switches is not done now.
+    const page = `${step.product}/enter-account`;
+    if (step.id === page || step.id.startsWith(`${page}/`)) {
+      this.done = this.done.filter((id) => id === step.id || id.split("/", 2).join("/") !== page);
+    }
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;

@@ -216,8 +216,12 @@ function switchesOf(product: ProductId | undefined, kinds: readonly DataKind[]):
   return formatList(kinds.flatMap((kind) => switches[kind]).map((label) => `“${label}”`));
 }
 
+/** It says what each switch must be, because an earlier answer can have asked for something else. */
 function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
-  if (leavesOff.length === 0) return [];
+  const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
+  if (leavesOff.length === 0) {
+    return isAccount ? ["Leave all the switches that start with “Sync” on."] : [];
+  }
   const kinds = leavesOff.map(({ kind }) => kind);
   const from = [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name);
   const [insulin, carbs] = [kinds.includes("insulin"), kinds.includes("carbs")];
@@ -232,12 +236,14 @@ function leaveOffText({ leavesOff = [], product }: PlanStep): string[] {
   const left = kinds.length === 3 && product ? leftText(product) : undefined;
   return [
     [
-      `Before you save, turn off ${switchesOf(product, kinds)}. This data comes from ${formatList(from)}.`,
+      `Before you save, turn off ${switchesOf(product, kinds)}, and leave the other “Sync” switches on. This data comes from ${formatList(from)}.`,
       why,
       ...(left ? [left] : []),
     ].join(" "),
     ...(leavesOff.some(({ by }) => by === "nightscout")
-      ? ["When you turn Nightscout off later, that step says what to turn on again."]
+      ? [
+          "When you turn Nightscout off later, that step says what to turn on again. If Nightscout is off already, leave on what no other connection brings.",
+        ]
       : []),
   ];
 }
@@ -759,25 +765,25 @@ const testFixes = (): Fix[] => [
   },
 ];
 
-/**
- * Nightscout Uploader has one field for both. The example is for a site that the guide does not
- * know.
- */
-const uploaderAddress = (site: string) =>
-  `https://KEY@${site.startsWith("https://") ? site.slice("https://".length) : "home.example.com"}/api/v1`;
+/** Nightscout Uploader has one field for the key and the address. */
+const uploaderAddress = (site: string) => `https://KEY@${new URL(site).host}/api/v1`;
+const EXAMPLE_SITE = "https://home.example.com";
 
 /** Where an app has the address and the key of a site, in the words of the app. */
 function whereInApp(
   { id, name }: Pick<Product, "id" | "name">,
   sends: boolean,
-  site: string,
+  reader: StepReader,
   key: string
 ): string[] {
+  const site = siteWords(reader);
   switch (id) {
     case "nightscout-uploader":
       return [
         `In the settings of ${name}, open “API Upload (REST)” and turn on “Enabled”.`,
-        `Enter the key and the address as “Base URL”, in one line: ${uploaderAddress(site)}. Write ${key} in the place of KEY.`,
+        reader.site
+          ? `Enter the key and the address as “Base URL”, in one line: ${uploaderAddress(reader.site)}. Write ${key} in the place of KEY.`
+          : `Enter the key and the address as “Base URL”, in one line. For example: ${uploaderAddress(EXAMPLE_SITE)}. Write ${key} in the place of KEY, and the address of your Nocturne site in the place of home.example.com.`,
       ];
     case "aaps":
       return [
@@ -1222,9 +1228,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
   "request-export": ({ product: { name } }) => ({
-    title: `Ask ${name} for an export of the data`,
+    title: `Request an export from ${name}`,
     body: [
-      "An export is a file with all the data. Sign in on the page of Oura, and ask for a data export.",
+      "An export is a file with all the data. Sign in on the page of Oura, and request a data export.",
       "Oura can need some hours to make it. Until the file is ready, select “Leave this part for later”.",
     ],
     device: "here",
@@ -1462,7 +1468,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        ...whereInApp({ id, name }, sends, siteWords(reader), key),
+        ...whereInApp({ id, name }, sends, reader, key),
         ...(sends
           ? [
               id === "nightscout-uploader"
@@ -1477,15 +1483,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             ]
           : []),
       ],
-      onPaper:
-        id === "nightscout-uploader" ? whereInApp({ id, name }, sends, siteWords(reader), key) : [],
+      onPaper: id === "nightscout-uploader" ? whereInApp({ id, name }, sends, reader, key) : [],
       device: sends ? "wearer" : "viewer",
       site: true,
       copies:
-        id === "nightscout-uploader"
+        id === "nightscout-uploader" && reader.site
           ? {
               label: "The Base URL, before you write the key",
-              text: uploaderAddress(siteWords(reader)),
+              text: uploaderAddress(reader.site),
             }
           : undefined,
       sees: sends

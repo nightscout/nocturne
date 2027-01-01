@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync } from "svelte";
 import { goto } from "$app/navigation";
+import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { close, control, opened, press, show, text, type } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
@@ -157,7 +159,7 @@ describe("the steps", () => {
   it("give no reason about doses for the readings, and say when to turn a switch on again", () => {
     answer({ more: ["gluroo"] });
     showStep("gluroo/enter-account/glucose");
-    expect(body()).toContain("turn off “Sync glucose”.");
+    expect(body()).toContain("turn off “Sync glucose”, and leave the other “Sync” switches on.");
     expect(body()).not.toContain("count two times");
     expect(body()).not.toContain("turn on “");
     guide.answer("start", ["nightscout"]);
@@ -177,16 +179,42 @@ describe("the steps", () => {
     expect(text()).toContain("leave “Count meals as carbs” off");
   });
 
+  it("are open again after each change of the switches", () => {
+    answer({ more: ["gluroo"] });
+    const isDone = () => guide.isDone(guide.find(now())!.step);
+    const now = () => steps().find((id) => id.startsWith("gluroo/enter-account"))!;
+    const finish = () => guide.finish(guide.find(now())!.step);
+    finish();
+    expect(isDone()).toBe(true);
+    guide.answer("more", ["gluroo", "tidepool"]);
+    expect(isDone()).toBe(false);
+    finish();
+    guide.answer("more", ["gluroo"]);
+    expect(isDone()).toBe(false);
+  });
+
   it("say nothing of the kind when nothing else brings the data", () => {
     answer({ glucose: [], more: ["gluroo"] });
     showStep("gluroo/enter-account");
     expect(body()).not.toContain("turn off");
+    expect(body()).toContain("Leave all the switches that start with “Sync” on.");
   });
 
   it("say the name that Nocturne gives to the readings of Nightscout Uploader", () => {
     answer({ phone: ["android"], glucose: ["meter"], app: [], more: ["nightscout-uploader"] });
     showStep("nightscout-uploader/enter-site-in-app");
-    expect(body()).toContain("https://KEY@home.example.com/api/v1");
+    expect(body()).toContain("For example: https://KEY@home.example.com/api/v1");
+    expect(body()).toContain("your Nocturne site in the place of home.example.com");
+    expect(control("Copy")).toBeUndefined();
+    docsSite.set("glucose.example.org");
+    flushSync();
+    expect(body()).toContain("https://KEY@glucose.example.org/api/v1");
+    expect(body()).not.toContain("home.example.com");
+    expect(control("Copy")).toBeDefined();
+    // Paper has no address of a person unless they want it.
+    show(OnePage, {});
+    expect(text()).toContain("your Nocturne site in the place of home.example.com");
+    expect(text()).not.toContain("glucose.example.org");
     showStep("nightscout-uploader/check-active");
     expect(body()).toContain("The word Active beside Dexcom.");
   });
