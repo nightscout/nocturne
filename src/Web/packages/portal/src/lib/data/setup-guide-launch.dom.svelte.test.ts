@@ -26,9 +26,9 @@ function during(component: Component, check: () => void) {
   void unmount(shown);
 }
 
-it("stays off until the beta", async () => {
+it("is on", async () => {
   const actual = await vi.importActual("./setup-guide-launch.js");
-  expect(actual).toMatchObject({ SETUP_GUIDE_LISTED: false });
+  expect(actual).toMatchObject({ SETUP_GUIDE_LISTED: true });
 });
 
 describe.each([false, true])("with the switch at %s", (listed) => {
