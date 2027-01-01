@@ -32,7 +32,7 @@ public class ChartDataService : IChartDataService
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
-    private readonly IBasalSegmentService _basalSegments;
+    private readonly IExtendedBolusSchedule _extendedBolusSchedule;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly ICategoryReadContext _readContext;
     private readonly TimeProvider _timeProvider;
@@ -47,9 +47,9 @@ public class ChartDataService : IChartDataService
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
     /// <param name="bolusRepository">Repository for the extended boluses that a source also reports as temp basals.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
-    /// <param name="basalSegments">The schedule an extended bolus that a source reports as a temp basal runs above.</param>
+    /// <param name="extendedBolusSchedule">The scheduled rate an extended bolus that a source reports as a temp basal runs above.</param>
     /// <param name="insulinDelivery">Reads the pump suspensions, and tells whether a person with no known basal rate is on a pump.</param>
-    /// <param name="readContext">Tells where the history the reader may read starts.</param>
+    /// <param name="readContext">Tells where the history the reader may read starts, and whether the reader is a share.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
     public ChartDataService(
@@ -59,7 +59,7 @@ public class ChartDataService : IChartDataService
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
-        IBasalSegmentService basalSegments,
+        IExtendedBolusSchedule extendedBolusSchedule,
         InsulinDeliveryReader insulinDelivery,
         ICategoryReadContext readContext,
         TimeProvider timeProvider,
@@ -72,7 +72,7 @@ public class ChartDataService : IChartDataService
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
-        _basalSegments = basalSegments;
+        _extendedBolusSchedule = extendedBolusSchedule;
         _insulinDelivery = insulinDelivery;
         _readContext = readContext;
         _timeProvider = timeProvider;
@@ -125,7 +125,7 @@ public class ChartDataService : IChartDataService
     )
     {
         var tempBasals = await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken);
-        return await _basalSeriesBuilder.BuildAsync(
+        return BasalSeriesBuilder.ServedTo(_readContext, await _basalSeriesBuilder.BuildAsync(
             tempBasals,
             startTime,
             endTime,
@@ -133,7 +133,7 @@ public class ChartDataService : IChartDataService
                 _stateSpanRepository, ScheduledBasal.ReadStart(tempBasals, startTime), endTime, cancellationToken),
             _readContext.HistoryVisibleFrom(_timeProvider.GetUtcNow().ToUnixTimeMilliseconds()),
             cancellationToken
-        );
+        ));
     }
 
     /// <inheritdoc />
@@ -174,7 +174,7 @@ public class ChartDataService : IChartDataService
                 offset: 0,
                 descending: false,
                 ct: cancellationToken),
-            _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken)).TempBasals;
+            _bolusRepository, _extendedBolusSchedule, null, endTime.ToUtcDateTime(), cancellationToken)).TempBasals;
         var suspensions = await _insulinDelivery.ReadPumpSuspensionsAsync(
             window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(

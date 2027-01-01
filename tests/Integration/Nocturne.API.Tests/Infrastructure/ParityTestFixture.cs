@@ -94,9 +94,7 @@ public class ParityTestFixture : IAsyncLifetime
         await using (var conn = new NpgsqlConnection(_stack.SuperuserConnectionString))
         {
             await conn.OpenAsync(cancellationToken);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"TRUNCATE TABLE {string.Join(", ", ApiIntegrationTestFixture.RecordTables)} CASCADE";
-            await cmd.ExecuteNonQueryAsync(cancellationToken);
+            await TableCleanup.EmptyAsync(conn, ApiIntegrationTestFixture.RecordTables, cancellationToken);
         }
 
         await ApiIntegrationTestFixture.ClearApiCachesAsync(

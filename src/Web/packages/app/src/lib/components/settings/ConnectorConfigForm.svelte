@@ -747,6 +747,13 @@
               {getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label} field.
             </p>
           {/if}
+          {#if propSchema["x-sendsRecords"] && getPropertyValue(propName)}
+            <p class="text-sm text-warning" data-testid="sent-twice-{propName}">
+              WARNING: Do not let an app send its data to both Nocturne and Nightscout while
+              write-back is on. Nightscout can count the same insulin and carbs two times. Set each
+              app to send to one site only.
+            </p>
+          {/if}
         </div>
         <Switch
           class="shrink-0"

@@ -129,6 +129,7 @@ public class LoopAnalysisServiceReadTests
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: _series.Object,
             basalSegmentService: MockBasalSegments.None().Object,
+            extendedBolusSchedule: ExtendedBolusSchedules.None(),
             iobCalculator: new IobCalculator(
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),

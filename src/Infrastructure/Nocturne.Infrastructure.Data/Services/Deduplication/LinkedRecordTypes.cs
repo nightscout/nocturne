@@ -51,14 +51,19 @@ public static class LinkedRecordTypes
         NocturneDbContext db, Func<CancellationToken, Task<T>> work, CancellationToken ct) =>
         db.ExecuteInTransactionAsync(async token =>
         {
-            if (db.Database.IsNpgsql())
-            {
-                await db.Database.ExecuteSqlAsync(
-                    $"SELECT pg_advisory_xact_lock(hashtextextended({WriteLockKey(db.TenantId)}, 0))", token);
-            }
-
+            await LockWritesAsync(db, token);
             return await work(token);
         }, ct: ct);
+
+    /// <summary>Takes the lock of <see cref="UnderWriteLockAsync"/> in the transaction that is open.</summary>
+    internal static async Task LockWritesAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({WriteLockKey(db.TenantId)}, 0))", ct);
+        }
+    }
 
     /// <summary>The text the tenant's dedup write lock is hashed from.</summary>
     internal static string WriteLockKey(Guid tenantId) => $"dedup:{tenantId}";

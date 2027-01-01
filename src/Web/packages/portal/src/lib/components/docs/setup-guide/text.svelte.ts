@@ -56,6 +56,8 @@ export function limitText(limit: LimitId): string {
       "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals.",
     "store-listing-pending":
       "Until the widget is in the Microsoft Store, you must build it yourself.",
+    "tv-store-pending":
+      "Until the app is in Samsung's store, you must build it on a computer and install it from there. It needs a Samsung TV from 2022 or later.",
     "no-glucose-alerts":
       "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
     "message-window":

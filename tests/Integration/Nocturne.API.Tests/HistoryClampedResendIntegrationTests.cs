@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Integration;
 /// stored rows it reaches stay in their correlation group, so the re-send adds no second row to the
 /// group and the parts of the group with no legacy id of their own are written under the group's id.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Thirteen)]
 [Trait("Category", "Integration")]
 public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 {

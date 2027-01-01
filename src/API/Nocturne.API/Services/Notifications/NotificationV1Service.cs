@@ -72,7 +72,11 @@ public class NotificationV1Service : INotificationV1Service
             {
                 var message =
                     $"Alarm has already been snoozed, don't snooze it again, level: {request.Level}, group: {request.Group}";
-                _logger.LogWarning(message);
+                _logger.LogWarning(
+                    "Alarm has already been snoozed - level: {Level}, group: {Group}",
+                    request.Level,
+                    request.Group
+                );
                 return new NotificationAckResponse
                 {
                     Success = false,

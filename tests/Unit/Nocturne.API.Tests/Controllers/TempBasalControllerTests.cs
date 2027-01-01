@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
@@ -67,6 +68,42 @@ public class TempBasalControllerTests
             SyncIdentifier = Guid.NewGuid().ToString(),
             Origin = TempBasalOrigin.Algorithm,
         };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EveryActionThatRunsTheReturnHook_GivesTheScheduledRateToAllButAShare(bool share)
+    {
+        if (share)
+            _controller.HttpContext.SetShareAccess();
+        TempBasal Stored() => new() { Id = Guid.NewGuid(), StartTimestamp = T0.UtcDateTime, Rate = 0.9, ScheduledRate = 1.4 };
+        _repo.As<IV4Repository<TempBasal>>().Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [Stored()]);
+        _repo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Stored);
+        _repo.Setup(r => r.GetDeletedAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => [Stored()]);
+        _repo.Setup(r => r.RestoreAsync(It.IsAny<Guid>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(Stored);
+        _repo.Setup(r => r.BulkRestoreAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new BulkRestoreResult<TempBasal> { Restored = [Stored()] });
+        var update = new UpdateTempBasalRequest { Timestamp = T0, Rate = 0.9, ScheduledRate = 1.4 };
+        var create = Request();
+        create.ScheduledRate = 1.4;
+        static T Body<T>(ActionResult<T> result) => (T)((ObjectResult)result.Result!).Value!;
+
+        var returned = new Dictionary<string, TempBasal>
+        {
+            ["list"] = Body(await _controller.GetAll(null, null)).Data.Single(),
+            ["one"] = Body(await _controller.GetById(Guid.NewGuid())),
+            ["update"] = Body(await _controller.Update(Guid.NewGuid(), update)),
+            ["bulk"] = Body(await _controller.CreateBulk([create])).Single(),
+            ["deleted"] = Body(await _controller.ListDeleted()).Data.Single(),
+            ["restore"] = Body(await _controller.Restore(Guid.NewGuid())),
+            ["bulk restore"] = Body(await _controller.BulkRestore([Guid.NewGuid()])).Restored.Single(),
+        };
+
+        returned.Should().AllSatisfy(r => r.Value.ScheduledRate.Should().Be(share ? null : 1.4, r.Key));
+    }
 
     [Theory]
     [InlineData(30)]

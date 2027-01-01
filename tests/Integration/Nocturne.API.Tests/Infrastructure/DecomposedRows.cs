@@ -24,12 +24,8 @@ internal static partial class DecomposedRows
     private static readonly HashSet<string> DeletedRowKeys =
         ["legacy_id", "original_id", "data_source", "sync_identifier", "deleted_at", "deleted_by_user"];
 
-    public static async Task TruncateAsync(NpgsqlConnection conn, IEnumerable<string> tables)
-    {
-        await using var truncate = conn.CreateCommand();
-        truncate.CommandText = $"TRUNCATE TABLE {string.Join(", ", tables)}, linked_records CASCADE";
-        await truncate.ExecuteNonQueryAsync();
-    }
+    public static Task TruncateAsync(NpgsqlConnection conn, IEnumerable<string> tables) =>
+        TableCleanup.EmptyAsync(conn, [.. tables, "linked_records"]);
 
     /// <summary>
     /// The tenant's rows of each table: the live ones and the ones a user deleted. A row the system

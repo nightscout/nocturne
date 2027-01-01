@@ -76,7 +76,7 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
 
     /// <summary>No status of the pump is near the bolus, so only the profile says which rate it ran over.</summary>
     [Fact]
-    public async Task With_no_rate_of_the_pump_a_member_sees_the_split_of_the_owner_on_every_page_and_a_share_link_sees_none()
+    public async Task With_no_rate_of_the_pump_a_member_and_a_share_link_see_the_split_of_the_owner_on_every_page()
     {
         await PostProfileAsync(basal: 1);
         await PostTempAsync(_start, rate: 2, minutes: 120, type: "FAKE_EXTENDED");
@@ -87,8 +87,9 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
             Fixture, conn, "Reports member", Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
         using var share = await CreateShareClientAsync();
 
-        foreach (var (client, split) in new[] { (AuthenticatedClient, (2.0, 2.0)), (member, (2.0, 2.0)), (share, (4.0, 0.0)) })
+        foreach (var client in new[] { AuthenticatedClient, member, share })
         {
+            var split = (2.0, 2.0);
             ClearCaches();
             (await SplitAsync(client)).Should().Be(split);
             (await DailySplitAsync(client)).Should().Be(split);

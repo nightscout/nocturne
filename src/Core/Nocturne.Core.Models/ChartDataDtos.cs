@@ -263,6 +263,13 @@ public class BasalPoint
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
 
+    /// <summary>
+    /// The basal part of <see cref="Rate"/>, to three decimals: without the <see cref="ExtendedBolusRate"/>, as every
+    /// total counts it.
+    /// </summary>
+    [JsonIgnore]
+    public double? BasalRate => Rate is { } rate ? ScaledRounding.Round(rate - (ExtendedBolusRate ?? 0), 3) : null;
+
     /// <inheritdoc cref="CountedBolusDrawingDto"/>
     public CountedBolusDrawingDto? Drawn { get; set; }
 

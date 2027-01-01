@@ -39,7 +39,7 @@ export const buttonVariants = tv({
         "text-muted-foreground hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 border border-dashed",
       // An option in a menu that is not a DropdownMenu, e.g. an editor's bubble or slash menu;
       // data-highlighted marks the keyboard-selected one. Pair with size="menu".
-      menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground",
+      menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:drop-mark [&_svg:not([class*='text-'])]:text-muted-foreground",
       // Over a full-screen display whose background the theme does not own, e.g. a clock face.
       overlay: "text-white/80 hover:bg-white/10 hover:text-white",
       // On a coloured surface, in its text colour, e.g. the menu button on the glucose field.

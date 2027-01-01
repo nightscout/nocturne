@@ -585,9 +585,14 @@ internal sealed record ReportDatasetOutput
 
     /// <summary><see cref="AxisMaxima"/> of one basal rate field, whose rows round a rate to three decimals.</summary>
     public static IReadOnlyDictionary<string, double> BasalAxisMaxima(string field, IEnumerable<(double? Rate, bool IsMomentary)> rates) =>
-        BasalAxis.CutAbove(rates) is { } max
-            ? new Dictionary<string, double> { [field] = ScaledRounding.Round(max, 3) }
-            : new Dictionary<string, double>();
+        BasalAxisMaxima((field, rates));
+
+    /// <summary><see cref="AxisMaxima"/> of several basal rate fields.</summary>
+    public static IReadOnlyDictionary<string, double> BasalAxisMaxima(params (string Field, IEnumerable<(double? Rate, bool IsMomentary)> Rates)[] fields) =>
+        fields
+            .Select(f => (f.Field, Max: BasalAxis.CutAbove(f.Rates)))
+            .Where(f => f.Max is not null)
+            .ToDictionary(f => f.Field, f => ScaledRounding.Round(f.Max!.Value, 3));
 
     /// <summary>The hue a chart layer of these rows is drawn in, where the data names one: an event group's own hue.</summary>
     public ChartColor? Color { get; init; }

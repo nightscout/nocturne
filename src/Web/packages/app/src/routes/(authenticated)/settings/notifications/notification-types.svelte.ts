@@ -178,6 +178,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "API key to replace",
       description: "An app uses an API key with full access.",
     },
+    [InAppNotificationType.ApiKeyStoredInRecords]: {
+      name: "API key found in records",
+      description: "An API key that still works was in the text of old records.",
+    },
     [InAppNotificationType.ApiKeyRefused]: {
       name: "Refused keys",
       description:

@@ -24,6 +24,9 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
+    public Task<IReadOnlySet<Guid>> GetRowsWithASentCopyAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        GetSentRowsAsync(rowIds, ct);
+
     public Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
@@ -48,6 +51,11 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
 
     public Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
+
+    public Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    public Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, Type>>(new Dictionary<Guid, Type>());
 
     public Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
 }

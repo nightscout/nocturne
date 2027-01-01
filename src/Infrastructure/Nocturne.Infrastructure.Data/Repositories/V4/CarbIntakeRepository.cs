@@ -482,18 +482,127 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     }
 
     /// <inheritdoc />
-    public async Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default)
+    public async Task HandOverFoodsAsync(
+        Guid fromId, Guid toId, IReadOnlyCollection<MealFood>? foods = null, CancellationToken ct = default)
     {
+        var lines = foods?.Select(food => food.LineId).ToList();
+        var entries = foods?.Select(food => food.EntryId).OfType<Guid>().ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         await ctx.ExecuteInTransactionJudgedByCommitAsync(
             token => ctx.WriteWithHistoryClampLiftedAsync(
                 inner => ctx.MoveFoodsAsync(
-                    ctx.TreatmentFoods.Where(line => line.CarbIntakeId == fromId),
-                    ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == fromId), toId, inner),
+                    ctx.TreatmentFoods.Where(line => line.CarbIntakeId == fromId && (lines == null || lines.Contains(line.Id))),
+                    ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == fromId && (entries == null || entries.Contains(entry.Id))),
+                    toId, inner),
                 token),
             standsWithoutCheck: _ => false,
             ct: ct);
         await ReportWrittenAsync([typeof(TreatmentFood)]);
+    }
+
+    /// <summary>The deleted intakes of <paramref name="dataSource"/> that have a food, but for those a person deleted.</summary>
+    private static IQueryable<CarbIntakeEntity> DeletedWithFood(NocturneDbContext ctx, string dataSource) =>
+        ctx.CarbIntakes.IncludingDeleted()
+            .Where(e => e.DataSource == dataSource && e.DeletedAt != null
+                && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                && (ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)
+                    || ctx.ConnectorFoodEntries.Any(entry =>
+                        entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == e.Id)));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FoodHandOver>> FindFoodHandOversAsync(string dataSource, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var deleted = await DeletedWithFood(ctx, dataSource).AsNoTracking()
+            .OrderBy(e => e.Timestamp).ThenBy(e => e.LegacyId).ThenBy(e => e.Id).ToListAsync(ct);
+        if (deleted.Count == 0)
+            return [];
+
+        var times = deleted.Select(e => e.Timestamp).Distinct().ToList();
+        var free = (await ctx.ReadPlannedForAsync(times.Count, token => ctx.CarbIntakes.AsNoTracking()
+                .Where(e => e.DataSource == dataSource && times.Contains(e.Timestamp)
+                    && !ctx.TreatmentFoods.Any(line => line.CarbIntakeId == e.Id)
+                    && !ctx.ConnectorFoodEntries.Any(entry => entry.MatchedCarbIntakeId == e.Id))
+                .OrderBy(e => e.LegacyId).ThenBy(e => e.Id).ToListAsync(token), ct))
+            .GroupBy(e => e.Timestamp).ToDictionary(group => group.Key, group => group.ToList());
+        CarbIntakeEntity? Take(CarbIntakeEntity from, double carbs)
+        {
+            var again = free.GetValueOrDefault(from.Timestamp)?
+                .Find(e => e.SysCreatedAt >= from.DeletedAt && Math.Abs(e.Carbs - carbs) < SameCarbs);
+            if (again is not null)
+                free[from.Timestamp].Remove(again);
+            return again;
+        }
+
+        var given = new List<FoodHandOver>();
+        var left = new List<CarbIntakeEntity>();
+        foreach (var from in deleted)
+        {
+            if (Take(from, from.Carbs) is { } to)
+                Give(from, to, null);
+            else
+                left.Add(from);
+        }
+
+        if (left.Exists(from => free.GetValueOrDefault(from.Timestamp) is { Count: > 0 }))
+        {
+            var ids = left.Select(e => e.Id).ToList();
+            var lines = (await ctx.ReadPlannedForAsync(ids.Count, token => ctx.TreatmentFoods.AsNoTracking()
+                    .Where(line => ids.Contains(line.CarbIntakeId) && !line.CarbsUnknown)
+                    .OrderBy(line => line.Id)
+                    .ToListAsync(token), ct))
+                .ToLookup(line => line.CarbIntakeId);
+            var entries = ctx.ConnectorFoodEntries.Where(entry => ids.Contains(entry.MatchedCarbIntakeId!.Value));
+            var entryOf = (await ctx.EntryLinesAsync(entries, ct)).ToDictionary(food => food.LineId, food => food.EntryId);
+            foreach (var (from, line) in left.SelectMany(from => lines[from.Id].Select(line => (from, line))))
+            {
+                if (Take(from, (double)line.Carbs) is { } to)
+                    Give(from, to, [new MealFood(line.Id, entryOf.GetValueOrDefault(line.Id))]);
+            }
+        }
+
+        return given;
+
+        void Give(CarbIntakeEntity from, CarbIntakeEntity to, IReadOnlyList<MealFood>? foods) =>
+            given.Add(new FoodHandOver(CarbIntakeMapper.ToDomainModel(from), CarbIntakeMapper.ToDomainModel(to), foods));
+    }
+
+    /// <summary>Two ways to read one amount of carbs can end in another last digit.</summary>
+    private const double SameCarbs = 0.005;
+
+    /// <inheritdoc />
+    public async Task<int> ReleaseFoodsOfDeletedAsync(string dataSource, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var released = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var gone = DeletedWithFood(ctx, dataSource);
+                var ids = await ctx.ConnectorFoodEntries
+                    .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && gone.Any(e => e.Id == entry.MatchedCarbIntakeId))
+                    .Select(entry => entry.Id).ToListAsync(token);
+                if (ids.Count == 0)
+                    return 0;
+
+                await ctx.PlanForEachArrayAsync(ids.Count, token);
+                var lines = (await ctx.EntryLinesAsync(ctx.ConnectorFoodEntries.Where(entry => ids.Contains(entry.Id)), token))
+                    .Select(food => food.LineId).ToList();
+                await ctx.TreatmentFoods.PurgeAsync(line => lines.Contains(line.Id), token);
+                var now = ctx.Clock.GetUtcNow();
+                return await ctx.ConnectorFoodEntries
+                    .Where(entry => ids.Contains(entry.Id))
+                    .ExecuteUpdateAsync(
+                        s => s.SetProperty(entry => entry.Status, ConnectorFoodEntryStatus.Pending)
+                            .SetProperty(entry => entry.MatchedCarbIntakeId, (Guid?)null)
+                            .SetProperty(entry => entry.ResolvedAt, (DateTimeOffset?)null)
+                            .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
+                        token);
+            },
+            standsWithoutCheck: count => count == 0,
+            ct: ct);
+        if (released > 0)
+            await ReportWrittenAsync([typeof(TreatmentFood)]);
+        return released;
     }
 
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>

@@ -92,6 +92,21 @@ describe("AppSidebar", () => {
     await expect.element(group("My settings")).not.toBeInTheDocument();
   });
 
+  it("marks Do not disturb as the open page only there", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    (pageState.url as URL).pathname = "/alerts";
+    const view = await render(Harness, { user: MEMBER });
+    const entry = () => link("Do not disturb").element().parentElement!;
+    await expect.element(link("Do not disturb")).toBeVisible();
+    await expect.element(entry()).not.toHaveClass("system-mark");
+    await view.unmount();
+
+    (pageState.url as URL).pathname = "/alerts/dnd";
+    await render(Harness, { user: MEMBER });
+    await expect.element(link("Do not disturb")).toBeVisible();
+    await expect.element(entry()).toHaveClass("bg-sidebar-accent", "system-mark");
+  });
+
   it("offers a public share its reports when the share grants them", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "reports.read"] };
 

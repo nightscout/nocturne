@@ -72,6 +72,7 @@ const UNCALLED: { reason: string; functions: string[] }[] = [
       "meterGlucoses.generated.remote#getAll",
       "notes.generated.remote#getAll",
       "pumpSnapshots.generated.remote#getAll",
+      "sensorGlucoses.generated.remote#getAll",
       "tempBasals.generated.remote#getAll",
       "uploaderSnapshots.generated.remote#getAll",
     ],

@@ -71,14 +71,14 @@ internal sealed class IobCobComputeStage(
             tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
 
-        var basalSeries = await basalSeriesBuilder.BuildAsync(
+        var basalSeries = BasalSeriesBuilder.ServedTo(readContext, await basalSeriesBuilder.BuildAsync(
             context.DisplayTempBasals.ToList(),
             startTime,
             endTime,
             context.Overrides,
             readContext.HistoryVisibleFrom(context.NowMills),
             cancellationToken
-        );
+        ));
 
         return context with
         {

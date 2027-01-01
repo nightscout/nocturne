@@ -48,6 +48,9 @@ internal sealed class MainView
             (main.Panel?.Title, main.Panel?.Selected, rows is null ? null : string.Join("\n", rows), main.Panel?.Hint, theme), () => AddPanel(main.Panel, theme));
     }
 
+    /// <summary>Ends what moves, for when nobody sees it.</summary>
+    public void Rest() => _glucose.Rest();
+
     private void AddStart(SetupMain main, Theme theme)
     {
         if (main.Start is not { } start)

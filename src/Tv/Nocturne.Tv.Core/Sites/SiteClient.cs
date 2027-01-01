@@ -193,6 +193,9 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         };
         // Its age is told by the clock of the site alone: the one of a TV can be wrong.
         DateTimeOffset At(long mills) => readAt - TimeSpan.FromMilliseconds(summary.ServerMills - mills);
+        var chart = withChart && _mayChart ? ChartAsync(summary.ServerMills, At, ct) : Task.FromResult<TreatmentChart?>(null);
+        var forecast = withChart && _mayChart ? ForecastAsync(session.Preferences?.Prediction ?? new(), At, ct) : Task.FromResult<GlucoseForecast?>(null);
+        await Task.WhenAll(chart, forecast).ConfigureAwait(false);
         return new Glucose(
             value, outside is not null ? null : mmol ? "mmol/L" : "mg/dL", At(current.Mills), TimeSpan.FromMilliseconds(summary.StaleAfterMills),
             new GlucoseHistory(
@@ -213,7 +216,8 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             Theme = Theme.Of(session.Preferences?.ColorTheme, session.Preferences?.GlucoseRangePalette),
             Detail = outside ?? Glucose.DetailOf(current.Direction, current.Delta, mmol),
             MayChart = _mayChart,
-            Chart = withChart && _mayChart ? await ChartAsync(summary.ServerMills, At, ct).ConfigureAwait(false) : null,
+            Chart = await chart.ConfigureAwait(false),
+            Forecast = await forecast.ConfigureAwait(false),
         };
     }
 
@@ -231,12 +235,38 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             _chart = (chart, clock());
             return chart;
         }
-        // A time that is out of range is an overflow or an argument that is.
-        catch (Exception ex) when (ex is JsonException or OverflowException or ArgumentOutOfRangeException || SitePairing.IsNetworkFailure(ex, ct))
+        catch (Exception ex) when (IsNoAnswer(ex, ct))
         {
             return _chart is { } last && clock() - last.At < KeepChart ? last.Chart : null;
         }
     }
+
+    /// <summary>
+    /// Where the site expects the glucose to go, or null when it does not say or the person does not show it. An earlier
+    /// one does not stay in its place: it began at another glucose.
+    /// </summary>
+    private async Task<GlucoseForecast?> ForecastAsync(ForecastPreferences chosen, Func<long, DateTimeOffset> at, CancellationToken ct)
+    {
+        if (!chosen.IsOn())
+            return null;
+        try
+        {
+            using var answer = await SendAsync(HttpMethod.Get, "/api/v4/predictions", null, ct).ConfigureAwait(false);
+            // A site without a forecast says so with this one.
+            if (answer.StatusCode == HttpStatusCode.NotFound)
+                return null;
+            answer.EnsureSuccessStatusCode();
+            return (await SiteJson.ReadAsync<ForecastAnswer>(answer).ConfigureAwait(false)).ToForecast(chosen, at);
+        }
+        catch (Exception ex) when (IsNoAnswer(ex, ct))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether a read failed or came back unreadable. A time that is out of range is an overflow or an argument that is.</summary>
+    private static bool IsNoAnswer(Exception ex, CancellationToken ct) =>
+        ex is JsonException or OverflowException or ArgumentOutOfRangeException || SitePairing.IsNetworkFailure(ex, ct);
 
     public Task ReportShownAsync(Guid alert, bool soundPlayed, CancellationToken ct) =>
         ReportAsync(alert, "shown", new { soundPlayed }, ct);

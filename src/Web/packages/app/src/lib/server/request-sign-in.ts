@@ -2,10 +2,16 @@ import { redirect } from "@sveltejs/kit";
 import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
 import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 import { refuseGuestLink } from "#lib/navigation/guest-link-forbidden.js";
-import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
+import { SHOWN_ADDRESS_HEADER, signInAddress } from "#lib/navigation/sign-in-address.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
-type PageRequest = { url: URL; request: Request; isRemoteRequest: boolean };
+type PageRequest = {
+  url: Pick<URL, "pathname" | "search">;
+  request: Request;
+  isRemoteRequest: boolean;
+  isDataRequest: boolean;
+};
 
 /**
  * The origin the browser addressed, as the edge reports it. `request.url` is the address the
@@ -23,11 +29,20 @@ function edgeOrigin(request: Request): string | undefined {
  *
  * `event.url` is the page for everything but a query the browser calls: SvelteKit has already
  * removed a data request's suffix and reserved parameters from it, and a command or form sends the
- * page in `x-sveltekit-pathname`. A browser-called query sends no page header, so its `event.url`
- * is the remote endpoint; the page is the Referer, which the browser sets to the address of the
- * document that made the call. A Referer from another origin is never the page.
+ * page in `x-sveltekit-pathname`. A data request names the shown address in a header where that is
+ * another one. A browser-called query sends no page header, so its `event.url` is the remote
+ * endpoint; the page is the Referer, which the browser sets to the address of the document that
+ * made the call. A Referer from another origin is never the page.
  */
-function requestPage({ url, request, isRemoteRequest }: PageRequest): string | undefined {
+export function requestPage({
+  url,
+  request,
+  isRemoteRequest,
+  isDataRequest,
+}: PageRequest): string | undefined {
+  const shown = isDataRequest && safeReturnUrl(request.headers.get(SHOWN_ADDRESS_HEADER), "");
+  if (shown) return shown;
+
   const browserQuery = isRemoteRequest && request.headers.get("x-sveltekit-pathname") === null;
   if (!browserQuery) return url.pathname + url.search;
 

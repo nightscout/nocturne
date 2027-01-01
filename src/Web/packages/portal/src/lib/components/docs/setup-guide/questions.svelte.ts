@@ -103,7 +103,7 @@ export const DISPLAYS: Readonly<Record<PlaceId, readonly ProductId[]>> = {
   phone: ["phone-browser", "loopfollow", "prelude", "sugarmate", "nightwatch"],
   bed: ["clock", "sugarpixel"],
   computer: ["browser-extension", "windows-widget", "windows-tray"],
-  home: ["alexa", "homeassistant"],
+  home: ["samsung-tv", "alexa", "homeassistant"],
 };
 
 /** The way in that fits each kind of person, as the docs about sharing pair them. */
@@ -290,6 +290,8 @@ function displayText(id: ProductId): string | undefined {
       return "Nocturne on a spare phone or tablet";
     case "sugarpixel":
       return "A glucose display that you buy";
+    case "samsung-tv":
+      return "Alerts over what is playing";
     default:
       return product(id).support === "not-yet" ? "Not yet in Nocturne" : platformText(id);
   }

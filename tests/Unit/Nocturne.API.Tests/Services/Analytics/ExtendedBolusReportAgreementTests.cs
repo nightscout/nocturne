@@ -220,8 +220,9 @@ public class ExtendedBolusReportAgreementTests
             Duration = 120,
             DataSource = "glooko-connector",
         };
-        var temps = new ExtendedBolusCopies(
-            [Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus)], [bolus], new ScheduledBasal(Schedule, [])).TempBasals;
+        var extended = Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus);
+        extended.MeasureAgainst(1.0);
+        var temps = new ExtendedBolusCopies([extended], [bolus]).TempBasals;
         var pieces = ChartDataService.SelectDisplayTempBasals(temps, PumpSuspensions.None, From + 11 * Hour, To, To);
 
         var point = await FirstPointAsync(Schedule, pieces.Single(), From + 11 * Hour);

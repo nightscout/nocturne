@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.GoldenFiles.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.GoldenFiles.V3;
 

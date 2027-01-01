@@ -237,7 +237,7 @@ internal class EntryService : IEntryService
                 + "client {UserAgent} is re-sending stored readings",
             submitted,
             duplicates,
-            LogText.Sanitize(uploader)
+            uploader
         );
     }
 
@@ -354,7 +354,7 @@ internal class EntryService : IEntryService
             entries.Count,
             FutureDatedReadings.Margin,
             RepresentableInstant.Clamp(refused.Max(r => r.Record.Mills)).ToUtcDateTime(),
-            LogText.Sanitize(uploader));
+            uploader);
         return refused;
     }
 

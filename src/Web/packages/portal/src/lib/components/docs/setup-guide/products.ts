@@ -57,6 +57,7 @@ export type LimitId =
   | "file-import"
   | "trio-old-records"
   | "store-listing-pending"
+  | "tv-store-pending"
   | "service-ends"
   | "no-glucose-alerts"
   | "message-window";
@@ -465,9 +466,10 @@ const VIEWS = [
     searchTerms: ["television", "Tizen", "smart TV"],
     platforms: ["Samsung TV"],
     role: "view",
-    steps: [],
-    links: [],
-    support: "not-yet",
+    steps: ["open-guide"],
+    limits: ["tv-store-pending"],
+    links: ["/docs/samsung-tv"],
+    support: "limited",
     lastChecked: "2027-01-01",
   },
   {
