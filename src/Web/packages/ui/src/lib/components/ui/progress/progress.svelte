@@ -21,7 +21,7 @@
       // `--hatch-size` on the root, from the texture source of its charts.
       hatched: {
         true: { indicator: "bg-(image:--hatch) bg-size-(--hatch-size) forced-colors:border-b-3" },
-        false: { indicator: "forced-colors:bg-system-text!" },
+        false: { indicator: "forced-colors:bg-system-text" },
       },
     },
     defaultVariants: { tone: "default", hatched: false },
