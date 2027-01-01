@@ -6,6 +6,7 @@ import OnePage from "./OnePage.svelte";
 import PictureStrip from "./PictureStrip.svelte";
 import PlanMap from "./PlanMap.svelte";
 import { copyFragment, readCopy } from "./plan-copy.js";
+import type { Connection } from "./progress.js";
 import QuestionScreen from "./QuestionScreen.svelte";
 import SetupPicture from "./SetupPicture.svelte";
 import type { QuestionId } from "./types.js";
@@ -51,7 +52,8 @@ describe("the picture of a setup with an app between the sensor and the system",
 
   it("is the same beside a question, on the plan, on paper and in a copied plan", () => {
     answer();
-    show(QuestionScreen, { id: "people" });
+    const id: QuestionId = "people";
+    show(QuestionScreen, { id });
     expect(pictures()).toEqual([expected]);
     guide.reachMap();
     show(PlanMap, {});
@@ -173,7 +175,8 @@ describe("the lines", () => {
       if (this.classList.contains("border-brand")) delays.push([name ?? "", delay]);
       return { cancel() {}, currentTime: 0 } as unknown as Animation;
     });
-    show(SetupPicture, { lit: ["aaps", "nocturne", "clock"], sequence: true });
+    const lit: readonly Connection[] = ["aaps", "nocturne", "clock"];
+    show(SetupPicture, { lit, sequence: true });
     animate.mockRestore();
     const at = (name: string) => delays.find(([other]) => other === name)![1];
     expect(at("Libre 3 Plus")).toBeLessThan(at("Juggluco"));
