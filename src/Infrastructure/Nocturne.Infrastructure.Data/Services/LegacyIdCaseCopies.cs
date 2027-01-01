@@ -241,7 +241,7 @@ internal static class LegacyIdCaseCopies
             }
         }
 
-        // Of two categories, a person gave the one that stays, and the end and the metadata are of the other.
+        // Of two categories, the end and the metadata of the copy belong to another kind of record.
         var sameRecord = kept.Entity is not StateSpanEntity span || span.Category == ((StateSpanEntity)copy.Entity).Category;
         if (sameRecord && kept.Entity is StateSpanEntity open && !edited.Contains(nameof(StateSpanEntity.EndTimestamp)))
             FillEnd(open, (StateSpanEntity)copy.Entity, taken);

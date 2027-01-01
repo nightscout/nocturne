@@ -533,7 +533,7 @@ public class MetadataPublisherTests
         HashSet<string> ids = ["a", "b"];
         _mockStateSpanService
             .Setup(s => s.GetStateSpansKeyedAsync(ids, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new StateSpan { Id = "row-a", Source = "glooko-connector" }, new StateSpan { Id = "row-b", Source = "other" }]);
+            .ReturnsAsync([new StateSpan { Id = "row-a", Source = "glooko-connector", Category = StateSpanCategory.DataExclusion }, new StateSpan { Id = "row-b", Source = "other" }]);
         _mockStateSpanService
             .Setup(s => s.WithdrawStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpanCategory>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan()]);
@@ -541,7 +541,7 @@ public class MetadataPublisherTests
         (await CreatePublisher().WithdrawStateSpansAsync("glooko-connector", ids)).Should().Be(1);
 
         _mockStateSpanService.Verify(
-            s => s.WithdrawStateSpanAsync("row-a", It.IsAny<StateSpanCategory>(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+            s => s.WithdrawStateSpanAsync("row-a", StateSpanCategory.DataExclusion, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
         _mockStateSpanService.Verify(
             s => s.WithdrawStateSpanAsync("row-b", It.IsAny<StateSpanCategory>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }

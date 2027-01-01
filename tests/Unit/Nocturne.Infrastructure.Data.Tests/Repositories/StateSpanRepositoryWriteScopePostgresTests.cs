@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -176,14 +177,15 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         (row.Category, row.State, row.StartTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start));
     }
 
-    /// <summary>A repository whose first transaction starts once the seeded span has become a data exclusion.</summary>
-    private StateSpanRepository MovingFirst(Guid tenant, Guid id, IRecordChangePublisher? changes = null)
+    /// <summary>A repository whose first transaction starts once the seeded span has become one of <paramref name="category"/>.</summary>
+    private StateSpanRepository MovingFirst(
+        Guid tenant, Guid id, IRecordChangePublisher? changes = null, StateSpanCategory category = StateSpanCategory.DataExclusion)
     {
         var move = new MoveBeforeTransaction(async () =>
         {
             await using var moving = Context(tenant);
             await moving.StateSpans.Where(s => s.Id == id)
-                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion)));
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, category.ToString()));
         });
         return new StateSpanRepository(
             new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [move])),
@@ -296,6 +298,43 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var row = await RowAsync(tenant, key);
         (row.Category, row.State, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start.AddSeconds(1)));
         (await RowAsync(tenant, other)).Category.Should().Be(nameof(StateSpanCategory.PumpMode));
+    }
+
+    /// <summary>One permission writes both categories, so only what made the span says that a person moved it.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.Override, StateSpanCategory.Exercise, false)]
+    [InlineData(StateSpanCategory.Override, StateSpanCategory.Exercise, true)]
+    [InlineData(StateSpanCategory.PumpMode, StateSpanCategory.PumpConnectivity, false)]
+    [InlineData(StateSpanCategory.PumpMode, StateSpanCategory.PumpConnectivity, true)]
+    [InlineData(StateSpanCategory.LoopSuspension, StateSpanCategory.Override, false)]
+    [InlineData(StateSpanCategory.LoopSuspension, StateSpanCategory.Override, true)]
+    public async Task A_span_moved_to_a_category_of_the_same_permission_stays_too(StateSpanCategory made, StateSpanCategory movedTo, bool whileItRuns)
+    {
+        StateSpanCategoryScopes.ShareAWriteScope(made, movedTo).Should().BeTrue();
+        var (tenant, id) = await SeedCutOverrideAsync();
+        var key = made switch
+        {
+            StateSpanCategory.PumpMode => PumpModeSpanKeys.Of(Guid.NewGuid()),
+            StateSpanCategory.LoopSuspension => PumpModeSpanKeys.LoopStoppedPrefix + Guid.NewGuid(),
+            _ => "jogging",
+        };
+        await using (var db = Context(tenant))
+            await db.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Category, (whileItRuns ? made : movedTo).ToString())
+                .SetProperty(s => s.LegacyId, key).SetProperty(s => s.MetadataJson, (string?)null));
+        var repository = whileItRuns ? MovingFirst(tenant, id, category: movedTo) : Repository(tenant);
+        var sent = Exercise(key, 5);
+        (sent.Category, sent.Source) = (made, "connector");
+        if (made == StateSpanCategory.Override)
+            sent.Metadata = new Dictionary<string, object>
+            {
+                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.DeviceStatusCollection,
+            };
+
+        (await repository.BulkUpsertAsync([sent], WriteOrigin.Live)).Should().ContainSingle().Which.Kept.Should().Be(movedTo);
+
+        var row = await RowAsync(tenant, key);
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp).Should().Be((movedTo.ToString(), "Custom", Start, Start.AddSeconds(1)));
     }
 
     [Theory]

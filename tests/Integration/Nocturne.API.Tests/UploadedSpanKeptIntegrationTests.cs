@@ -482,20 +482,23 @@ public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture,
             .Should().ContainSingle().Subject.Id;
     }
 
-    /// <summary>Stores the status, then makes the span it made a data exclusion, as a person does.</summary>
-    private async Task<Guid> StoreMovedStatusAsync(Made made, JsonObject status)
+    /// <summary>Stores the status, then moves the span it made to <paramref name="category"/>, as a person does.</summary>
+    private async Task<Guid> StoreMovedStatusAsync(
+        Made made, JsonObject status, StateSpanCategory category = StateSpanCategory.DataExclusion)
     {
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(status))).EnsureSuccessStatusCode();
         var span = await MadeSpanAsync(made);
-        await MoveToExclusionAsync(span);
+        await MoveAsync(span, category);
         return span;
     }
 
-    private async Task MoveToExclusionAsync(Guid span)
+    private Task MoveToExclusionAsync(Guid span) => MoveAsync(span, StateSpanCategory.DataExclusion);
+
+    private async Task MoveAsync(Guid span, StateSpanCategory category)
     {
         var moved = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{span}", new
         {
-            category = "DataExclusion",
+            category = category.ToString(),
             state = "Moved",
             startMills = _at.ToUnixTimeMilliseconds(),
             endMills = _at.AddHours(1).ToUnixTimeMilliseconds(),
@@ -559,14 +562,17 @@ public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture,
     }
 
     [Theory]
-    [InlineData(Made.Override)]
-    [InlineData(Made.Suspension)]
-    [InlineData(Made.LoopMode)]
-    public async Task The_span_of_a_status_stays_for_an_app_that_may_write_its_category_too(Made made)
+    [InlineData(Made.Override, StateSpanCategory.DataExclusion)]
+    [InlineData(Made.Suspension, StateSpanCategory.DataExclusion)]
+    [InlineData(Made.LoopMode, StateSpanCategory.DataExclusion)]
+    [InlineData(Made.Override, StateSpanCategory.Exercise)]
+    [InlineData(Made.Suspension, StateSpanCategory.PumpConnectivity)]
+    [InlineData(Made.LoopMode, StateSpanCategory.PumpConnectivity)]
+    public async Task The_span_of_a_status_stays_for_an_app_that_may_write_its_category_too(Made made, StateSpanCategory movedTo)
     {
-        var id = await StoreMovedStatusAsync(made, Status(made));
+        var id = await StoreMovedStatusAsync(made, Status(made), movedTo);
         var stored = await SpanAsync(id);
-        using var app = await UploaderAsync(Scope.DevicesReadWrite, Scope.GlucoseReadWrite);
+        using var app = await UploaderAsync(Scope.DevicesReadWrite, Scope.GlucoseReadWrite, Scope.TreatmentsReadWrite);
 
         await SendStatusAsync(app, StatusPath.V1Post, Status(made));
 
