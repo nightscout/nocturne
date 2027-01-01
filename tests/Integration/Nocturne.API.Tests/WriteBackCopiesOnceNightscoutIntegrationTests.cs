@@ -62,6 +62,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         d.Remove("notes");
     });
 
+    /// <summary>Changes one amount of the treatment v1 serves it in, beside which the note of a hidden copy is one of its own.</summary>
+    private async Task EditDoseAsync(string field, double value)
+    {
+        var served = (await StoredAsync(Treatments)).Should().ContainSingle(d => Number(d, field) > 0).Subject;
+        served[field] = value;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
+    }
+
     public static IEnumerable<object[]> DosesNightscoutHolds() =>
         Cross(["v1 POST", "v1 PUT", "v3 POST", "v4"], [(2d, (double?)null), (2d, (double?)24d)], [0, 20]);
 
@@ -77,7 +85,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         _upstream.Writes.Should().BeEmpty();
         await AssertTotalAsync(2, carbs ?? 0);
 
-        await EditServedAsync("v1", "insulin", 3);
+        await EditDoseAsync("insulin", 3);
 
         await AssertTotalAsync(3, carbs ?? 0);
         var document = await TreatmentUpstreamAsync();
@@ -85,14 +93,29 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertPullsBackAsEchoAsync();
     }
 
+    /// <summary>Nocturne counts it as a second dose, unless two apps that name themselves report the one amount minutes apart.</summary>
     [Theory]
-    [InlineData("v1 POST")]
-    [InlineData("v4")]
-    public async Task ADoseMinutesAfterTheOneNightscoutHolds_IsSent(string over)
+    [InlineData(null, 4)]
+    [InlineData(DataSources.Loop, 2)]
+    public async Task ADoseMinutesAfterTheOneNightscoutHolds_IsSentWhenItIsASecondOne(string? source, double insulin)
     {
         await PullAsync(2, null);
 
-        await SendHereAsync(over, 2, null, 8 * 60);
+        await UploadAsync("v1 POST", And(SentHere(2, null, _at.AddMinutes(8)), d =>
+        {
+            if (source is null)
+                d.Remove("data_source");
+        }));
+
+        await AssertTotalAsync(insulin, 0);
+    }
+
+    [Fact]
+    public async Task ADoseEnteredMinutesAfterTheOneNightscoutHolds_IsSent()
+    {
+        await PullAsync(2, null);
+
+        await SendHereAsync("v4", 2, null, 8 * 60);
 
         await AssertTotalAsync(4, 0);
     }
@@ -129,9 +152,53 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         _upstream.Writes.Should().BeEmpty();
         await AssertTotalAsync(2, 24);
 
-        await EditServedAsync("v1", isTheBolus ? "insulin" : "carbs", isTheBolus ? 3 : 30);
+        await EditDoseAsync(isTheBolus ? "insulin" : "carbs", isTheBolus ? 3 : 30);
 
         await AssertTotalAsync(isTheBolus ? 3 : 2, isTheBolus ? 24 : 30);
+    }
+
+    /// <summary>The document holds the bolus with other carbs.</summary>
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v4")]
+    public async Task AMealWhoseBolusNightscoutHoldsWithOtherCarbs_LeavesThoseThere(string over)
+    {
+        await PullAsync(2, 24);
+
+        await SendHereAsync(over, 2, 40, 7);
+
+        await AssertTotalAsync(2, 64);
+
+        await EditDoseAsync("insulin", 3);
+        await AssertTotalAsync(3, 64);
+    }
+
+    /// <summary>Another app logged the carbs alone, and somebody corrects them here.</summary>
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v4")]
+    public async Task AChangedAmountOfCarbsAnotherDocumentHolds_ReachesIt(string over)
+    {
+        await PullAsync(null, 24);
+        await SendHereAsync(over, 2, 24, 7);
+        await AssertTotalAsync(2, 24);
+
+        await EditDoseAsync("carbs", 40);
+
+        await AssertTotalAsync(2, 40);
+        await SyncAsync();
+        await AssertTotalAsync(2, 40);
+    }
+
+    [Fact]
+    public async Task AMealWithAPreBolus_LeavesItsCarbsToTheDocumentThatHoldsThem()
+    {
+        await WriteUpstreamAsync(Treatments, And(HeldThere(null, 24), d => d["created_at"] = Iso(_at.AddMinutes(15))));
+        await SyncAsync();
+
+        await UploadAsync("v1 POST", And(SentHere(2, 24, _at), d => d["preBolus"] = 15));
+
+        await AssertTotalAsync(2, 24);
     }
 
     [Theory]
@@ -210,5 +277,23 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await SyncAsync();
         (await HeldAsync()).Should().Equal((2, carbs ?? 0));
         await AssertTotalAsync(2, carbs ?? 0);
+    }
+
+    /// <summary>Reads go on showing the pump's amount after an edit of the hidden copy.</summary>
+    [Theory]
+    [InlineData("edit", 2)]
+    [InlineData("delete", 0)]
+    public async Task ADoseSentBesideAPumps_FollowsItsChange(string change, double left)
+    {
+        await ReportFromPumpAsync(2);
+        var id = await CreateV4Async(Boluses, And(BolusOf(2), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        (await HeldAsync()).Should().Equal((2, 0));
+
+        if (change == "edit")
+            await V4Async(HttpMethod.Put, $"{Boluses}/{id}", And(BolusOf(3), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        else
+            await DeleteAsync($"/api/v4/{Boluses}/{id}");
+
+        await AssertTotalAsync(left, 0);
     }
 }

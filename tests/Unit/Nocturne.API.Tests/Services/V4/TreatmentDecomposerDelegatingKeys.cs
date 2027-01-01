@@ -47,6 +47,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default)
         => keys.RecordRemovalAsync(key, remove, ct);
 
+    public virtual Task<IReadOnlySet<Guid>> GetRowsWithASentCopyAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsWithASentCopyAsync(rowIds, ct);
+
     public virtual Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetRowsWithLiveCopiesAsync(rowIds, ct);
 
@@ -55,6 +58,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
 
     public virtual Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetHeldCopyKeyAsync(recordId, ct);
+
+    public virtual Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
+        => keys.GetLiveRowsUnderAsync(key, ct);
 
     public virtual Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
         => keys.IsWrittenOntoAsync(key, ct);
