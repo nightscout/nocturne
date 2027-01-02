@@ -15,13 +15,15 @@ internal static class OverlappingInsert
     /// again. <paramref name="write"/> opens its own context, since the refusal ends the transaction. A write that failed
     /// after its commit (<see cref="CommittedWrite"/>) is not run again.
     /// </summary>
-    internal static async Task<T> AgainAsync<T>(Func<Task<T>> write)
+    /// <param name="write">The write.</param>
+    /// <param name="lost">Which refusals are of the record's own row, for a write that does not mark what follows its commit; every one when not given.</param>
+    internal static async Task<T> AgainAsync<T>(Func<Task<T>> write, Func<DbUpdateException, bool>? lost = null)
     {
         try
         {
             return await write();
         }
-        catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !CommittedWrite.TryGet<object>(ex, out _))
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !CommittedWrite.TryGet<object>(ex, out _) && lost?.Invoke(ex) != false)
         {
             return await write();
         }

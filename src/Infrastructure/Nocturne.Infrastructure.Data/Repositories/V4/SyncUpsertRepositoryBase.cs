@@ -78,7 +78,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.UpsertAsync" />
     public virtual Task<SyncUpsert<TModel>> UpsertAsync(TModel model, WriteOrigin origin, CancellationToken ct = default) =>
-        OverlappingInsert.AgainAsync(() => AgainAfterAnEditAsync(() => UpsertStoredAsync(model, origin, ct)));
+        OverlappingInsert.AgainAsync(
+            () => AgainAfterAnEditAsync(() => UpsertStoredAsync(model, origin, ct)),
+            lost: ex => ex.Entries.Any(entry => entry.Entity is TEntity));
 
     private async Task<SyncUpsert<TModel>> UpsertStoredAsync(TModel model, WriteOrigin origin, CancellationToken ct)
     {
