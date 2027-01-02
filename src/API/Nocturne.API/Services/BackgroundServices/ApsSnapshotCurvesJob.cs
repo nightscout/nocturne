@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -29,6 +30,11 @@ internal sealed class ApsSnapshotCurvesJob(
     public string Name => JobName;
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
+
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {

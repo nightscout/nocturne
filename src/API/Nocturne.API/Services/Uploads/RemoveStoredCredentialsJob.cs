@@ -1,4 +1,5 @@
 using Nocturne.API.Middleware.Handlers;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
@@ -45,6 +46,11 @@ internal sealed class RemoveStoredCredentialsJob(
     public string Name => JobName;
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
+
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     /// <summary>Spreads the tenants' first runs over an hour, so a deploy does not start them all at once.</summary>
     public TimeSpan Spread => TimeSpan.FromHours(1);

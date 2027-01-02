@@ -54,16 +54,6 @@ internal static class PumpModeSpanRefold
     /// <summary>The <see cref="JobCursor.At"/> of a window reset with nothing folded yet.</summary>
     public static readonly DateTimeOffset ResetDone = DateTimeOffset.UnixEpoch;
 
-    /// <summary>The jobs that rebuild pump-mode spans, whose runs count together against <see cref="MaxConcurrency"/>.</summary>
-    public const string ConcurrencyGroup = "pump-mode-span-refolds";
-
-    /// <summary>
-    /// The most runs of <see cref="ConcurrencyGroup"/> one process holds at once. A rebuild's row is due again
-    /// as each run ends, so it is due before the rows of the recurring jobs, and the claim takes the longest
-    /// due first: uncapped, tenants mid-rebuild would hold every slot the connectors and the alert sweep need.
-    /// </summary>
-    public const int MaxConcurrency = 2;
-
     /// <summary>The most records a run of <see cref="RunAsync"/> folds again, unless a job sets fewer.</summary>
     public const int InputsPerRun = 10_000;
 

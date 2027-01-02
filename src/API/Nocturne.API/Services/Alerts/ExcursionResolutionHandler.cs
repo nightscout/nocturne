@@ -149,7 +149,7 @@ internal sealed class ExcursionResolutionHandler(
     /// <summary>
     /// Archives any in-app notifications created by <see cref="InAppProvider"/> for this
     /// excursion, so the bell/toast row clears once the alert is no longer firing.
-    /// Iterates the unique InApp recipient userIds — one notification can exist per user.
+    /// Iterates the unique InApp recipient userIds — a user has one notification for each send.
     /// </summary>
     private async Task ArchiveInAppNotificationsAsync(
         Guid excursionId, IReadOnlyList<InAppNotificationType> notificationTypes, CancellationToken ct)

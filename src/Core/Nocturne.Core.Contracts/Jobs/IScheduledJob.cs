@@ -18,13 +18,6 @@ public interface IScheduledJob
     static readonly TimeSpan DefaultMaxBackoff = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How long a per-tenant job that claims inactive tenants' rows parks one before it looks again,
-    /// rather than taking a slot every interval. A job with nothing to do for an inactive tenant sets
-    /// <see cref="SkipsInactiveTenants"/> instead.
-    /// </summary>
-    static readonly TimeSpan InactiveTenantRecheck = TimeSpan.FromHours(1);
-
-    /// <summary>
     /// The job's row key in <c>job_ledger</c>. Only rows of registered names are claimed, so a row no
     /// deployed version registers stays due and is scanned past on every claim: the change that
     /// removes or renames a job deletes its rows (<c>DELETE FROM job_ledger WHERE job = '...'</c> in a

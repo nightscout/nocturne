@@ -20,10 +20,10 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// <remarks>
 /// The notification's <c>type</c> is the discriminator <see cref="InAppNotificationType.AlertFiring"/> and
 /// <c>sourceId</c> is the excursion id. <c>CreateNotificationAsync</c> does NOT dedupe by
-/// (type, sourceId), so each escalation step appends a fresh row — the user sees one
-/// notification per step. The pair is consumed by <c>AlertActionHandler</c> (action
+/// (type, sourceId), so each send appends a fresh row — the user sees one
+/// notification per send. The pair is consumed by <c>AlertActionHandler</c> (action
 /// archival on ack/dismiss) and by <c>ExcursionResolutionHandler</c>
-/// (<c>ArchiveBySourceAsync</c> on close, which clears the most-recently-active row per
+/// (<c>ArchiveBySourceAsync</c> on close, which clears every active row of each
 /// recipient).
 /// </remarks>
 internal sealed class InAppProvider(

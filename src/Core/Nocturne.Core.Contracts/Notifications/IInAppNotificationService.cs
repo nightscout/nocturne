@@ -130,6 +130,7 @@ public interface IInAppNotificationService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>Archives every active notification of the user with this type and source identifier.</summary>
     /// <returns>True if a notification was found and archived, false otherwise</returns>
     Task<bool> ArchiveBySourceAsync(
         string userId,

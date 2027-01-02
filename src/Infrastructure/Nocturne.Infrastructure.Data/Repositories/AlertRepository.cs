@@ -1068,29 +1068,33 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> MarkInstanceSuppressedAsync(
+    public virtual async Task<SuppressionMark> MarkInstanceSuppressedAsync(
         Guid instanceId, string reason, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         var instance = await context.AlertInstances
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
-        if (instance is null) return false;
+        if (instance is null) return SuppressionMark.NotMarked;
 
         // Idempotency: if a suppression reason is already stamped, leave it alone — a
         // second source (e.g. a future quiet-hours bypass code path) shouldn't clobber
         // the original. First writer wins.
-        if (instance.SuppressionReason is not null) return false;
+        if (instance.SuppressionReason is not null) return SuppressionMark.NotMarked;
 
-        if (await context.AlertDeliveries.AnyAsync(
-                d => d.AlertInstanceId == instanceId
-                     && (instance.RenotifiedAt == null || d.CreatedAt >= instance.RenotifiedAt), ct)) return false;
+        var sent = await context.AlertDeliveries
+            .Where(d => d.AlertInstanceId == instanceId
+                        && (instance.RenotifiedAt == null || d.CreatedAt >= instance.RenotifiedAt))
+            .Select(d => new { Unanswered = d.Status == "pending" && !d.IsTest && d.FallbackForDeliveryId == null })
+            .ToListAsync(ct);
+        if (sent.Count > 0)
+            return sent.Exists(d => d.Unanswered) ? SuppressionMark.SendUnanswered : SuppressionMark.NotMarked;
 
         instance.SuppressionReason = reason;
         // Suppression closes the active dispatch path. Keep the row around with
         // status="triggered" so Acknowledge / Resolve still work normally.
         await context.SaveChangesAsync(ct);
-        return true;
+        return SuppressionMark.Marked;
     }
 
     /// <summary>

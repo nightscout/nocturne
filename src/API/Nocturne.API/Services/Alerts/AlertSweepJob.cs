@@ -48,7 +48,8 @@ namespace Nocturne.API.Services.Alerts;
 /// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
 /// time-critical passes rather than delaying them. A pass that throws does not stop the passes
 /// after it; the run then fails with the first error, and is retried after <see cref="SweepMaxBackoff"/>.
-/// An inactive tenant's row is parked for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
+/// An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>), so a site turned on again is swept at
+/// once: no reading has to arrive for its signal-loss alerts, snoozes, repeats and owed openings.
 /// <para>
 /// The job keeps three facts per tenant in memory, <see cref="_wallClock"/>, <see cref="_lostReported"/> and
 /// <see cref="_evaluatedWithoutBattery"/>, and none is a write or a notification. A restart, or a run in
@@ -110,17 +111,11 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     public TimeSpan Spread => Interval;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenantId = run.RequiredTenant.TenantId;
-        if (!run.RequiredTenant.IsActive)
-        {
-            _wallClock.TryRemove(tenantId, out _);
-            _lostReported.TryRemove(tenantId, out _);
-            _evaluatedWithoutBattery.TryRemove(tenantId, out _);
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
-        }
-
         var sweep = new Sweep(
             run.Services, run.Services.GetRequiredService<IAlertRepository>(), tenantId, run.StartedAt.UtcDateTime,
             run.Services.GetRequiredService<AlertRuleDecisions>().BeginRead());

@@ -328,7 +328,7 @@ public class InAppNotificationRepository : IInAppNotificationRepository
     }
 
     /// <inheritdoc />
-    public virtual async Task<InAppNotification?> FindBySourceAsync(
+    public virtual async Task<IReadOnlyList<InAppNotification>> FindBySourceAsync(
         string userId,
         string type,
         string sourceId,
@@ -336,15 +336,11 @@ public class InAppNotificationRepository : IInAppNotificationRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var row = await db
-            .InAppNotifications
-            .FirstOrDefaultAsync(
-                n => n.UserId == userId
-                     && n.Type == type
-                     && n.SourceId == sourceId
-                     && !n.IsArchived,
-                cancellationToken
-            );
-        return row is null ? null : InAppNotificationMapper.ToDomain(row);
+        var rows = await db.InAppNotifications
+            .Where(n => n.UserId == userId && n.Type == type && n.SourceId == sourceId && !n.IsArchived)
+            .OrderBy(n => n.CreatedAt)
+            .ThenBy(n => n.Id)
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(InAppNotificationMapper.ToDomain)];
     }
 }

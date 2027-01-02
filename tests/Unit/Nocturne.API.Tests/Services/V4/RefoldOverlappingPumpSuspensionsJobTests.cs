@@ -39,14 +39,14 @@ public class RefoldOverlappingPumpSuspensionsJobTests
     }
 
     [Fact]
-    public void The_job_rebuilds_in_the_group_of_the_other_rebuilds() =>
+    public void The_job_rebuilds_in_the_group_of_the_backfills() =>
         new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance)
             .Should().BeEquivalentTo(new
             {
                 Name = "refold-overlapping-pump-suspensions",
                 Enrolment = JobEnrolment.PerTenant,
-                PumpModeSpanRefold.MaxConcurrency,
-                PumpModeSpanRefold.ConcurrencyGroup,
+                BackfillJobs.MaxConcurrency,
+                BackfillJobs.ConcurrencyGroup,
             });
 
     [Fact]

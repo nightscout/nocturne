@@ -15,8 +15,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 internal static class DndGatedDispatch
 {
-    /// <returns>The scope that silenced the instance, or null when it was dispatched.</returns>
-    public static Task<DndScope?> DispatchAsync(
+    public static Task<GatedDispatch> DispatchAsync(
         AlertRuleSnapshot rule,
         IReadOnlySet<DndScope> activeScopes,
         Guid instanceId,
@@ -30,8 +29,7 @@ internal static class DndGatedDispatch
             rule.Name, rule.Severity, rule.AllowThroughDnd, rule.ScopeClass, activeScopes, instanceId, channels,
             payload, repository, deliveryService, logger, ct);
 
-    /// <returns>The scope that silenced the instance, or null when it was dispatched.</returns>
-    public static async Task<DndScope?> DispatchAsync(
+    public static async Task<GatedDispatch> DispatchAsync(
         string ruleName,
         AlertRuleSeverity severity,
         bool allowThroughDnd,
@@ -48,13 +46,22 @@ internal static class DndGatedDispatch
         if (DndSuppressionGate.SuppressingScope(severity, allowThroughDnd, scopeClass, activeScopes) is not { } scope)
         {
             await deliveryService.DispatchAsync(instanceId, channels, payload, ct);
-            return null;
+            return new GatedDispatch(SilencedBy: null, SendUnanswered: false);
         }
 
-        if (await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct))
+        var mark = await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct);
+        if (mark is SuppressionMark.Marked)
             logger.LogInformation(
                 "Alert instance {InstanceId} for rule {RuleName} suppressed by DND (scope {Scope})",
                 instanceId, ruleName, scope);
-        return scope;
+        return new GatedDispatch(scope, mark is SuppressionMark.SendUnanswered);
     }
 }
+
+/// <summary>What <see cref="DndGatedDispatch"/> did.</summary>
+/// <param name="SilencedBy">The scope that silenced the instance, or null when it was dispatched.</param>
+/// <param name="SendUnanswered">
+/// Whether the silenced instance has an earlier send with no answer (<see cref="SuppressionMark.SendUnanswered"/>), which
+/// nothing sends once the scope ends unless its opening stays owed.
+/// </param>
+internal readonly record struct GatedDispatch(DndScope? SilencedBy, bool SendUnanswered);

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -27,6 +28,11 @@ internal sealed class RestoreCutTreatmentOverridesJob(
     public string Name => JobName;
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
+
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     /// <summary>Spreads the tenants' first runs over an hour, so a deploy does not start them all at once.</summary>
     public TimeSpan Spread => TimeSpan.FromHours(1);

@@ -210,9 +210,9 @@ public class MealMatchingService : IMealMatchingService
             entry.Id.ToString(),
             ct);
 
-        if (active != null)
+        if (active.Count > 0)
         {
-            if (WasRaisedFor(active, entry))
+            if (active.Any(suggestion => WasRaisedFor(suggestion, entry)))
             {
                 _logger.LogDebug(
                     "Match notification for food entry {FoodEntryId} is already active; not raising another",

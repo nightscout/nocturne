@@ -17,7 +17,8 @@ namespace Nocturne.API.Services.Alerts;
 /// which holds the opening owed (<see cref="IAlertSnoozeService.ResumeAsync"/>): the instance is
 /// the one the first run raised (<see cref="IAlertRepository.EnsureInstanceAsync"/>), an instance
 /// that run silenced stays silent and is not dispatched, one that reached a channel is not silenced
-/// by a scope begun since (<see cref="IAlertRepository.MarkInstanceSuppressedAsync"/>), the
+/// by a scope begun since (<see cref="IAlertRepository.MarkInstanceSuppressedAsync"/>) and stays owed
+/// under it while a channel has given no answer, the
 /// dispatch sends only the channels still owed
 /// (<see cref="IAlertDeliveryService.DispatchAsync"/>), and acknowledging an acknowledged excursion
 /// changes nothing. So a re-run of an opening whose dispatch and info acknowledgement both finished
@@ -66,6 +67,7 @@ internal sealed class ExcursionOpenedHandler(
         IReadOnlyList<AlertMetPoint> metBy, bool callerCloses, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        var staysOwed = false;
         var instance = await repository.EnsureInstanceAsync(excursionId, now, whileOpen: late, metBy, ct);
 
         if (instance is null)
@@ -93,12 +95,17 @@ internal sealed class ExcursionOpenedHandler(
             var payload = AlertPayloads.Build(
                 rule, context, tenantId, excursionId, instance.Id, inputs.Tenant, inputs.ActiveExcursionCount, now);
 
-            var suppressingScope = await DndGatedDispatch.DispatchAsync(
+            (var suppressingScope, staysOwed) = await DndGatedDispatch.DispatchAsync(
                 rule, context.ActiveDndScopes, instance.Id, inputs.Channels, payload, repository, deliveryService, logger, ct);
 
-            logger.LogInformation(
-                "Alert instance {InstanceId} dispatched for excursion {ExcursionId}, rule {RuleName}",
-                instance.Id, excursionId, rule.Name);
+            if (staysOwed)
+                logger.LogInformation(
+                    "Alert instance {InstanceId} for excursion {ExcursionId} has a send with no answer, which Do Not Disturb (scope {Scope}) holds back; it stays owed",
+                    instance.Id, excursionId, suppressingScope);
+            else
+                logger.LogInformation(
+                    "Alert instance {InstanceId} dispatched for excursion {ExcursionId}, rule {RuleName}",
+                    instance.Id, excursionId, rule.Name);
 
             // Info severity is fire-and-forget: deliver once, then acknowledge so the alert
             // renders as acknowledged. broadcast=false avoids racing the alert_acknowledged event
@@ -115,7 +122,8 @@ internal sealed class ExcursionOpenedHandler(
                 await resolutionHandler.CloseAgainIfEndedAsync(excursionId, tenantId, ct);
         }
 
-        await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
+        if (!staysOwed)
+            await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
         if (rule.Supersedes is { Count: > 0 })
             await supersessionCheck.CheckAsync(ct);
     }

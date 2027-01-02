@@ -142,7 +142,7 @@ public class InAppNotificationService : IInAppNotificationService
     )
     {
         var wireType = type.ToWireString();
-        if (await _repository.FindBySourceAsync(userId, wireType, sourceId, cancellationToken) is not null)
+        if ((await _repository.FindBySourceAsync(userId, wireType, sourceId, cancellationToken)).Count > 0)
             return false;
 
         var template = _templateRegistry.GetTemplate(type);
@@ -479,14 +479,14 @@ public class InAppNotificationService : IInAppNotificationService
     )
     {
         var wireType = type.ToWireString();
-        var notification = await _repository.FindBySourceAsync(
+        var notifications = await _repository.FindBySourceAsync(
             userId,
             wireType,
             sourceId,
             cancellationToken
         );
 
-        if (notification == null)
+        if (notifications.Count == 0)
         {
             _logger.LogDebug(
                 "No active notification found for user {UserId}, type {Type}, source {SourceId}",
@@ -497,6 +497,9 @@ public class InAppNotificationService : IInAppNotificationService
             return false;
         }
 
-        return await ArchiveNotificationAsync(notification.Id, reason, userId, cancellationToken);
+        var archived = false;
+        foreach (var notification in notifications)
+            archived |= await ArchiveNotificationAsync(notification.Id, reason, userId, cancellationToken);
+        return archived;
     }
 }

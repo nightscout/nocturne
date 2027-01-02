@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -29,6 +30,11 @@ internal sealed class AidConfigurationBackfillJob(
     public string Name => JobName;
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
+
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {

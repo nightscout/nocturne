@@ -122,8 +122,11 @@ public interface IInAppNotificationRepository
         string sourceId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>The user's active notification of this type and source identifier.</summary>
-    Task<InAppNotification?> FindBySourceAsync(
+    /// <summary>
+    /// The user's active notifications of this type and source identifier, oldest first. A source can have several: an
+    /// alert has one for each time it was sent.
+    /// </summary>
+    Task<IReadOnlyList<InAppNotification>> FindBySourceAsync(
         string userId,
         string type,
         string sourceId,

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
 
 namespace Nocturne.API.Services.V4;
@@ -9,10 +10,10 @@ internal abstract class PumpModeSpanRefoldJob : IScheduledJob
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
-    /// <inheritdoc cref="PumpModeSpanRefold.MaxConcurrency"/>
-    public int MaxConcurrency => PumpModeSpanRefold.MaxConcurrency;
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
 
-    public string ConcurrencyGroup => PumpModeSpanRefold.ConcurrencyGroup;
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     public abstract Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct);
 }

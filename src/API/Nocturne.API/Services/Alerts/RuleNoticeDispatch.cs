@@ -50,7 +50,7 @@ internal static class RuleNoticeDispatch
 
         var dnd = await contextEnricher.EnrichAsync(
             new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null }, [], ct);
-        var silencedBy = await DndGatedDispatch.DispatchAsync(
+        var (silencedBy, _) = await DndGatedDispatch.DispatchAsync(
             rule.Name, rule.Severity, rule.AllowThroughDnd, rule.ScopeClass, dnd.ActiveDndScopes, notice.InstanceId,
             inputs.Channels, payload(inputs.Tenant, inputs.ActiveExcursionCount), repository, deliveryService, logger, ct);
         await resolutionHandler.CloseAgainIfEndedAsync(notice.ExcursionId, tenantId, ct);

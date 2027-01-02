@@ -267,7 +267,7 @@ public class MealMatchingServiceTests
         _notificationRepository
             .Setup(r => r.FindBySourceAsync(
                 UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt));
+            .ReturnsAsync([SuggestionRaisedFor(id, ConsumedAt)]);
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
 
@@ -336,7 +336,7 @@ public class MealMatchingServiceTests
         _notificationRepository
             .Setup(r => r.FindBySourceAsync(
                 UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt.AddHours(-10)));
+            .ReturnsAsync([SuggestionRaisedFor(id, ConsumedAt.AddHours(-10))]);
     }
 
     /// <summary>A suggestion as the store returns it, with its metadata read back from JSON.</summary>
@@ -437,7 +437,7 @@ public class MealMatchingServiceTests
         _notificationRepository
             .Setup(r => r.FindBySourceAsync(
                 UserId, "meal_matching.suggested_match", id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuggestionRaisedFor(id, ConsumedAt, carbs: null));
+            .ReturnsAsync([SuggestionRaisedFor(id, ConsumedAt, carbs: null)]);
 
         await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
 

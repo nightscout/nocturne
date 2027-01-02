@@ -118,14 +118,10 @@ public class AlertSweepJobRunTests
         _repository.Verify(r => r.GetTenantAlertContextAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>Its row stays due, so the sweep starts again as the site is turned on and not after a wait.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_parked_without_a_read()
-    {
-        var outcome = await RunAsync(active: false);
-
-        outcome.Should().Be(JobOutcome.Resume(null, Now + IScheduledJob.InactiveTenantRecheck));
-        _repository.VerifyNoOtherCalls();
-    }
+    public void The_row_of_an_inactive_tenant_is_not_claimed() =>
+        ((IScheduledJob)new AlertSweepJob(NullLogger<AlertSweepJob>.Instance)).SkipsInactiveTenants.Should().BeTrue();
 
     [Fact]
     public async Task Every_enabled_rule_is_checked_for_a_condition_that_cannot_be_evaluated_without_a_reading()

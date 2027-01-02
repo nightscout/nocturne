@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -71,6 +72,11 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
     public string Name => JobName;
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    /// <inheritdoc cref="BackfillJobs.MaxConcurrency"/>
+    public int MaxConcurrency => BackfillJobs.MaxConcurrency;
+
+    public string ConcurrencyGroup => BackfillJobs.ConcurrencyGroup;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
