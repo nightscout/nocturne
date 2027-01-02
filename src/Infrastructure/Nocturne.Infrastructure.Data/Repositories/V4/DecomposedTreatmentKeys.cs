@@ -608,9 +608,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 }
             }
 
-            foreach (var table in DecomposedTreatmentTables.All)
+            var leavesOut = records[0].LeavesOut;
+            foreach (var table in DecomposedTreatmentTables.All.Where(table => !leavesOut.Contains(table.Model)))
                 await table.StampSentAsync(db, stamp, byCorrelation, token);
-            await stamp.WriteAsync(TreatmentSpans(db), token);
+            if (!leavesOut.Contains(typeof(StateSpan)))
+                await stamp.WriteAsync(TreatmentSpans(db), token);
+
+            // The rows it left out still are the record's.
+            if (leavesOut.Count > 0)
+                return;
 
             // Before the deleted rows below, which count as rows of their keys once they are written.
             if (stamp.KeysWithoutARow() is { Length: > 0 } takenBack)
@@ -1203,6 +1209,47 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 }
 
                 return rows;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of it.</remarks>
+    public async Task<EverStored> GetEverStoredAsync(
+        string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = key is null ? [] : [.. LegacyIdCase.LookupForms([key])];
+        // A record with no legacy id goes upstream under its own id.
+        Guid[] ids = [.. rowIds.Concat(Guid.TryParse(key, out var own) ? [own] : []).Distinct()];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var sends = new List<string>();
+                var kinds = new HashSet<Type>();
+                var groups = new HashSet<Guid>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var rows = await table.EverUnderAsync(db, forms, ids, token);
+                    if (rows.Count > 0)
+                        kinds.Add(table.Model);
+                    groups.UnionWith(rows.Select(row => row.Group).OfType<Guid>());
+                    sends.AddRange(rows.Select(row => row.Sends).OfType<string>().Where(WriteBackFingerprint.SendAccepted));
+                }
+
+                // Only the two halves of a meal are stored under keys of their own.
+                Guid?[] shared = [.. groups];
+                if (shared.Length > 0 && !kinds.Contains(typeof(Bolus))
+                    && await db.Boluses.IncludingDeleted().AsNoTracking().AnyAsync(b => shared.Contains(b.CorrelationId), token))
+                    kinds.Add(typeof(Bolus));
+                if (shared.Length > 0 && !kinds.Contains(typeof(CarbIntake))
+                    && await db.CarbIntakes.IncludingDeleted().AsNoTracking().AnyAsync(c => shared.Contains(c.CorrelationId), token))
+                    kinds.Add(typeof(CarbIntake));
+
+                if (await db.StateSpans.IncludingDeleted().AsNoTracking()
+                        .AnyAsync(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || ids.Contains(s.Id), token))
+                    kinds.Add(typeof(StateSpan));
+                return new EverStored(kinds, sends, time.GetUtcNow());
             },
             ct);
     }
