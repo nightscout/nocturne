@@ -683,7 +683,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var now = _time.GetUtcNow();
         var plans = await PlanStoredIdentitiesAsync(
             treatments, TreatmentTables, ct,
-            sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
+            sentCopy: (treatment, stored) => WriteBackFingerprint.Of(treatment) is var fingerprint
+                && (WriteBackFingerprint.MayBeSent(stored, fingerprint, now)
+                    || WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.InPart(fingerprint), now)),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
             sentUnder: MongoObjectId.Coerce,
             isOutdated: IsOutdatedAsync);
@@ -3066,7 +3068,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index)
                     && !(e.Treatment.Treatment.Id is { } id && appliedInPart.Contains(id)))
                 .Select(e => new WriteBackSentRecord(
-                    e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted)
+                    e.Treatment.Treatment.Id, null,
+                    [
+                        e.Treatment.Classification.LeavesOut
+                            ? WriteBackFingerprint.InPart(WriteBackFingerprint.Of(e.Treatment.Treatment))
+                            : WriteBackFingerprint.Of(e.Treatment.Treatment),
+                    ],
+                    RecordAccepted: e.Edit.RecordAccepted)
                 {
                     LeavesOut = SwitchedOffRecords.Types,
                 })],

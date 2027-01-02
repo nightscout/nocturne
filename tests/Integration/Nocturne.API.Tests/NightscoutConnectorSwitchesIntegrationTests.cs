@@ -570,7 +570,7 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         _upstream.FailsWithBadGateway = null;
         await SyncAsync(Switches);
         (await StoredAsync(again)).Should().Contain(nameof(Bolus), 4);
-        (await StoredAsync(id)).Should().BeEmpty();
+        (await StoredAsync(id)).Should().NotContainKey(nameof(Bolus));
         _state.Resume.Keys.Should().NotContain(key => key.Contains("Wait"));
     }
 

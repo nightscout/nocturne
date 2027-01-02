@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
@@ -53,8 +54,8 @@ internal sealed class SqliteTreatmentStore : IDisposable
         treatments
             .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
             .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
-                await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
-                + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
+                (SwitchedOffRecords.Types.Contains(typeof(Bolus)) ? 0 : await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct))
+                + (SwitchedOffRecords.Types.Contains(typeof(CarbIntake)) ? 0 : await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)));
         Publisher = new TreatmentPublisher(
             treatments.Object,
             TestLegacyRepositories.Of(

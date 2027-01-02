@@ -74,6 +74,12 @@ public static class WriteBackFingerprint
     }
 
     /// <summary>
+    /// <paramref name="fingerprint"/>, of a treatment that a pull applied but for a part Nocturne does not store. The pull
+    /// reads that document as applied, but it does not hold only what Nocturne put there.
+    /// </summary>
+    public static string InPart(string fingerprint) => fingerprint + "~";
+
+    /// <summary>
     /// The fingerprint of an entry. Nightscout rewrites its <c>dateString</c>, <c>sysTime</c> and
     /// <c>utcOffset</c> as it stores it, so none of them is read: <c>date</c> is kept as sent.
     /// </summary>
