@@ -531,6 +531,10 @@ public abstract class DecomposerBase
     /// document read from Nightscout as one Nocturne may have sent; with none, every such copy of a record
     /// write-back may have sent is its echo.
     /// </param>
+    /// <param name="sentWhole">
+    /// As <paramref name="sentCopy"/>, but not for an edit that was applied in part (<see cref="WriteBackFingerprint.InPart"/>).
+    /// Null when the records have no such parts.
+    /// </param>
     /// <param name="namesSplitHalf">
     /// Whether a name a document came back under is one write-back sends only a half of the
     /// record a legacy id names under (<see cref="PlannedIdentity.ChangedSplitHalf"/>).
