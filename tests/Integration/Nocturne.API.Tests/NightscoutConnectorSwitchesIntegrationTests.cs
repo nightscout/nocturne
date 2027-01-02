@@ -575,7 +575,8 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         await SyncAsync(Switches);
         await SyncAsync(AllBut(SyncDataType.Boluses));
         _upstream.Remove(id);
-        var later = Add(TimeSpan.FromHours(1), t => (t["eventType"], t["insulin"]) = ("Correction Bolus", 4));
+        // Below what an ordinary sync reads again.
+        var later = Add(TimeSpan.FromHours(18), t => (t["eventType"], t["insulin"]) = ("Correction Bolus", 4));
         await SyncAsync(AllBut(SyncDataType.Boluses));
         _state.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow;
         _upstream.FailsWithBadGateway = query => query.Contains(id, StringComparison.Ordinal);
