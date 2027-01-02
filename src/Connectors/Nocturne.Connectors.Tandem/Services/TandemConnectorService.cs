@@ -380,10 +380,11 @@ public partial class TandemConnectorService
                 unanswered is null ? "run the range again to read it" : "the next scheduled syncs read it");
         ReportUnanswered(result, fetched.Gaps, window);
         // A window of past days can end before a set of the clock that says how far off they were.
-        var clock = TandemPumpClock.Of(
-            time,
-            window is null ? allEvents : allEvents.Concat(TandemPumpClock.AnchorsAfter(allEvents, clockChanges, ParseWallClock(device.MaxDateOfEvents))),
-            clockChanges);
+        List<TandemPumpEvent> dating = window is null ? allEvents : [.. allEvents, .. TandemPumpClock.AnchorsAfter(allEvents, clockChanges)];
+        var clock = TandemPumpClock.Of(time, dating, clockChanges);
+        var misread = readsOwed || position is not { SequenceNumber: > 0 }
+            ? null
+            : TandemPumpClock.MisreadBeforeSet(time, dating, clockChanges, position.SequenceGroup, position.SequenceNumber);
         var held = follows is null
             ? null
             : await ReadHeldExercisesAsync(
@@ -407,12 +408,12 @@ public partial class TandemConnectorService
             ReportHistoryToCome(owes);
         }
 
-        if (window is null && MisreadBefore(start.Date, position, first, allEvents, clock) is { } misread)
+        if (misread is { } wrong && MisreadDays(wrong, first, window is null ? start.Date : null) is { } days)
         {
             _logger.LogInformation(
-                "[{Source}] The clock of device {Device} was set after the last sync; the records since {From:yyyy-MM-dd} are read again with the time it had",
-                ConnectorSource, device.AssignmentId, misread.From);
-            await OweHistoryAsync(device, misread, cancellationToken);
+                "[{Source}] The clock of device {Device} was set after the last sync; the records from {From:yyyy-MM-dd} to {To:yyyy-MM-dd} are read again with the time it had",
+                ConnectorSource, device.AssignmentId, days.From, days.To);
+            await OweHistoryAsync(device, days, cancellationToken);
         }
 
         if (allEvents.Count == 0 && fetched.Untimed.Count == 0)

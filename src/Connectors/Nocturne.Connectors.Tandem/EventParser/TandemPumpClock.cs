@@ -179,58 +179,66 @@ public sealed class TandemPumpClock
     /// <summary>
     /// For each sequence group of <paramref name="events"/> whose newest event a later set of the clock follows, an event
     /// just after the last such set, for a read of past days to build its clock with: <see cref="Of"/> uses no set that
-    /// no event follows, and would read those days in the zone although the sets say how far off the clock was. A set at
-    /// or after <paramref name="newest"/>, the newest time the pump logged, still has none, as in a read up to now.
+    /// no event follows, and would read those days in the zone although the sets say how far off the clock was.
     /// </summary>
     public static IEnumerable<TandemPumpEvent> AnchorsAfter(
-        IReadOnlyCollection<TandemPumpEvent> events, IEnumerable<TandemPumpEvent> clockChanges, DateTime? newest)
+        IReadOnlyCollection<TandemPumpEvent> events, IEnumerable<TandemPumpEvent> clockChanges)
     {
-        var sets = events.Where(IsClockChange).Concat(clockChanges).ToList();
+        var sets = events.Where(IsClockChange).Concat(clockChanges)
+            .Where(set => set.HasTime && ShiftOf(set) is not null).ToList();
         foreach (var group in events.Where(ev => !IsClockChange(ev)).GroupBy(ev => ev.SequenceGroup))
-        {
-            var last = sets.Where(set => set.SequenceGroup == group.Key && set.HasTime && ShiftOf(set) is not null)
-                .MaxBy(set => set.SeqNum);
-            if (last is null || last.SeqNum < group.Max(ev => ev.SeqNum))
-                continue;
-
-            var after = last.RawTimestampSeconds + (long)ShiftOf(last)!.Value.TotalSeconds;
-            if (TandemTimeResolver.WallClock(after) < newest)
-                yield return new TandemPumpEvent
-                {
-                    Id = 0,
-                    Name = "",
-                    Source = 0,
-                    SequenceGroup = group.Key,
-                    SeqNum = last.SeqNum + 1,
-                    RawTimestampSeconds = after,
-                };
-        }
+            if (sets.Where(set => set.SequenceGroup == group.Key).MaxBy(set => set.SeqNum) is { } last
+                && last.SeqNum > group.Max(ev => ev.SeqNum))
+                yield return Beside(last, last.SeqNum + 1, ShiftOf(last)!.Value);
     }
 
     /// <summary>
-    /// The first set of the clock the pump logged after the event <paramref name="sequenceNumber"/> that changes how the
-    /// stretch before it is read, and since when that stretch was read wrong without it: the days back from the set, to
-    /// the set before, on which the clock was off the zone by more than <see cref="DeviceClockSkew.Tolerance"/>. Null when
-    /// there is no such set, or no event of its stretch was read.
+    /// The stretch a pump logged with its clock off the zone by more than <see cref="DeviceClockSkew.Tolerance"/> up to
+    /// the first set of the clock at or after <paramref name="sequenceNumber"/>, which a read that did not know of the
+    /// set took to be right. It starts where the clock last agreed with the zone, or at the set before. Null when there is
+    /// no such set, or the clock was right.
     /// </summary>
-    public DateTime? MisreadSince(IEnumerable<TandemPumpEvent> events, long sequenceGroup, uint sequenceNumber)
+    /// <param name="zone">The zone the newest stretch is read in.</param>
+    /// <param name="events">The events read, with an event after the set (<see cref="AnchorsAfter"/>).</param>
+    /// <param name="clockChanges">The clock changes the pump-logs response returns apart from its events.</param>
+    /// <param name="sequenceGroup">The sequence group of the newest event read before the set was known.</param>
+    /// <param name="sequenceNumber">The sequence number of that event.</param>
+    public static (DateTime Since, DateTime Until)? MisreadBeforeSet(
+        TandemTimeResolver zone, IReadOnlyCollection<TandemPumpEvent> events, IReadOnlyCollection<TandemPumpEvent> clockChanges,
+        long sequenceGroup, uint sequenceNumber)
     {
-        var index = Changes.ToList().FindIndex(set => set.SequenceGroup == sequenceGroup && set.SequenceNumber >= sequenceNumber);
-        if (index < 0
-            || events.Where(ev => !IsClockChange(ev) && ev.SequenceGroup == sequenceGroup && ev.SeqNum < Changes[index].SequenceNumber)
-                .MaxBy(ev => ev.SeqNum) is not { } before
-            || !_readings.TryGetValue((before.SequenceGroup, before.SeqNum), out var reading)
-            || reading.Offset is not { } offset)
+        var sets = events.Where(IsClockChange).Concat(clockChanges)
+            .Where(set => set.HasTime && set.SequenceGroup == sequenceGroup && set.SeqNum > 0)
+            .DistinctBy(set => set.SeqNum).OrderBy(set => set.SeqNum).ToList();
+        if (sets.Find(set => set.SeqNum >= sequenceNumber) is not { } set)
             return null;
 
-        var previous = Changes.Take(index).LastOrDefault(set =>
-            set.SequenceGroup == sequenceGroup && (set.Shift is not { } shift || shift.Duration() > DeviceClockSkew.Tolerance));
-        var floor = previous is { Shift: { } moved } ? previous.PumpTime + moved - offset : DateTime.MinValue.AddDays(2);
-        var since = ToUtc(before);
-        while (since > floor && (offset - _zone.OffsetAt(since)).Duration() > DeviceClockSkew.Tolerance)
+        var before = Beside(set, set.SeqNum - 1, TimeSpan.Zero);
+        var clock = Of(zone, events.Append(before), clockChanges);
+        if (!clock._readings.TryGetValue((before.SequenceGroup, before.SeqNum), out var reading) || reading.Offset is not { } offset)
+            return null;
+
+        DateTime Instant(TandemPumpEvent ev, TimeSpan shift) => TandemTimeResolver.WallClock(ev.RawTimestampSeconds) + shift - offset;
+        var until = Instant(set, TimeSpan.Zero);
+        var previous = sets.FindLast(earlier => earlier.SeqNum < set.SeqNum
+            && (ShiftOf(earlier) is not { } shift || shift.Duration() > DeviceClockSkew.Tolerance));
+        var floor = previous is null ? until.AddYears(-10) : Instant(previous, ShiftOf(previous) ?? TimeSpan.Zero);
+        var since = until;
+        while (since > floor && (offset - zone.OffsetAt(since)).Duration() > DeviceClockSkew.Tolerance)
             since = since.AddDays(-1);
-        return since;
+        return (since, until);
     }
+
+    /// <summary>An event without fields at the time of <paramref name="set"/> moved by <paramref name="shift"/>.</summary>
+    private static TandemPumpEvent Beside(TandemPumpEvent set, uint sequenceNumber, TimeSpan shift) => new()
+    {
+        Id = 0,
+        Name = "",
+        Source = 0,
+        SequenceGroup = set.SequenceGroup,
+        SeqNum = sequenceNumber,
+        RawTimestampSeconds = set.RawTimestampSeconds + (long)shift.TotalSeconds,
+    };
 
     /// <summary>The instant <paramref name="ev"/> was logged at, and the offset it was read with.</summary>
     public TimelineInstant Resolve(TandemPumpEvent ev) => Resolve(ev, ev.RawTimestampSeconds);

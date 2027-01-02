@@ -67,7 +67,9 @@ public partial class TandemE2eSyncTests
     {
         var store = await StoredBeforeTheSetAsync();
 
-        await NewYorkRunAsync(store, Utc(2026, 11, 3, 23, 0, 0), "2026-11-03T17:30:00", AfterTheSet, [SetBack]);
+        var run = await NewYorkRunAsync(store, Utc(2026, 11, 3, 23, 0, 0), "2026-11-03T17:30:00", AfterTheSet, [SetBack]);
+        PumpLogReads(run).Select(path => path[(path.IndexOf("startDate=", StringComparison.Ordinal) + 10)..][..10])
+            .Should().Equal(["2026-11-03", "2026-10-30"], "the pump was right until 1 November, and a read takes a day before the days it asks for");
 
         StoredAs<TempBasal>(store, "tandem_basal_1020")!.StartTimestamp.Should().Be(Utc(2026, 11, 3, 16, 0, 0));
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
@@ -90,24 +92,42 @@ public partial class TandemE2eSyncTests
     {
         var store = await StoredBeforeTheSetAsync();
 
-        await NewYorkRunAsync(store, Utc(2026, 11, 3, 22, 50, 0), "2026-11-03T18:00:00",
+        await NewYorkRunAsync(store, Utc(2026, 11, 3, 23, 5, 0), "2026-11-03T18:00:00",
             [.. UpToNovemberThird, Logs.Basal(1020, "2026-11-03T12:00:00"), SetBack], [SetBack]);
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 17, 0, 30));
 
-        await NewYorkRunAsync(store, Utc(2026, 11, 3, 23, 0, 0), "2026-11-03T18:10:00",
+        await NewYorkRunAsync(store, Utc(2026, 11, 3, 23, 15, 0), "2026-11-03T18:10:00",
             [.. UpToNovemberThird, Logs.Basal(1020, "2026-11-03T12:00:00"), SetBack, Logs.Basal(1040, "2026-11-03T17:30:00")], [SetBack]);
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
     }
 
-    /// <summary>A range of days before the set is read with the set, which lies outside it.</summary>
+    /// <summary>A range of days before the set is read with the set, which lies outside what the range asks for.</summary>
     [Fact]
     public async Task A_range_that_ends_before_the_set_reads_the_time_the_pump_clock_had()
     {
-        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 11, 20, 0, 0, 0) };
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 12, 20, 0, 0, 0) };
 
-        await NewYorkRunAsync(store, Utc(2026, 11, 20, 12, 0, 0), "2026-11-20T06:00:00",
-            [.. AfterTheSet, Logs.Basal(3000, "2026-11-20T06:00:00")], [SetBack],
+        await NewYorkRunAsync(store, Utc(2026, 12, 20, 12, 0, 0), "2026-12-20T06:00:00",
+            [.. UpToNovemberThird, Logs.Basal(3000, "2026-12-20T06:00:00")],
+            [Logs.Event(13, 2000, "2026-12-10T18:00:00", """{"timePrior": 64800000, "timeAfter": 61200000}""")],
             new SyncRequest { From = Utc(2026, 11, 2, 0, 0, 0), To = Utc(2026, 11, 2, 23, 0, 0) });
+
+        StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
+    }
+
+    /// <summary>
+    /// A range a person asks for can be the first sync to read the set. It moves the pump's position past the set, so it
+    /// leaves the days before for the scheduled sync to read again.
+    /// </summary>
+    [Fact]
+    public async Task A_range_that_reads_the_set_first_leaves_the_days_before_it_to_the_next_sync()
+    {
+        var store = await StoredBeforeTheSetAsync();
+        string[] log = [.. AfterTheSet, Logs.Basal(2000, "2026-11-10T06:00:00")];
+
+        await NewYorkRunAsync(store, Utc(2026, 11, 10, 12, 0, 0), "2026-11-10T06:00:00", log, [SetBack],
+            new SyncRequest { From = Utc(2026, 11, 9, 0, 0, 0), To = Utc(2026, 11, 10, 12, 0, 0) });
+        await NewYorkRunAsync(store, Utc(2026, 11, 10, 13, 0, 0), "2026-11-10T06:00:00", log, [SetBack]);
 
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
     }
