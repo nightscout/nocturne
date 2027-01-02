@@ -5,6 +5,8 @@ namespace Nocturne.Tv.Core.Alerts;
 /// <summary>What the TV says of an alert, the same when it draws it and when it reads it aloud.</summary>
 public static class AlertWords
 {
+    public const string NoContact = "No contact with Nocturne. This can be out of date.";
+
     public const string OpenToReconnect = "Open the Nocturne app to reconnect";
 
     public static string Heading(string? person, TvAlert alert) => person is null ? alert.RuleName : $"{person}: {alert.RuleName}";
@@ -15,7 +17,7 @@ public static class AlertWords
     {
         if (card.AcknowledgeFailed)
             return "Could not acknowledge. The alert is still active.";
-        return card.Stale ? "No contact with Nocturne. This can be out of date." : Started(card.Alert, clock);
+        return card.Stale ? NoContact : Started(card.Alert, clock);
     }
 
     public static string Started(TvAlert alert, DateTimeOffset clock)

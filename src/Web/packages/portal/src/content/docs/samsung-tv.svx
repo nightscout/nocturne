@@ -237,13 +237,14 @@ To see the full graph of one person, select the person and press **OK**.
 
 ## Alerts on the TV
 
-<Callout type="warning" title="Not tried yet: HDMI, a whole night, a power cut">
+<Callout type="warning" title="Not tried yet: HDMI, a whole night, a power cut, Voice Guide">
 
   Nobody knows yet if the app works in these situations:
 
   - A device on an HDMI input is playing.
   - The app runs for a whole night.
   - The power comes back after a power cut.
+  - Voice Guide is on, and the app must read an alert aloud.
 
   Do a test in each of them before you use the TV as one of your alarms.
 
@@ -345,11 +346,20 @@ Nocturne then says:
   it is on or off.
 - **For an alert:** how serious it is, whose alert it is, its name and when it started. For a
   critical alert, it also says which buttons you can use. This also works over a film.
-- **When the range changes** while the app is open, for example from in range to low. It does
-  not say each new reading.
+- **When the range changes** while the app is on the screen, for example from in range to low.
+  It does not say each new reading, and it does not say the glucose over a film.
 
 To hear the whole screen again, press **Up** or **Down** until nothing else changes. For one
-person, this is when you are on **Settings**.
+person, this is when you are on **Settings**. If the app shows more than one person, it reads
+the person you are on in full, and the others in short.
+
+<Callout type="warning" title="Do not depend on the voice">
+
+  The voice belongs to the TV, and it can fail, stop or stay silent without telling you. The
+  app then still shows its cards and makes its sound. Test the voice with an alert before you
+  use it, and keep another alarm that you can hear.
+
+</Callout>
 
 Voice Guide does not describe the graph, and it does not read the forecast, the insulin or the
 carbs. It also speaks for warnings, which make no sound without it, and while **Sound for

@@ -41,6 +41,8 @@ internal sealed class AlertOverlay
     private DateTimeOffset? _drawAgainAt;
     private bool _holdsRemote;
 
+    public bool IsVisible => _visible;
+
     /// <param name="onPress">Takes the keys of the remote while a card holds it.</param>
     /// <param name="onRelease">Takes the keys that were let go.</param>
     /// <param name="onDrawn">Called with an alert once its card has been up for <see cref="DrawnAfter"/>.</param>

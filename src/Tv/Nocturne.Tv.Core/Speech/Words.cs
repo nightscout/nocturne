@@ -22,20 +22,24 @@ internal static class Words
     public static string Spelled(string code) => string.Join(", ", code.Where(char.IsLetterOrDigit));
 
     /// <summary>The glucose of someone. The name comes first, so that nobody takes it for that of another.</summary>
-    public static string Of(GlucosePanel panel)
+    public static string Of(GlucosePanel panel) =>
+        Join(InShort(panel), panel.Detail is null ? null : ChangeOf(panel.Detail), panel.Age is null ? null : WithAge(panel.Age));
+
+    /// <summary>The glucose without its trend and its age.</summary>
+    public static string InShort(GlucosePanel panel)
     {
+        var isCurrent = panel.Field is not (GlucoseField.Old or GlucoseField.None);
         var value = panel.Value switch
         {
-            "LOW" => "The sensor reads low",
-            "HIGH" => "The sensor reads high",
             _ when panel.Field == GlucoseField.None => null,
+            "LOW" => isCurrent ? "The sensor reads low" : "The sensor read low",
+            "HIGH" => isCurrent ? "The sensor reads high" : "The sensor read high",
             _ => $"{panel.Value} {UnitOf(panel.Unit)}".TrimEnd(),
         };
         // What is wrong with a glucose comes before it: the number alone would be taken for the one of now.
-        var isCurrent = panel.Field is not (GlucoseField.Old or GlucoseField.None);
-        return Join(
-            panel.Name ?? "Current glucose", isCurrent ? value : panel.State, isCurrent ? panel.State : value,
-            panel.Detail is null ? null : ChangeOf(panel.Detail), panel.Age is null ? null : WithAge(panel.Age));
+        return isCurrent
+            ? Join(panel.Name ?? "Current glucose", value, panel.State)
+            : Join(panel.Name ?? (value is null ? "Glucose" : "Last glucose"), panel.State, value);
     }
 
     private static string? UnitOf(string? unit) => unit switch

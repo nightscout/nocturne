@@ -23,7 +23,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     private const string ArtApp = "org.tizen.art-app";
 
-    private static readonly TimeSpan CheckArtEvery = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan CheckAppsEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SaveAgainEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ReadGlucoseEvery = TimeSpan.FromMinutes(1);
 
@@ -31,8 +31,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private static readonly TimeSpan ReadGlucoseAtMostEvery = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentQueue<Action> _posted = new();
-    private readonly ScreenSpeech _speech = new();
     private readonly Speaker _speaker = new();
+    private readonly Presence _presence = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private TvStorage _storage = null!;
@@ -40,8 +40,9 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private AlertFollower _follower = null!;
     private AlertOverlay _overlay = null!;
     private SetupWindow _setup = null!;
+    private ScreenSpeech _speech = null!;
     private Timer _tick = null!;
-    private DateTimeOffset _checkArtAt;
+    private DateTimeOffset _checkAppsAt;
     private DateTimeOffset _saveAgainAt;
     private DateTimeOffset _readGlucoseAt;
     private DateTimeOffset _glucoseReadAt;
@@ -50,7 +51,6 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private ScreenView _shown = new([], []);
     private bool _speaks;
     private bool _saysAgain;
-
     /// <summary>Whether the stored links are followed. They are not yet when the storage failed as the app started.</summary>
     private bool _followsStored;
 
@@ -78,8 +78,10 @@ internal sealed class TvApp : NUIApplication, ISetupActions
                 _alerts.Press(key, Now);
             }, key => _alerts.Release(key, Now), _alerts.Drawn);
         _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue), AskAgain);
+        _speech = new ScreenSpeech(_speaker);
         FollowStored();
         _setup.Open();
+        _presence.Opened();
 
         _tick = new Timer(TickMilliseconds);
         _tick.Tick += (_, _) =>
@@ -94,6 +96,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         base.OnAppControlReceived(e);
         _setup.Open();
+        _presence.Opened();
+        _speech.ForgetOwn();
         _readGlucoseAt = Now;
     }
 
@@ -112,22 +116,22 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         {
             var view = _shown = _alerts.View(Now);
             _overlay.Draw(view, Now);
-            if (view.Cards.Count > 0 && Now >= _checkArtAt)
+            if ((view.Cards.Count > 0 || (_speaks && _setup.IsOpen)) && Now >= _checkAppsAt)
             {
-                _checkArtAt = Now + CheckArtEvery;
-                _ = CheckArtAsync();
+                _checkAppsAt = Now + CheckAppsEvery;
+                _ = CheckAppsAsync();
             }
         });
         foreach (var request in _alerts.TakeRequests())
         {
             if (request is PlaySound)
-                _speaker.WaitUntil(Now + AlertSound.Length);
+                _speech.WaitUntil(Now + AlertSound.Length);
             Guard("Request", () => Do(request));
         }
 
         Guard("Keyboard", _setup.WatchKeyboard);
         Guard("Setup", () => _setup.Draw(Now, _alerts.Theme));
-        // Last, as nothing else may wait for a voice.
+        // Last, so that the card and the sound of an alert come before its words.
         Guard("Speech", Speak);
         if (Now >= _saveAgainAt)
         {
@@ -157,7 +161,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         var again = _saysAgain;
         _saysAgain = false;
-        var speaks = _displayOn && _speaker.IsOn(Now);
+        var speaks = _displayOn && _speaker.IsOn();
         if (!speaks)
         {
             if (_speaks)
@@ -169,9 +173,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         if (!_speaks)
             _speech.Forget();
         _speaks = true;
-        foreach (var utterance in _speech.Next(_setup.View, _shown, DateTimeOffset.UtcNow, again))
-            _speaker.Say(utterance, Now);
-        _speaker.Speak(Now);
+        _speech.Show(_presence.IsInFront ? _setup.View : null, _shown, DateTimeOffset.UtcNow, Now, again);
     }
 
     private void AskAgain(RemoteKey key) => _saysAgain |= key is RemoteKey.Up or RemoteKey.Down;
@@ -207,24 +209,37 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         }
     }
 
-    /// <summary>Art Mode is an app that the TV has in front. One that does not tell counts as not showing art.</summary>
-    private async Task CheckArtAsync()
+    /// <summary>
+    /// Asks which apps the TV has in front. Art Mode is one of them, and a TV that does not tell counts as not showing it.
+    /// </summary>
+    private async Task CheckAppsAsync()
     {
         var art = false;
+        bool? own = null;
         try
         {
             foreach (var app in await Tizen.Applications.ApplicationManager.GetRunningApplicationsAsync().ConfigureAwait(false))
             {
                 using (app)
-                    art |= app.ApplicationId == ArtApp && app.State == Tizen.Applications.ApplicationRunningContext.AppState.Foreground;
+                {
+                    var isInFront = app.State == Tizen.Applications.ApplicationRunningContext.AppState.Foreground;
+                    art |= app.ApplicationId == ArtApp && isInFront;
+                    if (app.ApplicationId == Current.ApplicationInfo.ApplicationId)
+                        own = isInFront;
+                }
             }
         }
         catch (Exception ex)
         {
-            TizenLog($"Art Mode unknown: {ex.Message}");
+            TizenLog($"Apps unknown: {ex.Message}");
         }
 
-        _posted.Enqueue(() => _alerts.ArtMode = art);
+        _posted.Enqueue(() =>
+        {
+            _alerts.ArtMode = art;
+            if (own is { } isInFront)
+                _presence.Take(isInFront, _overlay.IsVisible);
+        });
     }
 
     /// <summary>A TV that does not tell counts as on: an alert kept back by mistake is worse than one on a dark screen.</summary>

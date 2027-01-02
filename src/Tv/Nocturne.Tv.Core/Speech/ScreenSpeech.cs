@@ -5,112 +5,297 @@ using Nocturne.Tv.Core.Setup;
 namespace Nocturne.Tv.Core.Speech;
 
 /// <summary>
-/// Decides what to read aloud of the screen, for someone who cannot see it: what comes up, what the remote goes to, and
-/// what changes by itself. Like the screens it makes no sound, and belongs to the thread that draws.
+/// Reads the screen aloud, for someone who cannot see it: what comes up, what the remote goes to, and what changes by
+/// itself. Like the screens it belongs to the thread that draws.
 /// </summary>
 /// <remarks>
-/// A new glucose is not read while the range stays the same: with one every few minutes, nobody could follow a film or
-/// another voice. Up or Down where they go nowhere reads all of it again.
+/// What waits is not a text but what it is about. It gets its words when its turn comes, so that they are true then, and
+/// has none when it is gone from the screen. An alert waits until it was read, however long the voice takes.
+/// A new glucose is not read while the range stays the same: with one every few minutes, nobody could follow a film.
 /// </remarks>
-public sealed class ScreenSpeech
+public sealed class ScreenSpeech(IVoice voice)
 {
+    private readonly List<Topic> _waiting = [];
+    private Topic? _current;
+
+    /// <summary>The last alert that something else on the TV cut off. It is read again once, and not without end.</summary>
+    private Topic? _cutOff;
+
+    /// <summary>Whether the card that is being read had the remote, so that its buttons were read too.</summary>
+    private bool _currentHeld;
     private Own? _own;
     private ScreenView _alerts = new([], []);
+    private DateTimeOffset _clock;
+    private DateTimeOffset _notBefore = DateTimeOffset.MinValue;
 
-    /// <summary>
-    /// What to say now that the screen shows this, in the order to say it.
-    /// </summary>
-    /// <param name="own">The app's own screen, or null while it is closed.</param>
+    /// <summary>What there can be to say, in the order to say it.</summary>
+    private enum About
+    {
+        /// <summary>The button of a card that the remote went to.</summary>
+        Button,
+        CardClosed,
+        Alert,
+        LostContact,
+        LinkEnded,
+
+        /// <summary>What the remote is on, on the app's own screen.</summary>
+        Item,
+
+        /// <summary>The settings that opened, and what the remote is on.</summary>
+        Panel,
+
+        /// <summary>All of the app's own screen.</summary>
+        Screen,
+        Person,
+        Notice,
+
+        /// <summary>An alert that was read before, as a part of all that is on the screen.</summary>
+        AlertAgain,
+    }
+
+    /// <summary>Lets the sound of an alert end before the next text begins.</summary>
+    public void WaitUntil(DateTimeOffset time) => _notBefore = time;
+
+    /// <summary>Takes all that is on the screen as not read yet.</summary>
+    public void Forget()
+    {
+        _waiting.Clear();
+        (_current, _own, _alerts) = (null, null, new ScreenView([], []));
+    }
+
+    /// <summary>Takes the app's own screen as not read yet, as when someone opens it again.</summary>
+    public void ForgetOwn() => _own = null;
+
+    /// <summary>Takes note of what the screen shows, and has the voice say what is next. Call it after each drawing.</summary>
+    /// <param name="own">The app's own screen, or null while nobody sees it.</param>
     /// <param name="alerts">What is over it, or over what is playing.</param>
     /// <param name="clock">The time of the sites.</param>
-    /// <param name="again">Whether someone pressed a key that asks for it again where it changed nothing.</param>
-    public IReadOnlyList<Utterance> Next(SetupView? own, ScreenView alerts, DateTimeOffset clock, bool again = false)
+    /// <param name="now">The time now.</param>
+    /// <param name="again">Whether someone pressed a key that asks for all of it again where it changes nothing.</param>
+    public void Show(SetupView? own, ScreenView alerts, DateTimeOffset clock, DateTimeOffset now, bool again = false)
     {
-        var said = new List<Utterance>();
-        // While a card has the remote, the keys are for the card.
-        AddOwn(own is null ? null : Own.Of(own), again && !alerts.HoldsRemote, alerts.Cards.Count > 0, said);
-        AddAlerts(alerts, clock, again && alerts.HoldsRemote, said);
-        return said;
-    }
-
-    /// <summary>Takes all that is on the screen as not said yet.</summary>
-    public void Forget() => (_own, _alerts) = (null, new ScreenView([], []));
-
-    private void AddOwn(Own? now, bool again, bool isAlerting, List<Utterance> said)
-    {
-        var before = _own;
-        _own = now;
-        if (now is null)
-            return;
-        if (now.Page != before?.Page)
+        switch (voice.State)
         {
-            said.Add(new Utterance(Words.Join(now.All, now.Panel, now.Item), Interrupts: true));
-            return;
+            case VoiceState.NotReady when _current is { } failed:
+                Wait(failed);
+                _current = null;
+                break;
+            case VoiceState.CutOff when _current is { About: About.Alert } alert && alert != _cutOff:
+                Wait(alert);
+                (_cutOff, _current) = (alert, null);
+                break;
+            case VoiceState.Ready or VoiceState.CutOff:
+                _current = null;
+                break;
         }
 
-        if (now.Panel != before.Panel)
-            said.Add(new Utterance(Words.Join(now.Panel, now.Item), Interrupts: true));
-        else if (now.On != before.On)
-            said.Add(new Utterance(now.Item, Interrupts: true));
-        else if (again)
-            said.Add(new Utterance(Words.Join(now.All, now.Panel, now.Item), Interrupts: true));
-
-        // These come by themselves, so they wait for what is being said.
-        foreach (var (person, state, isThere, text) in now.People)
-        {
-            var was = before.People.FirstOrDefault(p => p.Person == person);
-            // The app opens without a glucose, and the first one takes the place of saying so.
-            if (was.State is not null && was.State != state)
-                said.Add(new Utterance(text, Interrupts: isThere && !was.IsThere && !isAlerting));
-        }
-
-        if (now.Notice is { } notice && notice != before.Notice)
-            said.Add(new Utterance(Words.Join(notice), Interrupts: false));
+        _clock = clock;
+        // First, as an alert that is there already keeps the rest from cutting it off.
+        TakeAlerts(alerts, again && alerts.HoldsRemote);
+        TakeOwn(own is null ? null : Own.Of(own), again && !alerts.HoldsRemote);
+        EndWhatIsGone();
+        if (_current is null && voice.State is VoiceState.Ready or VoiceState.CutOff && now >= _notBefore)
+            SayNext();
     }
 
-    private void AddAlerts(ScreenView now, DateTimeOffset clock, bool again, List<Utterance> said)
+    private void SayNext()
+    {
+        while (_waiting.Count > 0)
+        {
+            var next = _waiting.OrderBy(PlaceOf).First();
+            _waiting.Remove(next);
+            if (TextOf(next) is not { Length: > 0 } text)
+                continue;
+            if (voice.Say(text))
+                (_current, _currentHeld) = (next, next.About == About.Alert && HolderOf(_alerts)?.Alert.Key == next.Alert);
+            else
+                Wait(next);
+            return;
+        }
+    }
+
+    /// <summary>The card that has the remote goes before the other critical ones, and those before the rest.</summary>
+    private int PlaceOf(Topic topic)
+    {
+        var place = 10 * (int)topic.About;
+        if (topic.About != About.Alert)
+            return place;
+        var card = CardOf(_alerts, topic.Alert);
+        return card?.Selected is not null ? place : card?.Large == true ? place + 1 : place + 2;
+    }
+
+    private void Wait(Topic topic)
+    {
+        if (!_waiting.Contains(topic))
+            _waiting.Add(topic);
+    }
+
+    /// <summary>Has a topic read next after what is being read, or in its place.</summary>
+    private void Add(Topic topic, bool cuts = false)
+    {
+        Wait(topic);
+        if (cuts)
+            Cut(topic);
+    }
+
+    /// <summary>Ends what is being read. It is read again later, unless <paramref name="by"/> takes its place.</summary>
+    private void Cut(Topic by)
+    {
+        if (_current is not { } current)
+            return;
+        voice.Stop();
+        _current = null;
+        var isReplaced = current.About is About.Button or About.CardClosed || (by.IsOwn && current.IsOwn && current.About != About.Person) || (current.About == About.Alert && by.Alert == current.Alert);
+        if (!isReplaced)
+            Wait(current);
+    }
+
+    private void EndWhatIsGone()
+    {
+        if (_current is not { } current)
+            return;
+        var isGone = current.IsOwn ? _own is null : current.About is About.Alert or About.AlertAgain && TextOf(current) is null;
+        // Its buttons are those of another card now.
+        var lostRemote = _currentHeld && CardOf(_alerts, current.Alert) is { Selected: null };
+        if (!isGone && !lostRemote)
+            return;
+        voice.Stop();
+        _current = null;
+        if (lostRemote)
+            Wait(current);
+    }
+
+    private void TakeAlerts(ScreenView now, bool again)
     {
         var before = _alerts;
         _alerts = now;
         var (held, holds) = (HolderOf(before), HolderOf(now));
-
-        if (held is not null && holds is null)
-        {
-            // Not that the alert is over: someone can have hidden or answered it.
-            said.Add(now.Pills.Any(p => p.Alert.Key == held.Alert.Key)
-                ? new Utterance(Words.Join("Still active", AlertWords.Heading(held.PersonName, held.Alert)), Interrupts: false)
-                : new Utterance("Alert card closed.", Interrupts: true));
-        }
-
-        var interrupts = true;
         foreach (var card in now.Cards)
         {
-            var was = before.Cards.FirstOrDefault(c => c.Alert.Key == card.Alert.Key);
-            var isNew = was is null || was.Alert.Severity < card.Alert.Severity || (card.AcknowledgeFailed && !was.AcknowledgeFailed);
-            var takesRemote = card.Selected is not null && held?.Alert.Key != card.Alert.Key;
-            if (isNew || takesRemote || (again && card.Selected is not null))
-            {
-                // The first critical one goes before all else, and the others follow it.
-                said.Add(new Utterance(TextOf(card, clock), Interrupts: card.Large && interrupts));
-                interrupts = false;
-            }
-            else if (card.Selected != was!.Selected && card.Selected is { } selected)
-            {
-                said.Add(new Utterance(TextOf(selected), Interrupts: true));
-            }
+            var key = card.Alert.Key;
+            var was = CardOf(before, key);
+            var isNew = was is null || was.Alert.Severity != card.Alert.Severity || (card.AcknowledgeFailed && !was.AcknowledgeFailed);
+            if (isNew)
+                Add(new Topic(About.Alert, key), cuts: card.Large && !IsReadingCritical());
+            else if (card.Selected is not null && (again || held?.Alert.Key != key))
+                Add(new Topic(About.Alert, key), cuts: again);
+            else if (card.Selected is not null && card.Selected != was!.Selected)
+                Add(new Topic(About.Button, key), cuts: true);
         }
 
-        if (IsStale(now) && !IsStale(before))
-            said.Add(new Utterance("No contact with Nocturne. The alerts on the TV can be out of date.", Interrupts: false));
+        foreach (var pill in now.Pills.Where(p => before.Pills.All(b => b.Alert.Key != p.Alert.Key)))
+            Add(new Topic(About.Alert, pill.Alert.Key));
+        if (held is not null && holds is null && !Keys(now).Contains(held.Alert.Key))
+            Add(new Topic(About.CardClosed), cuts: _current?.Alert == held.Alert.Key);
+
+        var wasFresh = Keys(before).Except(StaleKeys(before));
+        if (StaleKeys(now).Intersect(wasFresh).Any())
+            Add(new Topic(About.LostContact));
         foreach (var name in now.Ended.Except(before.Ended))
-            said.Add(new Utterance(Words.Join(AlertWords.Ended(name), AlertWords.OpenToReconnect), Interrupts: false));
+            Add(new Topic(About.LinkEnded) { Name = name });
+    }
+
+    private bool IsReadingCritical() => _current is { About: About.Alert } current && CardOf(_alerts, current.Alert)?.Large == true;
+
+    private void TakeOwn(Own? now, bool again)
+    {
+        var before = _own;
+        _own = now;
+        if (now is null)
+        {
+            _waiting.RemoveAll(t => t.IsOwn);
+            return;
+        }
+
+        if (now.Page != before?.Page || again)
+        {
+            _waiting.RemoveAll(t => t.IsOwn);
+            AddOwn(About.Screen);
+            if (again || now.IsMain)
+            {
+                foreach (var key in Keys(_alerts).Where(k => CardOf(_alerts, k)?.Selected is null && !_waiting.Contains(new Topic(About.Alert, k)) && _current?.Alert != k))
+                    Wait(new Topic(About.AlertAgain, key));
+            }
+
+            return;
+        }
+
+        if (now.Panel != before.Panel)
+            AddOwn(About.Panel);
+        else if (now.On != before.On)
+            AddOwn(About.Item);
+
+        // These come by themselves, so they wait for what is being read.
+        foreach (var person in now.People)
+        {
+            if (before.People.FirstOrDefault(p => p.Person == person.Person) is not { } was || was.State == person.State)
+                continue;
+            // The app opens without a glucose, and the first one takes the place of saying so.
+            if (person.IsThere && !was.IsThere && person.IsFocused && _current is { About: About.Screen or About.Item } current)
+                AddOwn(current.About);
+            else if (!_waiting.Contains(new Topic(About.Screen)))
+                Add(new Topic(About.Person) { Person = person.Person });
+        }
+
+        if (now.Notice is not null && now.Notice != before.Notice)
+            Add(new Topic(About.Notice));
+    }
+
+    /// <summary>Reads a part of the app's own screen in place of another part, but never in place of an alert.</summary>
+    private void AddOwn(About about)
+    {
+        // The larger part has the smaller one in it.
+        if (_waiting.Any(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about))
+            return;
+        _waiting.RemoveAll(t => t.About is About.Item or About.Panel);
+        Add(new Topic(about), cuts: _current is { IsOwn: true } or { About: About.AlertAgain or About.CardClosed });
+    }
+
+    /// <summary>The words for it now, or null when it is not on the screen any more.</summary>
+    private string? TextOf(Topic topic)
+    {
+        switch (topic.About)
+        {
+            case About.Button:
+                return CardOf(_alerts, topic.Alert)?.Selected is { } selected ? TextOf(selected) : null;
+            case About.CardClosed:
+                // Not that the alert is over: someone can have hidden or answered it.
+                return HolderOf(_alerts) is null ? "Alert card closed." : null;
+            case About.Alert or About.AlertAgain:
+                if (CardOf(_alerts, topic.Alert) is { } card)
+                    return TextOf(card);
+                return _alerts.Pills.FirstOrDefault(p => p.Alert.Key == topic.Alert) is { } pill
+                    ? Words.Join(
+                        "Critical alert, still active", AlertWords.Heading(pill.PersonName, pill.Alert), Words.WithAge(AlertWords.Started(pill.Alert, _clock)),
+                        pill.Stale ? AlertWords.NoContact : null)
+                    : null;
+            case About.LostContact:
+                return StaleKeys(_alerts).Any() ? "No contact with Nocturne. The alerts on the TV can be out of date." : null;
+            case About.LinkEnded:
+                return _alerts.Ended.Contains(topic.Name!) ? Words.Join(AlertWords.Ended(topic.Name!), AlertWords.OpenToReconnect) : null;
+            case About.Item:
+                return _own?.Item;
+            case About.Panel:
+                return _own is null ? null : Words.Join(_own.Panel, _own.Item);
+            case About.Screen:
+                return _own?.All;
+            case About.Person:
+                return _own?.People.FirstOrDefault(p => p.Person == topic.Person)?.Text;
+            default:
+                return _own?.Notice is { } notice ? Words.Join(notice) : null;
+        }
     }
 
     private static AlertCard? HolderOf(ScreenView view) => view.Cards.FirstOrDefault(c => c.Selected is not null);
 
-    private static bool IsStale(ScreenView view) => view.Cards.Any(c => c.Stale) || view.Pills.Any(p => p.Stale);
+    private static AlertCard? CardOf(ScreenView view, AlertKey key) => view.Cards.FirstOrDefault(c => c.Alert.Key == key);
 
-    private static string TextOf(AlertCard card, DateTimeOffset clock) => Words.Join(
+    private static IEnumerable<AlertKey> Keys(ScreenView view) => view.Cards.Select(c => c.Alert.Key).Concat(view.Pills.Select(p => p.Alert.Key));
+
+    private static IEnumerable<AlertKey> StaleKeys(ScreenView view) =>
+        view.Cards.Where(c => c.Stale).Select(c => c.Alert.Key).Concat(view.Pills.Where(p => p.Stale).Select(p => p.Alert.Key));
+
+    private string TextOf(AlertCard card) => Words.Join(
         card.Alert.Severity switch
         {
             AlertSeverity.Critical => "Critical alert",
@@ -118,23 +303,39 @@ public sealed class ScreenSpeech
             _ => "Alert",
         },
         AlertWords.Heading(card.PersonName, card.Alert),
-        Words.WithAge(AlertWords.Detail(card, clock)),
+        Words.WithAge(AlertWords.Detail(card, _clock)),
         card.Selected is { } selected ? TextOf(selected) : null,
         card is { Selected: CardChoice.Hide, Alert.CanAcknowledge: true } ? "To acknowledge, press Right, then OK" : null);
 
     private static string TextOf(CardChoice choice) => choice == CardChoice.Hide ? "Hide, button." : "Acknowledge, button.";
 
+    private readonly record struct Topic(About About, AlertKey Alert = default)
+    {
+        public Guid Person { get; init; }
+
+        public string? Name { get; init; }
+
+        /// <summary>Whether it is about the app's own screen, and not about an alert.</summary>
+        public bool IsOwn => About is About.Item or About.Panel or About.Screen or About.Person or About.Notice;
+    }
+
+    /// <summary>Someone on the app's own screen, whose glucose can change while nobody presses a key.</summary>
+    private sealed record Listed(Guid Person, string State, bool IsThere, bool IsFocused, string Text);
+
     /// <summary>The app's own screen in words.</summary>
     /// <param name="Page">What tells it from another screen. All of a new one is read.</param>
-    /// <param name="All">What is on it, apart from what the remote can go to.</param>
+    /// <param name="All">All of it in words, with what the remote is on.</param>
     /// <param name="Panel">The open settings, or null.</param>
     /// <param name="On">What the remote is on, and how that is set.</param>
     /// <param name="Item">The same in words.</param>
     private sealed record Own(string Page, string All, string? Panel, string On, string Item)
     {
-        public IReadOnlyList<(Guid Person, string State, bool IsThere, string Text)> People { get; init; } = [];
+        public IReadOnlyList<Listed> People { get; init; } = [];
 
         public string? Notice { get; init; }
+
+        /// <summary>Whether it is the glucose, and not a page over it.</summary>
+        public bool IsMain { get; init; }
 
         public static Own Of(SetupView view) => view is SetupPage page ? Of(page) : Of((SetupMain)view);
 
@@ -152,23 +353,28 @@ public sealed class ScreenSpeech
             var item = page.Selected == SetupScreen.OnField
                 ? Words.Join(page.Typing ? "Enter it with the keyboard" : "Text field", string.IsNullOrEmpty(page.Field) ? "Empty" : page.Field)
                 : page.Selected < page.Rows.Count ? TextOf(page.Rows[page.Selected], null, page.Selected, page.Rows.Count) : "";
-            return new Own(all, all, null, item, item);
+            return new Own(all, Words.Join(all, item), null, item, item);
         }
 
         private static Own Of(SetupMain main)
         {
-            var one = main.Chart is null ? null : main.People.FirstOrDefault(p => p.Person == main.Chart.Person);
-            var panel = main.Panel;
             var (on, item) = OnOf(main);
+            var panel = main.Panel is null ? null : Words.Join(main.Panel.Title, main.Panel.Text, main.Panel.Hint);
+            bool IsFocused(ShownPerson person) => person.Person == (main.Chart?.Person ?? main.Focused);
+            // Of the others only what a glance would tell.
+            var others = Words.Join([.. main.People.Where(p => !IsFocused(p)).Select(p => Words.InShort(p.Panel))]);
+            var ofTv = Words.Join(main.Notice, main.SoundOff ? "The sound for critical alerts is off" : null);
+            var one = main.People.FirstOrDefault(p => p.Person == main.Chart?.Person);
             return new Own(
                 $"{main.Start?.Title} {main.Start?.Text} {main.Chart?.Person}",
-                Words.Join(
-                    main.Start?.Title, main.Start?.Text, one is null ? null : Words.Of(one.Panel), main.Notice,
-                    main.SoundOff ? "The sound for critical alerts is off" : null),
-                panel is null ? null : Words.Join(panel.Title, panel.Text, panel.Hint), on, item)
+                main.Focus == SetupFocus.Person
+                    ? Words.Join(item, others, ofTv)
+                    : Words.Join(main.Start?.Title, main.Start?.Text, one is null ? null : Words.Of(one.Panel), others, ofTv, panel, item),
+                panel, on, item)
             {
-                People = [.. main.People.Select(p => (p.Person, p.Panel.State, p.Panel.Field != GlucoseField.None, Words.Of(p.Panel)))],
+                People = [.. main.People.Select(p => new Listed(p.Person, p.Panel.State, p.Panel.Field != GlucoseField.None, IsFocused(p), Words.Of(p.Panel)))],
                 Notice = main.Notice,
+                IsMain = true,
             };
         }
 
