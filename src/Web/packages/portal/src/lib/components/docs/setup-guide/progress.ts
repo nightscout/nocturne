@@ -12,9 +12,10 @@ import { product as productOf, type ProductId } from "./products.js";
  * Nothing waits for it, and the guide never offers it as the next part. That ends when Nightscout
  * is off and the account that takes its place is not on: Nocturne then gets no doses.
  */
-export const isExtra = ({ id, steps }: Chapter, done: readonly string[]) =>
+export const isExtra = ({ id, steps, nightscoutComesBack }: Chapter, done: readonly string[]) =>
   id === "turn-off-nightscout" &&
   !(
+    !nightscoutComesBack &&
     done.includes(NIGHTSCOUT_OFF) &&
     steps.some((step) => step.product !== "nightscout" && !isDone(step, done))
   );

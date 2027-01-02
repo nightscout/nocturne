@@ -22,6 +22,7 @@ import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import {
   NIGHTSCOUT_OFF,
+  NIGHTSCOUT_STOPPED,
   connectsNightscout,
   productOfSystem,
   type Chapter,
@@ -460,12 +461,13 @@ export class SetupGuide {
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
-    // Nightscout is on again, so the step that turns it off is to do again.
+    // Nightscout is on again, so the steps that turn it off and stop its site are to do again.
     if (connectsNightscout(step) && !this.isDone(step)) {
-      this.done = this.done.filter((id) => id !== NIGHTSCOUT_OFF);
+      this.done = this.done.filter((id) => id !== NIGHTSCOUT_OFF && id !== NIGHTSCOUT_STOPPED);
     }
     // A domain that comes later can add a step to an installation that is finished.
-    this.done = [...new Set([...this.done, ...withEarlierSteps(step.id)])];
+    const added = withEarlierSteps(step.id).filter((id) => !this.done.includes(id));
+    this.done = [...this.done, ...added];
     // The page of the account has one state, so the same step with other switches is not done now.
     if (step.kind === "enter-account" && step.product) {
       const { product: account } = step;
