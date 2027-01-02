@@ -16,6 +16,7 @@ const PLAN: Answers = {
   places: ["home"],
   displays: ["homeassistant"],
   people: ["nobody"],
+  more: ["nothing"],
 };
 const ONE_STEP = "homeassistant/add-connector";
 const IDS = product("homeassistant").steps.map((kind) => `homeassistant/${kind}`);

@@ -48,7 +48,7 @@
   $effect(() => {
     if (screen.kind !== "step" || place) return;
     // The step can be of an app that does not fit the phone, and the map says so.
-    if (guide.misfits.length > 0) {
+    if (guide.blockers.length > 0) {
       open({ kind: "map" }, { replace: true });
       return;
     }

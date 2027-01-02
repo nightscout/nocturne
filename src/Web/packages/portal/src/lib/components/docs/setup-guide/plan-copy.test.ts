@@ -4,7 +4,7 @@ import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { planFor, systemOptions } from "./plan.js";
 import { copyFragment, endOf, isCopy, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
-import { SENSOR_APPS } from "./products.js";
+import { MORE_SOURCES, SENSOR_APPS } from "./products.js";
 import { DISPLAYS, MAKER_APP, NO_APP, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
@@ -20,6 +20,7 @@ const LARGE: Answers = {
   places: [...PLACE_IDS],
   displays: Object.values(DISPLAYS).flat(),
   people: ["family", "clinic"],
+  more: [...MORE_SOURCES],
   chat: ["whatsapp", "discord", "telegram", "slack"],
   hosting: ["self-hosted"],
   server: ["linux"],
@@ -105,7 +106,7 @@ describe("a copy of a plan", () => {
     const all = copyFragment(copyOf(LARGE, { done: steps })).length;
     // Each finished step costs its mark and a separator, however long its id is.
     expect(all - none).toBe("&done=".length + steps.length * 7 - 1);
-    expect(none).toBeLessThan(420);
+    expect(none).toBeLessThan(520);
     const { modules } = QRCode.create(
       `https://getnocturne.dev/docs/setup-guide#${"x".repeat(all)}`,
       {

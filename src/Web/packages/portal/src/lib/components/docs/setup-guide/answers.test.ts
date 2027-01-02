@@ -23,6 +23,7 @@ describe("the questions that apply", () => {
       "insulin",
       "places",
       "people",
+      "more",
       "chat",
       "hosting",
     ]);

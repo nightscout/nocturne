@@ -39,6 +39,7 @@ const NEW: Answers = {
   places: ["bed"],
   displays: ["clock", "sugarpixel"],
   people: ["family"],
+  more: ["nothing"],
   hosting: ["hosted"],
 };
 const MINUTE = 60_000;

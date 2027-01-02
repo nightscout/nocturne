@@ -24,19 +24,24 @@ import { permissionRows } from "../known-client-rows.js";
 import { tokenPath } from "./app-screens.js";
 import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
-import type { Chapter, ChapterId, PlanStep } from "./plan.js";
+import type { Chapter, ChapterId, Plan, PlanStep } from "./plan.js";
 import {
   CHAT_APPS,
+  MORE_SOURCES,
+  ONE_BATCH,
   PHONE_ACCOUNTS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
+  type DataKind,
   type NeedId,
+  type ProductId,
   type Product,
   type StepKind,
 } from "./products.js";
+import type { StillOn } from "./still-on.js";
 import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
-import { limitText, needText } from "./text.svelte.js";
+import { limitText, needText, waitText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
@@ -57,6 +62,10 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** Accounts that alone have the glucose now, each with the source that takes their place. */
+  readonly keepsGlucose?: Readonly<Partial<Record<ProductId, ProductId>>>;
+  /** Accounts whose switches the person turned off for an earlier plan. */
+  readonly switchedOff?: readonly ProductId[];
   /** The setup of Nocturne has a step for something in the plan. */
   readonly forSetup?: boolean;
   /** The plan goes to that setup with the button, and the setup knows it. */
@@ -125,11 +134,17 @@ function setupAction(product: Pick<Product, "id" | "name">) {
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors?connect=${id}` as const };
 }
 
+const isMoreSource = (id: string) => MORE_SOURCES.some((source) => source === id);
+
+/** The name in the list of connections. Nightscout Uploader signs each reading as `dexcom`. */
+const nameInList = (product: Pick<Product, "id" | "name">) =>
+  product.id === "nightscout-uploader" ? productOf("dexcom").name : inNocturne(product).name;
+
 const isConnector = (id: string): id is ConnectorId =>
   CONNECTOR_SOURCES.some((source) => source.id === id);
 
 /** The page of a connector, which has its sign-in and its switch. */
-function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
+export function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
   if (!isConnector(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
   // @wc-ignore
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors/${id}` as const };
@@ -190,6 +205,360 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
       return name;
   }
 }
+
+type LeavesOff = NonNullable<PlanStep["leavesOff"]>;
+
+interface SyncSwitch {
+  readonly label: string;
+  /** The data that it goes with. An account keeps one with "nothing" on, whatever the plan has. */
+  readonly goesWith: DataKind | "nothing";
+}
+
+/**
+ * The switches of a connector, by the type of data, with their labels in Nocturne. More than the
+ * doses go with the insulin, because two copies of them are not safe:
+ *
+ * - Nocturne reads the newest profile and does not look at its source (`ProfileStoreTimeline`), and
+ *   the bolus wizard preview calculates from it. State spans have the profile switches.
+ * - It reads the insulin on board from the device statuses of all sources (`DeviceReadings`).
+ * - It can join two copies of a device event or of a bolus calculation (`DuplicateMatching`), and not
+ *   each pair: the names of a site change differ, and so do the times of a correction.
+ *
+ * The values of a meter and the rest are not added up, and no dose comes from them.
+ */
+export function syncSwitches(): Readonly<Record<string, SyncSwitch>> {
+  return {
+    Glucose: { label: "Sync glucose", goesWith: "glucose" },
+    Boluses: { label: "Sync boluses", goesWith: "insulin" },
+    TempBasals: { label: "Sync temp basals", goesWith: "insulin" },
+    BasalInjections: { label: "Sync basal injections", goesWith: "insulin" },
+    BolusCalculations: { label: "Sync bolus calculations", goesWith: "insulin" },
+    Profiles: { label: "Sync profiles", goesWith: "insulin" },
+    DeviceStatus: { label: "Sync device status", goesWith: "insulin" },
+    DeviceEvents: { label: "Sync device events", goesWith: "insulin" },
+    StateSpans: { label: "Sync state spans", goesWith: "insulin" },
+    CarbIntake: { label: "Sync carb intake", goesWith: "carbs" },
+    ManualBG: { label: "Sync manual BG", goesWith: "nothing" },
+    Notes: { label: "Sync notes", goesWith: "nothing" },
+    Activity: { label: "Sync activity", goesWith: "nothing" },
+    Food: { label: "Sync food", goesWith: "nothing" },
+    HeartRate: { label: "Sync heart rate", goesWith: "nothing" },
+    Sleep: { label: "Sync sleep", goesWith: "nothing" },
+  };
+}
+
+/** The types that an account has a switch for, in the order of the list above. */
+const typesOf = (
+  product: ProductId | undefined,
+  when: (goesWith: SyncSwitch["goesWith"]) => boolean
+) =>
+  Object.entries(syncSwitches())
+    .filter(([type, { goesWith }]) => hasType(product, type) && when(goesWith))
+    .map(([type]) => type);
+
+const switchesOf = (...of: Parameters<typeof typesOf>): string =>
+  formatList(typesOf(...of).map((type) => `“${syncSwitches()[type].label}”`));
+
+function hasType(product: ProductId | undefined, type: string): boolean {
+  const types: readonly string[] =
+    CONNECTOR_SOURCES.find(({ id }) => id === product)?.dataTypes ?? [];
+  return types.includes(type);
+}
+
+const goesWithOne =
+  (kinds: readonly DataKind[]) =>
+  (goesWith: SyncSwitch["goesWith"]): boolean =>
+    kinds.some((kind) => kind === goesWith);
+
+/** Which switches an account leaves off. One that sends a batch leaves off all its treatments. */
+function leftOff(product: ProductId | undefined, leavesOff: LeavesOff) {
+  const isOff = goesWithOne(leavesOff.map(({ kind }) => kind));
+  const isBatch = product !== undefined && ONE_BATCH.includes(product);
+  return isBatch && (isOff("insulin") || isOff("carbs"))
+    ? (goesWith: SyncSwitch["goesWith"]) => goesWith !== "glucose" || isOff("glucose")
+    : isOff;
+}
+
+/** The types that the step of an account keeps on. */
+export const keepsOn = (
+  { product, leavesOff = [] }: PlanStep,
+  keepsGlucose?: StepReader["keepsGlucose"]
+): readonly string[] => {
+  const stays = product && keepsGlucose?.[product] !== undefined;
+  const isOff = leftOff(
+    product,
+    leavesOff.filter(({ kind }) => !(stays && kind === "glucose"))
+  );
+  return typesOf(product, (goesWith) => !isOff(goesWith));
+};
+
+const TWICE = () => "With both on, a dose or a meal can count two times.";
+
+const ONLY_ONE = (name: string) =>
+  `If only ${name} has the glucose now, leave only “Sync glucose” on until another source shows a reading.`;
+
+function noTherapyText(doses: ProductId): string[] {
+  return isConnector(doses) && !hasType(doses, "Profiles")
+    ? [`${productOf(doses).name} does not send therapy settings, so enter them in Nocturne.`]
+    : [];
+}
+
+/** Why the plan has no steps for an account, and what to do when it is on already. */
+export function leftOutText({
+  what,
+  by,
+  doses,
+  later,
+  lacksGlucose,
+}: Plan["leftOut"][number]): string[] {
+  const { name } = productOf(what);
+  if (lacksGlucose) {
+    return [
+      `In this plan, ${productOf(doses).name} sends the insulin and the carbs, and no source has the glucose. Connect ${name} only for the glucose.`,
+      `Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”. If they are on, a dose or a meal can count two times.`,
+    ];
+  }
+  if (later) {
+    return [
+      `Nightscout can send the same data for now. Connect ${name} only after the step “Turn the Nightscout connection off”.`,
+      `Is ${name} on in Nocturne already? Then turn it off until that step. ${TWICE()} ${ONLY_ONE(name)}`,
+    ];
+  }
+  const names = formatList(by.map((id) => productOf(id).name));
+  return [
+    by.length === 1
+      ? `In this plan, ${names} sends the glucose, the insulin and the carbs. Do not connect ${name}.`
+      : `In this plan, ${names} send the glucose, the insulin and the carbs. Do not connect ${name}.`,
+    `The meter values and the notes of ${name} then do not come to Nocturne.`,
+    ...noTherapyText(doses),
+    `Is ${name} on in Nocturne already? Then turn it off before you connect ${productOf(doses).name}. ${TWICE()} ${ONLY_ONE(name)}`,
+  ];
+}
+
+interface StillOnText {
+  readonly title: string;
+  readonly lead: string;
+  readonly lines: readonly string[];
+  /** What the person says when it is done. Missing when a step asks it, or when it is too early. */
+  readonly done?: string;
+}
+
+/** For an account that is on and that does not fit the plan. */
+export function stillOnText(
+  { what, form, doses, dosesAreOn = false, glucose, losesDoses }: StillOn,
+  reader: StepReader,
+  onPaper = false
+): StillOnText {
+  const { name } = productOf(what);
+  const isNightscout = what === "nightscout";
+  // The site of Nightscout stays on: other people can use it.
+  const it = isNightscout ? "the Nightscout connection" : name;
+  const other = doses && productOf(doses).name;
+  const waits = other !== undefined && !dosesAreOn;
+  const first = `${name} is on in Nocturne. In this plan, the doses come from ${other}. ${TWICE()}`;
+  const keepAlarms = `Keep the alarms of ${alarmSources(reader)} on.`;
+  const gap = waits
+    ? [
+        [
+          `Until ${other} is connected, Nocturne shows no new doses.`,
+          ...(reader.pump ? ["This changes nothing on the pump."] : []),
+          keepAlarms,
+        ].join(" "),
+      ]
+    : glucose
+      ? [keepAlarms]
+      : [];
+  const lead = waits
+    ? `Do this on the day that you connect ${other}, before you connect it`
+    : "Do this now";
+  const waitsForReading = (source: ProductId) =>
+    [
+      `Leave it on until the first reading from ${productOf(source).name} shows.`,
+      isNightscout
+        ? "Then turn the connection off in Nocturne. The Nightscout site can stay on."
+        : `Then turn ${name} off in Nocturne.`,
+      ...(onPaper ? [] : ["This plan tells you when."]),
+    ].join(" ");
+
+  switch (form) {
+    case "step":
+      return {
+        title: `Turn off the insulin and the carbs of ${name}`,
+        lead,
+        lines: [
+          first,
+          onPaper
+            ? `Do the step about the sign-in of ${name} again. Change only the switches, and save.`
+            : "The step about the sign-in opens. Change only the switches, and save.",
+          ...gap,
+        ],
+      };
+    case "glucose":
+      return {
+        title: `Leave only the glucose of ${name} on`,
+        lead,
+        lines: [
+          first,
+          `Open ${name} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”.`,
+          glucose && glucose !== what
+            ? `Do not turn ${it} off before the first reading from ${productOf(glucose).name} shows. Until then, no other source has the glucose.`
+            : `No other source in this plan has the glucose, so do not turn ${it} off.`,
+          ...gap,
+        ],
+        done: "Only “Sync glucose” is on now",
+      };
+    case "switches":
+      return {
+        title: `Turn on the switches of ${name} again`,
+        lead: "Do this now",
+        lines: [
+          `For an earlier plan, you turned off some switches of ${name}. This plan needs them on.`,
+          `Open ${name} in Nocturne, and make sure that all the switches that start with “Sync” are on.`,
+        ],
+        done: "All the switches are on now",
+      };
+    case "later":
+      return {
+        title: losesDoses
+          ? isNightscout
+            ? "The Nightscout connection is still on"
+            : `${name} is still on`
+          : `Only the glucose of ${name} is on in Nocturne`,
+        lead: "For later",
+        lines: [...(glucose ? [waitsForReading(glucose)] : []), keepAlarms],
+      };
+    case "off":
+      return {
+        title: isNightscout ? "Turn the Nightscout connection off" : `Turn ${name} off in Nocturne`,
+        lead,
+        lines: [
+          other
+            ? first
+            : `${name} is on in Nocturne, and this plan does not use it. Another source shows the glucose, so you do not need the same readings twice.`,
+          ...(losesDoses ? [`Nocturne then gets no insulin and no carbs from ${name}.`] : []),
+          ...gap,
+        ],
+        done: "It is off now",
+      };
+  }
+}
+
+/** Why an account leaves off its therapy settings, and where they come from then. */
+function therapyText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  const insulin = leavesOff.find(({ kind }) => kind === "insulin");
+  if (!hasType(product, "Profiles")) return [];
+  if (!insulin) {
+    return [
+      "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place.",
+    ];
+  }
+  // “All the other switches” is clear when only the glucose stays on.
+  const why = ONE_BATCH.includes(product!)
+    ? []
+    : [
+        hasType(product, "DeviceStatus")
+          ? "“Sync profiles” has the therapy settings, and “Sync device status” has the status of the pump. Each must come from one place, so leave both off here."
+          : "“Sync profiles” has the therapy settings. They must come from one place, so leave it off here.",
+      ];
+  const text = [...why, ...noTherapyText(insulin.by)].join(" ");
+  return text ? [text] : [];
+}
+
+/** What an account does when Nightscout is off already, when it then brings more. */
+function withoutNightscoutText(product: ProductId | undefined, leavesOff: LeavesOff): string[] {
+  if (!leavesOff.some(({ untilNightscoutIsOff }) => untilNightscoutIsOff)) return [];
+  const stays = leavesOff.filter((each) => !each.untilNightscoutIsOff).map(({ kind }) => kind);
+  const then =
+    stays.length > 0
+      ? `turn off only ${switchesOf(product, goesWithOne(stays))}, and leave all the others on.`
+      : "leave all the switches that start with “Sync” on.";
+  return [
+    "If Nightscout does not have this data, do not expect it in Nocturne until Nightscout is off.",
+    `Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, ${then}`,
+  ];
+}
+
+/** It says what each switch must be, because an earlier answer can have asked for something else. */
+function leaveOffText(
+  { leavesOff: all = [], product }: PlanStep,
+  { keepsGlucose, switchedOff }: Pick<StepReader, "keepsGlucose" | "switchedOff">
+): string[] {
+  const glucose = product && keepsGlucose?.[product];
+  const leavesOff = glucose ? all.filter(({ kind }) => kind !== "glucose") : all;
+  const isAccount = product && isMoreSource(product) && productOf(product).role === "account";
+  if (leavesOff.length === 0) {
+    return isAccount || (product && switchedOff?.includes(product))
+      ? [
+          "Make sure that all the switches that start with “Sync” are on.",
+          ...therapyText(product, leavesOff),
+        ]
+      : [];
+  }
+  const kinds = leavesOff.map(({ kind }) => kind);
+  const isOff = leftOff(product, leavesOff);
+  const isBatch = product !== undefined && ONE_BATCH.includes(product);
+  const from = formatList(
+    [...new Set(leavesOff.map(({ by }) => by))].map((id) => productOf(id).name)
+  );
+  const [insulin, carbs] = [kinds.includes("insulin"), kinds.includes("carbs")];
+  const twice =
+    insulin && carbs
+      ? "If it also comes from here, a dose or a meal can count two times."
+      : insulin
+        ? "If it also comes from here, a dose can count two times."
+        : carbs
+          ? "If it also comes from here, a meal can count two times."
+          : "You do not need the same readings from two places.";
+  return [
+    // With the insulin, more must be off than stays on, and a person must not miss one of them.
+    ...(insulin
+      ? [
+          `Before you save, leave only ${switchesOf(product, (goesWith) => !isOff(goesWith))} on. Turn off all the other switches that start with “Sync”.`,
+          ...(isBatch
+            ? [
+                `Nocturne then gets only the glucose from ${productOf(product).name}, and no insulin, carbs, meter values or notes.`,
+              ]
+            : []),
+          `The other data comes from ${from}. ${twice}`,
+        ]
+      : [
+          `Before you save, turn off ${switchesOf(product, isOff)}. This data comes from ${from}. ${twice}`,
+          "Make sure that all the other “Sync” switches are on.",
+        ]),
+    ...(glucose && all.length > leavesOff.length
+      ? [
+          `Leave “Sync glucose” on until the first reading from ${productOf(glucose).name} shows. Then turn it off too.`,
+        ]
+      : []),
+    ...therapyText(product, leavesOff),
+    ...withoutNightscoutText(product, leavesOff),
+  ];
+}
+
+const gapText = ({ before }: PlanStep): string[] =>
+  before
+    ? [
+        `Do the next steps on the same day. Until ${productOf(before).name} is on, Nocturne gets no insulin and no carbs.`,
+      ]
+    : [];
+
+/** What an account brings from the day that Nightscout does not. */
+const turnOnText = ({ turnsOn = [] }: PlanStep): string[] =>
+  turnsOn.flatMap(({ product, kinds, staysOff }) => {
+    const { name } = productOf(product);
+    const but =
+      staysOff.length > 0 ? `, but leave ${switchesOf(product, goesWithOne(staysOff))} off` : "";
+    return [
+      `Then open ${name} in Nocturne. Turn on all the switches that start with “Sync”${but}. Until now, this data could come only from Nightscout.`,
+      ...(kinds.includes("insulin")
+        ? [
+            hasType(product, "Profiles")
+              ? "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now."
+              : `${name} does not send therapy settings. When they change, enter them in Nocturne.`,
+          ]
+        : []),
+    ];
+  });
 
 const pages = (links: readonly string[]) =>
   links.filter((link): link is DocsPath => link.startsWith("/docs/"));
@@ -282,6 +651,71 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
       },
     ],
   };
+}
+
+/** The token is for this site, and the other site makes it. A button would open the wrong site. */
+function otherSiteToken(): StepText {
+  return {
+    title: "Create a token on the other Nocturne site",
+    body: [
+      "The other site must have the data of the same person as your site. Do not connect the site of a different person.",
+      "A token is a password for one app. With it, your site can read the other site.",
+      "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+      "Enter a label, such as the name of your site.",
+    ],
+    access: {
+      lead: "Then set the permissions:",
+      rows: permissionRows(["health.read"]),
+      then: [
+        "Leave all other permissions at No access. Then select “Create token”.",
+        "Nocturne shows a token one time, so keep the page open.",
+      ],
+    },
+    device: "here",
+    sees: "A token with a button to copy it, on the other site.",
+    fixes: [
+      {
+        problem: "I cannot sign in on the other site",
+        fix: "Ask a person who can sign in there to create the token. Give the token only to your own site.",
+      },
+      {
+        problem: "I closed the page before I copied the token",
+        fix: "Create a new one on the other site, and revoke the old one.",
+      },
+    ],
+  };
+}
+
+/** What the page of a connector asks for. */
+function accountText({ id, name }: Pick<Product, "id" | "name">): {
+  readonly title: string;
+  /** Where the other app shows what the page asks for. */
+  readonly where?: string;
+  readonly body: string;
+  readonly fix: string;
+} {
+  switch (id) {
+    case "gluroo":
+      return {
+        title: `Enter the address and the secret of ${name}`,
+        where:
+          "In Gluroo, open “Connections”, and then “DIY / Nightscout (Loop)”. Generate the credentials there: they are the address and the secret. If you cannot find this page, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”.",
+        body: "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide.",
+        fix: "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them.",
+      };
+    case "nocturneremote":
+      return {
+        title: "Enter the address and the token of the other site",
+        body: "In “URL”, enter the address of the other site, and in “Access token” the token that you made there. Enter them only in Nocturne, and not in this guide.",
+        fix: "Open the other site in the browser and copy its address again. Then create a new token there, and enter it.",
+      };
+    default:
+      return {
+        title: `Enter the sign-in for ${name}`,
+        body: "Enter it only in Nocturne, and not in this guide.",
+        fix: signInFix({ id, name }),
+      };
+  }
 }
 
 /** The device in words, for the line above the title. `app` is what a viewer uses. */
@@ -627,14 +1061,26 @@ const testFixes = (): Fix[] => [
   },
 ];
 
+/** Nightscout Uploader has one field for the key and the address. */
+const uploaderAddress = (site: string) => `https://KEY@${new URL(site).host}/api/v1`;
+const EXAMPLE_SITE = "https://home.example.com";
+
 /** Where an app has the address and the key of a site, in the words of the app. */
 function whereInApp(
   { id, name }: Pick<Product, "id" | "name">,
   sends: boolean,
-  site: string,
+  reader: StepReader,
   key: string
 ): string[] {
+  const site = siteWords(reader);
   switch (id) {
+    case "nightscout-uploader":
+      return [
+        `In the settings of ${name}, open “API Upload (REST)” and turn on “Enabled”.`,
+        reader.site
+          ? `Enter the key and the address as “Base URL”, in one line: ${uploaderAddress(reader.site)}. Write ${key} in the place of KEY.`
+          : `Enter the key and the address as “Base URL”, in one line. For example: ${uploaderAddress(EXAMPLE_SITE)}. Write ${key} in the place of KEY, and the address of your Nocturne site in the place of home.example.com.`,
+      ];
     case "aaps":
       return [
         `Enter ${site} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`,
@@ -669,6 +1115,11 @@ const OPEN_INTEGRATIONS = () =>
 const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", question: "chat" });
 const OPEN_CHAT_ACCOUNTS = () =>
   ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
+
+const OLD_NUMBER = () =>
+  "Nightscout gets no new data from an app that you move. A person who still looks at it then sees an old number, and gets no alarm from it.";
+const COUNTS_TWICE = () =>
+  "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times.";
 
 const inviteFixes = (): Fix[] => [
   {
@@ -1003,19 +1454,24 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: `The page of ${known.name}.`,
     fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
   }),
-  "enter-account": ({ product }) => {
+  "enter-account": ({ step, product, reader }) => {
     const { id, name } = product;
     const signsInThere = id === "carelink";
+    const asks = accountText(product);
     return {
-      title: signsInThere ? "Connect CareLink" : `Enter the sign-in for ${name}`,
+      title: signsInThere ? "Connect CareLink" : asks.title,
       body: signsInThere
         ? [
             "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
+            ...leaveOffText(step, reader),
           ]
         : [
-            "Enter it only in Nocturne, and not in this guide.",
+            ...(asks.where ? [asks.where] : []),
+            asks.body,
+            ...leaveOffText(step, reader),
             [serverText(id), "Then save it."].filter(Boolean).join(" "),
           ],
+      onPaper: leaveOffText(step, reader),
       device: "here",
       picture:
         id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
@@ -1025,8 +1481,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : `The data that you saved, on the page of ${name}.`,
       fixes: [
         {
-          problem: "The sign-in does not work",
-          fix: signInFix(product),
+          problem: "Nocturne does not accept it",
+          fix: asks.fix,
         },
       ],
     };
@@ -1042,7 +1498,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [
       {
         problem: "I cannot turn it on",
-        fix: "Go back one step, and save the sign-in again.",
+        fix: "Go back one step, and save the data of the account again.",
       },
     ],
   }),
@@ -1057,32 +1513,59 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [NO_CONNECTION()],
   }),
   "copy-mylife-history": () => ({
-    title: "Copy the history of mylife Cloud",
+    title: "Copy the history of MyLife Cloud",
     body: [
-      "mylife Cloud ends, and you cannot get its history after that.",
-      "Add the mylife connector, and use Fill in missing history.",
+      "MyLife Cloud ends, and you cannot get its history after that.",
+      "Add the MyLife connector, and use Fill in missing history.",
     ],
     device: "here",
-    action: { label: "Open mylife in Nocturne", path: "/settings/connectors/mylife" },
+    action: { label: "Open MyLife in Nocturne", path: "/settings/connectors/mylife" },
     sees: "The older records in Nocturne.",
     fixes: [
       {
-        problem: "mylife Cloud does not answer",
+        problem: "MyLife Cloud does not answer",
         fix: "Try again later. Do not wait too long, because the service ends.",
       },
     ],
   }),
-  "import-file": ({ product: { name, links } }) => ({
-    title: `Import the file from ${name}`,
-    body: [`Get an export from ${name} first. The guide says how.`],
+  "request-export": ({ product: { name } }) => ({
+    title: `Request an export from ${name}`,
+    body: [
+      "An export is a file with all the data. Sign in on the page of Oura, and request a data export.",
+      "Oura can need some hours to make it. Until the file is ready, select “Leave this part for later”.",
+    ],
     device: "here",
-    action: { label: `Open the ${name} guide`, href: pages(links)[0] ?? "/docs/data-sources/oura" },
-    sees: "The words “Import complete”.",
+    action: {
+      label: "Open the export page of Oura",
+      href: "https://membership.ouraring.com/data-export",
+    },
+    sees: "A file that you can download. Its name ends with .zip.",
     fixes: [NO_CONNECTION()],
+  }),
+  "import-file": ({ product }) => ({
+    title: `Import the file from ${product.name}`,
+    body: [
+      "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”.",
+    ],
+    device: "here",
+    action: connectorAction(product),
+    sees: "The words “Import complete”.",
+    fixes: [
+      {
+        problem: "The import stopped before the end",
+        fix: "Import the same file again. Nocturne keeps what it has, and does not add it two times.",
+      },
+      NO_CONNECTION(),
+    ],
   }),
   "connect-google": () => ({
     title: "Connect Google Health",
-    body: ["Select Connect Google Health, and then select the data to import."],
+    body: [
+      "Select “Connect Google Health”. Select the Google account, and allow Nocturne to read the data.",
+      "Then select the data that you want in Nocturne, and “Save selection and import”.",
+      COUNTS_TWICE(),
+    ],
+    onPaper: [COUNTS_TWICE()],
     device: "here",
     action: { label: "Open Google Health in Nocturne", path: "/settings/connectors/google-health" },
     sees: "Google Health is connected.",
@@ -1271,26 +1754,43 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "create-read-token": ({ product: { id, name } }) => ({
-    ...tokenStep(isTokenAppId(id) ? id : undefined, name),
-    title: `Create a token for ${name} that can only read`,
-  }),
+  "create-read-token": ({ product: { id, name } }) =>
+    id === "nocturneremote"
+      ? otherSiteToken()
+      : {
+          ...tokenStep(isTokenAppId(id) ? id : undefined, name),
+          title: `Create a token for ${name} that can only read`,
+        },
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        ...whereInApp({ id, name }, sends, siteWords(reader), key),
+        ...whereInApp({ id, name }, sends, reader, key),
         ...(sends
           ? [
-              `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
+              id === "nightscout-uploader"
+                ? "Change only these settings. Do not change a therapy setting."
+                : `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
             ]
           : []),
       ],
+      onPaper: id === "nightscout-uploader" ? whereInApp({ id, name }, sends, reader, key) : [],
       device: sends ? "wearer" : "viewer",
       site: true,
-      sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
+      copies:
+        id === "nightscout-uploader" && reader.site
+          ? {
+              label: "The Base URL, before you write the key",
+              text: uploaderAddress(reader.site),
+            }
+          : undefined,
+      sees: sends
+        ? id === "nightscout-uploader"
+          ? `${name} accepts the Base URL, and shows no error.`
+          : `${name} accepts both, and shows no error.`
+        : `A glucose number in ${name}.`,
       calm:
         sends && reader.moves
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."
@@ -1342,11 +1842,20 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "check-active": ({ product, reader }) => {
     const { name } = product;
     const unchecked = uncheckedWithoutPhone(product.id, reader);
-    const listed = inNocturne(product).name;
+    const listed = nameInList(product);
+    const onPhone = product.role === "app";
     return {
       title: `Make sure that ${name} reaches Nocturne`,
       body: [
         `Find ${listed} in the list of connections. The first data can need some minutes.`,
+        ...(product.id === "nightscout-uploader"
+          ? [`Nocturne shows the readings of ${name} with the name ${listed}.`]
+          : []),
+        ...(product.id === "myfitnesspal"
+          ? [
+              "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself.",
+            ]
+          : []),
         ...unchecked,
       ],
       device: "here",
@@ -1358,7 +1867,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           fix:
             unchecked.length > 0
               ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
-              : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+              : isMoreSource(product.id) && !onPhone
+                ? `Look at the page of ${name} in Nocturne. Make sure that what you entered is correct. Then look again.`
+                : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
         },
       ],
     };
@@ -1718,10 +2229,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
 
   "check-nobody-uses-nightscout": () => ({
     title: "Does anyone still look at Nightscout?",
-    body: [
-      "Nightscout gets no new data from an app that you move. A person who still looks at it then sees an old number, and gets no alarm from it.",
-      "Think of family, school, a care team, and old phones or tablets.",
-    ],
+    body: [OLD_NUMBER(), "Think of family, school, a care team, and old phones or tablets."],
+    onPaper: [OLD_NUMBER()],
     device: "here",
     sees: "Nobody uses Nightscout now.",
     fixes: [],
@@ -1757,9 +2266,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "turn-off-nightscout-connector": () => ({
+  "turn-off-nightscout-connector": ({ step }) => ({
     title: "Turn the Nightscout connection off",
-    body: ["The switch is on the page of Nightscout in Nocturne."],
+    body: [
+      "The switch is on the page of Nightscout in Nocturne.",
+      ...turnOnText(step),
+      ...gapText(step),
+    ],
+    onPaper: [...turnOnText(step), ...gapText(step)],
     device: "here",
     action: { label: "Open Nightscout in Nocturne", path: "/settings/connectors/nightscout" },
     sees: "New readings in Nocturne, also after the connection is off.",
@@ -1844,10 +2358,15 @@ const productsOf = (steps: readonly PlanStep[]) =>
     .map((id) => productOf(id));
 
 /** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
-export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
+export function chapterLimits({
+  limits,
+  steps,
+  waiting = [],
+}: Omit<Has, "needs"> & Partial<Pick<Chapter, "waiting">>): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
-  if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
+  const isOne = about.length > 0 && about.every((id) => id === about[0]);
+  if (isOne && waiting.length === 0) return limits.map(limitText);
   return limits.map((limit) => {
     const by = productsOf(steps).filter((known) => known.limits.includes(limit));
     const names = formatList(by.map(({ name }) => name));
@@ -1924,6 +2443,16 @@ export function chapterReason(
 /** The step that the reason is about. */
 export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
   steps.find((step) => startsProduct(step, steps));
+
+/** Why a chapter has nothing to do now, or not all of it. It names the accounts that wait. */
+export function chapterWait(chapter: Pick<Chapter, "status" | "waitsFor" | "waiting">): string {
+  const { waiting } = chapter;
+  if (waiting.length === 0) return waitText(chapter);
+  const names = formatList(waiting.map((id) => productOf(id).name));
+  return waiting.length === 1
+    ? `${names} needs an answer first.`
+    : `${names} need an answer first.`;
+}
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {

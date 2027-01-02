@@ -21,13 +21,20 @@
   import PhoneNote from "./PhoneNote.svelte";
   import {
     answerElsewhere,
+    endingService,
     noAnswerText,
     phoneFor,
     phoneQuestion,
     searched,
   } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterTitle, phoneReason, shortListText, type PhoneReason } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    endingText,
+    phoneReason,
+    shortListText,
+    type PhoneReason,
+  } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
 
   interface Props {
@@ -54,11 +61,14 @@
       current.options.some((option) => option.id === answer)
     )
   );
+  /** A person with a chat app says who runs their site, because that person sets up the bot. */
+  const isForBot = () =>
+    id === "hosting" && guide.reading.asker.hasSite && guide.reading.asker.chats.length > 0;
   /** The part asks it now, and nobody changes an old answer. */
   const asked = untrack(
     () =>
       (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
-      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+      (isForBot() && !guide.answered(id))
   );
   /** The phone of an earlier answer, for a question about apps. */
   const reasonFor = (question: QuestionId): PhoneReason | undefined => {
@@ -107,6 +117,10 @@
     !isSearch || shown.length > 0 || foundOther.length > 0
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
+  );
+
+  const ending = $derived(
+    isSearch && shown.length === 0 && !elsewhere ? endingService(query) : undefined
   );
 
   /** What a search found for another phone, here or at another question. */
@@ -170,11 +184,7 @@
       open({ kind: "question", id: next });
       return;
     }
-    // A person with a site says who runs it only for the bot.
-    const step =
-      id === "chat" || (id === "hosting" && guide.reading.asker.hasSite)
-        ? guide.chatStep()
-        : undefined;
+    const step = id === "chat" || isForBot() ? guide.chatStep() : undefined;
     const alerts = guide.plan.chapters.find((chapter) => chapter.id === "alerts");
     if (step && addsSteps) open({ kind: "step", id: step.id, stuck: false });
     else if (asked && alerts && guide.finished(alerts)) endPart(alerts);
@@ -405,6 +415,10 @@
           <p class="max-w-prose text-muted-foreground">
             {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
           </p>
+        {:else if ending}
+          <div class="max-w-prose space-y-2 text-muted-foreground">
+            {#each endingText(ending) as line (line)}<p>{line}</p>{/each}
+          </div>
         {:else if shown.length === 0}
           <p class="max-w-prose text-muted-foreground">{noAnswerText(id)}</p>
         {/if}
