@@ -74,28 +74,32 @@ public class DexcomConnectorService
         };
 
     /// <summary>
-    ///     Whether this run reads the whole <see cref="DexcomConstants.LookBack"/>. The phone fills a gap after the signal
-    ///     returns, and a newer reading has by then moved the resume point past it.
+    ///     Where this run reads the past readings again from, or <c>null</c> when it does not. The phone fills a gap after
+    ///     the signal returns, and a newer reading has by then moved the resume point past it. A gap from before the
+    ///     settings named this account stays, since its readings can be another person's.
     /// </summary>
     /// <remarks>
     ///     Recorded before the read, so a look-back that fails does not hold back the next run's new readings.
     /// </remarks>
-    private async Task<bool> LooksBackAsync(SyncRequest request, CancellationToken cancellationToken)
+    private async Task<DateTime?> LookBackFromAsync(
+        SyncRequest request, DexcomConnectorConfiguration config, CancellationToken cancellationToken)
     {
         if (!request.Resume.Scheduled)
-            return false;
+            return null;
 
         var now = Clock.GetUtcNow().UtcDateTime;
         var last = await ReadStateBestEffortAsync(
             "read when the past readings were last read again; reading them again", (DateTime?)null,
             () => ResumeStampAsync(DexcomConstants.LookBackStamp, cancellationToken), cancellationToken);
         if (!FullWalkSchedule.IsDue(last, DexcomConstants.LookBackInterval, now))
-            return false;
+            return null;
 
         await WriteStateBestEffortAsync(
             "record the look-back",
             () => SetResumeStampAsync(DexcomConstants.LookBackStamp, now, cancellationToken), cancellationToken);
-        return true;
+        return await AccountSinceAsync(config.Username.ToLowerInvariant(), cancellationToken) is { } accountSince
+            ? TimeBounds.Later(now - DexcomConstants.LookBack, accountSince)
+            : null;
     }
 
     /// <summary>
@@ -118,9 +122,7 @@ public class DexcomConnectorService
         try
         {
             var since = ConcreteGaplessWindowStart(request, ResumeFamily.Glucose);
-            var readFrom = await LooksBackAsync(request, cancellationToken)
-                ? TimeBounds.Earlier(since, Clock.GetUtcNow().UtcDateTime - DexcomConstants.LookBack)
-                : since;
+            var readFrom = TimeBounds.Earlier(since, await LookBackFromAsync(request, config, cancellationToken));
             var sensorGlucose = await FetchSensorGlucoseAsync(config, session, readFrom, cancellationToken);
 
             if (sensorGlucose == null)

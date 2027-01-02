@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Web;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,6 +10,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Connectors.Dexcom.Services;
 using Nocturne.Core.Contracts.V4;
@@ -406,6 +408,16 @@ public class DexcomConnectorServiceSyncTests
             .Take(int.Parse(query["maxCount"]!, CultureInfo.InvariantCulture)));
     }
 
+    /// <summary>The state of a site that has read the account of <see cref="Config"/> for a month.</summary>
+    private static InMemoryConnectorStateStore KnownAccount() => new()
+    {
+        Vendor =
+        {
+            [AccountRead.VendorStateKey] = JsonSerializer.SerializeToNode(
+                new AccountRead(HashUtils.Sha256Hex(Config().Username), Instant.UtcDateTime.AddDays(-30)))!,
+        },
+    };
+
     private static List<DateTimeOffset> TimesIn(StoringConnectorPublisher store) =>
         [.. store.Stored.Values.Cast<SensorGlucose>().Select(reading => new DateTimeOffset(reading.Timestamp)).Order()];
 
@@ -417,7 +429,7 @@ public class DexcomConnectorServiceSyncTests
     public async Task ReadingsThatReachShareBehindANewerOne_AreStoredWithinTheHour()
     {
         var clock = new FakeTimeProvider(Instant);
-        var store = new StoringConnectorPublisher();
+        var store = new StoringConnectorPublisher(KnownAccount());
         List<DateTimeOffset> atShare = [Instant.AddMinutes(-125), Instant.AddMinutes(-5)];
         var service = Service((request, _) => Task.FromResult(AnswerOf(atShare, request, clock)), store, clock);
 
@@ -441,7 +453,7 @@ public class DexcomConnectorServiceSyncTests
     public async Task ScheduledSyncs_ReadTheWholeDayOnceAnHour()
     {
         var clock = new FakeTimeProvider(Instant);
-        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var store = new StoringConnectorPublisher(KnownAccount()) { Watermark = Instant.AddMinutes(-5).UtcDateTime };
         var minutes = new List<string?>();
         var service = Service((request, _) =>
         {
@@ -467,7 +479,7 @@ public class DexcomConnectorServiceSyncTests
     public async Task ALateReading_IsStoredOnlyWhereNoneIsHeld()
     {
         var clock = new FakeTimeProvider(Instant);
-        var store = new StoringConnectorPublisher();
+        var store = new StoringConnectorPublisher(KnownAccount());
         List<DateTimeOffset> atShare = [Instant.AddMinutes(-40), Instant.AddMinutes(-30), Instant.AddMinutes(-10)];
         var service = Service((request, _) => Task.FromResult(AnswerOf(atShare, request, clock)), store, clock);
         await service.SyncDataAsync(Config(), CancellationToken.None);
@@ -485,12 +497,33 @@ public class DexcomConnectorServiceSyncTests
             Instant.AddMinutes(-40), Instant.AddMinutes(-35), Instant.AddMinutes(-30), Instant.AddMinutes(-10), Instant.AddMinutes(-9));
     }
 
+    /// <summary>The settings name another account. Its readings can be another person's, so they fill no gap from before.</summary>
+    [Fact]
+    public async Task AnotherAccount_FillsNoGapFromBeforeIt()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var state = KnownAccount();
+        state.Vendor[AccountRead.VendorStateKey] = JsonSerializer.SerializeToNode(
+            new AccountRead(HashUtils.Sha256Hex("before@example.com"), Instant.UtcDateTime.AddDays(-30)))!;
+        var store = new StoringConnectorPublisher(state) { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        List<DateTimeOffset> atShare = [Instant.AddMinutes(-60), Instant.AddMinutes(-1)];
+        var service = Service((request, _) => Task.FromResult(AnswerOf(atShare, request, clock)), store, clock);
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        atShare.AddRange([Instant.AddMinutes(20), Instant.AddMinutes(55)]);
+        store.Watermark = Instant.AddMinutes(55).UtcDateTime;
+        clock.Advance(DexcomConstants.LookBackInterval);
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        TimesIn(store).Should().Equal(Instant.AddMinutes(-1), Instant.AddMinutes(20), Instant.AddMinutes(55));
+    }
+
     /// <summary>A look-back that fails is not repeated by the next run, which reads the new readings alone.</summary>
     [Fact]
     public async Task ALookBackThatFails_DoesNotHoldBackTheNextRunsReadings()
     {
         var clock = new FakeTimeProvider(Instant);
-        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var store = new StoringConnectorPublisher(KnownAccount()) { Watermark = Instant.AddMinutes(-5).UtcDateTime };
         var service = Service((request, _) => Task.FromResult(
             request.RequestUri!.Query.Contains("minutes=1440", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.BadGateway)
@@ -508,7 +541,7 @@ public class DexcomConnectorServiceSyncTests
     public async Task ARange_DoesNotLookBack()
     {
         var clock = new FakeTimeProvider(Instant);
-        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var store = new StoringConnectorPublisher(KnownAccount()) { Watermark = Instant.AddMinutes(-5).UtcDateTime };
         var minutes = new List<string?>();
         var service = Service((request, _) =>
         {
@@ -647,7 +680,7 @@ public class DexcomConnectorServiceSyncTests
     private static async Task<(SyncResult Result, IReadOnlyList<SensorGlucose> Stored)> SyncAsync(
         Func<int, HttpResponseMessage> answer)
     {
-        var store = new StoringConnectorPublisher();
+        var store = new StoringConnectorPublisher(KnownAccount());
         var calls = 0;
         var service = Service((_, _) => Task.FromResult(answer(++calls)), store);
 

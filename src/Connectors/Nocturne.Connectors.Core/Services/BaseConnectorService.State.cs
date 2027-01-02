@@ -169,7 +169,7 @@ public abstract partial class BaseConnectorService<TConfig>
         string.IsNullOrEmpty(account)
             ? Task.FromResult<DateTime?>(null)
             : ReadStateBestEffortAsync<DateTime?>(
-                "tell which account the stored records are from; deleting none", null,
+                "tell which account the stored records are from; leaving the stored ones as they are", null,
                 async () =>
                 {
                     var hash = HashUtils.Sha256Hex(account);
