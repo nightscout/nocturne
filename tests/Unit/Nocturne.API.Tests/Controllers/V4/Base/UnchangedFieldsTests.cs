@@ -187,7 +187,12 @@ public class UnchangedFieldsTests
                 _ when kind == typeof(Dictionary<string, object?>) => new Dictionary<string, object?> { ["pumpId"] = 123L },
                 _ when kind == typeof(TreatmentInsulinContext) => new TreatmentInsulinContext
                 {
-                    PatientInsulinId = Guid.CreateVersion7(), InsulinName = "Fiasp", Dia = 5, Peak = 55, Curve = "ultra-rapid", Concentration = 100,
+                    PatientInsulinId = Guid.CreateVersion7(),
+                    InsulinName = "Fiasp",
+                    Dia = 5,
+                    Peak = 55,
+                    Curve = "ultra-rapid",
+                    Concentration = 100,
                 },
                 _ => null,
             };
