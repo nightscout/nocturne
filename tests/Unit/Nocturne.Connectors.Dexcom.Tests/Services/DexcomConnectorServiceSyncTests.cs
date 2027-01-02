@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Web;
@@ -247,6 +248,10 @@ public class DexcomConnectorServiceSyncTests
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
+        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore
+        {
+            Resume = { [DexcomConstants.LookBackStamp] = Instant.UtcDateTime },
+        });
         return publisher.Object;
     }
 
@@ -363,6 +368,7 @@ public class DexcomConnectorServiceSyncTests
         DateTime? newest = null;
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
+        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
         glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
         glucose
@@ -386,6 +392,135 @@ public class DexcomConnectorServiceSyncTests
 
         queries.Should().HaveCount(2);
         queries[1].Should().Contain("minutes=15").And.Contain("maxCount=3");
+    }
+
+    private static HttpResponseMessage Readings(params IEnumerable<DateTimeOffset> at) =>
+        Json($"[{string.Join(',', at.Select(time => $$"""{"WT":"Date({{time.ToUnixTimeMilliseconds()}})","Value":120,"Trend":"Flat"}"""))}]");
+
+    /// <summary>What Share holds, answered as Share does: the newest first, within the asked minutes and count.</summary>
+    private static HttpResponseMessage AnswerOf(IEnumerable<DateTimeOffset> atShare, HttpRequestMessage request, TimeProvider clock)
+    {
+        var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
+        var from = clock.GetUtcNow().AddMinutes(-int.Parse(query["minutes"]!, CultureInfo.InvariantCulture));
+        return Readings(atShare.Where(at => at >= from).OrderDescending()
+            .Take(int.Parse(query["maxCount"]!, CultureInfo.InvariantCulture)));
+    }
+
+    private static List<DateTimeOffset> TimesIn(StoringConnectorPublisher store) =>
+        [.. store.Stored.Values.Cast<SensorGlucose>().Select(reading => new DateTimeOffset(reading.Timestamp)).Order()];
+
+    /// <summary>
+    /// The phone fills a gap after the signal returns, behind a reading that is stored already. Its readings are stored
+    /// within the look-back interval, those at both ends of the gap included.
+    /// </summary>
+    [Fact]
+    public async Task ReadingsThatReachShareBehindANewerOne_AreStoredWithinTheHour()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var store = new StoringConnectorPublisher();
+        List<DateTimeOffset> atShare = [Instant.AddMinutes(-125), Instant.AddMinutes(-5)];
+        var service = Service((request, _) => Task.FromResult(AnswerOf(atShare, request, clock)), store, clock);
+
+        (await service.SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+        store.Watermark = Instant.AddMinutes(-5).UtcDateTime;
+
+        atShare.AddRange(Enumerable.Range(2, 23).Select(n => Instant.AddMinutes(-5 * n)));
+        for (var run = 0; run < 12; run++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(5));
+            atShare.Add(clock.GetUtcNow());
+            (await service.SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+            store.Watermark = clock.GetUtcNow().UtcDateTime;
+        }
+
+        TimesIn(store).Should().Equal(atShare.Order());
+    }
+
+    /// <summary>A whole day is asked for once an hour. Every other run asks from the newest stored reading.</summary>
+    [Fact]
+    public async Task ScheduledSyncs_ReadTheWholeDayOnceAnHour()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var minutes = new List<string?>();
+        var service = Service((request, _) =>
+        {
+            minutes.Add(HttpUtility.ParseQueryString(request.RequestUri!.Query)["minutes"]);
+            return Task.FromResult(Json("[]"));
+        }, store, clock);
+
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+        clock.Advance(DexcomConstants.LookBackInterval - TimeSpan.FromMinutes(1));
+        store.Watermark = clock.GetUtcNow().UtcDateTime.AddMinutes(-5);
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        minutes.Should().Equal("1440", "10", "1440");
+    }
+
+    /// <summary>
+    /// A reading Share dates a little differently the second time is the stored one, while a single missing reading
+    /// between two stored ones is a gap. A new reading is stored however near the newest one is.
+    /// </summary>
+    [Fact]
+    public async Task ALateReading_IsStoredOnlyWhereNoneIsHeld()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var store = new StoringConnectorPublisher();
+        List<DateTimeOffset> atShare = [Instant.AddMinutes(-40), Instant.AddMinutes(-30), Instant.AddMinutes(-10)];
+        var service = Service((request, _) => Task.FromResult(AnswerOf(atShare, request, clock)), store, clock);
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+        store.Watermark = Instant.AddMinutes(-10).UtcDateTime;
+
+        clock.Advance(DexcomConstants.LookBackInterval);
+        atShare =
+        [
+            Instant.AddMinutes(-40) + TimeSpan.FromSeconds(50), Instant.AddMinutes(-35),
+            Instant.AddMinutes(-30) - TimeSpan.FromSeconds(50), Instant.AddMinutes(-9),
+        ];
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        TimesIn(store).Should().Equal(
+            Instant.AddMinutes(-40), Instant.AddMinutes(-35), Instant.AddMinutes(-30), Instant.AddMinutes(-10), Instant.AddMinutes(-9));
+    }
+
+    /// <summary>A look-back that fails is not repeated by the next run, which reads the new readings alone.</summary>
+    [Fact]
+    public async Task ALookBackThatFails_DoesNotHoldBackTheNextRunsReadings()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var service = Service((request, _) => Task.FromResult(
+            request.RequestUri!.Query.Contains("minutes=1440", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.BadGateway)
+                : Readings(Instant)), store, clock);
+
+        (await service.SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMinutes(5));
+        (await service.SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+
+        TimesIn(store).Should().Equal(Instant);
+    }
+
+    /// <summary>A range a person asked for is read as asked, and leaves the look-back to the scheduled runs.</summary>
+    [Fact]
+    public async Task ARange_DoesNotLookBack()
+    {
+        var clock = new FakeTimeProvider(Instant);
+        var store = new StoringConnectorPublisher { Watermark = Instant.AddMinutes(-5).UtcDateTime };
+        var minutes = new List<string?>();
+        var service = Service((request, _) =>
+        {
+            minutes.Add(HttpUtility.ParseQueryString(request.RequestUri!.Query)["minutes"]);
+            return Task.FromResult(Json("[]"));
+        }, store, clock);
+
+        await service.SyncDataAsync(
+            new SyncRequest { From = Instant.UtcDateTime.AddHours(-2), To = Instant.UtcDateTime }, Config(), CancellationToken.None);
+        await service.SyncDataAsync(Config(), CancellationToken.None);
+
+        minutes.Should().Equal("120", "1440");
     }
 
     /// <summary>

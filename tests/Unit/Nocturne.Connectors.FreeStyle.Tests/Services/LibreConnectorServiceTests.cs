@@ -591,6 +591,9 @@ public class LibreConnectorServiceTests
         var runs = new List<List<SensorGlucose>>();
         fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
+        fixture.Glucose.Setup(g => g.GetHeldSensorGlucoseTimesAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [.. runs.SelectMany(run => run).Select(reading => reading.Timestamp)]);
         fixture.Glucose
             .Setup(g => g.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
@@ -608,7 +611,41 @@ public class LibreConnectorServiceTests
         runs.Should().HaveCount(2);
         runs[0].Should().HaveCount(3);
         runs[1].Select(sg => sg.Mgdl).Should().BeEquivalentTo([105d, 110d],
-            "the 11:40 reading is older than the first run's newest less five minutes");
+            "the 11:40 reading is older than the first run's newest less five minutes, and is held");
+    }
+
+    private static string ReadingAt(string time, int value) =>
+        $$"""{"factoryTimestamp":"3/1/2026 {{time}}","valueInMgPerDl":{{value}},"trendArrow":3}""";
+
+    private static string GraphWith(string newest, params IEnumerable<string> past) =>
+        $$$"""{"data":{"connection":{"glucoseMeasurement":{{{newest}}},"sensor":null},"graphData":[{{{string.Join(',', past)}}}]}}""";
+
+    /// <summary>
+    /// The phone fills a gap after the signal returns, behind a reading that is stored already. Every answer holds the
+    /// whole graph, so the next scheduled run stores them, and no second reading beside a stored one.
+    /// </summary>
+    [Fact]
+    public async Task ReadingsThatReachTheGraphBehindANewerOne_AreStoredByTheNextScheduledRun()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var store = new StoringConnectorPublisher();
+        var graph = GraphWith(ReadingAt("11:55:00 AM", 110), ReadingAt("9:55:00 AM", 90));
+        var fixture = new ServiceFixture(connectionsJson: Connections, graphOf: _ => graph, clock: clock, publisher: store);
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        store.Watermark = new DateTime(2026, 3, 1, 11, 55, 0, DateTimeKind.Utc);
+
+        graph = GraphWith(
+            ReadingAt("11:55:00 AM", 110),
+            ReadingAt("9:58:00 AM", 91), ReadingAt("10:30:00 AM", 52), ReadingAt("11:00:00 AM", 60), ReadingAt("11:45:00 AM", 105));
+        (await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = clock.GetUtcNow().UtcDateTime.AddMinutes(-10), To = clock.GetUtcNow().UtcDateTime },
+            fixture.Config, CancellationToken.None)).Success.Should().BeTrue();
+        store.Stored.Values.Cast<SensorGlucose>().Should().HaveCount(2, "a range is answered as asked");
+
+        (await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None)).Success.Should().BeTrue();
+
+        store.Stored.Values.Cast<SensorGlucose>().Select(reading => reading.Mgdl)
+            .Should().BeEquivalentTo([90d, 110d, 52d, 60d, 105d]);
     }
 
     /// <summary>
