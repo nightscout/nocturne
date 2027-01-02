@@ -72,8 +72,8 @@
   const leftAccounts = $derived(
     plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
-  /** The cards with something to do now. */
-  const cards = $derived(guide.stillOn.filter(({ form }) => form !== "later"));
+  const cards = $derived(guide.cards);
+  const allCards = $derived([...cards.now, ...cards.soon]);
   const forLater = $derived(guide.stillOn.filter(({ form }) => form === "later"));
   /** The card is gone after that, so the focus goes to what is next. */
   async function confirm({ what, form }: StillOn) {
@@ -81,7 +81,7 @@
     else if (form === "switches") guide.turnedSwitchesOn(what);
     else guide.turnedOff(what);
     await tick();
-    const place = ["[data-still-on] h2", "#map-next", "#guide-heading"]
+    const place = ['[data-still-on="now"] h2', "#map-next", "#guide-heading"]
       .map((selector) => document.querySelector<HTMLElement>(selector))
       .find((element) => element !== null);
     place?.focus();
@@ -230,6 +230,47 @@
   </p>
 {/snippet}
 
+{#snippet card(account: StillOn, when: "now" | "soon")}
+  {@const text = stillOnText(account, guide.stepReader)}
+  <section
+    class="mt-6 rounded-xl border border-border bg-card p-6"
+    aria-labelledby="map-still-on-{account.what}"
+    data-still-on={when}
+  >
+    <p class="text-sm text-muted-foreground">{text.lead}</p>
+    <h2
+      id="map-still-on-{account.what}"
+      class="mt-1 text-xl font-semibold outline-none"
+      tabindex="-1"
+    >
+      {text.title}
+    </h2>
+    {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
+    {#if account.step}
+      {@const id = account.step}
+      <Button
+        size="cta"
+        variant={when === "soon" ? "outline" : "default"}
+        class="mt-5"
+        onclick={() => open({ kind: "step", id, stuck: false })}
+      >
+        Open this step
+      </Button>
+    {:else if text.done}
+      <div class="mt-5">
+        <SiteButton
+          {...connectorAction(product(account.what))}
+          variant={when === "soon" ? "outline" : "default"}
+          field={account === allCards.find(({ step }) => !step)}
+        />
+      </div>
+      <Button variant="outline" size="cta" class="mt-3" onclick={() => confirm(account)}>
+        {text.done}
+      </Button>
+    {/if}
+  </section>
+{/snippet}
+
 <div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
     <GuideHeading>
@@ -269,40 +310,7 @@
       {/if}
     {/if}
 
-    {#each cards as account (account.what)}
-      {@const text = stillOnText(account, guide.stepReader)}
-      <section
-        class="mt-6 rounded-xl border border-border bg-card p-6"
-        aria-labelledby="map-still-on-{account.what}"
-        data-still-on
-      >
-        <p class="text-sm text-muted-foreground">{text.lead}</p>
-        <h2
-          id="map-still-on-{account.what}"
-          class="mt-1 text-xl font-semibold outline-none"
-          tabindex="-1"
-        >
-          {text.title}
-        </h2>
-        {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
-        {#if account.step}
-          {@const id = account.step}
-          <Button size="cta" class="mt-5" onclick={() => open({ kind: "step", id, stuck: false })}>
-            Open this step
-          </Button>
-        {:else if text.done}
-          <div class="mt-5">
-            <SiteButton
-              {...connectorAction(product(account.what))}
-              field={account === cards.find(({ step }) => !step)}
-            />
-          </div>
-          <Button variant="outline" size="cta" class="mt-3" onclick={() => confirm(account)}>
-            {text.done}
-          </Button>
-        {/if}
-      </section>
-    {/each}
+    {#each cards.now as account (account.what)}{@render card(account, "now")}{/each}
 
     {#if misfits.length > 0}
       <section
@@ -385,7 +393,7 @@
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               size="cta"
-              variant={cards.length > 0 ? "outline" : "default"}
+              variant={cards.now.length > 0 ? "outline" : "default"}
               onclick={() => go(next)}
             >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
@@ -394,6 +402,7 @@
           </div>
         {/if}
       </section>
+      {#each cards.soon as account (account.what)}{@render card(account, "soon")}{/each}
     {:else if guide.complete}
       <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
         {#each ending.lines as line (line)}<p>{line}</p>{/each}
@@ -614,7 +623,7 @@
           {/if}
           <SiteButton
             label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
-            field={cards.every(({ step }) => step)}
+            field={allCards.every(({ step }) => step)}
             path="/setup"
             setup="start"
             variant="outline"

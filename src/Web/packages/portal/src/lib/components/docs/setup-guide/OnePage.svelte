@@ -49,6 +49,9 @@
     const { usesPump, pump } = guide.reading.selections;
     return usesPump === true && !pump && !chapters.some(({ id }) => id === "insulin");
   });
+  /** The part that connects the new source of the doses. */
+  const placeOf = ({ doses }: StillOn) =>
+    chapters.find(({ steps }) => steps.some((step) => step.product === doses));
   /** The part that the insulin has its place before. */
   const pumpBefore = $derived(
     chapters.find(({ id }) => id === "server" || id === "more-data" || id === "followers")
@@ -56,7 +59,7 @@
 </script>
 
 {#snippet stillOnPart(account: StillOn)}
-  {@const text = stillOnText(account, reader)}
+  {@const text = stillOnText(account, reader, true)}
   <li
     class="break-inside-avoid print:flow-root"
     data-still-on={account.form === "later" ? undefined : ""}
@@ -158,7 +161,7 @@
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
       <!-- First, because an account that is on already must be off before another one is on. -->
-      {#each guide.stillOn.filter(({ form }) => form !== "later") as account (account.what)}
+      {#each guide.cards.now as account (account.what)}
         {@render stillOnPart(account)}
       {/each}
       {#each leftAccounts as account (account.what)}
@@ -179,6 +182,11 @@
       {/each}
       {#each chapters as chapter (chapter.id)}
         {#if chapter === pumpBefore}{@render pumpWaits()}{/if}
+        {#each
+          guide.cards.soon.filter((card) => placeOf(card) === chapter) as account (account.what)
+        }
+          {@render stillOnPart(account)}
+        {/each}
         {@const reason = chapterReason(chapter, reader)}
         <!-- A part stays together beside the picture. -->
         <li class="print:flow-root">

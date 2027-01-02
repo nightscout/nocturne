@@ -41,6 +41,7 @@ import {
   withAllSwitches,
   withOnlyGlucose,
   withoutAccount,
+  type StillOn,
 } from "./still-on.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noAppText, noWayText } from "./text.svelte.js";
@@ -185,6 +186,19 @@ export class SetupGuide {
   readonly stillOn = $derived(
     stillOn(this.plan, this.done, (source) => this.connections.connected.has(source))
   );
+  /** The cards of the plan. One that waits for the new source of the doses is not for today. */
+  readonly cards = $derived.by(() => {
+    const cards = this.stillOn.filter(({ form }) => form !== "later");
+    const connects = (chapter: Chapter | undefined, { doses }: StillOn) =>
+      chapter?.steps.some((step) => step.product === doses) === true;
+    const isSoon = (card: StillOn) =>
+      card.doses !== undefined &&
+      !card.dosesAreOn &&
+      this.next !== undefined &&
+      !connects(this.next, card) &&
+      this.plan.chapters.some((chapter) => connects(chapter, card));
+    return { now: cards.filter((card) => !isSoon(card)), soon: cards.filter(isSoon) };
+  });
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
     this.blockers.length === 0 &&

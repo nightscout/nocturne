@@ -9,6 +9,7 @@ import { guide } from "./guide.svelte.js";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { systemOptions } from "./plan.js";
+import ChapterDone from "./ChapterDone.svelte";
 import OnePage from "./OnePage.svelte";
 import { copyFragment, readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
@@ -433,6 +434,8 @@ describe("the steps", () => {
       expect(later()!.textContent).toContain(
         "Leave it on until the first reading from Dexcom shows."
       );
+      expect(later()!.textContent).toContain("The Nightscout site can stay on.");
+      expect(later()!.textContent.includes("This plan tells you when.")).toBe(page === PlanMap);
     }
     expect(control("It is off now")).toBeUndefined();
     finishAll();
@@ -528,6 +531,47 @@ describe("the steps", () => {
     expect(before).toHaveLength(1);
     guide.adopt(readCopy(copyFragment(guide))!);
     expect(guide.stillOn).toEqual(before);
+  });
+
+  it("put the card below the next part until the new source is the next part", async () => {
+    answer({ more: ["tidepool"] });
+    guide.reachMap();
+    finishAll();
+    guide.done = guide.done.filter((id) => id.startsWith("tidepool/"));
+    answer({ ...TANDEM, more: ["tidepool"] });
+    const isFirst = (one: Element, other: Element) =>
+      (one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const part = (page: string) =>
+      [...document.querySelectorAll("h2")].find(({ textContent }) => textContent.includes(page))!;
+    show(PlanMap, {});
+    expect(isFirst(document.querySelector("#map-next")!, card()!)).toBe(true);
+    show(OnePage, {});
+    expect(isFirst(part("See the first reading"), card()!)).toBe(true);
+    expect(isFirst(card()!, part("Add the insulin"))).toBe(true);
+    expect(card()!.textContent).toContain("Do the step about the sign-in of Tidepool again.");
+    for (const chapter of guide.plan.chapters) {
+      if (chapter.id === "insulin") break;
+      for (const step of chapter.steps) guide.finish(step);
+    }
+    expect(guide.next?.id).toBe("insulin");
+    show(PlanMap, {});
+    expect(isFirst(card()!, document.querySelector("#map-next")!)).toBe(true);
+    // The end of a part does not lead past the card.
+    show(ChapterDone, { chapter: guide.plan.chapters.find(({ id }) => id === "first-reading")! });
+    expect(document.querySelector("[data-card-first]")!.textContent).toContain("of Tidepool");
+    expect(control("Continue")).toBeUndefined();
+    await press("Open my plan");
+    expect(opened().at(-1)).toBe("map");
+  });
+
+  it("leave the glucose of an account on that the first-run setup connected", () => {
+    const sensor: Answers = { glucose: ["guardian-4"], more: ["nothing"] };
+    answer({ ...SMART_GUARD, ...sensor });
+    guide.reachMap();
+    finishAll();
+    expect(steps().some((id) => id.startsWith("carelink/enter-account"))).toBe(false);
+    answer({ ...sensor, insulin: ["pump"], pump: ["twiist"], runner: ["twiist Loop"] });
+    expect(guide.stillOn.map(({ what, form }) => [what, form])).toEqual([["carelink", "glucose"]]);
   });
 
   it("move the focus to what is next when a card is done", async () => {

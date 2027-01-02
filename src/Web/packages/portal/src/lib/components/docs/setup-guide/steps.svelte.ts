@@ -346,9 +346,13 @@ interface StillOnText {
 /** For an account that is on and that does not fit the plan. */
 export function stillOnText(
   { what, form, doses, dosesAreOn = false, glucose, losesDoses }: StillOn,
-  reader: StepReader
+  reader: StepReader,
+  onPaper = false
 ): StillOnText {
   const { name } = productOf(what);
+  const isNightscout = what === "nightscout";
+  // The site of Nightscout stays on: other people can use it.
+  const it = isNightscout ? "the Nightscout connection" : name;
   const other = doses && productOf(doses).name;
   const waits = other !== undefined && !dosesAreOn;
   const first = `${name} is on in Nocturne. In this plan, the doses come from ${other}. ${TWICE()}`;
@@ -368,7 +372,13 @@ export function stillOnText(
     ? `Do this on the day that you connect ${other}, before you connect it`
     : "Do this now";
   const waitsForReading = (source: ProductId) =>
-    `Leave it on until the first reading from ${productOf(source).name} shows. Then turn ${name} off. This plan tells you when.`;
+    [
+      `Leave it on until the first reading from ${productOf(source).name} shows.`,
+      isNightscout
+        ? "Then turn the connection off in Nocturne. The Nightscout site can stay on."
+        : `Then turn ${name} off in Nocturne.`,
+      ...(onPaper ? [] : ["This plan tells you when."]),
+    ].join(" ");
 
   switch (form) {
     case "step":
@@ -377,7 +387,9 @@ export function stillOnText(
         lead,
         lines: [
           first,
-          "The step about the sign-in opens. Change only the switches, and save.",
+          onPaper
+            ? `Do the step about the sign-in of ${name} again. Change only the switches, and save.`
+            : "The step about the sign-in opens. Change only the switches, and save.",
           ...gap,
         ],
       };
@@ -389,8 +401,8 @@ export function stillOnText(
           first,
           `Open ${name} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”.`,
           glucose && glucose !== what
-            ? `Do not turn ${name} off before the first reading from ${productOf(glucose).name} shows. Until then, no other source has the glucose.`
-            : `No other source in this plan has the glucose, so do not turn ${name} off.`,
+            ? `Do not turn ${it} off before the first reading from ${productOf(glucose).name} shows. Until then, no other source has the glucose.`
+            : `No other source in this plan has the glucose, so do not turn ${it} off.`,
           ...gap,
         ],
         done: "Only “Sync glucose” is on now",
@@ -407,16 +419,17 @@ export function stillOnText(
       };
     case "later":
       return {
-        title: losesDoses ? `${name} is still on` : `Only the glucose of ${name} is on`,
+        title: losesDoses
+          ? isNightscout
+            ? "The Nightscout connection is still on"
+            : `${name} is still on`
+          : `Only the glucose of ${name} is on in Nocturne`,
         lead: "For later",
         lines: [...(glucose ? [waitsForReading(glucose)] : []), keepAlarms],
       };
     case "off":
       return {
-        title:
-          what === "nightscout"
-            ? "Turn the Nightscout connection off"
-            : `Turn ${name} off in Nocturne`,
+        title: isNightscout ? "Turn the Nightscout connection off" : `Turn ${name} off in Nocturne`,
         lead,
         lines: [
           other

@@ -33,10 +33,14 @@ const INSULIN: Readonly<Record<string, Answers>> = {
     runner: ["Control-IQ"],
     hosting: ["self-hosted"],
   },
+  m780: { insulin: ["pump"], pump: ["minimed-780g"], runner: ["SmartGuard"] },
 };
+// The first-run setup connects CareLink for both, with all its switches on.
+const ONLY_TOGETHER = ["m780", "guardian4"];
 const GLUCOSE: Readonly<Record<string, Answers>> = {
   g7: { glucose: ["dexcom-g7"] },
   onePlus: { glucose: ["dexcom-one-plus"] },
+  guardian4: { glucose: ["guardian-4"] },
 };
 const MORE: Readonly<Record<string, Answers>> = {
   nothing: { more: ["nothing"] },
@@ -56,16 +60,21 @@ interface Setup {
   readonly name: string;
   readonly answers: Answers;
 }
-const SETUPS: readonly Setup[] = Object.entries(START).flatMap(([start, a]) =>
-  Object.entries(INSULIN).flatMap(([insulin, b]) =>
-    Object.entries(GLUCOSE).flatMap(([glucose, c]) =>
-      Object.entries(MORE).map(([more, d]) => ({
-        name: [start, insulin, glucose, more].join(", "),
-        answers: { ...ALWAYS, ...a, ...b, ...c, ...d },
-      }))
+const SETUPS: readonly Setup[] = Object.entries(START)
+  .flatMap(([start, a]) =>
+    Object.entries(INSULIN).flatMap(([insulin, b]) =>
+      Object.entries(GLUCOSE).flatMap(([glucose, c]) =>
+        Object.entries(MORE).map(([more, d]) => ({
+          name: [start, insulin, glucose, more].join(", "),
+          answers: { ...ALWAYS, ...a, ...b, ...c, ...d },
+        }))
+      )
     )
   )
-);
+  .filter(({ name }) => {
+    const count = name.split(", ").filter((part) => ONLY_TOGETHER.includes(part)).length;
+    return count !== 1;
+  });
 
 /** What each account sends to Nocturne. The guide does not see it: it knows only what it asked. */
 type Sends = Map<ProductId, ReadonlySet<DataKind>>;

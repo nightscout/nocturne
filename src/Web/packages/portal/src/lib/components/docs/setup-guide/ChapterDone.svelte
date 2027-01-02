@@ -8,7 +8,13 @@
   import type { Chapter } from "./plan.js";
   import { CHAT_APPS } from "./products.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { alarmSources, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import {
+    alarmSources,
+    chapterLimits,
+    chapterResult,
+    placeText,
+    stillOnText,
+  } from "./steps.svelte.js";
   import { chapterTitle } from "./text.svelte.js";
 
   interface Props {
@@ -24,6 +30,8 @@
   const isReading = $derived(chapter.id === "first-reading");
   const next = $derived(guide.next);
   const step = $derived(next && guide.nextStep(next));
+  /** A card of the plan that comes before the next part. */
+  const [card] = $derived(guide.cards.now);
   const isAlerts = $derived(chapter.id === "alerts" || chapter.id === "more-alerts");
   const canAddChat = $derived(
     isAlerts &&
@@ -61,7 +69,12 @@
       {/if}
     </div>
 
-    {#if next}
+    {#if card}
+      <div class="mt-8" data-card-first>
+        <p class="text-sm text-muted-foreground">Before the next part, do this in your plan</p>
+        <p class="mt-1 text-lg font-medium">{stillOnText(card, guide.stepReader).title}</p>
+      </div>
+    {:else if next}
       <div class="mt-8">
         <p class="text-sm text-muted-foreground">The next part can wait until you are ready</p>
         <p class="mt-1 text-lg font-medium">{chapterTitle(next.id, guide.moves)}</p>
@@ -69,7 +82,7 @@
       </div>
     {/if}
     <div class="mt-6 flex flex-wrap gap-3">
-      {#if step && next?.asks.length === 0}
+      {#if step && !card && next?.asks.length === 0}
         <Button size="cta" onclick={() => open({ kind: "step", id: step.id, stuck: false })}>
           Continue
         </Button>

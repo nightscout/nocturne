@@ -115,6 +115,11 @@ export function stillOn(
       if (doses && hasDoses) {
         return [{ what, form: "step", ...withDoses(doses), glucose, step: entered!.id }];
       }
+      // The first-run setup connected it, so no step says what to leave off.
+      const by = plan.dosesBy;
+      if (!entered && what !== "nightscout" && hasDoses && by && by !== what) {
+        return [{ what, form: "glucose", ...withDoses(by), glucose: glucose ?? what }];
+      }
       const wants = plan.dosesBy === what && leftOff(what, done).includes("insulin");
       return wants && !isOpen ? [{ what, form: "switches" }] : [];
     }
@@ -189,6 +194,7 @@ export function idsOfAccounts(): string[] {
     `/${ONLY_GLUCOSE}`,
     "/glucose+insulin+carbs",
     "/glucose+insulin-nightscout+carbs-nightscout",
+    "/glucose-nightscout+insulin+carbs",
     "/glucose-nightscout+insulin-nightscout+carbs-nightscout",
   ];
   return [
