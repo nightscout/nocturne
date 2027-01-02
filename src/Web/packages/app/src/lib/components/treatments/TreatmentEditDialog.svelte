@@ -60,7 +60,8 @@
     correlatedRecords?: EntryRecord[];
     isLoading?: boolean;
     onClose: () => void;
-    onSave: (record: EntryRecord) => void;
+    /** `opened` is the record as the dialog showed it first. */
+    onSave: (record: EntryRecord, opened: EntryRecord) => void;
     onDelete?: (record: EntryRecord) => void;
     /**
      * When set, the open dialog is reflected in this URL search param so it can be reloaded /
@@ -423,7 +424,7 @@
 
   function handleSubmit() {
     if (!activeRecord || heldReasons.length > 0) return;
-    onSave(editedRecord(activeRecord));
+    onSave(editedRecord(activeRecord), activeRecord);
   }
 
   function switchToRecord(r: EntryRecord) {

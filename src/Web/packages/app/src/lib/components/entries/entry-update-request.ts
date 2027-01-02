@@ -2,7 +2,9 @@
  * The update request of a stored entry. The v4 update endpoints replace the record with the
  * request, so a field left out is cleared: every dialog that edits an entry builds its request
  * here, from the whole stored record with the person's changes laid over it. A field they cleared
- * is empty in that record, and is left out.
+ * is empty in that record, and is left out. The record can have changed since the dialog read it,
+ * so each request names the fields the person left alone (`unchangedFields`), which the server
+ * keeps.
  */
 import { BolusType } from "#lib/api/index.js";
 import type {
@@ -31,17 +33,17 @@ interface Requests {
 }
 
 /**
- * The request fields an update does not send: the server keeps the stored value of the first ones,
- * and reads `recordId` and `isRepeat` from a create only. The dialog that asks for a `site` adds
- * it.
+ * The request fields the mapping does not fill: the server keeps the stored value of the first
+ * ones, and reads `recordId` and `isRepeat` from a create only. The dialog that asks for a `site`
+ * adds it, and every dialog adds `unchanged`.
  */
 export const NOT_SENT = {
-  bolus: ["correlationId", "patientDeviceId"],
-  carbs: ["correlationId"],
-  bgCheck: ["syncIdentifier", "recordId", "isRepeat"],
-  note: ["correlationId", "syncIdentifier", "recordId", "isRepeat"],
-  deviceEvent: ["patientDeviceId", "syncIdentifier", "recordId", "isRepeat", "site"],
-  basalInjection: ["correlationId"],
+  bolus: ["correlationId", "patientDeviceId", "unchanged"],
+  carbs: ["correlationId", "unchanged"],
+  bgCheck: ["syncIdentifier", "recordId", "isRepeat", "unchanged"],
+  note: ["correlationId", "syncIdentifier", "recordId", "isRepeat", "unchanged"],
+  deviceEvent: ["patientDeviceId", "syncIdentifier", "recordId", "isRepeat", "site", "unchanged"],
+  basalInjection: ["correlationId", "unchanged"],
 } as const satisfies { [K in EntryCategoryId]: readonly (keyof Requests[K])[] };
 
 /**
@@ -114,6 +116,48 @@ export const toUpdateRequest = {
     notes: data.notes || undefined,
   }),
 };
+
+/** The update request of a record as it is stored. */
+function storedRequest(record: EntryRecord): Record<string, unknown> {
+  switch (record.kind) {
+    case "bolus":
+      return toUpdateRequest.bolus(record.data);
+    case "carbs":
+      return toUpdateRequest.carbs(record.data);
+    case "bgCheck":
+      return toUpdateRequest.bgCheck(record.data);
+    case "note":
+      return toUpdateRequest.note(record.data);
+    case "deviceEvent":
+      return toUpdateRequest.deviceEvent(record.data);
+    case "basalInjection":
+      return toUpdateRequest.basalInjection({ ...record.data, units: record.data.units ?? 0 });
+  }
+}
+
+/** The fields sent changed for each record a dialog opened on. */
+const sentChanged = new WeakMap<object, Set<string>>();
+
+/**
+ * The names of the fields of `request` that hold what they held when the dialog opened on `opened`.
+ * A field that was sent changed is never one of them again: a save whose answer was lost can have
+ * stored it, and the value the person puts back is then a change.
+ */
+export function unchangedFields(request: Record<string, unknown>, opened: EntryRecord): string[] {
+  const stored = storedRequest(opened);
+  const changed = sentChanged.get(opened.data);
+  return Object.entries(request)
+    .filter(([name, value]) => (value ?? undefined) === (stored[name] ?? undefined))
+    .map(([name]) => name)
+    .filter((name) => !changed?.has(name));
+}
+
+/** Call this before `request` is sent for the record a dialog opened on. */
+export function noteSent(request: Record<string, unknown>, opened: EntryRecord): void {
+  const unchanged = unchangedFields(request, opened);
+  const changed = Object.keys(request).filter((name) => !unchanged.includes(name));
+  sentChanged.set(opened.data, new Set([...(sentChanged.get(opened.data) ?? []), ...changed]));
+}
 
 /** The insulin a name stands for, or undefined for none, which a connector sends as "Unknown". */
 function insulinNamed(name: string | null | undefined): string | undefined {

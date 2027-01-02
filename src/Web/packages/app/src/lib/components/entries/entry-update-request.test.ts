@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { UpdateBolusRequestSchema } from "@nocturne/api-client/schemas";
-import { keepsInsulin, NOT_SENT, toUpdateRequest } from "./entry-update-request";
+import {
+  keepsInsulin,
+  NOT_SENT,
+  noteSent,
+  toUpdateRequest,
+  unchangedFields,
+} from "./entry-update-request";
 import { ENTRY_KINDS, STORED_ENTRIES, storedValues } from "./stored-entry-fixtures";
 
 const requests: Record<(typeof ENTRY_KINDS)[number], Record<string, unknown>> = {
@@ -55,6 +61,41 @@ describe("the update request of a stored entry", () => {
     expect(request.glucoseType).toBeUndefined();
     expect(request.utcOffset).toBeUndefined();
     expect(request.app).toBeUndefined();
+  });
+});
+
+describe("the fields a person left alone", () => {
+  const opened = () => ({
+    kind: "bolus" as const,
+    data: { id: "b1", mills: 0, insulin: 5, duration: undefined, insulinType: "Fiasp" },
+  });
+
+  it.each(ENTRY_KINDS)("are all those of a %s that was only opened", (kind) => {
+    expect(unchangedFields(requests[kind], STORED_ENTRIES[kind].record)).toEqual(
+      Object.keys(requests[kind])
+    );
+  });
+
+  it("are those that hold what the dialog showed first, also when that is nothing", () => {
+    const record = opened();
+    const request = toUpdateRequest.bolus({ ...record.data, mills: 60_000, insulinType: "" });
+
+    const unchanged = unchangedFields(request, record);
+
+    expect(unchanged).not.toContain("timestamp");
+    expect(unchanged).not.toContain("insulinType");
+    expect(unchanged).toEqual(expect.arrayContaining(["insulin", "duration", "device"]));
+  });
+
+  it("do not include one that was sent changed before, as that save can be stored", () => {
+    const record = opened();
+    noteSent(toUpdateRequest.bolus({ ...record.data, insulin: 6 }), record);
+
+    const unchanged = unchangedFields(toUpdateRequest.bolus(record.data), record);
+
+    expect(unchanged).not.toContain("insulin");
+    expect(unchanged).toContain("timestamp");
+    expect(unchangedFields(toUpdateRequest.bolus(record.data), opened())).toContain("insulin");
   });
 });
 

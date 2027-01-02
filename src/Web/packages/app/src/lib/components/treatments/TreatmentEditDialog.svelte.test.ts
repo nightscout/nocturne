@@ -181,7 +181,7 @@ describe("TreatmentEditDialog", () => {
       insulinName: "Fiasp (Faster Aspart)",
       dia: 4,
     });
-    expect(toUpdateEntryInput(saved).data).toMatchObject({
+    expect(toUpdateEntryInput(saved, saved).data).toMatchObject({
       patientInsulinId: "ins-fiasp",
       insulinType: "Fiasp (Faster Aspart)",
     });
@@ -205,7 +205,9 @@ describe("TreatmentEditDialog", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
-    expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
+    expect(toUpdateEntryInput(saved, saved).data).toMatchObject({
+      patientInsulinId: "ins-humalog",
+    });
   });
 
   describe("a stored record", () => {
@@ -263,7 +265,12 @@ describe("TreatmentEditDialog", () => {
       await save.click();
 
       const typed = Date.UTC(2026, 2, 1, 3, 0);
-      expect(onSave.mock.calls).toEqual([[{ kind: "carbs", data: { ...data, mills: typed } }]]);
+      expect(onSave.mock.calls).toEqual([
+        [
+          { kind: "carbs", data: { ...data, mills: typed } },
+          { kind: "carbs", data },
+        ],
+      ]);
     });
 
     it("of a BG check shows its unit, and takes another one", async () => {
@@ -282,7 +289,10 @@ describe("TreatmentEditDialog", () => {
       await save.click();
 
       expect(onSave.mock.calls).toEqual([
-        [{ kind: "bgCheck", data: { ...data, glucose: 100, units: "MgDl" } }],
+        [
+          { kind: "bgCheck", data: { ...data, glucose: 100, units: "MgDl" } },
+          { kind: "bgCheck", data },
+        ],
       ]);
     });
 
@@ -329,6 +339,7 @@ describe("TreatmentEditDialog", () => {
               insulinContext: { patientInsulinId: "ins-premix", insulinName: "Premix 30", dia: 12 },
             },
           },
+          { kind: "basalInjection", data },
         ],
       ]);
     });
@@ -349,7 +360,10 @@ describe("TreatmentEditDialog", () => {
     await page.getByRole("button", { name: "45g" }).click();
     await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
     await save.click();
-    expect(onSave.mock.lastCall).toEqual([{ kind: "carbs", data: { id: "c1", mills, carbs: 45 } }]);
+    expect(onSave.mock.lastCall).toEqual([
+      { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },
+      carbs,
+    ]);
 
     const next: EntryRecord = { kind: "note", data: { id: "n1", mills, text: "Walk" } };
     await rerender({ record: next, correlatedRecords: [] });
@@ -357,6 +371,7 @@ describe("TreatmentEditDialog", () => {
     await save.click();
     expect(onSave.mock.lastCall).toMatchObject([
       { kind: "note", data: { id: "n1", text: "Walk" } },
+      next,
     ]);
   });
 
@@ -384,7 +399,9 @@ describe("TreatmentEditDialog", () => {
       await page.getByRole("button", { name: "Save changes" }).click();
 
       const saved = onSave.mock.calls[0][0] as EntryRecord;
-      expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-fiasp" });
+      expect(toUpdateEntryInput(saved, saved).data).toMatchObject({
+        patientInsulinId: "ins-fiasp",
+      });
     });
 
     it("shows the name on the record when the insulin is deleted, until another is chosen", async () => {
@@ -594,7 +611,9 @@ describe("TreatmentEditDialog", () => {
       await expect.element(page.getByText("Lantus", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Save changes" }).click();
 
-      expect(toUpdateEntryInput(onSave.mock.calls[0][0]).data).toMatchObject({
+      expect(
+        toUpdateEntryInput(onSave.mock.calls[0][0], onSave.mock.calls[0][1]).data
+      ).toMatchObject({
         patientInsulinId: "ins-lantus",
       });
     });
@@ -631,7 +650,9 @@ describe("TreatmentEditDialog", () => {
     await page.getByRole("checkbox", { name: "Automatic" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(toUpdateEntryInput(onSave.mock.calls[0][0]).data).toMatchObject({ automatic: false });
+    expect(toUpdateEntryInput(onSave.mock.calls[0][0], onSave.mock.calls[0][1]).data).toMatchObject(
+      { automatic: false }
+    );
   });
 
   describe("the insulins of a long-acting injection", () => {
@@ -758,7 +779,10 @@ describe("TreatmentEditDialog", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
-    expect(toUpdateEntryInput(saved).data).toMatchObject({ duration: 60, immediateInsulin: 2 });
+    expect(toUpdateEntryInput(saved, saved).data).toMatchObject({
+      duration: 60,
+      immediateInsulin: 2,
+    });
   });
 
   it("says no record is selected when given none", async () => {
