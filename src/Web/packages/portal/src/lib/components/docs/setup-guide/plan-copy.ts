@@ -1,5 +1,6 @@
 import { misfits, planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
 import { earlierIds } from "./earlier-steps.js";
+import { idsOfAccounts } from "./still-on.js";
 import { planFor } from "./plan.js";
 import { APP_NOT_SURE, NO_PHONE } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
@@ -68,7 +69,10 @@ function stepsFor(answers: Answers): string[] {
   );
   return [
     ...plans.flatMap(({ chapters }) => chapters.flatMap(({ steps }) => steps.map(({ id }) => id))),
-    ...(selections.hosting ? setupEnds(selections.hosting) : []),
+    // An account that is on stays on, also when the plan has no place for it any more.
+    ...idsOfAccounts(),
+    ...setupEnds("hosted"),
+    ...setupEnds("self-hosted"),
   ];
 }
 
