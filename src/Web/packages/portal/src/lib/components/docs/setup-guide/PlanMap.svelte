@@ -257,7 +257,7 @@
         Open this step
       </Button>
     {:else if text.done}
-      <div class="mt-5">
+      <div class="@container mt-5">
         <SiteButton
           {...connectorAction(product(account.what))}
           variant={when === "soon" ? "outline" : "default"}

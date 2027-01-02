@@ -33,12 +33,16 @@
 <header
   class="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-md print:hidden"
 >
-  <div class="container mx-auto px-4">
-    <div class="flex h-16 items-center justify-between">
+  <div class="@container container mx-auto px-4">
+    <div class="flex h-16 items-center justify-between gap-2">
       <!-- Logo -->
-      <a href={resolve("/")} class="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+      <a
+        href={resolve("/")}
+        class="flex shrink-0 items-center gap-2.5 hover:opacity-80 transition-opacity"
+      >
         <img src="/logos/nocturne.png" alt="Nocturne" class="w-9 h-9" />
-        <span class="text-xl font-semibold font-brand">Nocturne</span>
+        <!-- With very large text on a phone, only the logo has room beside the menu. -->
+        <span class="text-xl font-semibold font-brand @max-[13rem]:hidden">Nocturne</span>
       </a>
 
       <!-- Desktop Navigation -->

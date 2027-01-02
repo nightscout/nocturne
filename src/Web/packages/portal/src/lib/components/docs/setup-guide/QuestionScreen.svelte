@@ -263,7 +263,10 @@
 </script>
 
 {#snippet content(option: Option)}
-  <span class="flex items-center gap-3 pr-7">
+  <!-- With very large text on a phone, the words go below the logo and have the whole card. -->
+  <span
+    class="flex items-center gap-3 pr-7 @max-[18rem]:flex-col @max-[18rem]:items-start @max-[18rem]:pr-0"
+  >
     {#if option.logo || option.icon}
       <span data-tile><NodeTile node={option} /></span>
     {/if}
@@ -402,7 +405,8 @@
     <!-- Below a long list, nobody finds it. -->
     {#if isLong}{@render unsure()}{/if}
 
-    <div class="mt-6">
+    <!-- A container, so that the cards follow the room that they have, also beside the picture. -->
+    <div class="@container mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite" data-no-answer>
         {#if found}
@@ -435,7 +439,7 @@
               {#if group}
                 <h2 class="mb-2 text-sm font-medium text-muted-foreground">{group}</h2>
               {/if}
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="grid gap-3 @min-[36rem]:grid-cols-2">
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
@@ -477,7 +481,7 @@
           onkeydown={selectFocused}
           aria-labelledby="guide-heading"
           aria-describedby={describedBy}
-          class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
+          class={shown.length >= LONG ? "@min-[36rem]:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
             <ChoiceCard value={option.id} id="{uid}-card-{option.id}" stillWash>

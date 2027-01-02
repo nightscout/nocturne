@@ -1,3 +1,4 @@
 /* The portal's own build finds its components from its root, which a test of the app does not have. */
 @import "../portal/src/app.css";
 @source "../portal/src/lib/components/docs/setup-guide";
+@source "../portal/src/lib/components/SiteHeader.svelte";
