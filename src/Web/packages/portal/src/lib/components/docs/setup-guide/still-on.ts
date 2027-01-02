@@ -2,27 +2,34 @@ import { NIGHTSCOUT_OFF, type Plan, type PlanStep } from "./plan.js";
 import { PRODUCTS, product, type DataKind, type ProductId, type StepKind } from "./products.js";
 
 /**
- * An account that is on in Nocturne and that the plan does not want as it is: with the new source
- * of the doses, a dose counts two times.
+ * What a person must do with an account that is on and that does not fit the plan:
+ *
+ * - `step`: the plan keeps it, and a step says what to leave off. Until then, a dose counts two
+ *   times.
+ * - `glucose`: only its glucose stays on, because no other source shows it now.
+ * - `off`: turn it off.
+ * - `switches`: an earlier plan left off its doses, and this plan wants them.
+ * - `later`: nothing now. It goes off when another source shows the glucose.
  */
+export type Form = "step" | "glucose" | "off" | "switches" | "later";
+
 export interface StillOn {
   readonly what: ProductId;
-  /** Who has the doses in this plan. Missing when only the readings come from two places. */
+  readonly form: Form;
+  /** Who has the doses in this plan. Missing when no other source has them. */
   readonly doses?: ProductId;
   /** That source already sends them. */
   readonly dosesAreOn?: boolean;
-  /**
-   * Only this account has the glucose now, so it keeps that until this source shows a reading. It
-   * is the account itself when no other source of the plan has the glucose.
-   */
+  /** Who is to show the glucose that only this account has now. Itself when the plan has no other. */
   readonly glucose?: ProductId;
-  /** The step of the plan that says what to leave off. Without one, the plan has no place for it. */
   readonly step?: string;
+  /** Nobody else brings its doses, so they stop. */
+  readonly losesDoses?: boolean;
 }
 
 /** An id starts with what the step is about, and that can be more than the product. */
-export const isStepOf = (account: ProductId, id: string) =>
-  id.split("/", 1)[0].split("+").includes(account);
+const ownerOf = (id: string): readonly string[] => id.split("/", 1)[0].split("+");
+export const isStepOf = (account: ProductId, id: string) => ownerOf(id).includes(account);
 
 /** Nightscout turned on in the first-run setup, and on a site that exists. */
 const ON_IN_SETUP: readonly StepKind[] = ["connect-in-setup", "connect-nightscout-in-setup"];
@@ -41,11 +48,7 @@ const isOn = (account: ProductId, done: readonly string[]) =>
 
 /** What the last step of the account asked the person to leave off. */
 function leftOff(account: ProductId, done: readonly string[]): readonly string[] {
-  const last = done.find(
-    (id) =>
-      kindOf(id) === "enter-account" &&
-      (account === "nightscout" ? id.startsWith("nightscout/") : isStepOf(account, id))
-  );
+  const last = done.find((id) => isEntered(account, id));
   return last?.split("/")[2]?.split("+") ?? [];
 }
 
@@ -95,50 +98,107 @@ export function stillOn(
 
   return on.flatMap((what): StillOn[] => {
     const hasDoses = hasDosesNow(what);
+    const hasGlucose = brings(what, "glucose", done);
     const other = plan.glucoseBy === what ? undefined : plan.glucoseBy;
     const otherShows =
       other !== undefined &&
       isConnected(other) &&
       (product(other).role !== "account" || brings(other, "glucose", done));
-    const glucose = brings(what, "glucose", done) && !otherShows ? (other ?? what) : undefined;
+    const glucose = hasGlucose && !otherShows ? (other ?? what) : undefined;
 
     const out = plan.leftOut.find((each) => each.what === what);
-    if (!out && steps.some((step) => step.product === what)) {
-      const step = steps.find(({ product: id, kind }) => id === what && kind === "enter-account");
-      const doses = step && !done.includes(step.id) ? dosesOfOther(step, done) : undefined;
-      return step && doses && hasDoses
-        ? [{ what, ...withDoses(doses), glucose, step: step.id }]
-        : [];
+    const own = steps.filter((step) => step.product === what);
+    const entered = own.find(({ kind }) => kind === "enter-account");
+    const isOpen = entered !== undefined && !done.includes(entered.id);
+    if (!out && own.length > 0) {
+      const doses = isOpen ? dosesOfOther(entered, done) : undefined;
+      if (doses && hasDoses) {
+        return [{ what, form: "step", ...withDoses(doses), glucose, step: entered!.id }];
+      }
+      const wants = plan.dosesBy === what && leftOff(what, done).includes("insulin");
+      return wants && !isOpen ? [{ what, form: "switches" }] : [];
     }
 
     const doses = out?.doses ?? plan.dosesBy ?? lastWithDoses;
-    if (hasDoses && doses && doses !== what) return [{ what, ...withDoses(doses), glucose }];
+    if (hasDoses && doses && doses !== what) {
+      return [{ what, form: glucose ? "glucose" : "off", ...withDoses(doses), glucose }];
+    }
     // Nothing else has its doses, or it has only the glucose. Nightscout is no answer any more.
-    const onlyReadings = !hasDoses || what === "nightscout";
-    if (!onlyReadings || !other || !brings(what, "glucose", done)) return [];
-    return otherShows ? [{ what }] : what === "nightscout" ? [{ what, glucose }] : [];
+    if (!hasGlucose || !other || (hasDoses && what !== "nightscout")) return [];
+    return [{ what, form: otherShows ? "off" : "later", glucose, losesDoses: hasDoses }];
   });
 }
 
 /** What is done when the person turned the account off: its steps are to do again. */
-export function withoutAccount(
-  account: ProductId,
-  done: readonly string[],
-  hosting?: string
-): string[] {
+export function withoutAccount(account: ProductId, done: readonly string[]): string[] {
   const own = done.filter((id) => turnsOn(account, id));
-  // The first-run setup runs one time, so it stays done, as if it had connected nothing.
-  const setup = own.some((id) => ON_IN_SETUP.some((kind) => kind === kindOf(id)));
+  // The first-run setup of that site runs one time, so it stays done, as if it connected nothing.
+  const setups = own
+    .filter((id) => ON_IN_SETUP.some((kind) => kind === kindOf(id)))
+    .map((id) => {
+      const hosting = ownerOf(id).filter((part) => part !== account);
+      return `${[...hosting, "nocturne"].sort().join("+")}/skip-source-in-setup`;
+    });
   const rest = done.filter((id) =>
-    account === "nightscout" ? !own.includes(id) : !isStepOf(account, id)
+    account === "nightscout" ? !own.includes(id) && !isEntered(account, id) : !isStepOf(account, id)
   );
-  return setup && hosting
-    ? [...rest, `${[hosting, "nocturne"].sort().join("+")}/skip-source-in-setup`]
-    : rest;
+  return [...rest, ...setups];
 }
+
+const isEntered = (account: ProductId, id: string) =>
+  kindOf(id) === "enter-account" &&
+  (account === "nightscout" ? id.startsWith("nightscout/") : isStepOf(account, id));
+
+const ONLY_GLUCOSE = "insulin+carbs";
 
 /** What is done when the person left only the glucose of the account on. */
 export const withOnlyGlucose = (account: ProductId, done: readonly string[]): string[] => [
-  ...done.filter((id) => !(isStepOf(account, id) && kindOf(id) === "enter-account")),
-  `${account}/enter-account/insulin+carbs`,
+  ...done.filter((id) => !isEntered(account, id)),
+  `${account}/enter-account/${ONLY_GLUCOSE}`,
 ];
+
+/** What is done when all the switches of the account are on again. */
+export const withAllSwitches = (account: ProductId, done: readonly string[]): string[] =>
+  done.filter((id) => !isEntered(account, id));
+
+/**
+ * What is done after the step that turns Nightscout off. An account waited for it with its switches
+ * off, and when the plan has that account no more, the step did not turn them on.
+ */
+export const afterNightscoutOff = (
+  { turnsOn: turnedOn = [] }: PlanStep,
+  done: readonly string[]
+): string[] =>
+  done.map((id) => {
+    if (kindOf(id) !== "enter-account") return id;
+    const kinds = turnedOn.find(({ product: account }) => isStepOf(account, id))?.kinds ?? [];
+    return id.replace(/(\w+)-nightscout/g, (flagged, kind) =>
+      kinds.some((on) => on === kind) ? flagged : kind
+    );
+  });
+
+/** The person left the doses of the account off for an earlier plan. */
+export const hasDosesOff = (account: ProductId, done: readonly string[]) =>
+  done.includes(`${account}/enter-account/${ONLY_GLUCOSE}`);
+
+/** Each finished step that says what an account sends, also of an account that the plan has not. */
+export function idsOfAccounts(): string[] {
+  const forms = [
+    "",
+    "/glucose",
+    `/${ONLY_GLUCOSE}`,
+    "/glucose+insulin+carbs",
+    "/glucose+insulin-nightscout+carbs-nightscout",
+    "/glucose-nightscout+insulin-nightscout+carbs-nightscout",
+  ];
+  return [
+    NIGHTSCOUT_OFF,
+    "nightscout/connect-nightscout",
+    ...ACCOUNTS.flatMap((account) =>
+      [account, [account, "nightscout"].sort().join("+")].flatMap((owner) => [
+        `${owner}/turn-on-connector`,
+        ...forms.map((form) => `${owner}/enter-account${form}`),
+      ])
+    ),
+  ];
+}

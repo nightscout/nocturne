@@ -73,14 +73,12 @@
     plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
   );
   /** The cards with something to do now. */
-  const firstCards = $derived(
-    guide.stillOn.filter(
-      (account) => account.step || stillOnText(account, guide.stepReader).done !== undefined
-    )
-  );
+  const cards = $derived(guide.stillOn.filter(({ form }) => form !== "later"));
+  const forLater = $derived(guide.stillOn.filter(({ form }) => form === "later"));
   /** The card is gone after that, so the focus goes to what is next. */
-  async function confirm({ what, glucose }: StillOn) {
-    if (glucose) guide.leftGlucoseOn(what);
+  async function confirm({ what, form }: StillOn) {
+    if (form === "glucose") guide.leftGlucoseOn(what);
+    else if (form === "switches") guide.turnedSwitchesOn(what);
     else guide.turnedOff(what);
     await tick();
     const place = ["[data-still-on] h2", "#map-next", "#guide-heading"]
@@ -271,7 +269,7 @@
       {/if}
     {/if}
 
-    {#each guide.stillOn as account (account.what)}
+    {#each cards as account (account.what)}
       {@const text = stillOnText(account, guide.stepReader)}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
@@ -296,7 +294,7 @@
           <div class="mt-5">
             <SiteButton
               {...connectorAction(product(account.what))}
-              field={account === firstCards.find(({ step }) => !step)}
+              field={account === cards.find(({ step }) => !step)}
             />
           </div>
           <Button variant="outline" size="cta" class="mt-3" onclick={() => confirm(account)}>
@@ -387,7 +385,7 @@
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button
               size="cta"
-              variant={firstCards.length > 0 ? "outline" : "default"}
+              variant={cards.length > 0 ? "outline" : "default"}
               onclick={() => go(next)}
             >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
@@ -483,6 +481,16 @@
         </dl>
       </section>
     {/if}
+
+    {#each forLater as account (account.what)}
+      {@const text = stillOnText(account, guide.stepReader)}
+      <section class="mt-10" aria-labelledby="map-later-{account.what}" data-for-later>
+        <h2 id="map-later-{account.what}" class="text-lg font-semibold">{text.title}</h2>
+        {#each text.lines as line (line)}
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">{line}</p>
+        {/each}
+      </section>
+    {/each}
 
     {#if connectLater.length > 0}
       <section class="mt-10" aria-labelledby="map-connect-later">
@@ -606,7 +614,7 @@
           {/if}
           <SiteButton
             label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
-            field={firstCards.every(({ step }) => step)}
+            field={cards.every(({ step }) => step)}
             path="/setup"
             setup="start"
             variant="outline"

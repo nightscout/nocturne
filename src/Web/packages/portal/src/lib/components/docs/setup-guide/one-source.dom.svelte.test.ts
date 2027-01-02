@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { DataKind } from "@nocturne/app/constants/setup-sources";
 import { guide } from "./guide.svelte.js";
+import { copyFragment, readCopy } from "./plan-copy.js";
 import { NIGHTSCOUT_OFF, type PlanStep } from "./plan.js";
 import { product, type ProductId } from "./products.js";
 import { keepsOn, syncSwitches } from "./steps.svelte.js";
@@ -8,11 +9,15 @@ import type { StillOn } from "./still-on.js";
 import type { Answers, QuestionId } from "./types.js";
 
 /*
- * A person follows the guide to the end, changes the answers, and follows it again. Two rules hold in
- * each state:
+ * A person follows the guide to the end, changes the answers, follows it again, and goes back to the
+ * first answers on another device. Three rules hold in each state:
  *
- * - No two sources send the insulin or the carbs, unless a card says what to do about it first.
+ * - No two sources send the insulin or the carbs, unless a card says first which one must not.
  * - Nothing asks the person to turn off the only source of the glucose.
+ * - At the end, what the plan has a source for comes from that source.
+ *
+ * The person does what each card and each step says. An app on a phone sends only while the plan
+ * connects it: who uses another pump does not use the app of the old one any more.
  */
 
 const START: Readonly<Record<string, Answers>> = {
@@ -21,7 +26,13 @@ const START: Readonly<Record<string, Answers>> = {
 };
 const INSULIN: Readonly<Record<string, Answers>> = {
   pen: { insulin: ["pen"] },
-  tslim: { insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] },
+  // With the other hosting, so that each way through the first-run setup is in the test.
+  tslim: {
+    insulin: ["pump"],
+    pump: ["tslim-x2"],
+    runner: ["Control-IQ"],
+    hosting: ["self-hosted"],
+  },
 };
 const GLUCOSE: Readonly<Record<string, Answers>> = {
   g7: { glucose: ["dexcom-g7"] },
@@ -109,15 +120,20 @@ class Person {
     guide.finish(step);
   }
 
-  obey({ what, doses, glucose, step }: StillOn): void {
-    const place = step === undefined ? undefined : guide.find(step);
-    if (place) this.do(place.step);
-    else if (glucose && doses) {
-      this.set(what, ["glucose"]);
-      guide.leftGlucoseOn(what);
-    } else if (!glucose) {
-      this.sends.delete(what);
-      guide.turnedOff(what);
+  obey({ what, form, step }: StillOn): void {
+    switch (form) {
+      case "step":
+        return this.do(guide.find(step!)!.step);
+      case "glucose":
+        this.set(what, ["glucose"]);
+        return guide.leftGlucoseOn(what);
+      case "switches":
+        this.set(what, product(what).carries);
+        return guide.turnedSwitchesOn(what);
+      case "off":
+        this.sends.delete(what);
+        return guide.turnedOff(what);
+      case "later":
     }
   }
 
@@ -134,16 +150,36 @@ class Person {
     return [...accounts, ...apps];
   }
 
-  /** Two sources of the doses. During a move, the data of the pump comes through Nightscout too. */
+  /**
+   * What breaks the first rule now. During a move, the data of the pump can come through Nightscout
+   * and from its own account.
+   */
   doubles(): string[] {
+    const named = guide.stillOn.filter(({ form }) => form !== "later").map(({ what }) => what);
     return KINDS.filter(isDose).flatMap((data) => {
       const all = this.sources(data);
-      const own = guide.moves ? all.filter((id) => id !== "nightscout") : all;
-      const isOfMove = own.length === 1 && product(own[0]).id === guide.plan.sources.insulin;
-      return all.length > 1 && !(own.length < all.length && isOfMove)
-        ? [`${data} from ${all.sort().join(" and ")}`]
-        : [];
+      // The cards take away all but the one that the plan wants.
+      const left = all.filter((id) => !named.includes(id));
+      const isMove = left.length === 2 && left.includes("nightscout") && guide.moves;
+      if (isMove && left.includes(guide.plan.sources.insulin!)) return [];
+      const wants = guide.plan.dosesBy;
+      const isRight = left.length < 2 && !(wants && all.includes(wants) && !left.includes(wants));
+      return all.length < 2 || isRight ? [] : [`${data} from ${[...all].sort().join(" and ")}`];
     });
+  }
+
+  /** What breaks the third rule at the end. */
+  missing(): string[] {
+    const { dosesBy, glucoseBy, chapters } = guide.plan;
+    if (chapters.some(({ asks }) => asks.length > 0)) return [];
+    const wanted = [
+      ["glucose", glucoseBy],
+      ["insulin", dosesBy],
+      ["carbs", dosesBy],
+    ] as const;
+    return wanted.flatMap(([data, by]) =>
+      by && !this.sources(data).includes(by) ? [`no ${data} from ${by} at the end`] : []
+    );
   }
 }
 
@@ -177,11 +213,9 @@ function follow(person: Person, turnsNightscoutOff: boolean): string[] {
       continue;
     }
     person.do(step);
-    for (const double of person.doubles()) {
-      const isSaid = guide.stillOn.some(({ what }) => double.includes(what));
-      if (!isSaid) wrong.push(`${double}, after ${step.id}`);
-    }
+    wrong.push(...person.doubles().map((double) => `${double}, after ${step.id}`));
   }
+  wrong.push(...person.missing());
   return wrong;
 }
 
@@ -211,14 +245,16 @@ describe("a person who follows the guide, changes the answers, and follows it ag
       const count = countOfChanges(setup, change);
       if (count === 0 || count > 2) continue;
       guide.adopt(JSON.parse(saved));
-      answer(change.answers);
+      const { hosting } = setup.answers;
+      answer({ ...change.answers, hosting });
       const next = person.copy();
-      const now = next
-        .doubles()
-        .filter((double) => !guide.stillOn.some(({ what }) => double.includes(what)))
-        .map((double) => `${double}, and no card`);
+      const now = next.doubles().map((double) => `${double}, and no card`);
       const then = follow(next, turnsNightscoutOff);
-      wrong.push(...[...now, ...then].map((what) => `to ${change.name}: ${what}`));
+      // The link to another device must keep what is on. It is slow, so not for each change.
+      if (count === 1) guide.adopt(readCopy(copyFragment(guide))!);
+      answer(setup.answers);
+      const back = follow(next, turnsNightscoutOff).map((what) => `and back: ${what}`);
+      wrong.push(...[...now, ...then, ...back].map((what) => `to ${change.name}: ${what}`));
     }
     expect(wrong).toEqual([]);
   });

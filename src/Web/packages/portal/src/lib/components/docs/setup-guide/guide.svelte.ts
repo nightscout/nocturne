@@ -20,7 +20,7 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
+import { NIGHTSCOUT_OFF, productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
 import { PHONE_ACCOUNTS, PRODUCTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
 import {
   connections,
@@ -33,7 +33,15 @@ import {
   type Connection,
 } from "./progress.js";
 import { APP_NOT_SURE, MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
-import { isStepOf, stillOn, withOnlyGlucose, withoutAccount } from "./still-on.js";
+import {
+  afterNightscoutOff,
+  hasDosesOff,
+  isStepOf,
+  stillOn,
+  withAllSwitches,
+  withOnlyGlucose,
+  withoutAccount,
+} from "./still-on.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noAppText, noWayText } from "./text.svelte.js";
 import {
@@ -259,9 +267,7 @@ export class SetupGuide {
     alarms: this.alarms,
     moves: this.moves,
     forSetup: this.products.length > 0,
-    switchedOff: PRODUCTS.map(({ id }) => id).filter((id) =>
-      this.done.includes(`${id}/enter-account/insulin+carbs`)
-    ),
+    switchedOff: PRODUCTS.map(({ id }) => id).filter((id) => hasDosesOff(id, this.done)),
     keepsGlucose: Object.fromEntries(
       this.stillOn.flatMap(({ what, glucose, step }) => (step && glucose ? [[what, glucose]] : []))
     ),
@@ -442,6 +448,7 @@ export class SetupGuide {
         (id) => id === step.id || !isStepOf(account, id) || id.split("/")[1] !== step.kind
       );
     }
+    if (step.id === NIGHTSCOUT_OFF) this.done = afterNightscoutOff(step, this.done);
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;
@@ -451,12 +458,17 @@ export class SetupGuide {
 
   /** The account is off, so each of its steps is to do again when the plan needs it. */
   turnedOff(what: ProductId): void {
-    this.done = withoutAccount(what, this.done, this.reading.selections.hosting);
+    this.done = withoutAccount(what, this.done);
     this.save();
   }
 
   leftGlucoseOn(what: ProductId): void {
     this.done = withOnlyGlucose(what, this.done);
+    this.save();
+  }
+
+  turnedSwitchesOn(what: ProductId): void {
+    this.done = withAllSwitches(what, this.done);
     this.save();
   }
 

@@ -12,6 +12,7 @@
   import type { Question } from "./plan.js";
   import { product } from "./products.js";
   import { isExtra } from "./progress.js";
+  import type { StillOn } from "./still-on.js";
   import SetupPicture from "./SetupPicture.svelte";
   import {
     alarmSources,
@@ -53,6 +54,20 @@
     chapters.find(({ id }) => id === "server" || id === "more-data" || id === "followers")
   );
 </script>
+
+{#snippet stillOnPart(account: StillOn)}
+  {@const text = stillOnText(account, reader)}
+  <li
+    class="break-inside-avoid print:flow-root"
+    data-still-on={account.form === "later" ? undefined : ""}
+    data-for-later={account.form === "later" ? "" : undefined}
+  >
+    <h2 class="break-after-avoid text-lg font-semibold print:text-base">{text.title}</h2>
+    {#each [`${text.lead}.`, ...text.lines] as line (line)}
+      <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>
+    {/each}
+  </li>
+{/snippet}
 
 {#snippet pumpWaits()}
   {#if openPump}
@@ -143,14 +158,8 @@
     </section>
     <ol class="list-none space-y-6 p-0 print:space-y-2">
       <!-- First, because an account that is on already must be off before another one is on. -->
-      {#each guide.stillOn as account (account.what)}
-        {@const text = stillOnText(account, reader)}
-        <li class="break-inside-avoid print:flow-root" data-still-on>
-          <h2 class="break-after-avoid text-lg font-semibold print:text-base">{text.title}</h2>
-          {#each [`${text.lead}.`, ...text.lines] as line (line)}
-            <p class="mt-1 text-sm font-medium print:text-xs">{line}</p>
-          {/each}
-        </li>
+      {#each guide.stillOn.filter(({ form }) => form !== "later") as account (account.what)}
+        {@render stillOnPart(account)}
       {/each}
       {#each leftAccounts as account (account.what)}
         <li class="break-inside-avoid print:flow-root" data-left-off>
@@ -256,6 +265,11 @@
             </p>
           {/if}
         </li>
+        {#if chapter.id === "first-reading"}
+          {#each guide.stillOn.filter(({ form }) => form === "later") as account (account.what)}
+            {@render stillOnPart(account)}
+          {/each}
+        {/if}
       {/each}
       {#if pumpBefore === undefined}{@render pumpWaits()}{/if}
     </ol>

@@ -335,9 +335,6 @@ export function leftOutText({
   ];
 }
 
-const ONLY_GLUCOSE = (name: string) =>
-  `Open ${name} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”.`;
-
 interface StillOnText {
   readonly title: string;
   readonly lead: string;
@@ -348,71 +345,89 @@ interface StillOnText {
 
 /** For an account that is on and that does not fit the plan. */
 export function stillOnText(
-  { what, doses, dosesAreOn = false, glucose, step }: StillOn,
+  { what, form, doses, dosesAreOn = false, glucose, losesDoses }: StillOn,
   reader: StepReader
 ): StillOnText {
   const { name } = productOf(what);
-  const isNightscout = what === "nightscout";
   const other = doses && productOf(doses).name;
-  const reading = glucose && glucose !== what ? productOf(glucose).name : undefined;
   const waits = other !== undefined && !dosesAreOn;
-  const past = step
-    ? `You turned ${name} on before.`
-    : `${name} is on in Nocturne, and this plan does not use it.`;
-  const why = other ? [past, `The doses come from ${other}.`, TWICE()] : [past];
-  const after = [
-    ...(waits ? [`Until ${other} is connected, Nocturne then gets no doses.`] : []),
-    ...(glucose || waits ? [`Keep the alarms of ${alarmSources(reader)} on.`] : []),
-  ];
-  const lead = waits ? `Do this before you connect ${other}` : "Do this now";
+  const first = `${name} is on in Nocturne. In this plan, the doses come from ${other}. ${TWICE()}`;
+  const keepAlarms = `Keep the alarms of ${alarmSources(reader)} on.`;
+  const gap = waits
+    ? [
+        [
+          `Until ${other} is connected, Nocturne shows no new doses.`,
+          ...(reader.pump ? ["This changes nothing on the pump."] : []),
+          keepAlarms,
+        ].join(" "),
+      ]
+    : glucose
+      ? [keepAlarms]
+      : [];
+  const lead = waits
+    ? `Do this on the day that you connect ${other}, before you connect it`
+    : "Do this now";
+  const waitsForReading = (source: ProductId) =>
+    `Leave it on until the first reading from ${productOf(source).name} shows. Then turn ${name} off. This plan tells you when.`;
 
-  if (step) {
-    return {
-      title: `Leave off the insulin of ${name} first`,
-      lead,
-      lines: [why.join(" "), ...after],
-    };
+  switch (form) {
+    case "step":
+      return {
+        title: `Turn off the insulin and the carbs of ${name}`,
+        lead,
+        lines: [
+          first,
+          "The step about the sign-in opens. Change only the switches, and save.",
+          ...gap,
+        ],
+      };
+    case "glucose":
+      return {
+        title: `Leave only the glucose of ${name} on`,
+        lead,
+        lines: [
+          first,
+          `Open ${name} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”.`,
+          glucose && glucose !== what
+            ? `Do not turn ${name} off before the first reading from ${productOf(glucose).name} shows. Until then, no other source has the glucose.`
+            : `No other source in this plan has the glucose, so do not turn ${name} off.`,
+          ...gap,
+        ],
+        done: "Only “Sync glucose” is on now",
+      };
+    case "switches":
+      return {
+        title: `Turn on the switches of ${name} again`,
+        lead: "Do this now",
+        lines: [
+          `For an earlier plan, you turned off some switches of ${name}. This plan needs them on.`,
+          `Open ${name} in Nocturne, and make sure that all the switches that start with “Sync” are on.`,
+        ],
+        done: "All the switches are on now",
+      };
+    case "later":
+      return {
+        title: losesDoses ? `${name} is still on` : `Only the glucose of ${name} is on`,
+        lead: "For later",
+        lines: [...(glucose ? [waitsForReading(glucose)] : []), keepAlarms],
+      };
+    case "off":
+      return {
+        title:
+          what === "nightscout"
+            ? "Turn the Nightscout connection off"
+            : `Turn ${name} off in Nocturne`,
+        lead,
+        lines: [
+          other
+            ? first
+            : `${name} is on in Nocturne, and this plan does not use it. Another source shows the glucose, so you do not need the same readings twice.`,
+          ...(losesDoses ? [`Nocturne then gets no insulin and no carbs from ${name}.`] : []),
+          ...gap,
+        ],
+        done: "It is off now",
+      };
   }
-  if (glucose && doses) {
-    return {
-      title: `Leave only the glucose of ${name} on`,
-      lead,
-      lines: [
-        why.join(" "),
-        ONLY_GLUCOSE(name),
-        reading
-          ? `Do not turn ${name} off before the first reading from ${reading} shows. Until then, no other source has the glucose.`
-          : `No other source in this plan has the glucose, so do not turn ${name} off.`,
-        ...after,
-      ],
-      done: "Only “Sync glucose” is on now",
-    };
-  }
-  // Only Nightscout: it is no answer any more, and it is the one that shows the glucose.
-  if (glucose) {
-    return {
-      title: "The Nightscout connection is still on",
-      lead: "For later",
-      lines: [
-        past,
-        `Leave it on until the first reading from ${reading ?? name} shows. Then turn it off.`,
-        ...after,
-      ],
-    };
-  }
-  return {
-    title: isNightscout ? "Turn the Nightscout connection off" : `Turn ${name} off in Nocturne`,
-    lead,
-    lines: [
-      ...(other
-        ? [why.join(" ")]
-        : [
-            `${past} Another source shows the glucose, so you do not need the same readings twice.`,
-          ]),
-      ...after,
-    ],
-    done: "It is off now",
-  };
 }
 
 /** Why an account leaves off its therapy settings, and where they come from then. */
@@ -1435,6 +1450,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       body: signsInThere
         ? [
             "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
+            ...leaveOffText(step, reader),
           ]
         : [
             ...(asks.where ? [asks.where] : []),

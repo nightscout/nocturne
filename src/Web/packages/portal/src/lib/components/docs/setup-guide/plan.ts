@@ -39,6 +39,8 @@ export type SystemId = AlgorithmId | UnlistedSystem | OwnAutomation | "by-hand";
 
 export interface Selections {
   start: "new" | "nightscout";
+  /** The person turned the connection of Nightscout off, so Nocturne gets nothing from it. */
+  nightscoutIsOff?: boolean;
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
@@ -322,6 +324,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const pumpIsOpen = selections.pump === undefined;
   const pump = selections.pump === "none" ? undefined : selections.pump;
   const fromNightscout = start === "nightscout";
+  const nightscoutSends = fromNightscout && !selections.nightscoutIsOff;
 
   const selected = unique(selections.products ?? []);
   const inUse = unique(selected.map((id) => product(id).leadsTo ?? id)).filter(
@@ -809,8 +812,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ...(insulinDraft?.status === "not-yet" ? (["insulin"] as const) : []),
       ...stillOnNightscout,
     ];
-    if (asks.length > 0) return { id, status: "needs-answer", asks, waitsFor };
-    if (waitsFor.length > 0) return { id, status: "not-yet", waitsFor };
+    // After it is off, nothing holds back what is left to do with Nightscout.
+    if (nightscoutSends && asks.length > 0) return { id, status: "needs-answer", asks, waitsFor };
+    if (nightscoutSends && waitsFor.length > 0) return { id, status: "not-yet", waitsFor };
     const senders = [glucoseBy, insulin.by, carbs.by].filter((p) => p !== null);
     return {
       id,
