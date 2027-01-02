@@ -151,7 +151,7 @@ public class TreatmentDecomposerTests : IDisposable
         carbIntake.Id.Should().NotBeEmpty();
 
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(
+            x => x.AddFirstAsync(
                 It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count(f =>
                     f.CarbIntakeId == carbIntake.Id && f.Note == "Sandwich" && f.Carbs == 45m) == 1),
                 It.IsAny<CancellationToken>()),

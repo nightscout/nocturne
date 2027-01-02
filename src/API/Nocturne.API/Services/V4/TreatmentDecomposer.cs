@@ -5919,7 +5919,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return;
 
         await StoreRefusal.WriteEachRefusedAloneAsync(
-            lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
+            lines, batch => _treatmentFoodService.AddFirstAsync(batch, ct), Reject);
         foreach (var (intake, _) in created.Where(c => !lined.Contains(c.Carbs.Id)))
             UploadedFoodLabel.Settle(intake);
 

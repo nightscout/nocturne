@@ -132,7 +132,12 @@ public sealed class TreatmentSocketCollection(
 
     protected override void SetId(Treatment record, string id) => record.Id = id;
 
-    protected override long? TimeOf(Treatment record) => record.Mills;
+    protected override bool NamesByContent => true;
+
+    /// <remarks>Without an <c>NSCLIENT_ID</c> only the time tells a dose sent again from a new one like it.</remarks>
+    protected override bool StillIs(Treatment held, Treatment record) =>
+        TreatmentClientId.NsClientIdOf(record) is { } nsClientId && TreatmentClientId.NsClientIdOf(held) == nsClientId
+        || held.Mills == record.Mills;
 
     protected override Task<bool> IsDeletedAsync(string id, CancellationToken cancellationToken) =>
         treatments.IsTreatmentDeletedByUserAsync(id, cancellationToken);

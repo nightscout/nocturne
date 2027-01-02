@@ -53,7 +53,31 @@ public class DeviceStatusAndProfileSocketCollectionTests
                 created.AddRange(sent);
                 return new BulkWrite<DeviceStatus>(sent, 0);
             });
+        service.Setup(s => s.GetDeviceStatusTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return (new DeviceStatusSocketCollection(service.Object, Processing()), service, created);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_status_its_other_send_stored_meanwhile_is_answered_and_one_a_person_deleted_is_stored_anew(bool deleted)
+    {
+        var status = Doc($$"""{"created_at":"{{At}}","device":"openaps://phone","pump":{"reservoir":100} }""");
+        var (collection, service, created) = DeviceStatuses();
+        await collection.AddAsync(status, CancellationToken.None);
+        var own = created.Single().Id!;
+        created.Clear();
+        if (deleted)
+            service.Setup(s => s.GetDeviceStatusTombstonesAsync(own, It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new StoredTombstone("pump_snapshots", Guid.NewGuid(), null, DeletedByUser: true)]);
+        else
+            service.Setup(s => s.GetDeviceStatusByUploadedIdAsync(own, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new DeviceStatus { Id = own, CreatedAt = At, Mills = 1_700_000_000_000 });
+
+        var answer = (await collection.AddAsync(status, CancellationToken.None)).Should().ContainSingle().Which;
+
+        answer.Written.Should().Be(deleted);
+        created.Select(s => s.Id).Should().HaveCount(deleted ? 1 : 0).And.NotContain(own);
     }
 
     [Fact]

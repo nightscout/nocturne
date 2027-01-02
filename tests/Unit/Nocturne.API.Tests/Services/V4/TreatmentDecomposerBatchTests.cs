@@ -472,7 +472,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         // Assert — one line, on the meal's carb intake, carrying the legacy food type
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(
+            x => x.AddFirstAsync(
                 It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count(f =>
                     f.CarbIntakeId == mealCarbIntakeId && f.Note == "Sandwich" && f.Carbs == 45m) == 1),
                 It.IsAny<CancellationToken>()),
@@ -480,7 +480,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         // The carb correction names no food, so it gets no line
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
+            x => x.AddFirstAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -525,7 +525,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         // Assert
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(It.IsAny<IReadOnlyCollection<TreatmentFood>>(), It.IsAny<CancellationToken>()),
+            x => x.AddFirstAsync(It.IsAny<IReadOnlyCollection<TreatmentFood>>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -559,12 +559,12 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         // Assert
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(
+            x => x.AddFirstAsync(
                 It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count(f => f.CarbIntakeId == carbIntakeId && f.Note == "Pizza") == 1),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _treatmentFoodServiceMock.Verify(
-            x => x.AddManyAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
+            x => x.AddFirstAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -751,7 +751,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         decomposition.StoredRecords.OfType<V4Models.CarbIntake>().Select(c => c.LegacyId).Should().Equal("other");
         decomposition.StoredRecords.OfType<V4Models.Bolus>().Select(b => b.LegacyId).Should().Equal("other");
         _treatmentFoodServiceMock.Verify(
-            s => s.AddManyAsync(It.IsAny<IReadOnlyCollection<TreatmentFood>>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.AddFirstAsync(It.IsAny<IReadOnlyCollection<TreatmentFood>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -122,7 +122,7 @@ public class BatchResendMatchesSingleTests : IDisposable
         _context.Notes.Select(e => e.Text).Should().Equal("after");
         _context.TempBasals.Select(e => e.Rate).Should().Equal(1.5);
         foods.Verify(
-            s => s.AddManyAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
+            s => s.AddFirstAsync(It.Is<IReadOnlyCollection<TreatmentFood>>(lines => lines.Count == 1), It.IsAny<CancellationToken>()),
             Times.Once,
             "the food line is seeded on create only, so a resend leaves a user's deletion of it standing");
     }

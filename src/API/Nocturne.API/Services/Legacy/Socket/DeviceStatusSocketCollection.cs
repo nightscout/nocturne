@@ -63,10 +63,10 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, 
 
     protected override void SetId(DeviceStatus record, string id) => record.Id = id;
 
-    protected override long? TimeOf(DeviceStatus record) => record.Mills;
+    protected override bool NamesByContent => true;
 
     protected override async Task<bool> IsDeletedAsync(string id, CancellationToken cancellationToken) =>
-        (await statuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0;
+        (await statuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Any(row => row.DeletedByUser);
 
     protected override async Task<IReadOnlyList<LegacySocketStored>?> DeduplicateAsync(
         DeviceStatus record, JsonObject document, CancellationToken cancellationToken)

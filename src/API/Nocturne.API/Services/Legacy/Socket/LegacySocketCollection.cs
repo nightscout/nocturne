@@ -118,12 +118,14 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     protected abstract void SetId(T record, string id);
 
+    /// <summary>Whether a document sent without an <c>_id</c> is stored under <see cref="IdOfContent"/>, and not under a fresh id.</summary>
+    protected virtual bool NamesByContent => false;
+
     /// <summary>
-    /// The time of <paramref name="record"/>, by which a record stored under the id of a document sent without one
-    /// (<see cref="IdOfContent"/>) is known for that document; null when the collection gives every such document a
-    /// fresh id.
+    /// Whether <paramref name="held"/>, stored under the <see cref="IdOfContent"/> of <paramref name="record"/>, still is
+    /// that document after the changes made to it since.
     /// </summary>
-    protected virtual long? TimeOf(T record) => null;
+    protected virtual bool StillIs(T held, T record) => true;
 
     /// <summary>Whether a person deleted the document stored under <paramref name="id"/>.</summary>
     protected virtual Task<bool> IsDeletedAsync(string id, CancellationToken cancellationToken) => Task.FromResult(false);
@@ -266,25 +268,19 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
             if ((await GetUploadedAsync(record, await CurrentIdAsync(id, cancellationToken), cancellationToken)).Count > 0)
                 return [];
         }
+        else if (!NamesByContent)
+        {
+            SetId(record, MongoObjectId.NewObjectId());
+        }
         else
         {
             var own = IdOfContent(document);
             SetId(record, own);
-            if (TimeOf(record) is not { } at)
-            {
+            var held = (await GetUploadedAsync(record, own, cancellationToken)).FirstOrDefault();
+            if (held is not null && StillIs(held, record))
+                return [Matched(held)];
+            if (held is not null || await IsDeletedAsync(own, cancellationToken))
                 SetId(record, MongoObjectId.NewObjectId());
-            }
-            else if (await GetUploadedAsync(record, own, cancellationToken) is [var held, ..])
-            {
-                // Stored since the match by the other send of this document, unless it was moved since: then it is another event.
-                if (TimeOf(held) == at)
-                    return [Matched(held)];
-                SetId(record, MongoObjectId.NewObjectId());
-            }
-            else if (await IsDeletedAsync(own, cancellationToken))
-            {
-                SetId(record, MongoObjectId.NewObjectId());
-            }
         }
 
         return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];

@@ -391,6 +391,34 @@ public class TreatmentSocketCollectionTests
         answer.Single().Document["_id"]!.GetValue<string>().Should().Be(SentId);
     }
 
+    /// <summary>The other send of the document is stored after this one looked for a match, or was stored and changed long ago.</summary>
+    [Theory]
+    [InlineData(0, null, false, false)]
+    [InlineData(-600_000, null, false, true)]
+    [InlineData(-600_000, "n1", false, false)]
+    [InlineData(-600_000, null, true, true)]
+    public async Task A_document_stored_under_the_id_of_its_content_is_answered_unless_it_is_another_event_by_now(
+        long movedBy, string? nsClientId, bool deleted, bool storedAgain)
+    {
+        var dose = $$"""{"created_at":"{{At}}","eventType":"Correction Bolus","insulin":5{{(nsClientId is null ? "" : ",\"NSCLIENT_ID\":\"n1\"")}}}""";
+        await Add(dose);
+        var own = _created.Single().Id!;
+        _created.Clear();
+        if (deleted)
+            _treatments.Setup(t => t.IsTreatmentDeletedByUserAsync(own, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        else
+            _treatments.Setup(t => t.GetWholeTreatmentToEditAsync(own, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Stored(own, T0 + movedBy, "Correction Bolus", insulin: 5, nsClientId: nsClientId));
+
+        var answer = (await Add(dose)).Should().ContainSingle().Which;
+
+        answer.Written.Should().Be(storedAgain);
+        if (storedAgain)
+            _created.Should().ContainSingle().Which.Id.Should().NotBe(own).And.MatchRegex("^[0-9a-f]{24}$");
+        else
+            _created.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Two_sends_of_one_new_treatment_without_an_id_share_an_ObjectId_and_another_treatment_has_its_own()
     {

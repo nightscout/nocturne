@@ -625,6 +625,18 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Fact]
+    public async Task ADoseSentAgainWithItsClientId_IsStoredOnce_AlsoAfterItWasMoved()
+    {
+        var dose = Dose(_at, clientId: "1700000000001");
+        var id = (await AddAsync("treatments", dose))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, $$"""{"created_at":"{{_at.AddMinutes(-10):yyyy-MM-ddTHH:mm:ss.fffZ}}"}""");
+
+        (await AddAsync("treatments", dose)).AsArray().Should().ContainSingle().Which!["_id"]!.GetValue<string>().Should().Be(id);
+
+        (await StoredAsync("treatments")).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task TwoDosesWithOneSyncIdentifier_StayTwo()
     {
         foreach (var minutes in new[] { 0, -10 })
