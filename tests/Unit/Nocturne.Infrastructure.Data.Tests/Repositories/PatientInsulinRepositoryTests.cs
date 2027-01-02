@@ -155,6 +155,60 @@ public class PatientInsulinRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task SetPrimaryAsync_BasalInsulin_LeavesAnInsulinForBothThePrimaryBolusInsulin()
+    {
+        var both = await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Both, isPrimary: true), WriteOrigin.Live);
+        await _repository.SetPrimaryAsync(both.Id);
+
+        var basal = await _repository.CreateAsync(CreateInsulin("Lantus", InsulinRole.Basal, isPrimary: true), WriteOrigin.Live);
+        await _repository.SetPrimaryAsync(basal.Id);
+
+        (await _repository.GetPrimaryBolusInsulinAsync())!.Id.Should().Be(both.Id);
+        (await _repository.GetByIdAsync(basal.Id))!.IsPrimary.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SetPrimaryAsync_BolusInsulin_ClearsAnInsulinForBoth()
+    {
+        var both = await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Both, isPrimary: true), WriteOrigin.Live);
+        var bolus = await _repository.CreateAsync(CreateInsulin("Fiasp", InsulinRole.Bolus, isPrimary: true), WriteOrigin.Live);
+
+        await _repository.SetPrimaryAsync(bolus.Id);
+
+        (await _repository.GetByIdAsync(both.Id))!.IsPrimary.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SetPrimaryAsync_InsulinNotInUse_ClearsNoneInUse()
+    {
+        var current = await _repository.CreateAsync(CreateInsulin("Fiasp", InsulinRole.Bolus, isPrimary: true), WriteOrigin.Live);
+        var olderPast = await _repository.CreateAsync(CreateInsulin("NovoRapid", InsulinRole.Bolus, isPrimary: true, isCurrent: false), WriteOrigin.Live);
+        var past = await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Bolus, isPrimary: true, isCurrent: false), WriteOrigin.Live);
+
+        await _repository.SetPrimaryAsync(past.Id);
+
+        (await _repository.GetPrimaryBolusInsulinAsync())!.Id.Should().Be(current.Id);
+        (await _repository.GetByIdAsync(olderPast.Id))!.IsPrimary.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task GetPrimaryBolusInsulinAsync_OfTwo_ReturnsTheOneWrittenLast(int last)
+    {
+        List<PatientInsulin> insulins =
+        [
+            await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Bolus, isPrimary: true), WriteOrigin.Live),
+            await _repository.CreateAsync(CreateInsulin("Fiasp", InsulinRole.Both, isPrimary: true), WriteOrigin.Live),
+        ];
+        await Task.Delay(5);
+        insulins[last].Notes = "edited";
+        await _repository.UpdateAsync(insulins[last].Id, insulins[last], WriteOrigin.Live);
+
+        (await _repository.GetPrimaryBolusInsulinAsync())!.Id.Should().Be(insulins[last].Id);
+    }
+
+    [Fact]
     public async Task GetPrimaryBolusInsulinAsync_NoPrimarySet_ReturnsNull()
     {
         // Arrange - create insulins but none are primary
