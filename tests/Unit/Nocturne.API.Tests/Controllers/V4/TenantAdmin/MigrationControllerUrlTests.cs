@@ -159,7 +159,8 @@ public class MigrationControllerUrlTests
             .Setup(c => c.GetConfigurationAsync("nightscout", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
-                ConnectorName = "nightscout", Configuration = JsonDocument.Parse(saved.ToJsonString()),
+                ConnectorName = "nightscout",
+                Configuration = JsonDocument.Parse(saved.ToJsonString()),
             });
         StartMigrationRequest? started = null;
         _migrations

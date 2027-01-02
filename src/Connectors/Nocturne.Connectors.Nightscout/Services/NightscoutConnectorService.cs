@@ -243,8 +243,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        // Nightscout fetches every treatment type as one batch, so each active sub-type
-        // carries the whole batch's outcome, and the store writes of it only what is switched on.
+        // Nightscout serves every treatment type in one collection, so they are read as one batch. The store
+        // writes of it only what is on, and says how many records of each type it wrote.
         if (activeTypes.Overlaps(NightscoutTreatmentSwitches.Types))
         {
             try

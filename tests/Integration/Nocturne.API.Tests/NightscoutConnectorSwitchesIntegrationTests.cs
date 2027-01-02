@@ -741,7 +741,11 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
             bolus.LegacyId.Should().BeNull();
             var sent = new Treatment
             {
-                Id = bolus.Id.ToString(), RecordId = bolus.Id, EventType = "Correction Bolus", Insulin = 2, CreatedAt = at.ToString("o"),
+                Id = bolus.Id.ToString(),
+                RecordId = bolus.Id,
+                EventType = "Correction Bolus",
+                Insulin = 2,
+                CreatedAt = at.ToString("o"),
                 Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
             };
             await sink.OnCreatedAsync(sent);
