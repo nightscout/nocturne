@@ -8,10 +8,17 @@ const FIGURE = (n) => `dl > div:nth-child(${n})`;
 
 export default {
   intro: { title: "Insulin Delivery", line: "Your basal and bolus insulin, over 30 days." },
+  watch: {
+    title: "How to see your basal and bolus insulin day by day",
+    description:
+      "See how much basal and bolus insulin you take each day, and the time of day that gets the most. Then compare the last 7 days with all of the last 30 days.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       card: "Daily basal/bolus breakdown",
       heading: "Insulin, day by day",
+      chapter: "Read basal and bolus insulin for each day",
       beats: [
         {
           at: [0.2, 0.6],
@@ -29,6 +36,7 @@ export default {
     {
       card: "Hourly insulin delivery",
       heading: "Insulin by hour of the day",
+      chapter: "See the time of day that gets the most insulin",
       beats: [
         {
           element: FIGURE(3),
@@ -41,6 +49,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "Compare the latest week",
+      chapter: "Change the report from 30 days to 7 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -60,6 +69,7 @@ export default {
       selector: STRIP,
       fill: 0.96,
       heading: "The last 7 days",
+      chapter: "Compare the last 7 days with the 30 days",
       beats: [
         {
           element: FIGURE(1),

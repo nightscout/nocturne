@@ -71,12 +71,11 @@ public class LibreConnectorService(
     }
 
     /// <summary>
-    ///     Fetches SensorGlucose records from the LibreLinkUp API. Null when the fetch could not
-    ///     complete, which the sync reports as a failure; an empty list is the source's answer of
-    ///     nothing new.
+    ///     Fetches every reading LibreLinkUp serves: its graph of the last hours and the newest one, oldest
+    ///     first. Null when the fetch could not complete, which the sync reports as a failure.
     /// </summary>
     private async Task<List<SensorGlucose>?> FetchSensorGlucoseAsync(
-        LibreLinkUpConnectorConfiguration config, TokenSession session, DateTime? since, CancellationToken cancellationToken)
+        LibreLinkUpConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_selectedConnection?.PatientId))
         {
@@ -91,7 +90,6 @@ public class LibreConnectorService(
                 ? await FetchSensorGlucoseCoreAsync(
                     _serverResolver.BuildUrl(config,
                         string.Format(LibreLinkUpConstants.ApiPaths.GraphData, person.PatientId)),
-                    since,
                     cancellationToken)
                 : null,
             () => SignInAgainAsync(config, session, cancellationToken),
@@ -159,8 +157,8 @@ public class LibreConnectorService(
 
         try
         {
-            var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, GaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
+            var since = GaplessWindowStart(request, ResumeFamily.Glucose);
+            var sensorGlucose = await FetchSensorGlucoseAsync(config, session, cancellationToken);
 
             if (sensorGlucose == null)
             {
@@ -175,12 +173,23 @@ public class LibreConnectorService(
                 return result;
             }
 
+            var accountSince = request.Resume.Scheduled
+                ? await AccountSinceAsync(_selectedConnection?.PatientId, cancellationToken)
+                : null;
+            var earlier = sensorGlucose.FindAll(reading => reading.Timestamp <= since);
             await PublishRecordTypeAsync(result, activeTypes,
-                sensorGlucose, config, cancellationToken);
+                sensorGlucose.Except(earlier).ToList(), config, cancellationToken);
 
             List<DeviceEvent> sensorStarts = LibreSensorSessionMapper.ToSensorStart(_currentSensor) is { } start ? [start] : [];
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorStarts, config, cancellationToken);
+
+            // The phone fills a gap after the signal returns, and a newer reading has by then moved the resume point past it.
+            // A gap from before this person was followed stays, since the graph holds another person's readings of that time.
+            if (accountSince is { } followedSince)
+                await PublishLateGlucoseAsync(
+                    result, activeTypes, [earlier.FindAll(reading => reading.Timestamp >= followedSince)],
+                    LibreLinkUpConstants.SameReadingWindow, config, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -269,7 +278,7 @@ public class LibreConnectorService(
             : "It follows: " + string.Join(", ", connections.Select(c => c.PatientId)) + ".");
 
     private async Task<List<SensorGlucose>?> FetchSensorGlucoseCoreAsync(
-        string url, DateTime? since, CancellationToken cancellationToken)
+        string url, CancellationToken cancellationToken)
     {
         var response = await GetWithHeadersAsync(url, _requestHeaders, cancellationToken);
 
@@ -300,7 +309,6 @@ public class LibreConnectorService(
             .Select(m => _sensorGlucoseMapper.ConvertMeasurement(m))
             .Where(sg => sg != null)
             .Cast<SensorGlucose>()
-            .Where(sg => !since.HasValue || sg.Mills.ToUtcDateTime() > since.Value)
             .OrderBy(sg => sg.Mills)
             .ToList();
 

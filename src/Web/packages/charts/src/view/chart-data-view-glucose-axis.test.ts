@@ -49,6 +49,13 @@ describe("the glucose axis of a view", () => {
     expect(over(25, 30)).toBeCloseTo(380 * 1.05);
   });
 
+  it("has room for an unsmoothed value above the line, inside the window only", () => {
+    const smoothed = view({ glucoseData: [{ ...reading(20, 120), unsmoothedBehindMgdl: 420 }] });
+
+    expect(smoothed.glucoseAxisMaxOver(window(0, 60))).toBeCloseTo(420 * 1.05);
+    expect(smoothed.glucoseAxisMaxOver(window(30, 60))).toBeCloseTo(FLOOR);
+  });
+
   it("counts a finger stick on either edge of the window", () => {
     const check = view({ bgCheckMarkers: [{ time: at(20), glucose: 420 }] });
 

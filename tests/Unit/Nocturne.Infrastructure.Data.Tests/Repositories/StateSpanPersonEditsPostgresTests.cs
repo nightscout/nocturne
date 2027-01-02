@@ -412,12 +412,13 @@ public sealed class StateSpanPersonEditsPostgresTests(StateSpanPersonEditsPostgr
     public async Task A_delete_an_edit_overtakes_deletes_the_span(bool withdraw)
     {
         await SyncAsync(Path.Span, Ride());
-        var rival = new BeforeTheSpanIsSaved(() => EditAsync(Person(), span => span.State = "Running"));
+        Task Edit() => EditAsync(Person(), span => span.State = "Running");
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor rival = withdraw ? new BeforeTheTransaction(Edit) : new BeforeTheSpanIsSaved(Edit);
         var spans = new StateSpanRepository(
             new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenant, [rival], _ => { })),
             Mock.Of<IDuplicateLinker>(), Connector, NullLogger<StateSpanRepository>.Instance);
 
-        (withdraw ? await spans.WithdrawStateSpanAsync(Key, WriteOrigin.Live) : await spans.DeleteStateSpanAsync(Key, WriteOrigin.Live))
+        (withdraw ? await spans.WithdrawStateSpanAsync(Key, StateSpanCategory.Exercise, WriteOrigin.Live) : await spans.DeleteStateSpanAsync(Key, WriteOrigin.Live))
             .Should().ContainSingle();
     }
 }

@@ -263,6 +263,57 @@ it("says all that comes after the installation on the page of Oracle Cloud", () 
   expect(page).toContain("To remove everything");
 });
 
+it("says on the install script page how to connect: the console first, and then ssh", () => {
+  show("/docs/installation/install-script");
+  const help = all("details").find((el) =>
+    oneLine(el).startsWith("How to connect to your server")
+  )!;
+  const words = oneLine(help);
+  expect(words.indexOf("console of your hosting company")).toBeGreaterThan(0);
+  expect(words.indexOf("ssh root@")).toBeGreaterThan(
+    words.indexOf("console of your hosting company")
+  );
+  for (const line of [
+    "Windows: Open the Start menu, type PowerShell",
+    "Mac: Press Cmd + Space, type Terminal",
+    "Linux: Open the list of apps, type Terminal",
+  ]) {
+    expect(words).toContain(line);
+  }
+  expect(help.querySelector("[role=radio]")).toBeNull();
+});
+
+it("says which computer can run the commands of the Kubernetes guide", () => {
+  show("/docs/installation/kubernetes");
+  expect(oneLine(document.body)).toContain("On Windows, run the commands in WSL.");
+});
+
+it("asks for a secret only after the command runs", () => {
+  show("/docs/installation/kubernetes");
+  expect(oneLine(document.body)).toContain(
+    "Paste this command, and press Enter. Wait until the terminal says Database password."
+  );
+  expect(code()).toContain("printf 'Database password: '; read -rs ADMIN_PASSWORD; echo");
+  close();
+  show("/docs/installation/install-script");
+  const page = oneLine(document.body);
+  expect(page).toContain("Wait until it wants the password. Then type the password");
+  expect(page).toContain("Paste the commands, and press Enter.");
+  expect(page).toContain("Wait for that before you paste the token.");
+  expect(page).toContain("The password does not show while you type it.");
+  close();
+  show("/docs/installation/oracle-cloud");
+  expect(oneLine(document.body)).toContain("After you paste it, press Enter.");
+  expect(oneLine(document.body)).toContain("Wait for that before you paste the token.");
+  for (const id of ["docker-compose", "portainer"]) {
+    close();
+    show(`/docs/installation/${id}`);
+    expect(oneLine(document.body), id).toMatch(
+      /When psql wants the password, type the value of POSTGRES_PASSWORD from [^.]*(\.env)?, and press Enter\./
+    );
+  }
+});
+
 it("says which types of Home Assistant can install the app", () => {
   show("/docs/installation/home-assistant");
   expect(oneLine(document.body)).toContain("Home Assistant Core cannot install apps.");

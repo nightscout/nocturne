@@ -28,6 +28,7 @@ namespace Nocturne.API.Controllers.V4.Health;
 [Tags("Health")]
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
+[SendsTreatmentsUpstream]
 public class HeartRateController(IHeartRateService heartRateService)
     : HealthSeriesControllerBase<HeartRate, UpsertHeartRateRequest>
 {

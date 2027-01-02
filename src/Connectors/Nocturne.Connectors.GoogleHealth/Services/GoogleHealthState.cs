@@ -8,7 +8,7 @@ namespace Nocturne.Connectors.GoogleHealth.Services;
 ///     The keys Google Health keeps in its two state slots, and what they mean together. The resume
 ///     slot holds <see cref="LastSyncedTo"/> and the historical import's owed range,
 ///     <see cref="BackfillFloor"/> up to <see cref="BackfillCursor"/>; the vendor slot holds
-///     <see cref="BackfillChunkDays"/> and <see cref="Inventory"/>.
+///     <see cref="BackfillChunkDays"/>, <see cref="Inventory"/> and <see cref="NightsRead"/>.
 /// </summary>
 /// <remarks>
 ///     None of the resume keys is a declared stamp, so a cursor reset clears none of them. The range
@@ -22,6 +22,9 @@ public static class GoogleHealthState
     /// <summary>Resume: the end of the last live sync that covered every selected type.</summary>
     public const string LastSyncedTo = "lastSyncedTo";
 
+    /// <summary>Resume: when the last live sync that read the measured types of the last days again began.</summary>
+    public const string LookedBackAt = "lookedBackAt";
+
     /// <summary>Resume: the oldest UTC day the historical import has brought in.</summary>
     public const string BackfillCursor = "backfillCursorDate";
 
@@ -30,6 +33,12 @@ public static class GoogleHealthState
 
     /// <summary>Vendor: the days a historical window is cut to after one failed, while that month is retried.</summary>
     public const string BackfillChunkDays = "backfillChunkDays";
+
+    /// <summary>
+    /// Vendor: the nights the last live sync read, each with the hash of what it stored, so a night that did not
+    /// change is not written again by every sync.
+    /// </summary>
+    public const string NightsRead = "nightsRead";
 
     /// <summary>
     /// Vendor: the scopes the last sign-in asked Google for (<c>string[]</c>). A supported scope the grant

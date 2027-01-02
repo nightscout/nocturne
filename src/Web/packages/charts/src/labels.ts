@@ -57,6 +57,8 @@ export interface ChartLabels {
   noteFrom: (author: string) => string;
   /** A reading the sensor marked invalid, which no statistic counts. */
   sensorError: string;
+  /** What the sensor read, before smoothing. */
+  unsmoothed: string;
   /** The value of a reading lower than the sensor can measure, in place of its number. */
   belowSensorRange: string;
   /** The value of a reading higher than the sensor can measure, in place of its number. */

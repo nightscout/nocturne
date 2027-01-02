@@ -1,6 +1,8 @@
 using Moq;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 
@@ -18,6 +20,10 @@ internal static class SentRecords
         return records;
     }
 
+    /// <summary>So a part that an edit lacks is one that was taken out here.</summary>
+    private static readonly HashSet<Type> EveryKind =
+        [typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(BGCheck), typeof(Note), typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation), typeof(StateSpan)];
+
     public static Mock<IWriteBackSentRecords> NoneStayed(this Mock<IWriteBackSentRecords> records)
     {
         records.Setup(r => r.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -27,6 +33,8 @@ internal static class SentRecords
         records.Setup(r => r.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
         records.Setup(r => r.GetCarbsOfMealAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid>());
         records.Setup(r => r.GetLiveRowsUnderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<Guid, Type>());
+        records.Setup(r => r.GetEverStoredAsync(It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EverStored(EveryKind, [], DateTimeOffset.UnixEpoch));
         return records;
     }
 

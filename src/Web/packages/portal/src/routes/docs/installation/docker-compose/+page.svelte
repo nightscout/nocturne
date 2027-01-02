@@ -495,9 +495,10 @@
       </li>
       <li>
         Stop the API, delete the encrypted keys and the data that only they can read, and start
-        Nocturne again. <code class={CODE}>psql</code> needs a password: type the value of
-        <code class={CODE}>POSTGRES_PASSWORD</code> from <code class={CODE}>.env</code>. If you
-        changed <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
+        Nocturne again. When <code class={CODE}>psql</code> wants the password, type the value of
+        <code class={CODE}>POSTGRES_PASSWORD</code> from <code class={CODE}>.env</code>, and press
+        <strong class="text-foreground">Enter</strong>. If you changed
+        <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
         <code class={CODE}>nocturne</code> after <code class={CODE}>-U</code>.
         <CodeBlock code={resetKeyRingCommand} class="mt-2" />
       </li>

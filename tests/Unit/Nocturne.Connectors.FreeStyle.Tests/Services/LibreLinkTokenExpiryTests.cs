@@ -40,7 +40,7 @@ public class LibreLinkTokenExpiryTests
             new HttpClient(LoginHandler()),
             new ConnectorTokenCache(clock),
             new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(
-                null, null, LibreLinkUpConstants.Endpoints.Eu),
+                null, null, LibreLinkUpConstants.ServerOf("EU")),
             tenant,
             NullLogger<LibreLinkAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),

@@ -867,16 +867,14 @@ describe("the switches of an account", () => {
     }
   });
 
-  /** The connectors that publish all their treatments together, and the types of those. */
+  /** The connectors that read all their treatments together, and the types of those. */
   const CONNECTORS = "../../../Connectors";
   const code = globSync(`${CONNECTORS}/*/{Services,Configurations}/*.cs`).map((file) =>
     readFileSync(file, "utf8")
   );
   const batchTypes = code
     .flatMap((file) => [
-      ...(/class NightscoutConnectorServiceBase[\s\S]*?TreatmentTypes =\s*\[([^\]]*)\]/.exec(
-        file
-      ) ?? []),
+      ...(/class NightscoutTreatmentSwitches\b[\s\S]*?\bTypes =\s*\[([^\]]*)\]/.exec(file) ?? []),
     ])
     .slice(1)
     .flatMap((list) => [...list.matchAll(/SyncDataType\.(\w+)/g)].map(([, type]) => type));

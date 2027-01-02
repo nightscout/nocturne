@@ -170,7 +170,7 @@ public class DeviceStatusServiceWriteTests
         decomposer
             .Setup(d => d.ReplaceAsync(StoredId, It.IsAny<DeviceStatus>(), WriteOrigin.Live, It.IsAny<CancellationToken>(), row))
             .Callback<string, DeviceStatus, WriteOrigin, CancellationToken, Guid?>((_, body, _, _, _) => body.Id = writtenId)
-            .ReturnsAsync(new DecompositionResult());
+            .ReturnsAsync(new DeviceStatusDecomposition());
         var body = new DeviceStatus { Device = "body" };
 
         var replaced = await Service(decomposer.Object).ReplaceDeviceStatusAsync(StoredId, body);

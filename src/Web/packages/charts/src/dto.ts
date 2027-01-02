@@ -72,6 +72,7 @@ export interface GlucosePointDto {
   dataSource?: string | undefined;
   startsRun?: boolean;
   outsideSensorRange?: string | undefined;
+  unsmoothedBehindMgdl?: number | undefined;
 }
 
 export interface BolusMarkerDto {

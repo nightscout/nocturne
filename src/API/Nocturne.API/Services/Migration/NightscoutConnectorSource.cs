@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.API.Services.Migration;
@@ -12,6 +15,30 @@ public record NightscoutConnectorSource(string? Url, string? ApiSecret, int Hist
 {
     /// <summary><see cref="ConnectorConfigurationResponse.ApprovedOrigins"/> of the saved configuration.</summary>
     public IReadOnlyCollection<string> ApprovedOrigins { get; init; } = [];
+
+    /// <summary>The types whose switch is off. One the connector has no switch for is not among them.</summary>
+    public IReadOnlyList<SyncDataType> SwitchedOff { get; init; } = [];
+
+    /// <summary>
+    /// The collections an import of what the connector stores reads, or none for all: a collection whose types are all
+    /// off is left out.
+    /// </summary>
+    public List<string> Collections
+    {
+        get
+        {
+            (string Name, IReadOnlyList<SyncDataType> Types)[] switched =
+            [
+                ("entries", [SyncDataType.Glucose]), ("treatments", NightscoutTreatmentSwitches.Types),
+                ("devicestatus", [SyncDataType.DeviceStatus]), ("profile", [SyncDataType.Profiles]),
+                ("food", [SyncDataType.Food]), ("activity", [SyncDataType.Activity]),
+            ];
+            List<string> read = ["subjects", .. switched.Where(IsRead).Select(collection => collection.Name)];
+            return read.Count > switched.Length ? [] : read;
+
+            bool IsRead((string Name, IReadOnlyList<SyncDataType> Types) collection) => collection.Types.Except(SwitchedOff).Any();
+        }
+    }
 
     /// <summary>The oldest instant an import started at <paramref name="now"/> reads, or null for the whole history.</summary>
     public DateTime? HistoryStart(DateTime now) => NightscoutConnectorConfiguration.HistoryStart(HistoryDays, now);
@@ -38,9 +65,15 @@ public record NightscoutConnectorSource(string? Url, string? ApiSecret, int Hist
             ? limit
             : 0;
 
+        var switches = new NightscoutConnectorConfiguration();
+        if (root is not null)
+            ConnectorConfigurationBinder.ApplyJsonToConfig(config.Configuration!, switches);
+        List<SyncDataType> supported = [.. ConnectorMetadataService.GetRegistrationByConnectorId(connectorName)?.SupportedDataTypes ?? []];
+
         return new NightscoutConnectorSource(SavedUrl(config), secrets.GetValueOrDefault("apiSecret"), historyDays)
         {
             ApprovedOrigins = config.ApprovedOrigins,
+            SwitchedOff = [.. supported.Except(switches.GetEnabledDataTypes(supported))],
         };
     }
 }

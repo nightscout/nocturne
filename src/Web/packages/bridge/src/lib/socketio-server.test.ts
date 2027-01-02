@@ -854,7 +854,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     await server.stop();
   });
 
-  it("receives a reading without the id of its record, in the delta and in its category's room", async () => {
+  it("receives a reading without the fields of the web app, in the delta and in its category's room", async () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
     server.setRelayState("rhys", true);
@@ -868,6 +868,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       doc: {
         _id: "e1",
         recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
+        unsmoothedBehindMgdl: 131,
         type: "sgv",
         sgv: 120,
         date: EARLIER,
@@ -884,6 +885,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(creates).toHaveLength(1);
     expect(creates[0]).toMatchObject({ colName: "entries", doc: { _id: "e1", sgv: 120 } });
     expect(creates[0]).not.toHaveProperty("doc.recordId");
+    expect(creates[0]).not.toHaveProperty("doc.unsmoothedBehindMgdl");
     await server.stop();
   });
 
@@ -2882,13 +2884,18 @@ describe("SocketIOServer storage category fan-out", () => {
     }
   );
 
-  it("sends the web app the id of the record behind a reading", async () => {
+  it("sends the web app the id of the record behind a reading, and its unsmoothed value", async () => {
     const { server, port } = await listening();
     try {
       const member = await browser(port, grant(true, { categories: ["entries"] }));
       const event = {
         colName: "entries",
-        doc: { _id: "e1", recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", sgv: 120 },
+        doc: {
+          _id: "e1",
+          recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
+          sgv: 120,
+          unsmoothedBehindMgdl: 131,
+        },
       };
 
       server.broadcastStorageEvent("create", event, "rhys");
@@ -3300,9 +3307,14 @@ describe("SocketIOServer v3 /storage broadcast fan-out", () => {
     server.getIO()!.close();
   });
 
-  it.each(["create", "update", "delete"] as const)(
-    "fans a %s out to /storage without the id of its record",
-    async (eventType) => {
+  it.each(
+    (["create", "update", "delete"] as const).flatMap((eventType) => [
+      { eventType, field: { recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f" } },
+      { eventType, field: { unsmoothedBehindMgdl: 131 } },
+    ])
+  )(
+    "fans a $eventType out to /storage without a field of the web app: $field",
+    async ({ eventType, field }) => {
       const server = await startedServer();
       const storageNsp = server.getIO()!.of("/storage");
 
@@ -3312,13 +3324,13 @@ describe("SocketIOServer v3 /storage broadcast fan-out", () => {
       } as never);
       const event = {
         colName: "entries",
-        doc: { recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", sgv: 120 },
+        doc: { ...field, sgv: 120 },
       };
 
       server.broadcastStorageEvent(eventType, event, "rhys");
 
       expect(emitted).toEqual([{ colName: "entries", doc: { sgv: 120 } }]);
-      expect(event.doc).toHaveProperty("recordId");
+      expect(event.doc).toMatchObject(field);
       server.getIO()!.close();
     }
   );

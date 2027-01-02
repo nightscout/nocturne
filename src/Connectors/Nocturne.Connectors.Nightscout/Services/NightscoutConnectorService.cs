@@ -181,12 +181,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     private const string ProfileHistoryCut = "profile history cut";
 
-    private static readonly SyncDataType[] TreatmentTypes =
-    [
-        SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
-        SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents
-    ];
-
     /// <summary>
     ///     Each active family's point, a range's too: what the range leaves out above it is recorded as owed.
     /// </summary>
@@ -195,7 +189,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var activeTypes = ResolveActiveTypes(request, config);
         if (activeTypes.Contains(SyncDataType.Glucose))
             yield return ResumeFamily.Glucose;
-        if (activeTypes.Overlaps(TreatmentTypes))
+        if (activeTypes.Overlaps(NightscoutTreatmentSwitches.Types))
             yield return ResumeFamily.Treatments;
         if (activeTypes.Contains(SyncDataType.DeviceStatus))
             yield return ResumeFamily.DeviceStatus;
@@ -249,20 +243,26 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        // Nightscout fetches every treatment type as one batch, so each active sub-type
-        // carries the whole batch's outcome.
-        if (activeTypes.Overlaps(TreatmentTypes))
+        // Nightscout serves every treatment type in one collection, so they are read as one batch. The store
+        // writes of it only what is on, and says how many records of each type it wrote.
+        if (activeTypes.Overlaps(NightscoutTreatmentSwitches.Types))
         {
             try
             {
                 using var finds = new RecordFindAllowance(_logger, ConnectorSource);
                 using var served = ServedRecords.Open((record, ct) => ServesRecordAsync(record, finds, ct));
+                using var switchedOff = SwitchedOffRecords.Open(NightscoutTreatmentSwitches.Off(SupportedDataTypes, activeTypes));
 
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
                 // with none stored it is this connector's own open first-sync start.
                 var treatmentFrom = await ResumeFromAsync(request, () =>
                     ResumePointAsync("Treatments", request.Resume.Point(ResumeFamily.Treatments), cancellationToken,
                         request.Resume.IsEstimate(ResumeFamily.Treatments)));
+
+                SyncDataType[] leftOut = [.. NightscoutTreatmentSwitches.All.Where(type => SupportedDataTypes.Contains(type) && !activeTypes.Contains(type))];
+                await OwePartsAsync("Treatments", leftOut, request.To, TreatmentsFullReconcileWindow, cancellationToken);
+                foreach (var type in leftOut)
+                    await EndWaitAsync(type, cancellationToken);
 
                 var (outcome, recent) = await CrawlAndReconcileAsync(
                     Treatments, treatmentFrom, request.To, openEnded,
@@ -275,8 +275,20 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 if (openEnded && outcome.Success)
                     outcome = outcome.Plus(await RecheckClosedSpansAsync(recent, config, cancellationToken));
 
-                foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
-                    RecordPublishOutcome(result, treatmentType, outcome);
+                foreach (var type in NightscoutTreatmentSwitches.Types.Where(activeTypes.Contains))
+                    RecordPublishOutcome(result, type, outcome with
+                    {
+                        Count = switchedOff.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count,
+                    });
+
+                if (outcome.Success)
+                {
+                    foreach (var type in NightscoutTreatmentSwitches.All.Where(activeTypes.Contains))
+                    {
+                        if (await CrawlOwedTreatmentsAsync(type, recent?.Served, Floored, config, cancellationToken) is var owed && owed is not { Success: true, Count: 0 })
+                            RecordPublishOutcome(result, type, owed);
+                    }
+                }
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -364,6 +376,98 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
         return result;
     }
+
+    /// <summary>The record types <paramref name="chosen"/> picks by the switches they are stored by.</summary>
+    private HashSet<Type> RecordsWhere(Func<IReadOnlyList<SyncDataType>, bool> chosen) =>
+        [.. NightscoutTreatmentSwitches.Of(SupportedDataTypes).Where(record => chosen(record.Value)).Select(record => record.Key)];
+
+    /// <summary>
+    ///     Stores what came while <paramref name="type"/> was off, and nothing else of the same treatments: their other
+    ///     records were stored at the time, and a person can have changed them since.
+    /// </summary>
+    private async Task<PagedCrawlOutcome> CrawlOwedTreatmentsAsync(
+        SyncDataType type, IReadOnlyDictionary<string, DateTime>? served, Func<DateTime?, DateTime?> floored, TConfig config,
+        CancellationToken cancellationToken)
+    {
+        using var others = SwitchedOffRecords.Open(
+            RecordsWhere(switches => !switches.Contains(type)).Append(typeof(StateSpan)).ToHashSet());
+        if (!await DeleteGoneMeanwhileAsync(type, served, cancellationToken))
+            return new PagedCrawlOutcome(0, true);
+
+        var outcome = await CrawlOwedPartsAsync(
+            "Treatments", type,
+            (from, to) => FetchTreatmentPagesAsync(floored(from), to, null, cancellationToken),
+            TreatmentTime,
+            page => PublishInBatchesAsync(page, config, cancellationToken),
+            config.MaxCount, cancellationToken);
+        if (await OwedPartsFromAsync("Treatments", type, cancellationToken) is null)
+            await EndWaitAsync(type, cancellationToken);
+        return outcome with { Count = others.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count };
+    }
+
+    private async Task EndWaitAsync(SyncDataType type, CancellationToken cancellationToken)
+    {
+        if (await ResumeStampAsync(WaitKey(type), cancellationToken) is not null)
+            await SetResumeStampAsync(WaitKey(type), null, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Deletes the records of <paramref name="type"/> that the source deleted while the type was off, as far back as
+    ///     its gap goes. An app that edits a dose deletes it and sends it again, so without this the dose would be
+    ///     stored twice once the gap is crawled.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="served">What the sync read already (<see cref="RecentRecords{T}.Served"/>).</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>
+    /// False when the source did not say of each what became of it, so the gap has to wait for a later sync. It waits
+    /// no longer than <see cref="GoneMeanwhileWait"/>: a dose stored twice days ago weighs less than none of the gap.
+    /// </returns>
+    private async Task<bool> DeleteGoneMeanwhileAsync(
+        SyncDataType type, IReadOnlyDictionary<string, DateTime>? served, CancellationToken cancellationToken)
+    {
+        if (await OwedPartsFromAsync("Treatments", type, cancellationToken) is not { } from || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        // What was stored before the type was turned off ends here; above it the gap itself is read.
+        var until = from + TreatmentsFullReconcileWindow + CatchUpOverlap;
+        var window = new RecentRecords<Treatment>(from, Full: false, TreatmentTime, TreatmentKeys);
+        await foreach (var _ in FetchTreatmentPagesAsync(from, until + ReconcileReadMargin, window, cancellationToken))
+        {
+        }
+
+        var read = new Dictionary<string, DateTime>(window.Served);
+        foreach (var (key, at) in served ?? new Dictionary<string, DateTime>())
+            read.TryAdd(key, at);
+        var gone = await DeleteGoneUpstreamAsync(
+            TreatmentsGoneUpstream(publisher), from, read, window.Unreadable, [], new HashSet<string>(), full: false, cancellationToken, until);
+        var waitKey = WaitKey(type);
+        var since = await ResumeStampAsync(waitKey, cancellationToken);
+        var now = Clock.GetUtcNow().UtcDateTime;
+        if (gone is null && (since is null || now - since < GoneMeanwhileWait))
+        {
+            if (since is null)
+                await SetResumeStampAsync(waitKey, now, cancellationToken);
+            _logger.LogWarning(
+                "[{ConnectorSource}] What came while {Type} was off waits: the source did not say which stored records it deleted meanwhile",
+                ConnectorSource, type);
+            return false;
+        }
+
+        if (gone is null)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Reading what came while {Type} was off, though the source did not say which stored records it deleted meanwhile; one it sent again can be stored twice",
+                ConnectorSource, type);
+        return true;
+    }
+
+    /// <summary>
+    ///     The resume stamp of when <see cref="DeleteGoneMeanwhileAsync"/> first had to wait for the gap of
+    ///     <paramref name="type"/>. It stands until the gap is read, which can take several syncs.
+    /// </summary>
+    private static string WaitKey(SyncDataType type) => $"{TreatmentsFullReconcileKey}.Wait.{type}";
+
+    private static readonly TimeSpan GoneMeanwhileWait = TimeSpan.FromDays(1);
 
     /// <summary>
     ///     Upper bound for the first page of a paginated fetch. Nightscout applies an
@@ -610,7 +714,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
         new Dictionary<string, IReadOnlyCollection<SyncDataType>>
         {
-            [TreatmentsFullReconcileKey] = TreatmentTypes,
+            [TreatmentsFullReconcileKey] = NightscoutTreatmentSwitches.Types,
             [EntriesFullReconcileKey] = [SyncDataType.Glucose],
             [ActivityFullReconcileKey] = [SyncDataType.Activity],
             [ProfileHistoryStamp] = [SyncDataType.Profiles],
@@ -1139,7 +1243,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var source = goneUpstream(publisher);
         var stillHeld = new HashSet<string>(StringComparer.Ordinal);
         var gone = await DeleteGoneUpstreamAsync(
-            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken);
+            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken)
+            ?? new HashSet<string>();
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
@@ -1403,8 +1508,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="held">Takes the ids a lookup did not find gone, also when a later lookup fails.</param>
     /// <param name="full">Whether this is the full reconcile (<see cref="RecentRecords{T}.Full"/>).</param>
     /// <param name="cancellationToken">Cancels the lookups.</param>
-    /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
-    private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
+    /// <param name="until">The latest stored time to judge, or null for now.</param>
+    /// <returns>
+    /// The ids confirmed gone, whose rows are deleted, or null when a lookup failed or, with <paramref name="until"/>, one
+    /// that was cut off before is not tried again yet.
+    /// </returns>
+    private async Task<IReadOnlySet<string>?> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
         DateTime windowStart,
         IReadOnlyDictionary<string, DateTime> read,
@@ -1412,7 +1521,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         IReadOnlyList<KeptDose> kept,
         ISet<string> held,
         bool full,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? until = null)
     {
         var none = new HashSet<string>();
         var now = Clock.GetUtcNow().UtcDateTime;
@@ -1420,7 +1530,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id)
             && !LookedUpRecently(id, now) && !LookedUpRecently(CutOff(id), now);
 
-        var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
+        var stored = await gone.StoredAsync(windowStart, until ?? now, cancellationToken);
+        if (until is not null && stored.Keys.Any(id => !read.ContainsKey(id) && !unreadable.Contains(id) && LookedUpRecently(CutOff(id), now)))
+            return null;
         var missingKept = kept
             .Where(k => Missing(k.Id) && Missing(LegacyIdCase.Stored(k.SourceId)!)
                 && (stored.ContainsKey(k.Id) || k.DocumentAt >= windowStart))
@@ -1490,7 +1602,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 return held;
             });
 
-        if (goneIds is not { Count: > 0 })
+        if (goneIds is null)
+            return null;
+        if (goneIds.Count == 0)
             return none;
 
         var deleted = await gone.DeleteAsync(goneIds, cancellationToken);

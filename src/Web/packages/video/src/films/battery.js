@@ -3,10 +3,17 @@ const HEADER = "[data-report-root] > div.sticky";
 
 export default {
   intro: { title: "Battery", line: "How the batteries of your devices charge and run down." },
+  watch: {
+    title: "How to check the batteries of your pump and phone",
+    description:
+      "See how full the battery of each device is, how often it charges and how long a charge lasts. Then look back over 30 days to see how low each battery went.",
+    thumbnail: { scene: 0, beat: 1 },
+  },
   scenes: [
     {
       card: "Trio",
       heading: "One card for each device",
+      chapter: "See the battery level and the charges of one device",
       beats: [
         {
           element: '[data-slot="badge"]',
@@ -23,6 +30,7 @@ export default {
     {
       selector: HEADER,
       heading: "Look further back",
+      chapter: "Change the report from 7 days to 30 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -35,6 +43,7 @@ export default {
     {
       card: "Trio",
       heading: "Thirty days of charging",
+      chapter: "See how often the device charged in 30 days",
       beats: [
         {
           element: '[data-slot="card-content"] > :nth-child(5)',
@@ -46,6 +55,7 @@ export default {
     {
       card: "Trio/pump",
       heading: "What the longer range shows",
+      chapter: "See how low the pump battery went",
       beats: [
         {
           element: '[data-slot="card-content"] > :nth-child(3)',

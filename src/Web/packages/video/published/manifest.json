@@ -7,6 +7,34 @@
     "height": 1080,
     "video": "agp.mp4",
     "poster": "agp.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to read the Ambulatory Glucose Profile (AGP)",
+      "description": "Learn to read the AGP chart: the line in the middle, the shaded bands and your time in range. Then see how to change the report from 14 days to 30 days."
+    },
+    "thumbnailAt": 7.7,
+    "chapters": [
+      {
+        "name": "Read the median line and the shaded bands",
+        "start": 5,
+        "end": 27
+      },
+      {
+        "name": "Change the report from 14 days to 30 days",
+        "start": 27,
+        "end": 47
+      },
+      {
+        "name": "Check that the pattern is the same over 30 days",
+        "start": 47,
+        "end": 59
+      },
+      {
+        "name": "Compare time in range with its target",
+        "start": 59,
+        "end": 67
+      }
+    ],
     "transcript": [
       {
         "heading": "The 24-hour glucose pattern",
@@ -46,6 +74,34 @@
     "height": 1080,
     "video": "basal-analysis.mp4",
     "poster": "basal-analysis.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to see when your basal insulin changes",
+      "description": "See how much background insulin you get at each hour of the day, and how often your loop raises or lowers it. Then look at the last 7 days by themselves."
+    },
+    "thumbnailAt": 15.6,
+    "chapters": [
+      {
+        "name": "Read the basal rate for each hour of the day",
+        "start": 5,
+        "end": 29
+      },
+      {
+        "name": "See how often the loop raised and lowered the basal rate",
+        "start": 29,
+        "end": 38
+      },
+      {
+        "name": "Change the report to the last 7 days",
+        "start": 38,
+        "end": 58
+      },
+      {
+        "name": "Compare the last 7 days with all 14 days",
+        "start": 58,
+        "end": 67
+      }
+    ],
     "transcript": [
       {
         "heading": "Basal rate by hour",
@@ -85,6 +141,34 @@
     "height": 1080,
     "video": "battery.mp4",
     "poster": "battery.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to check the batteries of your pump and phone",
+      "description": "See how full the battery of each device is, how often it charges and how long a charge lasts. Then look back over 30 days to see how low each battery went."
+    },
+    "thumbnailAt": 15,
+    "chapters": [
+      {
+        "name": "See the battery level and the charges of one device",
+        "start": 5,
+        "end": 22
+      },
+      {
+        "name": "Change the report from 7 days to 30 days",
+        "start": 22,
+        "end": 39
+      },
+      {
+        "name": "See how often the device charged in 30 days",
+        "start": 39,
+        "end": 49
+      },
+      {
+        "name": "See how low the pump battery went",
+        "start": 49,
+        "end": 63
+      }
+    ],
     "transcript": [
       {
         "heading": "One card for each device",
@@ -124,6 +208,39 @@
     "height": 1080,
     "video": "comparison.mp4",
     "poster": "comparison.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to compare two periods of your diabetes data",
+      "description": "Put the last 14 days next to the 14 days before, then choose two longer periods. See what changed in time in range and in the Glycemia Risk Index score."
+    },
+    "thumbnailAt": 7.7,
+    "chapters": [
+      {
+        "name": "Compare the last 14 days with the 14 days before",
+        "start": 5,
+        "end": 16
+      },
+      {
+        "name": "Choose two longer periods to compare",
+        "start": 16,
+        "end": 27
+      },
+      {
+        "name": "See how time in range changed",
+        "start": 27,
+        "end": 36
+      },
+      {
+        "name": "See how the Glycemia Risk Index changed",
+        "start": 36,
+        "end": 47
+      },
+      {
+        "name": "See time in range for the two periods side by side",
+        "start": 47,
+        "end": 60
+      }
+    ],
     "transcript": [
       {
         "heading": "Two weeks against two weeks",
@@ -167,6 +284,34 @@
     "height": 1080,
     "video": "data-quality.mp4",
     "poster": "data-quality.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to find false lows from lying on your sensor",
+      "description": "When you sleep on a sensor, it can show a low that is not real: a compression low. See how to search a night for these readings, and how to review each one."
+    },
+    "thumbnailAt": 27.3,
+    "chapters": [
+      {
+        "name": "See how many possible false lows wait for a review",
+        "start": 5,
+        "end": 17
+      },
+      {
+        "name": "Search a night for false lows",
+        "start": 17,
+        "end": 32
+      },
+      {
+        "name": "See what the search found",
+        "start": 32,
+        "end": 41
+      },
+      {
+        "name": "Accept a false low, or dismiss a real one",
+        "start": 41,
+        "end": 49
+      }
+    ],
     "transcript": [
       {
         "heading": "Compression lows to review",
@@ -203,6 +348,34 @@
     "height": 1080,
     "video": "day-in-review.mp4",
     "poster": "day-in-review.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to look at one day in detail",
+      "description": "Go through one day: the glucose readings, the meals, the insulin and what the pump decided at each moment. Then use the arrow to go back to the day before."
+    },
+    "thumbnailAt": 16.7,
+    "chapters": [
+      {
+        "name": "See the main numbers of the day",
+        "start": 5,
+        "end": 14
+      },
+      {
+        "name": "Follow the glucose line through the morning",
+        "start": 14,
+        "end": 22
+      },
+      {
+        "name": "Move through the day to see what the pump decided",
+        "start": 22,
+        "end": 45
+      },
+      {
+        "name": "Go back to the day before",
+        "start": 45,
+        "end": 56
+      }
+    ],
     "transcript": [
       {
         "heading": "The day in numbers",
@@ -241,6 +414,34 @@
     "height": 1080,
     "video": "ehba1c.mp4",
     "poster": "ehba1c.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to compare your estimated HbA1c with a lab result",
+      "description": "See how Nocturne estimates your HbA1c from your sensor readings, and how the estimate changes over time. Then add a result from the lab and compare the two."
+    },
+    "thumbnailAt": 16.8,
+    "chapters": [
+      {
+        "name": "How the estimate is calculated",
+        "start": 5,
+        "end": 21
+      },
+      {
+        "name": "See how the estimate changed over time",
+        "start": 21,
+        "end": 28
+      },
+      {
+        "name": "Add an HbA1c result from the lab",
+        "start": 28,
+        "end": 49
+      },
+      {
+        "name": "Compare the lab result with the estimate",
+        "start": 49,
+        "end": 58
+      }
+    ],
     "transcript": [
       {
         "heading": "How the estimate works",
@@ -279,6 +480,39 @@
     "height": 1080,
     "video": "executive-summary.mp4",
     "poster": "executive-summary.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to see your most important numbers on one page",
+      "description": "See your time in range, its target and your other main figures on one page. Then change the period from 14 days to 30 days and read what the report finds."
+    },
+    "thumbnailAt": 7.7,
+    "chapters": [
+      {
+        "name": "Read time in range and its target",
+        "start": 5,
+        "end": 16
+      },
+      {
+        "name": "Change the report from 14 days to 30 days",
+        "start": 16,
+        "end": 34
+      },
+      {
+        "name": "Compare 30 days with 14 days",
+        "start": 34,
+        "end": 44
+      },
+      {
+        "name": "See the hours in range, low and high on an average day",
+        "start": 44,
+        "end": 54
+      },
+      {
+        "name": "Read what the report finds in 30 days of data",
+        "start": 54,
+        "end": 62
+      }
+    ],
     "transcript": [
       {
         "heading": "The key numbers",
@@ -322,6 +556,24 @@
     "height": 1080,
     "video": "glucose-distribution.mp4",
     "poster": "glucose-distribution.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to see your time in each glucose range",
+      "description": "See how your time divides between low, in range and high, with or without the tight range from 70 to 140 mg/dL. Then find the hours of the day that are hard."
+    },
+    "thumbnailAt": 7.7,
+    "chapters": [
+      {
+        "name": "See how much time is in each glucose range",
+        "start": 5,
+        "end": 40
+      },
+      {
+        "name": "Find the hours that are easy and the hours that are hard",
+        "start": 40,
+        "end": 57
+      }
+    ],
     "transcript": [
       {
         "heading": "Time in each range",
@@ -349,6 +601,34 @@
     "height": 1080,
     "video": "heart-rate.mp4",
     "poster": "heart-rate.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to see heart rate and glucose together",
+      "description": "See your average and resting heart rate, then read your heart rate and your glucose on one line for each day. Go back a week to compare the same hour again."
+    },
+    "thumbnailAt": 30.1,
+    "chapters": [
+      {
+        "name": "See the average and the resting heart rate",
+        "start": 5,
+        "end": 19
+      },
+      {
+        "name": "Read heart rate and glucose through one day",
+        "start": 19,
+        "end": 37
+      },
+      {
+        "name": "Show the week before",
+        "start": 37,
+        "end": 46
+      },
+      {
+        "name": "Compare the same hour one week earlier",
+        "start": 46,
+        "end": 55
+      }
+    ],
     "transcript": [
       {
         "heading": "Your heart rate in numbers",
@@ -386,6 +666,34 @@
     "height": 1080,
     "video": "hourly-stats.mp4",
     "poster": "hourly-stats.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to find the hours of the day that are hard",
+      "description": "See time in range for each hour of the day, and which hours have the most highs and lows. Then look at 30 days to check if the same hours are still the hardest."
+    },
+    "thumbnailAt": 17.6,
+    "chapters": [
+      {
+        "name": "Find the hour with the least time in range",
+        "start": 5,
+        "end": 15
+      },
+      {
+        "name": "Read the highs and the lows of each hour",
+        "start": 15,
+        "end": 31
+      },
+      {
+        "name": "Change the report from 14 days to 30 days",
+        "start": 31,
+        "end": 50
+      },
+      {
+        "name": "See which hours are the hardest over 30 days",
+        "start": 50,
+        "end": 66
+      }
+    ],
     "transcript": [
       {
         "heading": "At a glance",
@@ -425,6 +733,34 @@
     "height": 1080,
     "video": "idp.mp4",
     "poster": "idp.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to read the Insulin Dosing Profile",
+      "description": "See your glucose, your insulin and your Glycemia Risk Index score in one report. Learn what the score means, and how to set the period before a clinic visit."
+    },
+    "thumbnailAt": 28.2,
+    "chapters": [
+      {
+        "name": "What the Glycemia Risk Index score means",
+        "start": 5,
+        "end": 25
+      },
+      {
+        "name": "See the hours with the most boluses",
+        "start": 25,
+        "end": 40
+      },
+      {
+        "name": "Set the period for a clinic visit",
+        "start": 40,
+        "end": 60
+      },
+      {
+        "name": "See the score over 30 days",
+        "start": 60,
+        "end": 69
+      }
+    ],
     "transcript": [
       {
         "heading": "Glycemia Risk Index",
@@ -463,6 +799,34 @@
     "height": 1080,
     "video": "insulin-delivery.mp4",
     "poster": "insulin-delivery.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "How to see your basal and bolus insulin day by day",
+      "description": "See how much basal and bolus insulin you take each day, and the time of day that gets the most. Then compare the last 7 days with all of the last 30 days."
+    },
+    "thumbnailAt": 7.7,
+    "chapters": [
+      {
+        "name": "Read basal and bolus insulin for each day",
+        "start": 5,
+        "end": 25
+      },
+      {
+        "name": "See the time of day that gets the most insulin",
+        "start": 25,
+        "end": 35
+      },
+      {
+        "name": "Change the report from 30 days to 7 days",
+        "start": 35,
+        "end": 55
+      },
+      {
+        "name": "Compare the last 7 days with the 30 days",
+        "start": 55,
+        "end": 66
+      }
+    ],
     "transcript": [
       {
         "heading": "Insulin, day by day",
@@ -501,6 +865,29 @@
     "height": 1080,
     "video": "overview.mp4",
     "poster": "overview.webp",
+    "uploadDate": "2026-10-24T17:59:33Z",
+    "watch": {
+      "title": "A tour of the reports page in Nocturne",
+      "description": "Start on the reports page: your time in range, your average glucose and your typical day. Then see which report answers which question, with two as examples."
+    },
+    "thumbnailAt": 31.3,
+    "chapters": [
+      {
+        "name": "See time in range and the key figures of 14 days",
+        "start": 5,
+        "end": 22
+      },
+      {
+        "name": "Follow the median glucose of a typical day",
+        "start": 22,
+        "end": 36
+      },
+      {
+        "name": "See what the AGP and Hourly Patterns reports show",
+        "start": 36,
+        "end": 52
+      }
+    ],
     "transcript": [
       {
         "heading": "Your last 14 days",

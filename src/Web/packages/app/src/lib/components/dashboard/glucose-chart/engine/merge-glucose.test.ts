@@ -37,6 +37,21 @@ describe("mergeRealtimeGlucose", () => {
     ]);
   });
 
+  it("carries the unsmoothed value of a live reading, and none where there is none", () => {
+    const live: Entry[] = [
+      { _id: "a", type: "sgv", mills: 1_000, sgv: 118, unsmoothedBehindMgdl: 125 },
+      { _id: "b", type: "sgv", mills: 2_000, sgv: 120 },
+    ];
+
+    const points = mergeRealtimeGlucose(null, live, 0, 10_000, thresholds);
+
+    expect(points.map((p) => [p.sgv, p.unsmoothed])).toEqual([
+      [118, 125],
+      [120, undefined],
+    ]);
+    expect("unsmoothed" in points[1]).toBe(false);
+  });
+
   it("colours the readings it adds by the server's thresholds when none are given", () => {
     const chartData = transformChartData({
       maxBasalRate: 0,

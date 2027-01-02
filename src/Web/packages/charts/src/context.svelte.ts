@@ -24,6 +24,8 @@ export interface LegendState {
   readonly expandedPumpModes: boolean;
   /** Fluid intake dots; shown when absent. */
   readonly fluid?: boolean;
+  /** The unsmoothed values behind the line; hidden when absent. */
+  readonly unsmoothed?: boolean;
   toggle(key: string): void;
 }
 

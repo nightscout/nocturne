@@ -74,9 +74,10 @@ public static class StoredCopies
     /// <paramref name="corrections"/> what a person changed on the row in the other tables, which the write replaces.
     /// </summary>
     public static async Task PrepareAsync(
-        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, IReadOnlySet<Type> except,
+        CancellationToken ct)
     {
-        foreach (var table in DecomposedTreatmentTables.All)
+        foreach (var table in DecomposedTreatmentTables.All.Where(table => !except.Contains(table.Model)))
             await table.StageMergeAsync(db, copies, corrections, written: false, ct);
         await StageMergeAsync(db, DecomposedTreatmentKeys.TreatmentSpans(db), copies, corrections, written: false, ct);
         await db.SaveChangesAsync(ct);
@@ -89,10 +90,11 @@ public static class StoredCopies
     /// </summary>
     /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
     public static async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeAsync(
-        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, IReadOnlySet<Type> except,
+        CancellationToken ct)
     {
         var kept = new Dictionary<Type, IReadOnlyList<Guid>>();
-        foreach (var table in DecomposedTreatmentTables.All)
+        foreach (var table in DecomposedTreatmentTables.All.Where(table => !except.Contains(table.Model)))
         {
             var pairs = await table.StageMergeAsync(db, copies, corrections, written: true, ct);
             if (pairs.Count == 0)

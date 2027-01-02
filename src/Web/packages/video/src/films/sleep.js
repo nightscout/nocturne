@@ -4,10 +4,17 @@ export default {
     title: "Sleep & Overnight",
     line: "Your sleep, and what your glucose does while you sleep.",
   },
+  watch: {
+    title: "How to see what your glucose does while you sleep",
+    description:
+      "See your time in range at night, and how much your glucose rises before you wake. Then look back over 30 nights, week by week, and at the stages of your sleep.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl) + div[data-slot="card"]:has(dl)',
       heading: "Your glucose overnight",
+      chapter: "See glucose at night and before you wake",
       beats: [
         {
           element: "dl > div:nth-child(1)",
@@ -23,6 +30,7 @@ export default {
       selector: 'button[aria-label="Change date range"]',
       fill: 0.1,
       heading: "Look further back",
+      chapter: "Change the report to 30 days",
       beats: [
         {
           do: [
@@ -37,6 +45,7 @@ export default {
     {
       card: "Weekly breakdown",
       heading: "Week by week",
+      chapter: "Compare the nights of each week",
       beats: [
         {
           element: "div.divide-y > div:nth-child(1) > div:first-child",
@@ -55,6 +64,7 @@ export default {
     {
       card: "Sleep composition",
       heading: "Sleep stages, night by night",
+      chapter: "See the sleep stages of one night",
       beats: [
         {
           at: [0.916, 0.5],

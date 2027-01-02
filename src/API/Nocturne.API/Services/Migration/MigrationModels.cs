@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Connectors.Core.Models;
 
 namespace Nocturne.API.Services.Migration;
 
@@ -121,6 +122,13 @@ public record StartMigrationRequest
     /// End date for migration (optional)
     /// </summary>
     public DateTime? EndDate { get; init; }
+
+    /// <summary>
+    /// The types whose switch is off at the connector the import was started from: none for an import of its own, which
+    /// stores everything. Only the server sets it.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<SyncDataType> SwitchedOff { get; init; } = [];
 }
 
 /// <summary>
@@ -430,6 +438,13 @@ internal sealed record StoredMigrationRequest : StartMigrationRequest
 
     /// <summary>The origins the start held the <see cref="Nocturne.Infrastructure.Outbound.PrivateAddressPermit"/> for.</summary>
     public IReadOnlyCollection<string> PermittedOrigins { get; init; } = [];
+
+    /// <summary><see cref="StartMigrationRequest.SwitchedOff"/>, as it is kept.</summary>
+    public IReadOnlyList<SyncDataType> StoredSwitchedOff
+    {
+        get => SwitchedOff;
+        init => SwitchedOff = value;
+    }
 }
 
 /// <summary>Why a migration connection test failed.</summary>

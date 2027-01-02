@@ -81,4 +81,18 @@ public class WriteBackFingerprintTests
 
         NightscoutTreatmentWriteBackSink.AsPulled(meal).Should().Be(NightscoutTreatmentWriteBackSink.AsPulled(Bolus()));
     }
+
+    [Fact]
+    public void OnlyTheDocumentUpstreamAcceptedLast_IsTheLastSend()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddYears(50);
+        var accepted = WriteBackFingerprint.Accepted(null, ["a"], now);
+
+        WriteBackFingerprint.IsLastSend(accepted, "a").Should().BeTrue();
+        WriteBackFingerprint.IsLastSend(accepted, "b").Should().BeFalse();
+        WriteBackFingerprint.IsLastSend(WriteBackFingerprint.Sending(accepted, ["b"], now), "a").Should().BeFalse("upstream may hold the other");
+        WriteBackFingerprint.IsLastSend(WriteBackFingerprint.Applied(accepted, ["c"], now, recordAccepted: true), "a").Should().BeFalse();
+        WriteBackFingerprint.IsLastSend(WriteBackFingerprint.Removed(accepted, now), "a").Should().BeFalse();
+        WriteBackFingerprint.IsLastSend(null, "a").Should().BeFalse();
+    }
 }

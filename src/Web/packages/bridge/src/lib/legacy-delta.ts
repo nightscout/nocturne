@@ -41,21 +41,19 @@ export const BEYOND_CLOCK_SKEW_FIELD = "beyondClockSkew";
 export const WITHHELD_FROM_V3_FIELD = "withheldFromV3";
 
 /**
- * The field of an entry that names its stored record, by which the web app orders readings of one
- * time. Classic and v3 clients receive the entry without it, as Nightscout has none.
+ * The fields of an entry that only the web app reads: the id of its stored record, by which it
+ * orders readings of one time, and the unsmoothed value that it draws behind the line. Classic and
+ * v3 clients receive the entry without them, as Nightscout has none.
  */
-const RECORD_ID_FIELD = "recordId";
+const WEB_APP_ENTRY_FIELDS = ["recordId", "unsmoothedBehindMgdl"];
 
 /** `event` as a classic or v3 client receives it. */
 export function compatibleEvent(event: Payload): Payload {
-  if (
-    stringField(event, "colName") !== "entries" ||
-    !isRecord(event.doc) ||
-    !(RECORD_ID_FIELD in event.doc)
-  )
-    return event;
-  const { [RECORD_ID_FIELD]: _recordId, ...doc } = event.doc;
-  return { ...event, doc };
+  const { doc } = event;
+  if (stringField(event, "colName") !== "entries" || !isRecord(doc)) return event;
+  if (!WEB_APP_ENTRY_FIELDS.some((field) => field in doc)) return event;
+  const kept = Object.entries(doc).filter(([field]) => !WEB_APP_ENTRY_FIELDS.includes(field));
+  return { ...event, doc: Object.fromEntries(kept) };
 }
 
 /**

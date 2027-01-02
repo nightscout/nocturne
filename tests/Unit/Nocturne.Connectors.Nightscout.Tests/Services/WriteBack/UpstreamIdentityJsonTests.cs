@@ -35,15 +35,17 @@ public class UpstreamIdentityJsonTests
     }
 
     [Fact]
-    public void An_entry_is_written_without_the_id_of_its_record()
+    public void An_entry_is_written_without_the_id_of_its_record_and_its_unsmoothed_value()
     {
         var entry = EntryProjection.FromSensorGlucose(
-            new SensorGlucose { Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"), Mgdl = 110 });
+            new SensorGlucose { Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"), Mgdl = 110, SmoothedMgdl = 110, UnsmoothedMgdl = 131 });
 
         var json = JsonSerializer.SerializeToElement(entry, Built());
 
         json.GetProperty("sgv").GetDouble().Should().Be(110);
         json.TryGetProperty("recordId", out _).Should().BeFalse();
+        entry.UnsmoothedBehindMgdl.Should().Be(131);
+        json.TryGetProperty("unsmoothedBehindMgdl", out _).Should().BeFalse();
     }
 
     /// <summary>

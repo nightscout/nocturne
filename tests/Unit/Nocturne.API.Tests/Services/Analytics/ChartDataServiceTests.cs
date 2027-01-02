@@ -68,6 +68,22 @@ public class ChartDataServiceTests
         }
 
         [Fact]
+        public void TheUnsmoothedValueComesBesideTheSmoothedOneThatIsShown()
+        {
+            SensorGlucose Reading(int minute, double mgdl) => new()
+            {
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime.AddMinutes(minute),
+                Mgdl = mgdl,
+                SmoothedMgdl = 118,
+                UnsmoothedMgdl = 125,
+            };
+
+            var data = ChartDataService.BuildGlucoseData([Reading(0, 118), Reading(1, 125)]);
+
+            data.Select(p => (p.Sgv, p.UnsmoothedBehindMgdl)).Should().Equal((118, 125d), (125, null));
+        }
+
+        [Fact]
         public void NotComputableDirection_UsesLegacyWireSpelling()
         {
             var readings = new List<SensorGlucose>

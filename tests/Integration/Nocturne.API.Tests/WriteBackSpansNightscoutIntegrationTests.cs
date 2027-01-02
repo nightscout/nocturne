@@ -135,7 +135,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         await AssertTheFirstAloneIsHeldAsync(Times(0, 20));
         await PublishAsync(origin, Span(StateSpanCategory.TemporaryTarget, 30, 40, "later"));
         await AssertTheFirstAloneIsHeldAsync(Times(0, 30));
-        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "later" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, StateSpanCategory.TemporaryTarget, new HashSet<string> { "later" }))).Should().Be(1);
         await AssertTheFirstAloneIsHeldAsync(open);
 
         async Task AssertTheFirstAloneIsHeldAsync((DateTime At, double?) times)
@@ -155,7 +155,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         await EditTheOneAsync();
         (await TreatmentsUpstreamAsync()).Should().ContainSingle();
 
-        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, new HashSet<string> { "reported" }))).Should().Be(1);
+        (await PublishingAsync(p => p.Metadata.WithdrawStateSpansAsync(Pump, category, new HashSet<string> { "reported" }))).Should().Be(1);
 
         await AssertNightscoutHoldsAsync();
         await SyncAsync();
@@ -179,7 +179,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
             List<StateSpan> rows = [.. await spans.GetStateSpansKeyedAsync(["reported", "unedited"])];
             foreach (var row in rows)
                 (row.StartTimestamp, row.EndTimestamp) = (row.StartTimestamp.AddHours(-1), row.EndTimestamp?.AddHours(-1));
-            return await services.GetRequiredService<ITreatmentService>().ChangingSpansByConnectorAsync(
+            return await services.GetRequiredService<ITreatmentService>().WritingByConnectorAsync(
                 () => spans.UpdateStateSpansAsync(rows, WriteOrigin.Backfill));
         });
 
@@ -271,7 +271,7 @@ public abstract class WriteBackSpansNightscoutIntegrationTests<TNightscout>(
         var changed = Span(StateSpanCategory.Exercise, 0, 50);
         changed.Source = Pump;
 
-        var publish = () => WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().ChangingSpansByConnectorAsync<int>(async () =>
+        var publish = () => WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().WritingByConnectorAsync<int>(async () =>
         {
             await services.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(changed, WriteOrigin.Live);
             throw new OperationCanceledException();

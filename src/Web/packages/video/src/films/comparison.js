@@ -8,11 +8,18 @@ const SIDE = (n) => `[data-testid="comparison-side"]:nth-child(${n}) [data-testi
 
 export default {
   intro: { title: "Comparison", line: "Put two periods side by side, and see what changed." },
+  watch: {
+    title: "How to compare two periods of your diabetes data",
+    description:
+      "Put the last 14 days next to the 14 days before, then choose two longer periods. See what changed in time in range and in the Glycemia Risk Index score.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       selector: IN_RANGE,
       fill: 0.98,
       heading: "Two weeks against two weeks",
+      chapter: "Compare the last 14 days with the 14 days before",
       beats: [
         {
           element: BAR,
@@ -23,6 +30,7 @@ export default {
     {
       selector: PICKER,
       heading: "Choose the periods",
+      chapter: "Choose two longer periods to compare",
       beats: [
         { do: [{ click: "#cmp-preset" }], note: "To compare other periods, open the presets." },
         {
@@ -35,6 +43,7 @@ export default {
       selector: IN_RANGE,
       fill: 0.98,
       heading: "What changed",
+      chapter: "See how time in range changed",
       beats: [
         {
           element: BAR,
@@ -46,6 +55,7 @@ export default {
       selector: RISK_INDEX,
       fill: 0.98,
       heading: "What changed",
+      chapter: "See how the Glycemia Risk Index changed",
       beats: [
         {
           element: BAR,
@@ -56,6 +66,7 @@ export default {
     {
       selector: '.grid:has(> [data-testid="comparison-side"])',
       heading: "Time in range, side by side",
+      chapter: "See time in range for the two periods side by side",
       beats: [
         { element: SIDE(1), note: "In the earlier 30 days, 81% of your readings were in range." },
         {

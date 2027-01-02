@@ -36,6 +36,9 @@ public class BasalInjectionRepository : SyncUpsertRepositoryBase<BasalInjection,
     protected override void ApplyUpdate(BasalInjectionEntity target, BasalInjection source) => BasalInjectionMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    protected override bool HoldsAmount(BasalInjectionEntity row, double amount) => row.Units == amount;
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<BasalInjection>> GetUnattributedAsync(DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

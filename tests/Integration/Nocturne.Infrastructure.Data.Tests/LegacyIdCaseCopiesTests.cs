@@ -334,6 +334,22 @@ public class LegacyIdCaseCopiesTests(LegacyIdCaseCopiesTests.Database database) 
     }
 
     [Fact]
+    public async Task A_data_exclusion_that_a_person_left_open_takes_no_end_of_the_override_it_was()
+    {
+        var tenant = await TenantAsync();
+        var (moved, sentAgain) = (Span(tenant, Day, null), Span(tenant, Day, Day.AddHours(1)));
+        moved.Category = nameof(StateSpanCategory.DataExclusion);
+        moved.EditedFields = [nameof(StateSpan.Category)];
+        await StoreAsync(tenant, (moved, sentAgain), (20, 1));
+
+        await RunAsync(tenant);
+
+        await using var db = Context(tenant);
+        var span = await db.StateSpans.AsNoTracking().SingleAsync();
+        (span.Id, span.Category, span.EndTimestamp).Should().Be((moved.Id, nameof(StateSpanCategory.DataExclusion), (DateTime?)null));
+    }
+
+    [Fact]
     public async Task A_bolus_points_at_the_calculation_that_stays()
     {
         var tenant = await TenantAsync();

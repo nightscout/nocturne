@@ -4,10 +4,17 @@ export default {
     title: "Heart Rate",
     line: "Your heart rate through each day, with your glucose on the same line.",
   },
+  watch: {
+    title: "How to see heart rate and glucose together",
+    description:
+      "See your average and resting heart rate, then read your heart rate and your glucose on one line for each day. Go back a week to compare the same hour again.",
+    thumbnail: { scene: 1, beat: 1 },
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your heart rate in numbers",
+      chapter: "See the average and the resting heart rate",
       beats: [
         {
           element: "dl > div:nth-child(1)",
@@ -23,6 +30,7 @@ export default {
       card: "Heart rate actogram",
       focus: [9, 10, 11],
       heading: "One row for each day",
+      chapter: "Read heart rate and glucose through one day",
       beats: [
         {
           chart: 10,
@@ -39,6 +47,7 @@ export default {
     {
       card: "Heart rate actogram",
       heading: "Go back a week",
+      chapter: "Show the week before",
       beats: [
         {
           do: [{ click: 'button[aria-label="Older week"]' }],
@@ -50,6 +59,7 @@ export default {
       card: "Heart rate actogram",
       focus: [9, 10, 11],
       heading: "The same hour, a week before",
+      chapter: "Compare the same hour one week earlier",
       beats: [
         {
           chart: 10,

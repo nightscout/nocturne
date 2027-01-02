@@ -116,7 +116,7 @@ public class LibreLinkUpAccountTests
             var store = new StoringConnectorPublisher(_state);
             var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 14, 12, 0, 0, TimeSpan.Zero));
             var resolver = new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(
-                null, null, LibreLinkUpConstants.Endpoints.Eu);
+                null, null, LibreLinkUpConstants.ServerOf("EU"));
             using var http = new HttpClient(Source, disposeHandler: false);
             using var provider = new LibreLinkAuthTokenProvider(
                 http, new ConnectorTokenCache(clock), resolver, ResolvedTenant.Accessor(),

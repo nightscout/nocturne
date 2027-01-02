@@ -220,6 +220,7 @@ public class ChartDataService : IChartDataService
                 DataSource = r.DataSource ?? r.Device,
                 StartsRun = runStarts[i],
                 OutsideSensorRange = r.OutsideSensorRange,
+                UnsmoothedBehindMgdl = r.UnsmoothedBehindMgdl,
             })
             .ToList();
     }

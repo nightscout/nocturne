@@ -38,7 +38,8 @@ this skill decides everything specific to these films.
 5. **Render verified.** `pnpm run render <report>`, then pull frames from the MP4 at the beat times
    with ffmpeg and look. Snapshots run one page in order; renders run parallel workers, and only the
    MP4 proves the film is deterministic.
-6. **Published.** The docs show the old film until it is rendered again: README's Publishing section.
+6. **Published.** The docs show the old film until it is rendered again: README's Publishing section. Done when the
+   thumbnail (`published/<report>.webp`) shows the thing the film explains, and the chapter names say what happens.
 
 ## Films with actions
 

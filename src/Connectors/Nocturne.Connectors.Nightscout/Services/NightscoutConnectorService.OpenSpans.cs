@@ -255,6 +255,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             _logger.LogInformation(
                 "[{ConnectorSource}] Deleted {Records} records of {Treatments} open overrides and temporary targets the source deleted",
                 ConnectorSource, deleted, gone.Count);
+            // One that a person moved to another category stays, and is as gone in the next sync.
+            if (deleted < gone.Count)
+            {
+                foreach (var id in gone)
+                    _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
+            }
         }
 
         foreach (var span in due.Where(span => gone.Contains(span.LegacyId) || Found(span)))

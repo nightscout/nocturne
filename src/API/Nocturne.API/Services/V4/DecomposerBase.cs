@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Nocturne.API.Services.Audit;
@@ -180,7 +181,14 @@ public abstract class DecomposerBase
         Func<IReadOnlyCollection<string>, CancellationToken, Task<IEnumerable<(string LegacyId, Guid? CorrelationId)>>> AdoptOwnIds,
         Func<IReadOnlyDictionary<Guid, string>, CancellationToken, Task<int>> AdoptByCorrelation,
         Func<IReadOnlyCollection<string>, string, CancellationToken, Task<IEnumerable<WriteBackSendable>>> WriteBackMaySend,
-        bool PulledOnly = false);
+        bool PulledOnly = false)
+    {
+        /// <summary>
+        /// Whether the pull under way leaves the table's rows as they are (<see cref="SwitchedOffRecords"/>). They still
+        /// name the record, but say nothing of whether its other rows have what a document holds.
+        /// </summary>
+        public bool LeftOut { get; init; }
+    }
 
     /// <summary>
     /// One <see cref="WireForms"/> lookup. <paramref name="PulledOnly"/> keeps it to the ids of
@@ -324,6 +332,7 @@ public abstract class DecomposerBase
     {
         private readonly List<string> _live = [];
         private readonly List<string> _deleted = [];
+        private readonly HashSet<string> _taken = new(StringComparer.Ordinal);
         private bool _anyLive;
 
         public string? Owner { get; private set; }
@@ -331,15 +340,18 @@ public abstract class DecomposerBase
         /// <summary>The first row that governs, where the lookup names it.</summary>
         public StoredAt? Row { get; private set; }
 
-        public void Add(string? owner, string? stored, bool live, StoredAt? row)
+        public void Add(string? owner, string? stored, bool live, StoredAt? row, bool leftOut)
         {
             if (live && !_anyLive)
                 (Owner, Row) = (owner, row);
             else if (!_anyLive)
                 (Owner, Row) = (Owner ?? owner, Row ?? row);
             _anyLive |= live;
-            if (stored is not null)
-                (live ? _live : _deleted).Add(stored);
+            if (stored is null)
+                return;
+            (live ? _live : _deleted).Add(stored);
+            if (!leftOut)
+                _taken.Add(stored);
         }
 
         private List<string> Governing => _anyLive ? _live : _deleted;
@@ -347,7 +359,13 @@ public abstract class DecomposerBase
         /// <summary>Whether any row keeps what was sent; a record sent before that was kept has none.</summary>
         public bool Kept => Governing.Count > 0;
 
-        public bool Matches(Func<string, bool> names) => Governing.Any(names);
+        /// <summary>
+        /// Whether a row that the pull writes keeps a send that <paramref name="names"/> the document. With none of those, a
+        /// row that it leaves as it is answers, by <paramref name="namesWhole"/>: an edit that was applied in part is then
+        /// one that the record has yet to take.
+        /// </summary>
+        public bool Matches(Func<string, bool> names, Func<string, bool> namesWhole) =>
+            Governing.Any(_taken.Contains) ? Governing.Any(stored => _taken.Contains(stored) && names(stored)) : Governing.Any(namesWhole);
 
         /// <summary>
         /// Whether the record went upstream as the two halves of a split meal in a send upstream may
@@ -513,6 +531,10 @@ public abstract class DecomposerBase
     /// document read from Nightscout as one Nocturne may have sent; with none, every such copy of a record
     /// write-back may have sent is its echo.
     /// </param>
+    /// <param name="sentWhole">
+    /// As <paramref name="sentCopy"/>, but not for an edit that was applied in part (<see cref="WriteBackFingerprint.InPart"/>).
+    /// Null when the records have no such parts.
+    /// </param>
     /// <param name="namesSplitHalf">
     /// Whether a name a document came back under is one write-back sends only a half of the
     /// record a legacy id names under (<see cref="PlannedIdentity.ChangedSplitHalf"/>).
@@ -527,6 +549,7 @@ public abstract class DecomposerBase
         CancellationToken ct,
         Func<string, bool>? uploadedNameCanNameRecord = null,
         Func<TDocument, string, bool>? sentCopy = null,
+        Func<TDocument, string, bool>? sentWhole = null,
         Func<string, string, bool>? namesSplitHalf = null,
         Func<string, string?>? sentUnder = null,
         Func<TDocument, OlderName<TDocument>, Task<bool>>? isOutdated = null)
@@ -625,7 +648,7 @@ public abstract class DecomposerBase
                 foreach (var sendable in await table.WriteBackMaySend(keyedIds, DataSources.NightscoutConnector, ct))
                 {
                     if (!sendable.Swept)
-                        Track(maySend, sendable.LegacyId, sendable.DataSource, sendable.SentFingerprint, sendable.Live, sendable.Row);
+                        Track(maySend, sendable.LegacyId, sendable.DataSource, sendable.SentFingerprint, sendable.Live, sendable.Row, table.LeftOut);
                     else if (sendable.SentFingerprint is { } sent)
                         (CollectionsMarshal.GetValueRefOrAddDefault(swept, sendable.LegacyId, out _) ??= []).Add(sent);
                 }
@@ -780,7 +803,7 @@ public abstract class DecomposerBase
                 return planned;
             if (!maySend.TryGetValue(name.Key, out var state))
                 return WasSentBeforeTheSweep(name.Key, document) ? planned with { Echo = true, KnownEcho = true } : planned;
-            if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
+            if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored), stored => (sentWhole ?? sentCopy)(document, stored)))
                 return planned with { Echo = true, KnownEcho = sentCopy is not null && state.Kept };
             if (state.SentSplit || IsSplitHalf(name))
                 return planned with { Echo = true, ChangedSplitHalf = true };
@@ -801,11 +824,12 @@ public abstract class DecomposerBase
     /// <param name="Outranks">Whether another document names the record by a more current id.</param>
     protected sealed record OlderName<TDocument>(string Key, string Name, StoredAt Row, Func<TDocument, bool> Outranks);
 
-    private static void Track(Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live, StoredAt? row)
+    private static void Track(
+        Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live, StoredAt? row, bool leftOut = false)
     {
         if (!maySend.TryGetValue(key, out var state))
             maySend[key] = state = new SentState();
-        state.Add(owner, stored, live, row);
+        state.Add(owner, stored, live, row, leftOut);
     }
 
     private static string? IdentifierOf(ProcessableDocumentBase document)
