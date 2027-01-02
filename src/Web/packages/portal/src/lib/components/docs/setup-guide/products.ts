@@ -753,8 +753,8 @@ export const MORE_SOURCES = [
 
 /**
  * The accounts that send their treatments as one batch: what has no switch, such as the bolus
- * calculations of Gluroo, comes with each switch of a treatment. Beside another source of the insulin
- * or the carbs, each of these switches must be off.
+ * calculations of Gluroo, comes with each switch of a treatment. Beside another source of the
+ * insulin or the carbs, each of these switches must be off.
  */
 export const ONE_BATCH: readonly ProductId[] = ["nightscout", "gluroo"];
 
