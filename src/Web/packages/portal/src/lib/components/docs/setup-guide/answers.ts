@@ -1,11 +1,21 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix, type PumpId, type SensorApp } from "./matrix.js";
-import { planFor, systemOptions, type Plan, type Selections, type SystemId } from "./plan.js";
+import {
+  NIGHTSCOUT_OFF,
+  connectsNightscout,
+  planFor,
+  systemOptions,
+  type Plan,
+  type Selections,
+  type SystemId,
+} from "./plan.js";
 import {
   CHAT_APPS,
+  MORE_SOURCES,
   PRODUCTS,
   SENSOR_APPS,
   isUnlistedSystem,
+  product,
   type ProductId,
   type StepKind,
 } from "./products.js";
@@ -27,6 +37,7 @@ import {
   type PlaceId,
   systemApp,
 } from "./questions.svelte.js";
+import { afterNightscout } from "./still-on.js";
 import { QUESTION_IDS, type Answers, type Option, type QuestionId } from "./types.js";
 
 /** What the answers mean now: the questions that apply, and what the plan is made from. */
@@ -175,18 +186,23 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       !phone &&
       (chose(answers, "app", NO_APP) || (!hasPhone && chose(answers, "app", APP_NOT_SURE))),
     pump: answeredInsulin && !usesPump ? "none" : pump,
+    usesPump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
     system: runner.system,
     unfit: [...(appFits ? [] : (["app"] as const)), ...(runner.fits ? [] : (["system"] as const))],
     unfitViews: views.filter((id) => !fitsPhone(id, viewerPhone)),
     products: [...new Set([...followers, ...readers])],
+    more: offered(MORE_SOURCES, answers.more).filter((id) => fitsPhone(id, phoneAnswer)),
   } satisfies Selections;
   // A place for alerts is of no use without a rule.
   const makesRules = planFor(withoutChat, matrix).chapters.some(({ steps }) =>
     steps.some(({ kind }) => kind === "make-alert-rule")
   );
   const chats = makesRules ? chatsOf(answers) : [];
+  const onServer = withoutChat.more.find((id) => product(id).ownerSetsUp);
+  // A site that is there needs the answer only for what the owner of a server turns on.
+  const asksHosting = !hasSite || chats.length > 0 || onServer !== undefined;
 
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,
@@ -196,7 +212,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     viewer: asksViewer,
     displays: places.length > 0,
     chat: makesRules,
-    hosting: !hasSite || chats.length > 0,
+    hosting: asksHosting,
     server: hosting === "self-hosted",
   };
   return {
@@ -215,14 +231,14 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       runner: answers.runner,
       knowsApps: known.length > 0,
       chats,
+      onServer,
       hasSite,
     },
     questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
     readers,
     selections: {
       ...withoutChat,
-      // A site that is there needs the answer only for the bot of a chat app.
-      hosting: chats.length > 0 ? answeredHosting : hosting,
+      hosting: asksHosting ? answeredHosting : hosting,
       products: [...withoutChat.products, ...chats],
     },
   };
@@ -281,6 +297,51 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
  * on each other site that exists.
  */
 export function planOf({ selections }: Reading, done: readonly string[]): Plan {
+  const before = planWithSite(selections, done);
+  // With a step that connects Nightscout again, the others must leave its data off before that step.
+  const connectsAgain = before.chapters.some(({ steps }) =>
+    steps.some((step) => connectsNightscout(step) && !done.includes(step.id))
+  );
+  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF)) return before;
+  if (connectsAgain) {
+    const chapters = before.chapters.map((chapter) => ({
+      ...chapter,
+      nightscoutComesBack: true as const,
+    }));
+    return { ...before, chapters };
+  }
+  const plan = planWithSite({ ...selections, nightscoutIsOff: true }, done);
+  const { dosesAfterNightscout: after, leftOut } = plan;
+  const now = (by: ProductId | undefined) => (by === "nightscout" ? after : by);
+  return {
+    ...plan,
+    nightscoutIsOff: true,
+    chapters: plan.chapters.map((chapter) => ({
+      ...chapter,
+      steps: chapter.steps.map(({ leavesOff, ...step }) => ({
+        ...step,
+        id: afterNightscout(step.id),
+        ...(leavesOff && {
+          leavesOff: leavesOff.flatMap((each) => {
+            const by = now(each.by);
+            return each.untilNightscoutIsOff || !by ? [] : [{ ...each, by }];
+          }),
+        }),
+      })),
+    })),
+    dosesBy: now(plan.dosesBy),
+    glucoseBy: now(plan.glucoseBy),
+    leftOut: leftOut.flatMap((each) => {
+      const doses = now(each.doses);
+      if (!doses || doses === each.what) return [];
+      const by = [...new Set(each.by.flatMap((id) => now(id) ?? []))];
+      const lacksGlucose = plan.glucoseBy === "nightscout" && !after;
+      return [{ ...each, by, doses, ...(lacksGlucose ? { lacksGlucose } : {}) }];
+    }),
+  };
+}
+
+function planWithSite(selections: Selections, done: readonly string[]): Plan {
   const plan = planFor(selections);
   const { hosting, hasSite } = selections;
   if (hasSite || !hosting) return plan;

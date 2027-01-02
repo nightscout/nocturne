@@ -20,8 +20,16 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
-import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
+import {
+  NIGHTSCOUT_OFF,
+  NIGHTSCOUT_STOPPED,
+  connectsNightscout,
+  productOfSystem,
+  type Chapter,
+  type Plan,
+  type PlanStep,
+} from "./plan.js";
+import { PHONE_ACCOUNTS, PRODUCTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
 import {
   connections,
   isDone,
@@ -33,6 +41,16 @@ import {
   type Connection,
 } from "./progress.js";
 import { APP_NOT_SURE, MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
+import {
+  afterNightscoutOff,
+  hasDosesOff,
+  isStepOf,
+  stillOn,
+  withAllSwitches,
+  withOnlyGlucose,
+  withoutAccount,
+  type StillOn,
+} from "./still-on.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noAppText, noWayText } from "./text.svelte.js";
 import {
@@ -78,6 +96,7 @@ const TOPICS: readonly TopicId[] = [
   "insulin",
   "places",
   "people",
+  "more",
   "hosting",
 ];
 
@@ -97,7 +116,7 @@ export class SetupGuide {
   open = $state<QuestionId[]>([]);
   name = $state("");
   /** Finished steps, by the id that the plan gives them. */
-  done = $state<string[]>([]);
+  done = $state.raw<string[]>([]);
   /** Parts that the person left for later. The guide does not offer them as the next part. */
   aside = $state<string[]>([]);
   /** The person saw the plan, so a changed answer is held until they save it. */
@@ -125,6 +144,8 @@ export class SetupGuide {
   readonly reading = $derived(this.read(this.answers));
   /** The selected apps that are for another phone. The guide asks their questions again. */
   readonly misfits = $derived(misfits(this.reading, this.answers));
+  /** The ones that a part of the plan needs. The plan is complete without what else a person uses. */
+  readonly blockers = $derived(this.misfits.filter(({ question }) => question !== "more"));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
   /** The questions before the plan. */
@@ -169,10 +190,30 @@ export class SetupGuide {
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  /** What is on in Nocturne and does not fit this plan. */
+  readonly stillOn = $derived(
+    stillOn(this.plan, this.done, (source) => this.connections.connected.has(source))
+  );
+  /** The cards of the plan. One that waits for the new source of the doses is not for today. */
+  readonly cards = $derived.by(() => {
+    const cards = this.stillOn.filter(({ form }) => form !== "later");
+    const connects = (chapter: Chapter | undefined, { doses }: StillOn) =>
+      chapter?.steps.some((step) => step.product === doses) === true;
+    const isSoon = (card: StillOn) =>
+      card.doses !== undefined &&
+      !card.dosesAreOn &&
+      this.next !== undefined &&
+      !connects(this.next, card) &&
+      this.plan.chapters.some((chapter) => connects(chapter, card));
+    return { now: cards.filter((card) => !isSoon(card)), soon: cards.filter(isSoon) };
+  });
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
-    this.misfits.length === 0 &&
-      this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+    this.blockers.length === 0 &&
+      this.stillOn.length === 0 &&
+      this.plan.chapters.every(
+        (chapter) => isExtra(chapter, this.done) || !isLeft(chapter, this.done)
+      )
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
   readonly waiting = $derived(waiting(this.plan));
@@ -248,6 +289,10 @@ export class SetupGuide {
     alarms: this.alarms,
     moves: this.moves,
     forSetup: this.products.length > 0,
+    switchedOff: PRODUCTS.map(({ id }) => id).filter((id) => hasDosesOff(id, this.done)),
+    keepsGlucose: Object.fromEntries(
+      this.stillOn.flatMap(({ what, glucose, step }) => (step && glucose ? [[what, glucose]] : []))
+    ),
     carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
     site: this.printing ? undefined : this.site,
   });
@@ -383,7 +428,8 @@ export class SetupGuide {
     return chapters
       .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
       .find(
-        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+        (other) =>
+          !isExtra(other, this.done) && !this.aside.includes(other.id) && isLeft(other, this.done)
       );
   }
 
@@ -415,13 +461,42 @@ export class SetupGuide {
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
+    // Nightscout is on again, so the steps that turn it off and stop its site are to do again.
+    if (connectsNightscout(step) && !this.isDone(step)) {
+      this.done = this.done.filter((id) => id !== NIGHTSCOUT_OFF && id !== NIGHTSCOUT_STOPPED);
+    }
     // A domain that comes later can add a step to an installation that is finished.
-    for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
+    const added = withEarlierSteps(step.id).filter((id) => !this.done.includes(id));
+    this.done = [...this.done, ...added];
+    // The page of the account has one state, so the same step with other switches is not done now.
+    if (step.kind === "enter-account" && step.product) {
+      const { product: account } = step;
+      this.done = this.done.filter(
+        (id) => id === step.id || !isStepOf(account, id) || id.split("/")[1] !== step.kind
+      );
+    }
+    if (step.id === NIGHTSCOUT_OFF) this.done = afterNightscoutOff(step, this.done);
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;
     this.pace.finished(chapter, selections);
     if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
+  }
+
+  /** The account is off, so each of its steps is to do again when the plan needs it. */
+  turnedOff(what: ProductId): void {
+    this.done = withoutAccount(what, this.done);
+    this.save();
+  }
+
+  leftGlucoseOn(what: ProductId): void {
+    this.done = withOnlyGlucose(what, this.done);
+    this.save();
+  }
+
+  turnedSwitchesOn(what: ProductId): void {
+    this.done = withAllSwitches(what, this.done);
+    this.save();
   }
 
   /** The person opened a step, or its help. */
@@ -534,7 +609,7 @@ export class SetupGuide {
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
     this.keepMakerApp(saved.mapped);
-    this.openViewer(saved.mapped);
+    this.openNewQuestions(saved.mapped);
     this.openApp();
     this.name = saved.name;
     this.done = saved.done
@@ -562,13 +637,12 @@ export class SetupGuide {
     this.open = this.open.filter((id) => id !== "app");
   }
 
-  /**
-   * An older guide did not ask which phone the person looks at, and its plan is complete without
-   * it.
-   */
-  private openViewer(mapped: boolean): void {
-    if (mapped && this.reading.questions.includes("viewer") && this.waits("viewer")) {
-      this.open.push("viewer");
+  /** An older guide did not ask these, and its plan is complete without them. */
+  private openNewQuestions(mapped: boolean): void {
+    if (!mapped) return;
+    for (const id of ["viewer", "more"] as const) {
+      const isNew = !this.open.includes(id) && !(this.answers[id]?.length ?? 0);
+      if (isNew && this.reading.questions.includes(id)) this.open.push(id);
     }
   }
 

@@ -15,10 +15,10 @@ export interface Ending {
  */
 export function endingOf(guide: SetupGuide): Ending {
   const { plan, moves, reading } = guide;
-  const waits = guide.waiting.filter((chapter) => !isExtra(chapter));
+  const waits = guide.waiting.filter((chapter) => !isExtra(chapter, guide.done));
   const handOver = reading.selections.handOver === true;
   const whole = guide.glucoseShows && waits.length === 0 && !handOver;
-  const nightscout = plan.chapters.find(isExtra);
+  const nightscout = plan.chapters.find((chapter) => isExtra(chapter, guide.done));
 
   const lines: string[] = [];
   if (whole) lines.push("Nothing else is necessary. This page can stay closed now.");

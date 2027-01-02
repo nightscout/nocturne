@@ -7,7 +7,7 @@ import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { isOpenSource, productOfSystem, type Plan } from "./plan.js";
-import { CHAT_APPS, PUMP_ACCOUNT, SENSOR_ACCOUNT, SENSOR_ROUTE, product } from "./products.js";
+import { CHAT_APPS, MORE_SOURCES, SENSOR_ACCOUNT, SENSOR_ROUTE, product } from "./products.js";
 import { lacksGlucose, type Connection } from "./progress.js";
 import { DISPLAYS, MAKER_APP, NO_APP, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import { noWayDetail } from "./text.svelte.js";
@@ -36,8 +36,8 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const [app] = selected("app");
   const { pump, sensor } = reading.asker;
   const { system } = reading.selections;
-  // The account of the pump has its data before a person says what runs it.
-  const by = pump ? (system ? productOfSystem(pump, system) : PUMP_ACCOUNT[pump]) : null;
+  const by = pump && system ? productOfSystem(pump, system) : null;
+  const waitsForRunner = pump !== undefined && !system;
   /** An app on the phone sends the data of the devices behind it. */
   const hub = by && product(by).role === "app" ? by : undefined;
   /** The pump gets the glucose from the sensor, and its account has both. */
@@ -45,7 +45,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
     !hub && by !== null && sources.glucose === by && matrix.pumpReads(pump!, sensor!);
 
   function readerOf(): PictureNode | undefined {
-    if (!app || app.id === NO_APP || pumpReads) return undefined;
+    if (!app || app.id === NO_APP || pumpReads || glucoseWaits) return undefined;
     const route =
       hub && sensor && system && isOpenSource(system) ? SENSOR_ROUTE[system][sensor] : undefined;
     if (route === "itself") return undefined;
@@ -70,8 +70,18 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       ? [node("sensor", measures, ["meter"], { detail: "You enter the values", silent: true })]
       : [];
   const hasNoSource = lacksGlucose(plan);
-  const fromNightscout = reading.selections.start === "nightscout";
-  const noWay = { detail: noWayDetail(fromNightscout), silent: true, apart: true };
+  const nightscoutSends = reading.selections.start === "nightscout" && !plan.nightscoutIsOff;
+  // The part that gets the glucose asks what runs the pump or what reads the sensor, so nobody
+  // selected a way yet.
+  const glucoseWaits = plan.chapters.some(
+    ({ id, status }) => (id === "glucose" || id === "first-reading") && status === "needs-answer"
+  );
+  const open = { detail: "Needs an answer first", silent: true, apart: true };
+  const noWay = {
+    detail: noWayDetail(nightscoutSends),
+    silent: true,
+    apart: true,
+  };
   const sensors: PictureNode[] =
     measures && meter.length === 0
       ? [
@@ -79,11 +89,13 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
             "sensor",
             measures,
             [sources.glucose],
-            !hasNoSource
-              ? {}
-              : app?.id === NO_APP
-                ? { detail: "Does not send to Nocturne", silent: true, apart: true }
-                : noWay
+            glucoseWaits
+              ? open
+              : !hasNoSource
+                ? {}
+                : app?.id === NO_APP
+                  ? { detail: "Does not send to Nocturne", silent: true, apart: true }
+                  : noWay
           ),
         ]
       : [];
@@ -101,11 +113,13 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
           "pump",
           pumpOption,
           [sources.insulin ?? (pumpReads ? sources.glucose : undefined)],
-          pumpHasNoWay ? noWay : {}
+          // Nobody selected a way yet, also when the selected app is for another phone.
+          waitsForRunner ? open : pumpHasNoWay ? noWay : {}
         ),
       ]
     : [];
   const [runner] = selected("runner");
+  const added = plan.chapters.flatMap(({ steps }) => steps.map((step) => step.product));
 
   const sends: PictureNode[] = [
     ...(hub
@@ -125,7 +139,19 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
           },
         ]
       : []),
-    ...(fromNightscout
+    ...selected("more")
+      .filter(({ id }) => added.some((known) => known === id))
+      .map((option) =>
+        node(
+          option.id,
+          option,
+          [MORE_SOURCES.find((known) => known === option.id)],
+          plan.leftOut.some(({ what, later }) => later && what === option.id)
+            ? { detail: "After Nightscout is off" }
+            : {}
+        )
+      ),
+    ...(nightscoutSends
       ? [
           {
             id: "nightscout",

@@ -218,6 +218,30 @@ public sealed class MirroredPatientRowsTests : IDisposable
     }
 
     [Fact]
+    public async Task ACopyForBothStaysThePrimaryBolusInsulinBesideABasalOneThePersonAdded()
+    {
+        PatientInsulin Both() => Insulin(A, primary: true, role: InsulinRole.Both);
+        await _insulins.MirrorAsync([Both()], []);
+        var own = await _insulins.CreateAsync(Insulin(Guid.Empty, "Lantus", primary: true, role: InsulinRole.Basal), WriteOrigin.Live);
+        await _insulins.SetPrimaryAsync(own.Id);
+
+        await _insulins.MirrorAsync([Both()], [A]);
+
+        (await _insulins.GetPrimaryBolusInsulinAsync())!.Name.Should().Be("Humalog");
+        (await InsulinsAsync()).Should().OnlyContain(i => i.IsPrimary);
+    }
+
+    [Fact]
+    public async Task ABasalCopyLeavesTheMarkToAnInsulinForBothThatIsGoneThere()
+    {
+        await _insulins.MirrorAsync([Insulin(A, primary: true, role: InsulinRole.Both)], []);
+
+        await _insulins.MirrorAsync([Insulin(B, "Lantus", primary: true, role: InsulinRole.Basal)], [A]);
+
+        (await _insulins.GetPrimaryBolusInsulinAsync())!.Name.Should().Be("Humalog");
+    }
+
+    [Fact]
     public async Task ACopyKeepsTheDeviceItWasGivenHereWhileItsHardwareStaysTheSame()
     {
         await _devices.MirrorAsync([Pump(A)], []);

@@ -16,6 +16,7 @@ import {
 } from "./matrix.js";
 import {
   AUTOMATION_ACCOUNT,
+  ONE_BATCH,
   PRODUCTS,
   PUMP_ACCOUNT,
   SENSOR_ACCOUNT,
@@ -30,13 +31,16 @@ import {
   type StepKind,
   type UnlistedSystem,
 } from "./products.js";
-import { coveredBy, onePath } from "@nocturne/app/constants/setup-sources";
+import { CONNECTOR_SOURCES } from "@nocturne/api-client/data-sources";
+import { coveredBy, onePath, type DataKind } from "@nocturne/app/constants/setup-sources";
 
 /** What runs the pump. `by-hand` is a pump that no automation runs. */
 export type SystemId = AlgorithmId | UnlistedSystem | OwnAutomation | "by-hand";
 
 export interface Selections {
   start: "new" | "nightscout";
+  /** The person turned the connection of Nightscout off, so Nocturne gets nothing from it. */
+  nightscoutIsOff?: boolean;
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
@@ -54,6 +58,8 @@ export interface Selections {
   noApp?: boolean;
   /** Missing means not answered, and "none" that there is no pump. */
   pump?: PumpId | "none";
+  /** The person has a pump, also before they say which one. */
+  usesPump?: boolean;
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
   system?: SystemId;
   /**
@@ -64,6 +70,8 @@ export interface Selections {
   /** The selected ways to look at the glucose that are for another phone. */
   unfitViews?: readonly ProductId[];
   products?: readonly ProductId[];
+  /** What the person uses beside all of this. */
+  more?: readonly ProductId[];
   /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
 }
@@ -95,6 +103,25 @@ export interface PlanStep {
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
+  /**
+   * What another source of the plan brings, so that this one must not: a dose that comes two ways
+   * can count two times.
+   */
+  readonly leavesOff?: readonly {
+    readonly kind: DataKind;
+    readonly by: ProductId;
+    /** The first account with it brings it after Nightscout. */
+    readonly untilNightscoutIsOff?: true;
+  }[];
+  /** What the next steps connect. Until then, Nocturne gets no doses. */
+  readonly before?: ProductId;
+  /** What the first account with it left off for Nightscout, and brings after it. */
+  readonly turnsOn?: readonly {
+    readonly product: ProductId;
+    readonly kinds: readonly DataKind[];
+    /** What still comes from another source. */
+    readonly staysOff: readonly DataKind[];
+  }[];
   /** The section of an installation guide that has the text of the step. */
   readonly install?: {
     readonly guide: SharedGuideId;
@@ -105,6 +132,8 @@ export interface PlanStep {
 }
 
 export interface Chapter {
+  /** Nightscout was off and comes back, so the account that took its place waits again. */
+  readonly nightscoutComesBack?: true;
   readonly id: ChapterId;
   readonly status: ChapterStatus;
   readonly steps: readonly PlanStep[];
@@ -114,6 +143,8 @@ export interface Chapter {
   readonly notYet: readonly ProductId[];
   readonly coveredBy?: ProductId;
   readonly asks: readonly Question[];
+  /** Selected accounts that have no steps until `asks` has its answers. */
+  readonly waiting: readonly ProductId[];
   /** Other ways to the same data. Do not set up two. */
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
@@ -139,6 +170,24 @@ export interface Plan {
     readonly what: ProductId | "sensor" | "pump";
     readonly by: ProductId;
   }[];
+  /** Accounts that have no steps, because they can only bring a second time what others bring. */
+  readonly leftOut: readonly {
+    readonly what: ProductId;
+    readonly by: readonly ProductId[];
+    /** The one of them that has the doses. */
+    readonly doses: ProductId;
+    /** Nightscout had the glucose, it is off, and no other source has it. */
+    readonly lacksGlucose?: true;
+    /** The part that turns Nightscout off connects it. */
+    readonly later: boolean;
+  }[];
+  /** The person turned its connection off, so nothing comes from there. */
+  readonly nightscoutIsOff?: true;
+  /** Who brings the insulin and the glucose now, also an account beside the main plan. */
+  readonly dosesBy?: ProductId;
+  readonly glucoseBy?: ProductId;
+  /** The account beside the main plan that brings it after Nightscout. */
+  readonly dosesAfterNightscout?: ProductId;
   /** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
   readonly sources: { readonly glucose?: ProductId; readonly insulin?: ProductId };
   /** Shown with every plan, whatever the answers are. */
@@ -220,7 +269,13 @@ function step(
   rest: Omit<PlanStep, "id" | "kind"> = {}
 ): PlanStep {
   const owner = about.length > 0 ? unique(about).sort().join("+") : "nocturne";
-  return { ...rest, id: [owner, kind, ...(rest.need ? [rest.need] : [])].join("/"), kind };
+  // With something else to leave off, a finished step is open again. The last part turns on what the
+  // first account left off for Nightscout, so a source that brings it later opens the step too.
+  const off = rest.leavesOff
+    ?.map(({ kind, untilNightscoutIsOff }) => (untilNightscoutIsOff ? `${kind}-nightscout` : kind))
+    .join("+");
+  const more = [rest.need, off].filter(Boolean);
+  return { ...rest, id: [owner, kind, ...more].join("/"), kind };
 }
 
 // A device and a follower app can have the id of a product.
@@ -236,6 +291,19 @@ export const setUpBy = ({ product: id, accounts }: PlanStep): readonly ProductId
 
 const stepsOf = (id: ProductId): PlanStep[] =>
   product(id).steps.map((kind) => step(kind, [id], { product: id }));
+
+/** The step after which Nightscout sends nothing more to Nocturne. */
+export const NIGHTSCOUT_OFF = "nightscout/turn-off-nightscout-connector";
+export const NIGHTSCOUT_STOPPED = "nightscout/stop-nightscout";
+
+/** It turns the connection of Nightscout on, also after the person turned it off. */
+export const connectsNightscout = ({ kind }: PlanStep) =>
+  kind === "connect-nightscout" || kind === "connect-nightscout-in-setup";
+
+const isTreatment = (kind: DataKind) => kind !== "glucose";
+
+const sendsMore = (id: ProductId): number =>
+  CONNECTOR_SOURCES.find((source) => source.id === id)?.dataTypes.length ?? 0;
 
 type Draft = Pick<Chapter, "id"> & Partial<Omit<Chapter, "id" | "optional">>;
 
@@ -265,6 +333,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const pumpIsOpen = selections.pump === undefined;
   const pump = selections.pump === "none" ? undefined : selections.pump;
   const fromNightscout = start === "nightscout";
+  const nightscoutSends = fromNightscout && !selections.nightscoutIsOff;
 
   const selected = unique(selections.products ?? []);
   const inUse = unique(selected.map((id) => product(id).leadsTo ?? id)).filter(
@@ -402,13 +471,147 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
   }
 
-  const extras = withRole("extra");
+  const more = unique(selections.more ?? []).filter((id) => !inUse.includes(id));
+  const extras = [...withRole("extra"), ...more.filter((id) => product(id).role === "extra")];
   const alerts = withRole("alert");
   const ownerFirst = [...extras, ...alerts].filter((id) => product(id).ownerSetsUp);
 
   const insulinDraft = insulinChapter();
   const followersDraft = followersChapter();
-  const moreData = extras.length > 0 ? chapterOf("more-data", extras) : null;
+
+  /** The first source of each kind of data. What a person adds comes after the other parts. */
+  const brings = new Map<DataKind, ProductId>();
+  for (const [kind, by] of [
+    ["glucose", glucoseBy],
+    ["insulin", insulin.by],
+    ["carbs", carbs.by],
+  ] as const) {
+    // Nightscout has the data of each of them, and its connection stays on until the last part.
+    const from = by ?? (fromNightscout ? "nightscout" : null);
+    if (from !== null) brings.set(kind, from);
+  }
+  const moreApps = more.filter((id) => product(id).role === "app");
+  // The first account brings what no other source has, so the one that sends the most comes first.
+  const moreAccounts = more
+    .filter((id) => product(id).role === "account")
+    .sort((a, b) => sendsMore(b) - sendsMore(a));
+  // The plan can have a way for the glucose and still ask for a better one, or for what runs the pump.
+  // Until then, nobody knows what the others must leave off.
+  const openGlucose = glucose.by !== null && glucoseBy === null ? (glucoseDraft?.asks ?? []) : [];
+  const moreAsks = unique<Question>([
+    ...(moreAccounts.length > 0 || (moreApps.length > 0 && !fromNightscout) ? openGlucose : []),
+    ...(moreAccounts.length > 0 && selections.usesPump && !pump ? (["pump"] as const) : []),
+    ...(moreAccounts.length > 0 && pump && !system ? (["system"] as const) : []),
+  ]);
+  /** Who already has the glucose of an app. Nightscout has it until that app moves. */
+  const glucoseFrom = glucoseBy ?? (fromNightscout ? "nightscout" : undefined);
+  const [connectedApp] = glucoseFrom || openGlucose.length > 0 ? [] : moreApps;
+  if (connectedApp) brings.set("glucose", connectedApp);
+
+  /** What an account takes over from Nightscout. */
+  const taken = new Set<DataKind>();
+  const leftOut: Plan["leftOut"][number][] = [];
+  let dosesAfterNightscout: ProductId | undefined;
+  let afterNightscout: { id: ProductId; steps: PlanStep[] } | undefined;
+
+  /** What `id` must not bring, and who does. */
+  function othersBring(id: ProductId): NonNullable<PlanStep["leavesOff"]> {
+    const others = product(id).carries.flatMap((kind) => {
+      const by = brings.get(kind);
+      return by ? [{ kind, by }] : [];
+    });
+    const treatment = others.find(({ kind }) => isTreatment(kind));
+    if (!treatment || !ONE_BATCH.includes(id)) return others;
+    const missing = product(id).carries.filter(
+      (kind) => isTreatment(kind) && !others.some((other) => other.kind === kind)
+    );
+    return [...others, ...missing.map((kind) => ({ kind, by: treatment.by }))];
+  }
+
+  const stepsWithout = (
+    id: ProductId,
+    leavesOff: NonNullable<PlanStep["leavesOff"]>,
+    about: readonly string[] = [id]
+  ) =>
+    product(id).steps.map((kind) =>
+      step(kind, about, {
+        product: id,
+        ...(kind === "enter-account" && leavesOff.length > 0 ? { leavesOff } : {}),
+      })
+    );
+
+  function stepsOfAccount(id: ProductId): PlanStep[] {
+    const { carries } = product(id);
+    const others = othersBring(id);
+    const isFromNightscout = ({ kind, by }: (typeof others)[number]) =>
+      by === "nightscout" && !taken.has(kind);
+    if (ONE_BATCH.includes(id) && others.length === carries.length) {
+      const treatments = others.filter(({ kind }) => isTreatment(kind));
+      const waits = treatments.every(isFromNightscout);
+      if (waits) {
+        for (const { kind } of others) taken.add(kind);
+        dosesAfterNightscout = id;
+        // Another id than without Nightscout: a person who adds Nightscout later turns it off first.
+        const rest = others.filter(({ by }) => by !== "nightscout");
+        afterNightscout = { id, steps: stepsWithout(id, rest, [id, "nightscout"]) };
+      }
+      leftOut.push({
+        what: id,
+        by: unique(others.map(({ by }) => by)),
+        doses: treatments[0].by,
+        later: waits,
+      });
+      return [];
+    }
+    for (const kind of carries) {
+      if (!others.some((other) => other.kind === kind)) brings.set(kind, id);
+    }
+    return stepsWithout(
+      id,
+      others.map((other) => {
+        if (!isFromNightscout(other)) return other;
+        taken.add(other.kind);
+        if (other.kind === "insulin") dosesAfterNightscout = id;
+        return { ...other, untilNightscoutIsOff: true as const };
+      })
+    );
+  }
+
+  function moreDataChapter(): Draft | null {
+    const accounts = (moreAsks.length > 0 ? [] : moreAccounts)
+      .map((id) => ({ id, steps: stepsOfAccount(id) }))
+      .filter(({ steps }) => steps.length > 0);
+    const connects = [
+      ...(connectedApp ? [connectedApp] : []),
+      ...accounts.map(({ id }) => id),
+      ...extras,
+    ];
+    if (connects.length === 0 && moreAsks.length === 0) return null;
+    return {
+      ...chapterOf("more-data", connects),
+      steps: connects.flatMap(
+        (id) => accounts.find((account) => account.id === id)?.steps ?? stepsOf(id)
+      ),
+      ...(moreAsks.length > 0
+        ? {
+            status: "needs-answer",
+            asks: moreAsks,
+            waiting: [
+              ...moreApps.filter((id) => id !== connectedApp && !glucoseFrom),
+              ...moreAccounts,
+            ],
+          }
+        : {}),
+    };
+  }
+
+  const moreData = moreDataChapter();
+  const turnsOn = (moreData?.steps ?? []).flatMap(({ product: id, leavesOff = [] }) => {
+    const of = (later: boolean) =>
+      leavesOff.filter((each) => (each.untilNightscoutIsOff ?? false) === later).map((e) => e.kind);
+    const kinds = of(true);
+    return id && kinds.length > 0 ? [{ product: id, kinds, staysOff: of(false) }] : [];
+  });
   // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
   // Nocturne cannot read.
   const noGlucoseAlerts: LimitId[] =
@@ -618,17 +821,24 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ...(insulinDraft?.status === "not-yet" ? (["insulin"] as const) : []),
       ...stillOnNightscout,
     ];
-    if (asks.length > 0) return { id, status: "needs-answer", asks, waitsFor };
-    if (waitsFor.length > 0) return { id, status: "not-yet", waitsFor };
+    // After it is off, nothing holds back what is left to do with Nightscout.
+    if (nightscoutSends && asks.length > 0) return { id, status: "needs-answer", asks, waitsFor };
+    if (nightscoutSends && waitsFor.length > 0) return { id, status: "not-yet", waitsFor };
     const senders = [glucoseBy, insulin.by, carbs.by].filter((p) => p !== null);
     return {
       id,
+      needs: afterNightscout ? product(afterNightscout.id).needs : [],
       limits: noGlucoseAlerts,
       steps: [
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
         ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts")]),
         nightscoutStep("compare-days"),
-        nightscoutStep("turn-off-nightscout-connector"),
+        {
+          ...nightscoutStep("turn-off-nightscout-connector"),
+          ...(turnsOn.length > 0 ? { turnsOn } : {}),
+          ...(afterNightscout ? { before: afterNightscout.id } : {}),
+        },
+        ...(afterNightscout?.steps ?? []),
         nightscoutStep("export-nightscout"),
         nightscoutStep("stop-nightscout"),
       ],
@@ -652,6 +862,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     fromNightscout ? turnOffChapter() : followersDraft,
   ].filter((draft): draft is Draft => draft !== null);
 
+  const connectsLater = drafts.some(
+    ({ id, steps = [] }) => id === "turn-off-nightscout" && steps.length > 0
+  );
+
   const safeToStopAfter = firstSource === null && !onlyMeter ? null : "first-reading";
   const stopIndex = drafts.findIndex(({ id }) => id === safeToStopAfter);
 
@@ -665,6 +879,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const by = coveredBy(what, paths, glucoseBy);
     if (by !== null) covered.push({ what, by });
   }
+  if (glucoseFrom) for (const what of moreApps) covered.push({ what, by: glucoseFrom });
 
   return {
     chapters: drafts.map((draft, index) => ({
@@ -676,12 +891,17 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       alternatives: [],
       pumpAccounts: [],
       asks: [],
+      waiting: [],
       waitsFor: [],
       ...draft,
       optional: stopIndex >= 0 && index > stopIndex,
     })),
     safeToStopAfter,
     covered,
+    dosesBy: brings.get("insulin"),
+    glucoseBy: brings.get("glucose"),
+    dosesAfterNightscout,
+    leftOut: leftOut.map((each) => ({ ...each, later: each.later && connectsLater })),
     sources: {
       glucose: glucoseBy ?? undefined,
       insulin: insulinDraft?.coveredBy ?? insulinDraft?.steps?.find((s) => s.product)?.product,

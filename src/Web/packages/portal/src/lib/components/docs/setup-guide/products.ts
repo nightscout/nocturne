@@ -170,7 +170,7 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   mylife: {
-    searchTerms: ["mylife Cloud", "Ypsomed"],
+    searchTerms: ["MyLife Cloud", "Ypsomed"],
     steps: ["copy-mylife-history"],
     limits: ["service-ends"],
     links: [],
@@ -206,7 +206,7 @@ const CONNECTORS = {
   nocturneremote: {
     searchTerms: ["Nocturne"],
     needs: ["other-nocturne-token"],
-    steps: CONNECT,
+    steps: ["create-read-token", ...CONNECT],
     links: [START],
     support: "supported",
     lastChecked: CHECKED,
@@ -220,7 +220,7 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   googlehealth: {
-    searchTerms: ["steps", "heart rate", "weight", "sleep"],
+    searchTerms: ["Fitbit", "steps", "heart rate", "weight", "sleep"],
     needs: ["server-turned-on", "google-account"],
     steps: ["connect-google"],
     links: ["/docs/data-sources/google-health"],
@@ -231,7 +231,7 @@ const CONNECTORS = {
   oura: {
     searchTerms: ["Oura Ring", "sleep", "steps", "heart rate"],
     needs: ["oura-export"],
-    steps: ["import-file"],
+    steps: ["request-export", "import-file"],
     limits: ["file-import"],
     links: ["/docs/data-sources/oura"],
     support: "limited",
@@ -736,6 +736,29 @@ const byId = new Map<string, Product>(PRODUCTS.map((product) => [product.id, pro
 export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
+
+/**
+ * What a person can use beside the things of the other questions. It adds to the plan and changes
+ * no other part of it.
+ */
+export const MORE_SOURCES = [
+  "nightscout-uploader",
+  "tidepool",
+  "gluroo",
+  "nocturneremote",
+  "myfitnesspal",
+  "googlehealth",
+  "oura",
+] as const satisfies readonly (ConnectorId | UploaderId)[];
+
+/**
+ * The accounts that send their treatments as one batch in a version before #8295: one switch of a
+ * treatment brings all of them. The hosted site and the releases do not have #8295 yet, so beside
+ * another source of the insulin or the carbs, each of these switches must be off. This ends with
+ * #8296. What has no switch, such as the bolus calculations of Gluroo, comes with each switch of a
+ * treatment after that too.
+ */
+export const ONE_BATCH: readonly ProductId[] = ["nightscout", "gluroo"];
 
 /** The apps that read a sensor and send its glucose. */
 export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(

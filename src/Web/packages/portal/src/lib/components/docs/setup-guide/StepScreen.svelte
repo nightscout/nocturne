@@ -96,7 +96,7 @@
   );
   /** A part after the first glucose can wait, also when it is not finished. */
   const canWait = $derived(
-    chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
+    chapter.optional && !isExtra(chapter, guide.done) && !guide.finished(chapter) && !asksViewers
   );
 
   // Each step and its help are a screen of their own, so this runs one time for each.
@@ -211,7 +211,7 @@
         {device}
       </p>
       <GuideHeading>{text.title}</GuideHeading>
-      <div class="mt-4 max-w-prose space-y-2 text-muted-foreground">
+      <div class="wrap-break-word mt-4 max-w-prose space-y-2 text-muted-foreground">
         {#if run > 1 && text.device !== "here"}
           <p class="text-foreground">You need this device for the next {run} steps.</p>
         {/if}
