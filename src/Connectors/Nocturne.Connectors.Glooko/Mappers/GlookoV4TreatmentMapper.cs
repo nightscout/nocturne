@@ -733,8 +733,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>The boluses of <paramref name="batchData"/> that Glooko does not mark deleted, for <see cref="GlookoChangedDoses"/>.</summary>
-    public GlookoDoses Doses(GlookoBatchData batchData) =>
-        ReadDoses(
+    public IReadOnlyList<GlookoDose> Doses(GlookoBatchData batchData)
+    {
+        var (doses, unreadable) = ReadDoses(
             (batchData.NormalBoluses ?? []).Where(bolus => bolus is not { SoftDeleted: true }),
             bolus => _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp),
             bolus => bolus.CarbsInput,
@@ -743,20 +744,31 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             V2BolusIds,
             bolus => bolus.InsulinDelivered ?? 0,
             bolus => bolus.InsulinDelivered is 0.0);
+        return OfAnswer(doses, complete: !unreadable);
+    }
 
-    /// <summary>The boluses of the series <see cref="MapV3Boluses"/> reads, for <see cref="GlookoChangedDoses"/>.</summary>
-    public GlookoDoses Doses(GlookoV3GraphResponse graphData)
+    /// <summary>
+    /// The boluses of the series <see cref="MapV3Boluses"/> reads and the pen boluses, for <see cref="GlookoChangedDoses"/>.
+    /// A pump bolus can move between its series, so they are complete only together.
+    /// </summary>
+    public IReadOnlyList<GlookoDose> Doses(GlookoV3GraphResponse graphData)
     {
-        GlookoDoses[] series =
+        var series = graphData.Series;
+        (List<GlookoDose> Doses, bool Unreadable)[] pump =
         [
-            Read(graphData.Series?.DeliveredBolus, automatic: false),
-            Read(graphData.Series?.AutomaticBolus, automatic: true),
-            Read(graphData.Series?.InjectionBolus, automatic: false),
+            Read(series?.DeliveredBolus, automatic: false),
+            Read(series?.AutomaticBolus, automatic: true),
+            Read(series?.InjectionBolus, automatic: false),
         ];
-        return new GlookoDoses([.. series.SelectMany(s => s.Doses)], series.Any(s => s.Unreadable));
+        return
+        [
+            .. OfAnswer(pump.SelectMany(read => read.Doses), complete: !pump.Any(read => read.Unreadable)),
+            .. PenDoses(PenBolusKind, series?.GkInsulinBolus),
+        ];
 
-        GlookoDoses Read(GlookoV3BolusDataPoint?[]? points, bool automatic) =>
-            ReadDoses(
+        (List<GlookoDose> Doses, bool Unreadable) Read(GlookoV3BolusDataPoint?[]? points, bool automatic)
+        {
+            var (doses, unreadable) = ReadDoses(
                 points ?? [],
                 bolus => DateTimeOffset.FromUnixTimeSeconds(bolus.X).UtcDateTime,
                 bolus => bolus.Data?.CarbsInput ?? 0,
@@ -765,9 +777,39 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 V3BolusIds,
                 V3IdUnits,
                 bolus => bolus.Data?.DeliveredUnits is 0.0);
+            return (doses, unreadable || points is null);
+        }
     }
 
-    private GlookoDoses ReadDoses<T>(
+    /// <summary>The pen basals, for <see cref="GlookoChangedDoses"/>.</summary>
+    public IReadOnlyList<GlookoDose> BasalDoses(GlookoV3GraphResponse graphData) =>
+        PenDoses(PenBasalKind, graphData.Series?.GkInsulinBasal);
+
+    /// <remarks>
+    /// An amount of 0 does not give up the stored dose, as it does for a pump: only a pump reports that it delivered nothing.
+    /// </remarks>
+    private IReadOnlyList<GlookoDose> PenDoses(string kind, GlookoV3InsulinDataPoint?[]? points)
+    {
+        var byInsulin = (points ?? []).OfType<GlookoV3InsulinDataPoint>().GroupBy(point => point.InsulinName ?? string.Empty)
+            .Select(ofOne => (Insulin: ofOne.Key, Read: ReadDoses(
+                ofOne,
+                point => DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime,
+                carbs: _ => 0,
+                automatic: false,
+                unitsWhileUnknown: _ => 0,
+                (raw, units, _) => new GlookoDoseIds(PenDoseId(kind, raw, units, ofOne.Key), string.Empty),
+                point => KnownUnits(point.ActualUnits) ?? 0,
+                deliveredNothing: _ => false)))
+            .ToList();
+        var complete = points?.Contains(null) != true && !byInsulin.Exists(ofOne => ofOne.Read.Unreadable);
+        return [.. byInsulin.SelectMany(ofOne => OfAnswer(ofOne.Read.Doses, complete).Select(dose => dose with { Pen = ofOne.Insulin }))];
+    }
+
+    private static IReadOnlyList<GlookoDose> OfAnswer(IEnumerable<GlookoDose> doses, bool complete) =>
+        [.. doses.Select(dose => dose with { Complete = complete })];
+
+    /// <returns>The doses, and whether one of <paramref name="records"/> cannot be read.</returns>
+    private (List<GlookoDose> Doses, bool Unreadable) ReadDoses<T>(
         IEnumerable<T?> records, Func<T, DateTime> rawTime, Func<T, double> carbs, bool automatic,
         Func<T, double> unitsWhileUnknown, Func<DateTime, double, double, GlookoDoseIds> ids, Func<T, double> idUnits,
         Func<T, bool> deliveredNothing)
@@ -790,7 +832,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 doses.Add(new GlookoDose(
                     raw, _timeMapper.GetCorrectedGlookoTime(raw), withCarbs, automatic,
                     ids(raw, idUnits(record), withCarbs), unitsWhileUnknown(record),
-                    units => ids(raw, units, withCarbs), deliveredNothing(record)));
+                    units => ids(raw, units, withCarbs), deliveredNothing(record), Complete: false));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -798,8 +840,27 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             }
         }
 
-        return new GlookoDoses(doses, unreadable);
+        return (doses, unreadable);
     }
+
+    /// <summary>What the sync key of a pen dose of V3 starts with. Its legacy id is a hash, which shows no kind.</summary>
+    internal const string PenBolusKind = "v3_insulin_bolus";
+
+    /// <summary>As <see cref="PenBolusKind"/>, for a basal dose.</summary>
+    internal const string PenBasalKind = "v3_insulin_basal";
+
+    private static string PenDoseId(string kind, DateTime rawTime, double units, string? insulin) =>
+        LegacyIds.Hashed(kind, rawTime.Ticks, $"units:{units}_name:{insulin}");
+
+    /// <summary>
+    /// The sync key of a pen dose: its legacy id under its kind, so a change of the mode still tells it from a bolus of
+    /// a pump (<see cref="Services.GlookoModeKinds"/>).
+    /// </summary>
+    private static string PenSyncKey(string kind, string legacyId) => LegacyIds.Of(kind, LegacyIds.SourceIdOf(legacyId));
+
+    /// <summary>The id in <paramref name="key"/>, a sync key or a legacy id of a dose. Only the sync key of a pen dose is not that id.</summary>
+    internal static string DoseIdOfKey(string key) =>
+        (LegacyIds.KeyAfter(PenBolusKind, key) ?? LegacyIds.KeyAfter(PenBasalKind, key)) is { } hash ? LegacyIds.Of(hash) : key;
 
     private static string V2BolusId(string kind, DateTime rawTime, GlookoBolus bolus) =>
         V2BolusId(kind, rawTime, bolus.InsulinDelivered ?? 0, bolus.CarbsInput);
@@ -1636,12 +1697,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
 
+                    var legacyId = PenDoseId(PenBasalKind, rawTimestamp, units, point.InsulinName);
                     var insulinContext = ResolveInsulinContext(point.InsulinName);
 
                     basalInjections.Add(new BasalInjection
                     {
                         Timestamp = correctedTimestamp,
-                        LegacyId = LegacyIds.Hashed("v3_insulin_basal", rawTimestamp.Ticks, $"units:{units}_name:{point.InsulinName}"),
+                        LegacyId = legacyId,
+                        SyncIdentifier = PenSyncKey(PenBasalKind, legacyId),
                         Device = _connectorSource,
                         Units = units,
                         InsulinContext = insulinContext,
@@ -1666,12 +1729,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
 
+                    var legacyId = PenDoseId(PenBolusKind, rawTimestamp, units, point.InsulinName);
                     var insulinContext = ResolveInsulinContext(point.InsulinName);
 
                     boluses.Add(new Bolus
                     {
                         Timestamp = correctedTimestamp,
-                        LegacyId = LegacyIds.Hashed("v3_insulin_bolus", rawTimestamp.Ticks, $"units:{units}_name:{point.InsulinName}"),
+                        LegacyId = legacyId,
+                        SyncIdentifier = PenSyncKey(PenBolusKind, legacyId),
                         Device = _connectorSource,
                         Insulin = units,
                         BolusType = V4BolusType.Normal,

@@ -48,6 +48,45 @@ public sealed class ChangedDoseRedateTests : IDisposable
         (await RowsAsync()).Should().Equal((6, Noon.AddHours(-1)));
     }
 
+    /// <summary>A pen dose that was stored before it had a sync key, as <paramref name="resentFirst"/> says also sent again since.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_basal_injection_stored_with_no_sync_key_takes_the_change_and_moves_in_its_one_row(bool resentFirst)
+    {
+        static BasalInjection Basal(string key, string? syncKey, double units, DateTime at) =>
+            new() { Timestamp = at, Units = units, DataSource = Source, LegacyId = key, SyncIdentifier = syncKey };
+        await _store.Publisher.PublishBasalInjectionsAsync([Basal("ten", null, 10, Noon)], Source, WriteOrigin.Backfill);
+        if (resentFirst)
+            await _store.Publisher.PublishBasalInjectionsAsync([Basal("ten", "pen_ten", 10, Noon)], Source, WriteOrigin.Backfill);
+        var stored = (await _store.Publisher.GetStoredBasalInjectionsAsync(Source, Noon, Noon)).Single();
+        (await _store.Publisher.GetStoredBasalInjectionsAsync(Source, ["ten"])).Values.Single().Id.Should().Be(stored.Id);
+
+        (await _store.Publisher.ReplaceChangedBasalInjectionsAsync(
+            [new ChangedRecord<BasalInjection>([stored.SyncIdentifier ?? "ten"], 10, Basal("eight", "pen_eight", 8, Noon))],
+            Source, WriteOrigin.Backfill)).Should().Be(1);
+        await _store.Publisher.PublishBasalInjectionsAsync([Basal("eight", "pen_eight", 8, Noon)], Source, WriteOrigin.Backfill);
+        (await _store.Publisher.RedateBasalInjectionsAsync([Basal("eight", "pen_eight", 8, Noon.AddHours(-1))], Source)).Should().BeTrue();
+
+        var row = await _store.Context.BasalInjections.AsNoTracking().SingleAsync();
+        (row.Id, row.Units, row.Timestamp, row.LegacyId, row.SyncIdentifier)
+            .Should().Be((stored.Id, 8d, Noon.AddHours(-1), "ten", "pen_eight"));
+    }
+
+    /// <summary>The amount a person set is not the one the change was read for.</summary>
+    [Fact]
+    public async Task A_basal_injection_that_holds_another_amount_by_now_keeps_it()
+    {
+        var basal = new BasalInjection { Timestamp = Noon, Units = 11, DataSource = Source, LegacyId = "ten", SyncIdentifier = "ten" };
+        await _store.Publisher.PublishBasalInjectionsAsync([basal], Source, WriteOrigin.Backfill);
+
+        (await _store.Publisher.ReplaceChangedBasalInjectionsAsync(
+            [new ChangedRecord<BasalInjection>(["ten"], 10, new BasalInjection { Timestamp = Noon, Units = 8, DataSource = Source, LegacyId = "eight", SyncIdentifier = "eight" })],
+            Source, WriteOrigin.Backfill)).Should().Be(0);
+
+        (await _store.Context.BasalInjections.AsNoTracking().SingleAsync()).Units.Should().Be(11);
+    }
+
     [Fact]
     public async Task The_carbs_of_a_changed_bolus_move_too()
     {

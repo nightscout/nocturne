@@ -27,7 +27,7 @@ public class GlookoChangedDosesTests
     /// <summary>A bolus as Glooko sends it, some minutes after noon.</summary>
     private sealed record Sent(double? Units, double Carbs = 30, int Minute = 0, bool Automatic = false, double? Programmed = null);
 
-    private sealed record Answer(GlookoDoses Doses, List<Bolus> Boluses, List<CarbIntake> Carbs);
+    private sealed record Answer(IReadOnlyList<GlookoDose> Doses, List<Bolus> Boluses, List<CarbIntake> Carbs);
 
     private static GlookoV3BolusDataPoint Point(Sent sent) => new()
     {
@@ -77,7 +77,7 @@ public class GlookoChangedDosesTests
     private static GlookoDoseChanges Find(
         Answer now, Answer stored, (DateTime, DateTime)? window = null, bool writesBoluses = true) =>
         GlookoChangedDoses.Find(
-            now.Doses.Doses, window ?? Day, writesBoluses, now.Boluses, now.Carbs, stored.Boluses, stored.Carbs);
+            now.Doses, window ?? Day, writesBoluses, now.Boluses, now.Carbs, stored.Boluses, stored.Carbs);
 
     private static void ShouldChangeNothing(Answer now, Answer stored, (DateTime, DateTime)? window = null)
     {
@@ -338,7 +338,7 @@ public class GlookoChangedDosesTests
         stored.Boluses.Clear();
         var read = Read(v3: false, new Sent(1.5), new Sent(4, Minute: 60));
         read.Carbs[1].Timestamp = Noon;
-        var now = read with { Doses = read.Doses with { Doses = [.. read.Doses.Doses.Select(dose => dose with { At = Noon })] } };
+        var now = read with { Doses = [.. read.Doses.Select(dose => dose with { At = Noon })] };
         var store = new StoringConnectorPublisher();
         await store.PublishCarbIntakesAsync(stored.Carbs, "glooko-connector", WriteOrigin.Live);
 
@@ -410,7 +410,7 @@ public class GlookoChangedDosesTests
     {
         var length = TimeSpan.FromDays(14);
         var doses = new[] { 0, 1, 9, 20, 900 }
-            .SelectMany(day => Read(v3: false, new Sent(2, Minute: day * 24 * 60)).Doses.Doses)
+            .SelectMany(day => Read(v3: false, new Sent(2, Minute: day * 24 * 60)).Doses)
             .ToList();
 
         var ranges = GlookoChangedDoses.StoredRanges(doses, length).ToList();
@@ -445,15 +445,14 @@ public class GlookoChangedDosesTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void An_answer_with_a_bolus_that_cannot_be_read_says_so(bool v3)
+    public void An_answer_with_a_bolus_that_cannot_be_read_is_not_complete(bool v3)
     {
         var doses = v3
-            ? _mapper.Doses(new GlookoV3GraphResponse { Series = new GlookoV3Series { DeliveredBolus = [Point(new Sent(2)), null!] } })
+            ? _mapper.Doses(new GlookoV3GraphResponse { Series = new GlookoV3Series { DeliveredBolus = [Point(new Sent(2)), null!], AutomaticBolus = [], InjectionBolus = [] } })
             : _mapper.Doses(new GlookoBatchData { NormalBoluses = [Record(new Sent(2)), null!] });
 
-        doses.Unreadable.Should().BeTrue();
-        doses.Doses.Should().ContainSingle();
-        Read(v3, new Sent(2)).Doses.Unreadable.Should().BeFalse();
+        doses.Should().ContainSingle().Which.Complete.Should().BeFalse();
+        Read(v3, new Sent(2)).Doses.Should().ContainSingle().Which.Complete.Should().BeTrue();
     }
 
     [Fact]
@@ -462,6 +461,6 @@ public class GlookoChangedDosesTests
         var deleted = Record(new Sent(2));
         deleted.SoftDeleted = true;
 
-        _mapper.Doses(new GlookoBatchData { NormalBoluses = [deleted] }).Doses.Should().BeEmpty();
+        _mapper.Doses(new GlookoBatchData { NormalBoluses = [deleted] }).Should().BeEmpty();
     }
 }

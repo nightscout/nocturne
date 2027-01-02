@@ -19,7 +19,7 @@ using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
-/// <summary>A <see cref="TreatmentPublisher"/> over the real bolus, temp basal, carb intake and blood glucose check repositories, on SQLite.</summary>
+/// <summary>A <see cref="TreatmentPublisher"/> over the real bolus, basal injection, temp basal, carb intake and blood glucose check repositories, on SQLite.</summary>
 internal sealed class SqliteTreatmentStore : IDisposable
 {
     private readonly SqliteTestDatabase _db =
@@ -62,7 +62,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 carbIntakes: carbIntakes,
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
-            Mock.Of<IBasalInjectionRepository>(),
+            new BasalInjectionRepository(contexts, audit, NullLogger<BasalInjectionRepository>.Instance, Changes),
             Insulins = new PatientInsulinRepository(contexts, NullLogger<PatientInsulinRepository>.Instance, TimeProvider.System),
             basalRates.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
