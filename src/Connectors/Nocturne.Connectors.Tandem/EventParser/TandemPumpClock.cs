@@ -187,16 +187,14 @@ public sealed class TandemPumpClock
         DateTime? first)
     {
         List<TandemPumpEvent> dating = [.. events];
-        List<TandemPumpEvent> sets = [.. clockChanges];
         foreach (var group in events.Where(ev => !IsClockChange(ev)).GroupBy(ev => ev.SequenceGroup))
         {
             var newest = group.Max(ev => ev.SeqNum);
-            if (SetHistory.Of(zone, events, clockChanges, group.Key, set => set.SeqNum > newest, first) is not { } history)
+            // The nearest set, since each later one brings in the minutes of drift it corrected.
+            if (SetHistory.From(zone, events, clockChanges, group.Key, set => set.SeqNum > newest, first).LastOrDefault() is not { } history)
                 continue;
 
-            bool After(TandemPumpEvent ev) => ev.SequenceGroup == group.Key && ev.SeqNum > history.Newest.SeqNum;
-            dating.RemoveAll(After);
-            sets.RemoveAll(After);
+            dating.RemoveAll(ev => ev.SequenceGroup == group.Key && ev.SeqNum > history.Newest.SeqNum);
             dating.Add(new TandemPumpEvent
             {
                 Id = 0,
@@ -208,7 +206,7 @@ public sealed class TandemPumpClock
             });
         }
 
-        return Of(zone, dating, sets);
+        return Of(zone, dating, clockChanges);
     }
 
     /// <summary>
@@ -228,8 +226,9 @@ public sealed class TandemPumpClock
     {
         var newest = events.Where(ev => !IsClockChange(ev) && ev.SequenceGroup == sequenceGroup)
             .Select(ev => ev.SeqNum).DefaultIfEmpty().Max();
-        if (SetHistory.Of(
-                zone, events, clockChanges, sequenceGroup, set => set.SeqNum >= sequenceNumber && set.SeqNum < newest, first) is not { } history)
+        if (SetHistory.From(
+                zone, events, clockChanges, sequenceGroup, set => set.SeqNum >= sequenceNumber && set.SeqNum < newest, first)
+            .FirstOrDefault() is not { } history)
             return null;
 
         // The sets just before one that no event followed were not used yet either.
@@ -259,8 +258,8 @@ public sealed class TandemPumpClock
     private sealed record SetHistory(
         TandemTimeResolver Zone, TandemPumpEvent Newest, TimeSpan Offset, DateTime Start, List<KnownSet> Sets)
     {
-        /// <summary>The history from the newest set that <paramref name="from"/> allows and that can be read back from, or <c>null</c>.</summary>
-        public static SetHistory? Of(
+        /// <summary>The history from each set that <paramref name="from"/> allows and that can be read back from, newest first.</summary>
+        public static IEnumerable<SetHistory> From(
             TandemTimeResolver zone, IEnumerable<TandemPumpEvent> events, IEnumerable<TandemPumpEvent> clockChanges,
             long sequenceGroup, Func<TandemPumpEvent, bool> from, DateTime? first)
         {
@@ -269,8 +268,7 @@ public sealed class TandemPumpClock
                 .DistinctBy(set => set.SeqNum).OrderBy(set => set.SeqNum).ToList();
             for (var i = sets.Count - 1; i >= 0; i--)
                 if (from(sets[i]) && ShiftOf(sets[i]) is not null && BackFrom(zone, sets, i, first) is { } history && history.AgreesMostly())
-                    return history;
-            return null;
+                    yield return history;
         }
 
         private static SetHistory BackFrom(TandemTimeResolver zone, List<TandemPumpEvent> sets, int newest, DateTime? first)
@@ -310,6 +308,9 @@ public sealed class TandemPumpClock
 
         private bool AgreesMostly()
         {
+            if (Sets.Count == 0)
+                return false;
+
             var (off, days) = (0, 0);
             for (var at = Sets[^1].At.AddTicks(-1); at > Start; at = at.AddDays(-1))
             {

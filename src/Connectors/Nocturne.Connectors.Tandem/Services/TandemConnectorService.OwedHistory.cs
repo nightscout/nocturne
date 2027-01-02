@@ -35,7 +35,8 @@ public partial class TandemConnectorService
     /// <param name="readFrom">The first day of an open-ended run, which reads every day from there on.</param>
     private static HistoryStretch? MisreadDays((DateTime Since, DateTime Until) misread, DateTime? first, DateTime? readFrom)
     {
-        var from = TimeBounds.Later(misread.Since.Date, first);
+        // The run that read a set which put the clock wrong moved the events before it on that pump day too.
+        var from = TimeBounds.Later(misread.Since.Date.AddDays(-1), first);
         var to = TimeBounds.Earlier(misread.Until, readFrom);
         return from < to ? new HistoryStretch(from, to) : null;
     }

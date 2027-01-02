@@ -1505,4 +1505,30 @@ public class TandemPumpClockTests
         Read("2026-12-03T12:00:00", 1050, late, ToLosAngeles, FromLosAngeles).Should().Be(Utc(12, 3, 20, 0));
         Read("2026-12-03T12:00:00", 1050, late, ToLosAngeles, FromLosAngeles, ToLosAngelesAgain).Should().Be(Utc(12, 3, 20, 0));
     }
+
+    /// <summary>A pump set back an hour just after its first event had the set, by its new clock, before that event.</summary>
+    [Fact]
+    public void A_set_dated_before_the_first_event_of_the_pump_is_not_read_back_from()
+    {
+        var set = SetBy(20, "2026-12-01T12:10:00", TimeSpan.FromHours(-1));
+        var ev = Basal(10, "2026-12-01T12:00:00");
+
+        Misread(Utc(12, 1, 17, 0), set).Should().BeNull();
+        TandemPumpClock.OfPastDays(Zone, [ev], [set], Utc(12, 1, 17, 0)).ToUtc(ev).Should().Be(Utc(12, 1, 17, 0));
+    }
+
+    /// <summary>Every daylight saving set of this pump also corrects three minutes of drift.</summary>
+    [Fact]
+    public void Drift_corrected_by_later_sets_moves_no_past_day()
+    {
+        TandemPumpEvent[] sets =
+        [
+            SetBy(100, "2025-03-09T08:00:00", TimeSpan.FromMinutes(57)), SetBy(200, "2025-11-02T08:00:00", TimeSpan.FromMinutes(-63)),
+            SetBy(300, "2026-03-08T08:00:00", TimeSpan.FromMinutes(57)), SetBy(400, "2026-11-01T08:00:00", TimeSpan.FromMinutes(-63)),
+        ];
+        var ev = Basal(50, "2025-01-20T12:00:00");
+
+        TandemPumpClock.OfPastDays(Zone, [ev], sets, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc)).ToUtc(ev)
+            .Should().Be(new DateTime(2025, 1, 20, 17, 0, 0, DateTimeKind.Utc));
+    }
 }
