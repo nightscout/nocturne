@@ -564,6 +564,8 @@ Do this before you depend on a new rule.
 - Everyone who can see the TV can also see the alerts and the glucose on it.
 - To stop the access, select **Disconnect** in the settings of the app.
 
+See the [privacy policy](/docs/samsung-tv-privacy) for the full text.
+
 ## Source code
 
 The source code is in
