@@ -17,13 +17,15 @@ internal static class ConnectorWrites
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> delete) => delete());
         service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<CopiedRow>>>>()))
             .Returns((Func<Task<IReadOnlyList<CopiedRow>>> delete) => delete());
-        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<bool>>>())).Returns((Func<Task<bool>> change) => change());
-        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> change) => change());
-        service.Setup(s => s.ChangingSpansByConnectorAsync(It.IsAny<Func<Task<BulkWrite<DeviceStatus>>>>()))
+        service.Setup(s => s.WritingByConnectorAsync(It.IsAny<Func<Task<bool>>>())).Returns((Func<Task<bool>> change) => change());
+        service.Setup(s => s.WritingByConnectorAsync(It.IsAny<Func<Task<int>>>())).Returns((Func<Task<int>> change) => change());
+        service.Setup(s => s.WritingByConnectorAsync(It.IsAny<Func<Task<BulkWrite<DeviceStatus>>>>()))
             .Returns((Func<Task<BulkWrite<DeviceStatus>>> change) => change());
+        service.Setup(s => s.SendActivitiesDeletedByConnectorAsync(It.IsAny<IReadOnlyCollection<RowOfDelete>>())).Returns(Task.CompletedTask);
         Withdrawing<CarbIntake>();
         Withdrawing<Note>();
         Changing<Bolus>();
+        Changing<BasalInjection>();
         Changing<CarbIntake>();
         Changing<TempBasal>();
         Changing<BolusCalculation>();

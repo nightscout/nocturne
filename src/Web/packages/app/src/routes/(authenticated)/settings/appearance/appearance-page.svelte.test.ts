@@ -54,6 +54,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => ({ now: 0 }),
 }));
 
+import { chartShowUnsmoothed } from "#lib/stores/appearance-store.svelte.js";
 import AppearancePage from "./+page.svelte";
 import {
   energyUnit,
@@ -91,6 +92,20 @@ describe("settings/appearance page", () => {
     expect(displayPreference()?.disabled).toBe(false);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeEnabled();
     expect(collapsed(document.body.textContent)).not.toContain(notice);
+  });
+
+  it("lets each member hide the unsmoothed points, also one who cannot change the site", async () => {
+    appState.data = { effectivePermissions: ["glucose.read"], refusedAsDemoSubject: false };
+    await render(AppearancePage, {});
+    const points = page.getByRole("switch", { name: "Show unsmoothed points" });
+    await expect.element(points).toBeChecked();
+
+    await points.click();
+
+    await expect.element(points).not.toBeChecked();
+    expect(chartShowUnsmoothed.current).toBe(false);
+    chartShowUnsmoothed.current = true;
+    await expect.element(points).toBeChecked();
   });
 
   it("keeps Configure closed until the stored source rules are read", async () => {

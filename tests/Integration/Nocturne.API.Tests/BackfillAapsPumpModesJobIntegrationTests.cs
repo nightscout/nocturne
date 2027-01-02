@@ -86,6 +86,21 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
+    public async Task Spans_that_a_person_made_data_exclusions_stay()
+    {
+        var tenant = await NewTenantAsync();
+        await StoreStatusesAsync(tenant, Day());
+        await RunJobAsync(tenant);
+        await ExecuteAsync(tenant, "UPDATE state_spans SET category = 'DataExclusion', state = 'Moved', end_timestamp = coalesce(end_timestamp, start_timestamp + interval '1 hour') WHERE tenant_id = @tenant");
+
+        await RunJobAsync(tenant);
+
+        await using var conn = await OpenPostgresAsync();
+        (await conn.QueryAsync("SELECT DISTINCT category || ' ' || state FROM state_spans WHERE tenant_id = @tenant AND deleted_at IS NULL",
+            r => r.GetString(0), ("tenant", tenant.TenantId))).Should().Equal("DataExclusion Moved");
+    }
+
+    [Fact]
     public async Task The_next_live_status_ends_the_mode_left_open()
     {
         var tenant = await HistoryAsync(Day());
@@ -175,7 +190,10 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
             await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
                 new StateSpan
                 {
-                    Category = StateSpanCategory.PumpMode, State = "Automatic", StartTimestamp = At(-600), Source = "glooko",
+                    Category = StateSpanCategory.PumpMode,
+                    State = "Automatic",
+                    StartTimestamp = At(-600),
+                    Source = "glooko",
                     OriginalId = "glooko-automatic",
                 },
                 WriteOrigin.Live);

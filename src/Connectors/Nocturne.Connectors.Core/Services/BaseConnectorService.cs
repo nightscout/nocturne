@@ -1041,6 +1041,41 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return (recentLanded || recent.Count == 0) && (olderLanded || older.Count == 0);
     }
 
+    /// <summary>
+    ///     Publishes, through <see cref="PublishOlderGlucoseSilentlyAsync"/>, the sensor readings a source received
+    ///     behind a newer one, which the resume point has passed. They are stored only where none is held
+    ///     (<see cref="LateReadings"/>), so a reading the source dates a little differently puts no second one beside it.
+    /// </summary>
+    /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
+    /// <param name="activeTypes">The types the tenant enabled.</param>
+    /// <param name="devices">The readings of each device, oldest first.</param>
+    /// <param name="sameReadingWindow">How near a held reading, or one of another device, a reading is left out.</param>
+    /// <param name="config">The configuration the publish reads.</param>
+    /// <param name="cancellationToken">Cancels the read of the held times and the publish.</param>
+    /// <returns>Whether every missing reading reached the tenant.</returns>
+    protected async Task<bool> PublishLateGlucoseAsync(
+        SyncResult result,
+        HashSet<SyncDataType> activeTypes,
+        IEnumerable<IReadOnlyList<SensorGlucose>> devices,
+        TimeSpan sameReadingWindow,
+        TConfig config,
+        CancellationToken cancellationToken)
+    {
+        var read = devices.Where(readings => readings.Count > 0).ToList();
+        if (read.Count == 0 || !activeTypes.Contains(SyncDataType.Glucose))
+            return true;
+
+        var held = _publisher is { IsAvailable: true } publisher
+            ? await publisher.Glucose.GetHeldSensorGlucoseTimesAsync(
+                ConnectorSource,
+                read.Min(readings => readings[0].Timestamp) - sameReadingWindow,
+                read.Max(readings => readings[^1].Timestamp) + sameReadingWindow,
+                cancellationToken)
+            : [];
+        return await PublishOlderGlucoseSilentlyAsync(
+            result, activeTypes, LateReadings.WhereMissing(read, held, sameReadingWindow), config, cancellationToken);
+    }
+
     /// <summary>How far back a record that a run reads again or late is still published live, so alerts and followers see it.</summary>
     protected static readonly TimeSpan LiveSpan = TimeSpan.FromHours(24);
 

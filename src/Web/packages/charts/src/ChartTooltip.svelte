@@ -19,6 +19,7 @@
     glucoseTooltipRow,
     invalidReadingTooltipRow,
     noteTooltipRows,
+    unsmoothedTooltipRow,
   } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -104,6 +105,7 @@
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
     {@const glucoseRow = glucoseTooltipRow(ctx, data)}
+    {@const unsmoothedRow = unsmoothedTooltipRow(ctx, data)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
     {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
@@ -122,6 +124,13 @@
           value={glucoseRow.value}
           color={glucoseRow.color}
           class="text-popover-foreground font-bold"
+        />
+      {/if}
+      {#if unsmoothedRow}
+        <Tooltip.Item
+          label={unsmoothedRow.label}
+          value={unsmoothedRow.value}
+          color={unsmoothedRow.color}
         />
       {/if}
       {#if showBolus && nearbyBolus}

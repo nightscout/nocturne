@@ -3,6 +3,7 @@
     Spline,
     Area,
     Circle,
+    Path,
     Axis,
     LinearGradient,
     ChartClipPath,
@@ -107,6 +108,13 @@
     axisTicks,
   }: Props = $props();
 
+  /**
+   * The radius of an unsmoothed point as a part of a shown one's: half the pixels that each of
+   * `count` readings has, so that many stay points and do not close into a band.
+   */
+  const unsmoothedShare = (count: number, width: number): number =>
+    Math.min(0.8, Math.max(0.3, width / Math.max(count, 1) / 2));
+
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
 
@@ -147,6 +155,23 @@
     return drawnLoneRuns;
   });
   const pointData = $derived(effectiveShowPoints ? drawnData : showLine ? loneRuns : []);
+
+  /** One ring for each unsmoothed value, each begun with a move, so that nothing joins them. */
+  const unsmoothedRings = $derived.by(() => {
+    if (!ctx.legend?.unsmoothed) return "";
+    const readings = inWindow(glucoseData);
+    const share = unsmoothedShare(readings.length, chartCtx.width);
+    const r = Number((pointRadius * share).toFixed(1));
+    const half = `a${r},${r} 0 1,0`;
+    return readings
+      .flatMap(({ time, unsmoothed }) => {
+        if (unsmoothed === undefined) return [];
+        const left = (chartCtx.xScale(time) - r).toFixed(1);
+        const middle = chartCtx.yScale(glucoseScale(unsmoothed)).toFixed(1);
+        return `M${left},${middle}${half} ${2 * r},0${half} ${-2 * r},0`;
+      })
+      .join("");
+  });
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(
@@ -242,6 +267,16 @@
 {/snippet}
 
 <ChartClipPath>
+  {#if unsmoothedRings}
+    <!-- Behind the line and hollow, so that a shown value is told from it without color. One mark for
+         all of them, for the reason that the points below are one. -->
+    <Path
+      pathData={unsmoothedRings}
+      data-testid="unsmoothed-points"
+      class="fill-none stroke-muted-foreground opacity-80 [stroke-width:1] forced-colors:stroke-system-text forced-colors:opacity-100"
+    />
+  {/if}
+
   {#if !showLine}
     <!-- Points only. -->
   {:else if line.mode === LineColorMode.Single}

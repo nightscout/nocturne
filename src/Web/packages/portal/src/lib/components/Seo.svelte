@@ -2,7 +2,7 @@
   import manifest from "virtual:blog-manifest";
   import { page } from "$app/state";
   import { SITE_URL } from "#lib/config.js";
-  import { canonicalUrl, sitePage } from "#lib/seo/pages.js";
+  import { canonicalUrl, sitePage, type SitePage } from "#lib/seo/pages.js";
   import { SOCIAL_IMAGE_SIZE, socialImage } from "#lib/seo/social-image.js";
   import { structuredData } from "#lib/seo/structured-data.js";
 
@@ -11,7 +11,11 @@
   const path = $derived(
     page.route.id?.replace(/\[(?:\.\.\.)?(\w+)\]/g, (_, name: string) => params[name] ?? "")
   );
-  const current = $derived(path === undefined ? undefined : sitePage(path, manifest.posts));
+  /** The page of a video brings its own, as only its `load` can read the docs (`watch-pages.ts`). */
+  const own = $derived<SitePage | undefined>(page.data.sitePage);
+  const current = $derived(
+    own ?? (path === undefined ? undefined : sitePage(path, manifest.posts))
+  );
 </script>
 
 <svelte:head>

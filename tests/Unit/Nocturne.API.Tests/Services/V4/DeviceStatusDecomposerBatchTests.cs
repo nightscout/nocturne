@@ -424,6 +424,8 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_ReadsTheOverrideSpansAroundItsObservations()
     {
+        _stateSpanServiceMock.Setup(s => s.GetTakenKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
         DeviceStatus Observation(string id, long mills) => new()
         {
             Id = id,
@@ -486,6 +488,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["spans.GetStateSpansAroundPastClampAsync"] = 1,
             ["spans.GetStateSpansKeyedOrEndingPastClampAsync"] = 1,
             ["spans.GetDeletedOverridesAsync"] = 1,
+            ["spans.GetTakenKeysAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,
@@ -508,6 +511,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         var devices = new Mock<IDeviceService>();
         var loop = new Mock<ILoopClosedLoopStamper>();
 
+        spans.Setup(x => x.GetTakenKeysAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());
         aps.Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.ApsSnapshot>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.ApsSnapshot> records, WriteOrigin _, CancellationToken _) => [.. records]);
         pump.Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.PumpSnapshot>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

@@ -11,10 +11,17 @@ export default {
     title: "Basal Rate Analysis",
     line: "How your background insulin changes through the day.",
   },
+  watch: {
+    title: "How to see when your basal insulin changes",
+    description:
+      "See how much background insulin you get at each hour of the day, and how often your loop raises or lowers it. Then look at the last 7 days by themselves.",
+    thumbnail: { scene: 0, beat: 1 },
+  },
   scenes: [
     {
       card: "Basal rate percentile chart",
       heading: "Basal rate by hour",
+      chapter: "Read the basal rate for each hour of the day",
       beats: [
         {
           at: [0.44, 0.53],
@@ -37,6 +44,7 @@ export default {
       selector: STRIP,
       fill: 0.96,
       heading: "How often your loop changes it",
+      chapter: "See how often the loop raised and lowered the basal rate",
       beats: [
         {
           element: FIGURE(4),
@@ -48,6 +56,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "Only the latest week",
+      chapter: "Change the report to the last 7 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -67,6 +76,7 @@ export default {
       selector: STRIP,
       fill: 0.96,
       heading: "The last 7 days",
+      chapter: "Compare the last 7 days with all 14 days",
       beats: [
         {
           element: FIGURE(4),

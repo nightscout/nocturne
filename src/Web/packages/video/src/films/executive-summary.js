@@ -11,11 +11,18 @@ export default {
     title: "Executive Summary",
     line: "Your most important numbers on one page, for the period you choose.",
   },
+  watch: {
+    title: "How to see your most important numbers on one page",
+    description:
+      "See your time in range, its target and your other main figures on one page. Then change the period from 14 days to 30 days and read what the report finds.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       selector: STRIP,
       fill: 0.96,
       heading: "The key numbers",
+      chapter: "Read time in range and its target",
       beats: [
         {
           element: FIGURE(1),
@@ -27,6 +34,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "Choose the period",
+      chapter: "Change the report from 14 days to 30 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -46,6 +54,7 @@ export default {
       selector: STRIP,
       fill: 0.96,
       heading: "The same page, for 30 days",
+      chapter: "Compare 30 days with 14 days",
       beats: [
         {
           element: FIGURE(1),
@@ -56,6 +65,7 @@ export default {
     {
       card: "Time in range",
       heading: "Time in range",
+      chapter: "See the hours in range, low and high on an average day",
       beats: [
         {
           element: ".grid-cols-3",
@@ -66,6 +76,7 @@ export default {
     {
       card: "What your data is telling us",
       heading: "What your data tells you",
+      chapter: "Read what the report finds in 30 days of data",
       beats: [
         {
           element: '[data-slot="card-content"] > div:nth-child(3)',

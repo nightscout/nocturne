@@ -867,16 +867,14 @@ describe("the switches of an account", () => {
     }
   });
 
-  /** The connectors that publish all their treatments together, and the types of those. */
+  /** The connectors that are built on the one of Nightscout, and the types of their treatments. */
   const CONNECTORS = "../../../Connectors";
   const code = globSync(`${CONNECTORS}/*/{Services,Configurations}/*.cs`).map((file) =>
     readFileSync(file, "utf8")
   );
   const batchTypes = code
     .flatMap((file) => [
-      ...(/class NightscoutConnectorServiceBase[\s\S]*?TreatmentTypes =\s*\[([^\]]*)\]/.exec(
-        file
-      ) ?? []),
+      ...(/class NightscoutTreatmentSwitches\b[\s\S]*?\bTypes =\s*\[([^\]]*)\]/.exec(file) ?? []),
     ])
     .slice(1)
     .flatMap((list) => [...list.matchAll(/SyncDataType\.(\w+)/g)].map(([, type]) => type));
@@ -893,9 +891,9 @@ describe("the switches of an account", () => {
     return /ConnectorRegistration\(\s*"([^"]+)"/.exec(own)?.[1].toLowerCase();
   });
 
-  it("has each connector that sends its treatments as one batch", () => {
+  it("has Nightscout and each connector that is built on it in the list of one batch", () => {
     expect(batchTypes).toContain("Boluses");
-    expect(batchConnectors).toContain("gluroo");
+    expect(batchConnectors).toEqual(expect.arrayContaining(["nightscout", "gluroo"]));
     for (const id of batchConnectors) {
       expect(CONNECTOR_SOURCES.map((source) => source.id as string)).toContain(id);
     }

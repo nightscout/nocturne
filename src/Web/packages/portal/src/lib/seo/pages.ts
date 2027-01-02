@@ -6,6 +6,7 @@ import { listedPosts } from "@nocturne/cms/blog/manifest";
 import type { BlogPostMeta } from "@nocturne/cms/blog/types";
 import { DOCS_NAV_SECTIONS, DOCS_PAGES_OUTSIDE_NAV } from "#lib/data/docs-nav.js";
 import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
+import type { Video } from "#lib/data/videos.js";
 
 export type SitePage = {
   /** The path below the site's base, with no trailing slash except on the home page. */
@@ -18,11 +19,13 @@ export type SitePage = {
   /** The docs section the page is in, unless the page is that section's overview. */
   section?: { title: string; path?: string };
   /** `tool` pages are reachable but stay out of the sitemap; `unlisted` ones out of search too. */
-  kind: "home" | "page" | "docs" | "post" | "tool" | "unlisted";
+  kind: "home" | "page" | "docs" | "video" | "post" | "tool" | "unlisted";
   /** The day a blog post is dated. */
   date?: string;
-  /** A blog post's own preview image, used in place of its generated card. */
+  /** The own preview image of a blog post or a video, used in place of a generated card. */
   image?: string;
+  /** What the page of a video shows (`watch-pages.ts`). */
+  video?: Video;
 };
 
 const HOME: SitePage = {
@@ -137,7 +140,7 @@ const DOCS_PAGES: SitePage[] = [
   })),
 ];
 
-/** Every page of the site but the blog posts. */
+/** Every page of the site but the blog posts and the pages of the videos (`watch-pages.ts`). */
 export const SITE_PAGES: SitePage[] = [
   HOME,
   ...TOP_LEVEL.map((page) => ({ ...page, title: `${page.heading} · Nocturne` })),

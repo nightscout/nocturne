@@ -135,6 +135,14 @@
     return new Date(to).getTime() - new Date(from).getTime();
   });
 
+  const hasUnsmoothed = $derived.by(() => {
+    const from = brushDomain?.[0] ?? view.displayDateRange.from;
+    const to = brushDomain?.[1] ?? view.displayDateRange.to;
+    return view.glucoseData.some(
+      (p) => p.unsmoothed !== undefined && p.time >= from && p.time <= to
+    );
+  });
+
   // Nightscout has no cone: that mode draws the main forecast's dots.
   const drawnPredictions = $derived(
     variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
@@ -281,6 +289,7 @@
     showOverrideSpans={legend.overrideSpans}
     showProfileSpans={legend.profileSpans}
     showActivitySpans={legend.activitySpans}
+    showUnsmoothed={legend.unsmoothed}
     onToggleBasal={() => legend.toggle("basal")}
     onToggleIob={() => legend.toggle("iob")}
     onToggleCob={() => legend.toggle("cob")}
@@ -292,6 +301,7 @@
     onToggleOverrideSpans={() => legend.toggle("overrideSpans")}
     onToggleProfileSpans={() => legend.toggle("profileSpans")}
     onToggleActivitySpans={() => legend.toggle("activitySpans")}
+    onToggleUnsmoothed={() => legend.toggle("unsmoothed")}
     deviceEventMarkers={view.deviceEventMarkers}
     systemEvents={legendSystemEvents}
     pumpModeSpans={view.displayPumpModeSpans}
@@ -301,6 +311,7 @@
     uniquePumpModes={view.uniquePumpModes}
     expandedPumpModes={legend.expandedPumpModes}
     hasBgChecks={view.bgCheckMarkers.length > 0}
+    {hasUnsmoothed}
     hasInvalidReadings={view.invalidGlucoseData.length > 0}
     hasExcludedTime={view.displayDataExclusionSpans.length > 0}
     {hasUnreportedBasal}

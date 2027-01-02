@@ -2427,6 +2427,15 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Bolus>>([]);
 
+        public Task<IReadOnlyDictionary<string, BasalInjection>> GetStoredBasalInjectionsAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<BasalInjection>> GetStoredBasalInjectionsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> ReplaceChangedBasalInjectionsAsync(IReadOnlyList<ChangedRecord<BasalInjection>> changes, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
@@ -2550,7 +2559,7 @@ public partial class TandemE2eSyncTests
             Task.FromResult(0);
         public Task<int> WithdrawSystemEventsAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
             Task.FromResult(0);
-        public Task<int> WithdrawStateSpansAsync(string source, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
+        public Task<int> WithdrawStateSpansAsync(string source, StateSpanCategory category, IReadOnlySet<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>

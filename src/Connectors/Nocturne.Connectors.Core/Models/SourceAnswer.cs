@@ -28,7 +28,7 @@ public sealed record SourceAnswer(DateTime After, DateTime Before, IReadOnlySet<
 }
 
 /// <summary>The account a connector reads now, and since when, as its vendor state keeps it.</summary>
-/// <param name="Account">A hash of the id the source gives the person.</param>
+/// <param name="Account">A hash of the id the source gives the person, or of the name the connector signs in with.</param>
 /// <param name="Since">When this account was first read after any other one.</param>
 public sealed record AccountRead(string Account, DateTime Since)
 {

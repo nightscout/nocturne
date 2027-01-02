@@ -890,8 +890,9 @@ public class StateSpanRepository : IStateSpanRepository
     /// Whether the spans are a v4 client's, which <see cref="KeyedWriteOver"/> weighs against the rows their
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
     /// A Nightscout pull (<see cref="NightscoutPull"/>) is written as a v1/v3 fold is: it restates a whole site, whose
-    /// records name every uploader that sent them there. It keeps only the category a person gave a span
-    /// (<see cref="MovedByAPersonAsync"/>).
+    /// records name every uploader that sent them there. It keeps the category a person gave a span
+    /// (<see cref="MovedByAPersonAsync"/>), and the whole span where Nocturne folded it (<see cref="IsFolded"/>). A
+    /// connector that sends a span itself leaves it whole where its record <see cref="MakesOneCategory"/>.
     /// </param>
     /// <param name="activities">Whether the spans are mapped from activities (<see cref="WithKeptLength"/>).</param>
     /// <param name="keepsMetadata">
@@ -933,10 +934,21 @@ public class StateSpanRepository : IStateSpanRepository
                     .Select(s => governingByOriginalId[s.OriginalId!].Id).Distinct()],
                 cancellationToken)
             : [];
+        // A connector that copies another Nocturne sends the category a person gave the span there, so here the category
+        // alone does not tell who moved it. A v4 client is no sync, and still writes the times.
+        var synced = keyed && _auditContext.IsSystemWriter();
+        var movedFromASync = synced
+            ? await InACategoryOfAPersonAsync(
+                db,
+                [.. stateSpans.Where(s => MakesOneCategory(s) && s.OriginalId is { Length: > 0 } id
+                        && governingByOriginalId.TryGetValue(id, out var row) && row.Source == s.Source && IsAnotherKind(CategoryOf(row), s))
+                    .Select(s => governingByOriginalId[s.OriginalId!].Id).Distinct()],
+                cancellationToken)
+            : [];
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
         var spansKept = new Dictionary<int, StateSpanCategory>();
-        var uploadedOver = new Dictionary<StateSpanEntity, StateSpanCategory>(ReferenceEqualityComparer.Instance);
+        var uploadedOver = new Dictionary<StateSpanEntity, StateSpan>(ReferenceEqualityComparer.Instance);
         var inserted = new List<StateSpanEntity>();
         var vacated = new List<StateSpan>();
         foreach (var stateSpan in stateSpans)
@@ -953,7 +965,17 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                var write = !NightscoutPull.IsUnderWay && (!guarded || hidden.Contains(governing)) && IsAnotherKindOfRecord(governing, stateSpan)
+                var upload = !guarded && !NightscoutPull.IsUnderWay;
+                var folded = !keyed && IsFolded(stateSpan);
+                var judged = upload || (!NightscoutPull.IsUnderWay && hidden.Contains(governing));
+                var moved = movedFromASync.Contains(governing.Id) || (folded && IsAnotherKind(CategoryOf(governing), stateSpan));
+                if (moved && !upload)
+                {
+                    written.Add((governing, stateSpan, UpsertOutcome.Unchanged, false));
+                    continue;
+                }
+
+                var write = judged && IsAnotherKindOfRecord(governing, stateSpan)
                         ? KeyedWrite.Nothing
                     : guarded ? KeyedWriteOver(governing, stateSpan)
                     : movedByAPerson.Contains(governing.Id) && governing.Category != stateSpan.Category.ToString() ? KeyedWrite.TimesAndState
@@ -963,14 +985,14 @@ public class StateSpanRepository : IStateSpanRepository
                     _logger.LogWarning(
                         "State span {LegacyId} from {Source} was not written: row {RowId} of {StoredSource} holds its legacy id",
                         stateSpan.OriginalId, stateSpan.Source, governing.Id, governing.Source);
-                    if (!guarded && !StateSpanCategoryScopes.ShareAWriteScope(CategoryOf(governing), stateSpan.Category))
+                    if (upload)
                         spansKept[written.Count] = CategoryOf(governing);
                     written.Add((governing, stateSpan, null, true));
                     continue;
                 }
 
-                if (!guarded && !NightscoutPull.IsUnderWay)
-                    uploadedOver[governing] = stateSpan.Category;
+                if (upload || folded || (synced && MakesOneCategory(stateSpan) && !IsAnotherKind(CategoryOf(governing), stateSpan)))
+                    uploadedOver[governing] = stateSpan;
 
                 // A fold opens the pump modes, for Nocturne and not for the person in whose request it can run.
                 var writer = !keyed && stateSpan.Category == StateSpanCategory.PumpMode ? null : _auditContext;
@@ -1100,7 +1122,9 @@ public class StateSpanRepository : IStateSpanRepository
             using var untold = UntoldGroups.Watch(origin);
             await using var db = await _contexts.CreateAsync(cancellationToken);
             var upsert = await UpsertBatchAsync(db, stateSpans, keyed, activities, keepsMetadata: false, cancellationToken, writable);
-            if (upsert.Committed.Count(span => span.HeldByAnotherSource) is > 0 and var held)
+            // A span that a person moved is of no other source.
+            if (upsert.Committed.Zip(stateSpans).Count(w => w.First.HeldByAnotherSource
+                    && !(MakesOneCategory(w.Second) && w.First.Span.Category != w.Second.Category)) is > 0 and var held)
                 _held?.AddHeldByAnotherSource(held);
             await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
             return upsert.Committed;
@@ -1244,7 +1268,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// (<see cref="IsAnotherKindOfRecord"/>).
     /// </summary>
     private static Task LockUploadedOverAsync(
-        NocturneDbContext db, IReadOnlyDictionary<StateSpanEntity, StateSpanCategory> uploadedOver, CancellationToken ct) =>
+        NocturneDbContext db, IReadOnlyDictionary<StateSpanEntity, StateSpan> uploadedOver, CancellationToken ct) =>
         db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
@@ -1254,7 +1278,7 @@ public class StateSpanRepository : IStateSpanRepository
                     .ToDictionary(row => row.Id, CategoryOf);
                 foreach (var (row, sent) in uploadedOver)
                 {
-                    if (now.TryGetValue(row.Id, out var stored) && !StateSpanCategoryScopes.ShareAWriteScope(stored, sent))
+                    if (now.TryGetValue(row.Id, out var stored) && IsAnotherKind(stored, sent))
                         throw new BecameAnotherRecordException();
                 }
 
@@ -1341,14 +1365,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// <summary>
     /// Whether <paramref name="span"/> was uploaded as a record that is written with another scope than
     /// <paramref name="row"/>, the live row that holds its original id: one of a category another scope writes
-    /// (<see cref="StateSpanCategoryScopes"/>), or an override of a device status over one of any other origin.
-    /// The upload was authorized for its own kind, and the id is all it says about the row. A pull and a
-    /// connector publish write every kind; a v4 create names the categories its caller writes instead.
+    /// (<see cref="StateSpanCategoryScopes"/>), an override of a device status over one of any other origin, or one that
+    /// <see cref="IsAnotherKind"/> names. The upload was authorized for its own kind, and the id is all it says about the
+    /// row. A pull and a connector's sync are held to <see cref="IsAnotherKind"/> alone, as <see cref="UpsertBatchAsync"/>
+    /// says for which spans; a v4 create names the categories its caller writes instead.
     /// </summary>
     private static bool IsAnotherKindOfRecord(StateSpanEntity row, StateSpan span)
     {
-        if (!Enum.TryParse<StateSpanCategory>(row.Category, out var category)
-            || !StateSpanCategoryScopes.ShareAWriteScope(category, span.Category))
+        if (!Enum.TryParse<StateSpanCategory>(row.Category, out var category) || IsAnotherKind(category, span))
             return true;
 
         var stored = StateSpanMapper.ToDomainModel(row).Metadata;
@@ -1358,6 +1382,27 @@ public class StateSpanRepository : IStateSpanRepository
             // A span a device status wrote before spans named their collection.
             && (stored?.ContainsKey(StateSpanMetadataExtensions.CollectionKey) == true || row.Source != span.Source);
     }
+
+    /// <summary>
+    /// Whether <paramref name="span"/> may not write over one in <paramref name="stored"/>, nor take it back.
+    /// </summary>
+    private static bool IsAnotherKind(StateSpanCategory stored, StateSpan span) =>
+        !StateSpanCategoryScopes.ShareAWriteScope(stored, span.Category)
+        || (stored != span.Category && MakesOneCategory(span));
+
+    /// <summary>
+    /// Whether the record of <paramref name="span"/> makes spans of its category alone under an id, so that any other
+    /// category there is one a person gave: an override of a device status, a pump mode, and every other span of a fold.
+    /// </summary>
+    private static bool MakesOneCategory(StateSpan span) =>
+        span.Category == StateSpanCategory.PumpMode || IsFolded(span);
+
+    /// <summary>
+    /// Whether Nocturne made <paramref name="span"/> of a device status or of pump records, so that the category alone
+    /// tells that a person moved it. A source can report any other record again as another kind.
+    /// </summary>
+    private static bool IsFolded(StateSpan span) =>
+        span.Metadata.IsFromDeviceStatus() || PumpModeSpanKeys.IsOfAFold(span.OriginalId);
 
     /// <summary>
     /// Whether a Nightscout pull writing over <paramref name="row"/> applies an edit made upstream to a record
@@ -1703,23 +1748,34 @@ public class StateSpanRepository : IStateSpanRepository
     /// </remarks>
     public Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
         string id,
+        StateSpanCategory category,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => AgainAfterAnEditAsync(() => WithdrawStoredAsync(id, origin, cancellationToken));
+    ) => AgainAfterAnEditAsync(() => WithdrawStoredAsync(id, category, origin, cancellationToken));
 
     private async Task<IReadOnlyList<StateSpan>> WithdrawStoredAsync(
-        string id, WriteOrigin origin, CancellationToken cancellationToken)
+        string id, StateSpanCategory category, WriteOrigin origin, CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
         if (entity == null)
             return [];
 
+        var reported = category.ToString();
         var (withdrawn, shown, released) = await db.ExecuteInTransactionAsync<
             (IReadOnlyList<StateSpan>, IReadOnlyList<WrittenSpan>, IReadOnlyList<StateSpanEntity>)>(
             async token =>
             {
                 await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
+                try
+                {
+                    await LockGroupToDeleteAsync(db, entity.Id, spans => spans.Where(s => s.Category == reported), writable: null, token);
+                }
+                catch (LeftScopeException)
+                {
+                    return ([], [], []);
+                }
+
                 var hidden = await db.StateSpans.AsNoTracking()
                     .Where(s => s.Id == entity.Id)
                     .Select(s => (bool?)s.IsDuplicate)
@@ -1798,7 +1854,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// <summary>
     /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
     /// treatment, so a category that differs from the one sent does not tell who set it. The audit log does, for as long
-    /// as the tenant keeps it, and on the span of a connector its mark does for good (<see cref="PersonEdits"/>).
+    /// as the tenant keeps it, and on the span of a connector its mark does for good (<see cref="PersonEdits"/>). One moved
+    /// back counts, other than in <see cref="InACategoryOfAPersonAsync"/>: the person chose that category too.
     /// </summary>
     private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
     {
@@ -1815,6 +1872,44 @@ public class StateSpanRepository : IStateSpanRepository
                 .Select(a => a.EntityId!.Value),
         ];
     }
+
+    /// <summary>
+    /// Those of <paramref name="spanIds"/> that are in a category a person gave them, and not back in the one their
+    /// source gave, which is what the oldest change in the audit log replaced. Where the log no longer holds any, the mark of
+    /// a connector's span stands for it, and one moved back reads as moved: the mark does not say from where.
+    /// </summary>
+    internal static async Task<HashSet<Guid>> InACategoryOfAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
+    {
+        if (spanIds.Length == 0)
+            return [];
+
+        var rows = await db.StateSpans.AsNoTracking().Where(s => spanIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.Category, s.EditedFields }).ToListAsync(ct);
+        var edits = await AuditRowsOf(db, spanIds).AsNoTracking()
+            .Where(IsEditByAPerson)
+            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id)
+            .Select(a => new { a.EntityId, a.ChangesJson })
+            .ToListAsync(ct);
+        var given = new Dictionary<Guid, string>();
+        foreach (var edit in edits)
+        {
+            if (OldOf(edit.ChangesJson, nameof(StateSpanEntity.Category)) is { } category)
+                given.TryAdd(edit.EntityId!.Value, category);
+        }
+
+        return
+        [
+            .. rows.Where(row => given.TryGetValue(row.Id, out var source)
+                    ? source != row.Category
+                    : row.EditedFields?.Contains(nameof(StateSpan.Category)) == true)
+                .Select(row => row.Id),
+        ];
+    }
+
+    /// <summary>What <paramref name="column"/> was before the audited <paramref name="changes"/>, or null when they do not name it.</summary>
+    private static string? OldOf(string? changes, string column) =>
+        changes is not null && (JsonNode.Parse(changes) as JsonObject)?[column] is JsonObject change && change["old"] is JsonValue old
+            && old.TryGetValue<string>(out var text) ? text : null;
 
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken,

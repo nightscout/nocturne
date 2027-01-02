@@ -91,7 +91,8 @@ public class GlookoRepeatedHourSyncTests
                     $$$"""
                     {"series":{"scheduledBasal":[{{{(route == "null" ? "null," : "")}}}{"x":{{{x}}},"y":0.5,"duration":3600},{"x":{{{x}}},"y":0.9,"duration":3600}],
                     "temporaryBasal":[],"suspendBasal":[],"lgsPlgs":[],
-                    "pumpOp5AutomaticMode":[{"x":{{{x}}},"duration":3600},{"x":{{{x}}},"duration":3600}]}}
+                    "pumpOp5AutomaticMode":[{"x":{{{x}}},"duration":3600},{"x":{{{x}}},"duration":3600}],
+                    "pumpCamapsBluetoothTurnedOffMode":[{"x":{{{x}}},"duration":3600},{"x":{{{x}}},"duration":3600}]}}
                     """,
                 [GlookoConstants.ScheduledBasalsPath] = """{"scheduledBasals":[],"lastPage":true}""",
                 [GlookoConstants.TemporaryBasalsPath] = """{"temporaryBasals":[],"lastPage":true}""",
@@ -110,12 +111,16 @@ public class GlookoRepeatedHourSyncTests
         var basal = isV3
             ? GlookoTempBasalId.V3Scheduled.Of(x, again: true)
             : GlookoTempBasalId.V2Suspend.Of(raw.Ticks, again: true);
-        List<string> modes = isV3 || route == "ssv2" ? [$"glooko_pumpmode_op5_automatic_{x}_again"] : [];
+        List<string> modes = isV3 || route == "ssv2" ? [$"glooko_pumpmode_op5_automatic_{x}_again", $"glooko_pumpconn_camaps_bt_off_{x}_again"] : [];
         if (!isV3)
             modes.Add($"glooko_v2_suspend_{raw.Ticks}_again");
 
         if (removes)
+        {
             account.Removed.Should().BeEquivalentTo([basal, .. modes]);
+            account.RemovedSpans.Should().BeEquivalentTo(modes.Select(id =>
+                (id.Contains("pumpconn") ? StateSpanCategory.PumpConnectivity : StateSpanCategory.PumpMode, id)));
+        }
         else
             account.Removed.Should().NotContain(basal);
     }

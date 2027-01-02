@@ -10,6 +10,7 @@ on:
       - 'src/Web/packages/ui/**'
       - 'src/Web/packages/cms/**'
       - 'src/Web/packages/screenshots/**'
+      - 'src/Web/packages/video/published/**'
       # The clinical colour theme and the alert simulator's chart.
       - 'src/Web/packages/charts/**'
       # The portal bundles the app's appearance store and OAuth scope constants.

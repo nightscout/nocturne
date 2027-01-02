@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -256,6 +257,14 @@ public readonly struct DbContextLease : IAsyncDisposable
         _unit.Wrote(recordType);
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// As <see cref="WroteAsync"/>, naming the <paramref name="records"/> as they are now. A unit announces their type alone.
+    /// </summary>
+    public Task WroteAsync<T>(IRecordChangePublisher? changes, IReadOnlyList<T> records) where T : class =>
+        _unit is not null || changes is null
+            ? WroteAsync(changes, typeof(T))
+            : changes.PublishAsync(RecordsChanged.Of(WriteOrigin.Live, updated: records), CancellationToken.None);
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _unit is null ? Context.DisposeAsync() : ValueTask.CompletedTask;

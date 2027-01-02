@@ -145,6 +145,35 @@ public class MigrationControllerUrlTests
             started!.StartDate.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("{}", "", "")]
+    [InlineData("""{"syncBoluses":false}""", "Boluses", "")]
+    [InlineData("""{"syncDeviceStatus":false,"syncGlucose":false}""", "Glucose,DeviceStatus", "subjects,treatments,profile,food,activity")]
+    [InlineData("""{"syncBoluses":false,"syncCarbIntake":false,"syncManualBG":false,"syncBolusCalculations":false,"syncNotes":false,"syncDeviceEvents":false}""",
+        "ManualBG,Boluses,CarbIntake,BolusCalculations,Notes,DeviceEvents", "subjects,entries,devicestatus,profile,food,activity")]
+    public async Task StartFromConnector_keeps_the_switches_of_the_connector(string switches, string off, string collections)
+    {
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(switches)!;
+        saved["url"] = "https://ns.example";
+        _connectors
+            .Setup(c => c.GetConfigurationAsync("nightscout", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = "nightscout",
+                Configuration = JsonDocument.Parse(saved.ToJsonString()),
+            });
+        StartMigrationRequest? started = null;
+        _migrations
+            .Setup(m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .Callback<StartMigrationRequest, TenantContext?, CredentialMaker?, CancellationToken>((request, _, _, _) => started = request)
+            .ReturnsAsync(new MigrationJobInfo { Id = Guid.CreateVersion7(), Mode = MigrationMode.Api, CreatedAt = DateTime.UtcNow });
+
+        await Controller().StartFromConnector("nightscout", CancellationToken.None);
+
+        string.Join(',', started!.SwitchedOff.Order()).Should().Be(off);
+        string.Join(',', started.Collections).Should().Be(collections);
+    }
+
     private static ProblemDetails ShouldBeRefused(IActionResult? result, string code)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;

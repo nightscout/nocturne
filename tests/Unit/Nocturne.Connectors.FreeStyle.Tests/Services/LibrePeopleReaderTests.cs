@@ -76,7 +76,7 @@ public class LibrePeopleReaderTests
         result.People!.Select(p => (p.Id, p.Name)).Should().Equal(
             ("patient-1", "Ada One"), ("patient-2", null), ("patient-3", "Three"));
         result.People!.Select(p => string.Join(',', p.OtherNames)).Should().Equal("Ada One", "", "Three");
-        _libre.Requests.Should().OnlyContain(r => r.Uri!.Host == LibreLinkUpConstants.Endpoints.Us);
+        _libre.Requests.Should().OnlyContain(r => r.Uri!.Host == LibreLinkUpConstants.ServerOf("US"));
         _libre.Requests[0].Body.Should().Contain("typed@example.com").And.Contain("\"typed\"");
     }
 
@@ -106,7 +106,7 @@ public class LibrePeopleReaderTests
 
         result.People.Should().HaveCount(3);
         _libre.Requests[0].Body.Should().Contain("stored@example.com").And.Contain("stored-password");
-        _libre.Requests.Should().OnlyContain(r => r.Uri!.Host == LibreLinkUpConstants.Endpoints.Eu);
+        _libre.Requests.Should().OnlyContain(r => r.Uri!.Host == LibreLinkUpConstants.ServerOf("EU"));
     }
 
     [Theory]

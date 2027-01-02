@@ -44,6 +44,7 @@
     chartPointColorMode,
     chartPointColor,
     chartShowPoints,
+    chartShowUnsmoothed,
     chartAreaMode,
     chartAreaOpacity,
     chartAlwaysShowPatterns,
@@ -1006,6 +1007,23 @@
         {/if}
 
         <Separator class="my-4" />
+
+        <div class="mb-4 flex items-center justify-between gap-4">
+          <div class="space-y-0.5">
+            <FormLabel for="show-unsmoothed">Show unsmoothed points</FormLabel>
+            <p class="text-sm text-muted-foreground">
+              When the chart shows a smoothed value, a faint point shows the value that the sensor
+              read.
+            </p>
+          </div>
+          <Switch
+            id="show-unsmoothed"
+            checked={chartShowUnsmoothed.current}
+            onCheckedChange={(checked: boolean) => {
+              chartShowUnsmoothed.current = checked;
+            }}
+          />
+        </div>
 
         <!-- Always show patterns (accessibility) -->
         <div class="flex items-center justify-between gap-4">

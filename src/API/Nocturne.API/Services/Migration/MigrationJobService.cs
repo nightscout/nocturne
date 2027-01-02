@@ -2278,6 +2278,8 @@ internal class MigrationJob
             return new DecompositionResult();
 
         using var import = NightscoutImport.Begin(_rows);
+        using var switchedOff = SwitchedOffRecords.Open(NightscoutTreatmentSwitches.Off(
+            NightscoutTreatmentSwitches.All, NightscoutTreatmentSwitches.All.Except(_request.SwitchedOff).ToHashSet()));
         return await decompose(applying, ct);
     }
 

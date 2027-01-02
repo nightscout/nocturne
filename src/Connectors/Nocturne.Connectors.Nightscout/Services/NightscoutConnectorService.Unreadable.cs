@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.V4;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
@@ -93,12 +95,18 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         return null;
     }
 
+    /// <summary>Whether a dose of it that could not be read is of a type whose switch is on (<see cref="SwitchedOffRecords"/>).</summary>
+    private static bool HoldsUnreadDoseThatIsOn(Treatment treatment) =>
+        ((treatment.UnreadDoses & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None && !SwitchedOffRecords.Types.Contains(typeof(Bolus)))
+        || (treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs) && !SwitchedOffRecords.Types.Contains(typeof(CarbIntake)));
+
     /// <summary>
     ///     Reports the treatments that were read all but a dose.
     ///     The rest of each is published, and the store keeps what it holds of that dose.
     /// </summary>
     private void CountUnreadDoses(IReadOnlyList<Treatment> treatments, string operation)
     {
+        treatments = [.. treatments.Where(HoldsUnreadDoseThatIsOn)];
         if (treatments.Count == 0)
             return;
 

@@ -719,7 +719,7 @@ public class GlookoConnectorService
         context.V3BolusDoses.Clear();
         if (!context.SettledFeeds.Any)
             context.ClockCheck.Clear();
-        context.ReplacedBoluses = context.ReplacedCarbs = context.RemovedBoluses = 0;
+        context.ReplacedBoluses = context.ReplacedCarbs = context.ReplacedBasals = context.RemovedBoluses = 0;
         if (!context.SettledFeeds.Contains(GlookoConstants.FoodsPath))
             context.FoodCounts = new GlookoFoodCounts();
 
@@ -965,7 +965,8 @@ public class GlookoConnectorService
 
         landed &= await RemoveDeletedAsync(
             activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
-            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(
+                ConnectorSource, StateSpanCategory.PumpMode, ids, cancellationToken));
         landed &= await RemoveDeletedAsync(
             activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
             (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
@@ -1055,13 +1056,19 @@ public class GlookoConnectorService
                 held: context.InsulinHeld);
 
     /// <summary>As <see cref="RemoveUnrepeatedBasalsAsync"/>, for the pump modes.</summary>
-    private Task<bool> RemoveUnrepeatedModesAsync(
-        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken) =>
-        !MovesRows || modes.SkippedRecords > 0
-            ? Task.FromResult(true)
-            : RemoveDeletedAsync(
-                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(modes.Select(mode => mode.OriginalId!)),
-                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+    private async Task<bool> RemoveUnrepeatedModesAsync(
+        HashSet<SyncDataType> activeTypes, GlookoStateSpans modes, CancellationToken cancellationToken)
+    {
+        if (!MovesRows || modes.SkippedRecords > 0)
+            return true;
+
+        var removed = true;
+        foreach (var ofCategory in modes.GroupBy(mode => mode.Category, mode => mode.OriginalId!))
+            removed &= await RemoveDeletedAsync(
+                activeTypes, SyncDataType.StateSpans, GlookoTempBasalId.WithoutSecond(ofCategory),
+                (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ofCategory.Key, ids, cancellationToken));
+        return removed;
+    }
 
     /// <summary>A Glooko feed that carries insulin.</summary>
     /// <param name="Id">Its V2 or SSV2 path, or the name of its V3 series.</param>
@@ -1301,33 +1308,36 @@ public class GlookoConnectorService
     ///     The carbs change whichever of the two types the run syncs, as they would otherwise be stored again when the
     ///     other type is turned on.
     /// </remarks>
-    /// <param name="window">The raw times the answer holds every bolus between, or null when it may lack some.</param>
+    /// <param name="window">
+    ///     The raw times that were asked for, which each complete dose (<see cref="GlookoDose.Complete"/>) is complete
+    ///     between, or null when the feed was not read in full.
+    /// </param>
     /// <returns>Whether the store took every change. A failure is recorded as a failed publish.</returns>
     private async Task<bool> ReplaceChangedDosesAsync(
-        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, GlookoDoses answer,
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<GlookoDose> answer,
         (DateTime From, DateTime To)? window, List<Bolus> boluses, List<CarbIntake> carbs,
         CancellationToken cancellationToken)
     {
         SyncDataType[] types = [.. new[] { SyncDataType.Boluses, SyncDataType.CarbIntake }.Where(activeTypes.Contains)];
-        if (types.Length == 0 || answer.Doses.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+        if (types.Length == 0 || answer.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return true;
 
-        var ids = answer.Doses.SelectMany(dose => new[] { dose.Ids.Bolus, dose.Ids.Carbs }).ToHashSet(StringComparer.Ordinal);
+        var ids = answer.SelectMany(dose => new[] { dose.Ids.Insulin, dose.Ids.Carbs }).ToHashSet(StringComparer.Ordinal);
         try
         {
-            GlookoChangedDoses.DropTakenLegacyIds(boluses, OfThisSource(
+            GlookoChangedDoses.DropTakenLegacyIds(boluses, StoredOf(
                 await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, LegacyIdsOf(boluses), cancellationToken)));
-            GlookoChangedDoses.DropTakenLegacyIds(carbs, OfThisSource(
+            GlookoChangedDoses.DropTakenLegacyIds(carbs, StoredOf(
                 await publisher.Treatments.GetStoredCarbIntakesAsync(LegacyIdsOf(carbs), cancellationToken)));
             var writesBoluses = !context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses);
-            var proven = window is not null && !answer.Unreadable;
+            var proven = window is not null && answer.Any(dose => dose.Complete);
             var writesCarbs = activeTypes.Contains(SyncDataType.CarbIntake);
             if (!proven && writesBoluses && writesCarbs)
                 return true;
 
             var storedBoluses = new List<Bolus>();
             var storedCarbs = new List<CarbIntake>();
-            foreach (var (from, to) in GlookoChangedDoses.StoredRanges(answer.Doses, GlookoConstants.SyncChunkSize))
+            foreach (var (from, to) in GlookoChangedDoses.StoredRanges(answer, GlookoConstants.SyncChunkSize))
             {
                 storedBoluses.AddRange(
                     await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, from, to, cancellationToken) ?? []);
@@ -1337,14 +1347,14 @@ public class GlookoConnectorService
 
             var changed = proven
                 ? GlookoChangedDoses.Find(
-                    answer.Doses, window!.Value, writesBoluses, boluses, carbs, storedBoluses, storedCarbs)
+                    answer, window!.Value, writesBoluses, boluses, carbs, storedBoluses, storedCarbs)
                 : new GlookoDoseChanges([], [], []);
             if (!writesBoluses)
                 GlookoChangedDoses.LeaveInStoredGroups(carbs, storedCarbs, changed.Carbs);
             if (!writesCarbs)
                 GlookoChangedDoses.LeaveInStoredGroups(boluses, storedBoluses, changed.Boluses);
-            ids = changed.Boluses.Select(change => change.Record.SyncIdentifier!)
-                .Concat(changed.Carbs.Select(change => change.Record.SyncIdentifier!))
+            ids = changed.Boluses.Select(change => GlookoChangedDoses.DoseIdOf(change.Record)!)
+                .Concat(changed.Carbs.Select(change => GlookoChangedDoses.DoseIdOf(change.Record)!))
                 .ToHashSet(StringComparer.Ordinal);
 
             context.ReplacedCarbs += await ReplaceChangedAsync(changed.Carbs, context.Config,
@@ -1361,20 +1371,56 @@ public class GlookoConnectorService
         catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Could not change stored boluses to the amounts Glooko now sends", ConnectorSource);
-            boluses.RemoveAll(bolus => bolus.SyncIdentifier is { } id && ids.Contains(id));
-            carbs.RemoveAll(intake => intake.SyncIdentifier is { } id && ids.Contains(id));
+            boluses.RemoveAll(bolus => GlookoChangedDoses.DoseIdOf(bolus) is { } id && ids.Contains(id));
+            carbs.RemoveAll(intake => intake.SyncIdentifier is not null && ids.Contains(GlookoChangedDoses.DoseIdOf(intake)!));
             foreach (var type in types)
                 RecordPublishOutcome(result, type, 0, success: false);
             return false;
         }
-
-        static List<string> LegacyIdsOf(IEnumerable<IV4Record> records) =>
-            [.. records.Select(record => record.LegacyId).OfType<string>().Distinct(StringComparer.Ordinal)];
-
-        // A row another source holds under the id is a copy of this very record, which must not be stored beside it.
-        List<T> OfThisSource<T>(IReadOnlyDictionary<string, T>? stored) where T : IV4Record =>
-            [.. (stored?.Values ?? []).Where(row => row.DataSource == ConnectorSource)];
     }
+
+    /// <summary>As <see cref="ReplaceChangedDosesAsync"/>, for the basal doses of a pen.</summary>
+    private async Task ReplaceChangedBasalsAsync(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<GlookoDose> answer,
+        (DateTime From, DateTime To) window, List<BasalInjection> basals, CancellationToken cancellationToken)
+    {
+        if (context.InsulinHeld || !activeTypes.Contains(SyncDataType.BasalInjections) || answer.Count == 0
+            || Publisher is not { IsAvailable: true } publisher)
+            return;
+
+        var ids = answer.Select(dose => dose.Ids.Insulin).ToHashSet(StringComparer.Ordinal);
+        try
+        {
+            GlookoChangedDoses.DropTakenLegacyIds(basals, StoredOf(
+                await publisher.Treatments.GetStoredBasalInjectionsAsync(ConnectorSource, LegacyIdsOf(basals), cancellationToken)));
+            var stored = new List<BasalInjection>();
+            foreach (var (from, to) in GlookoChangedDoses.StoredRanges(answer, GlookoConstants.SyncChunkSize))
+                stored.AddRange(
+                    await publisher.Treatments.GetStoredBasalInjectionsAsync(ConnectorSource, from, to, cancellationToken) ?? []);
+
+            var changed = GlookoChangedDoses.FindBasals(answer, window, basals, stored);
+            ids = changed.Select(change => GlookoChangedDoses.DoseIdOf(change.Record)!).ToHashSet(StringComparer.Ordinal);
+            context.ReplacedBasals += await ReplaceChangedAsync(changed, context.Config,
+                (store, origin) => store.Treatments.ReplaceChangedBasalInjectionsAsync(
+                    changed, ConnectorSource, origin, cancellationToken));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogError(ex, "[{ConnectorSource}] Could not change stored pen basals to the amounts Glooko now sends", ConnectorSource);
+            basals.RemoveAll(basal => GlookoChangedDoses.DoseIdOf(basal) is { } id && ids.Contains(id));
+            RecordPublishOutcome(result, SyncDataType.BasalInjections, 0, success: false);
+        }
+    }
+
+    private static List<string> LegacyIdsOf(IEnumerable<IV4Record> records) =>
+        [.. records.Select(record => record.LegacyId).OfType<string>().Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    ///     The rows of <paramref name="held"/> that this source stored. A row another source holds under the id is a copy of
+    ///     the very record, which must not be stored beside it.
+    /// </summary>
+    private List<T> StoredOf<T>(IReadOnlyDictionary<string, T>? held) where T : IV4Record =>
+        [.. (held?.Values ?? []).Where(row => row.DataSource == ConnectorSource)];
 
     /// <summary>
     ///     Runs <paramref name="publish"/> unless the chunk holds its insulin back, which
@@ -1565,13 +1611,16 @@ public class GlookoConnectorService
         if (await MoveLeftOutBolusesAsync(result, activeTypes, RowsOf(leftOutBoluses), cancellationToken))
             await NameRedatedAsync(context, activeTypes, leftOutBoluses, cancellationToken);
 
+        List<Bolus> boluses = [.. v3Boluses, .. manualBoluses];
         await ReplaceChangedDosesAsync(
-            context, result, activeTypes, context.V4TreatmentMapper.Doses(v3Data),
-            everyBolusSeries ? (readFrom, readTo) : null,
-            v3Boluses, allCarbs, cancellationToken);
+            context, result, activeTypes, context.V4TreatmentMapper.Doses(v3Data), (readFrom, readTo),
+            boluses, allCarbs, cancellationToken);
+        await ReplaceChangedBasalsAsync(
+            context, result, activeTypes, context.V4TreatmentMapper.BasalDoses(v3Data), (readFrom, readTo),
+            manualBasalInjections, cancellationToken);
 
         await PublishInsulinAsync(context,
-            () => PublishRecordTypeAsync(result, activeTypes, v3Boluses, config, cancellationToken));
+            () => PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken));
 
         var mealsWithBolus = mealBoluses.BolusOfMeal.Keys.ToHashSet(StringComparer.Ordinal);
         mealBoluses = await FollowStoredAsync(
@@ -1582,9 +1631,6 @@ public class GlookoConnectorService
                 result, cancellationToken, PlacesOf(historyMeals, mealBoluses));
         await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, mealBoluses, graphPoints, cancellationToken);
         var foodsReturned = await ReturnFoodsAsync(config, result, activeTypes, cancellationToken);
-
-        await PublishInsulinAsync(context,
-            () => PublishRecordTypeAsync(result, activeTypes, manualBoluses, config, cancellationToken));
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, manualBasalInjections, config, cancellationToken));
@@ -1819,6 +1865,10 @@ public class GlookoConnectorService
             _logger.LogInformation(
                 "[{ConnectorSource}] Glooko now says that {Count} stored boluses delivered nothing. They are removed",
                 ConnectorSource, context.RemovedBoluses);
+        if (context.ReplacedBasals > 0)
+            _logger.LogInformation(
+                "[{ConnectorSource}] Glooko changed the amount of {Count} stored pen basals. Their rows are changed in place",
+                ConnectorSource, context.ReplacedBasals);
         if (context.ReplacedBoluses == 0 && context.ReplacedCarbs == 0)
             return;
 

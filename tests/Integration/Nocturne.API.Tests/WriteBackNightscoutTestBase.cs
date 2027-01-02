@@ -326,7 +326,7 @@ public abstract class WriteBackNightscoutTestBase<TNightscout>(
             {
                 From = run == Sync.Scheduled ? null : now.AddDays(-1),
                 To = run == Sync.Ranged ? now : null,
-                DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.Profiles, SyncDataType.DeviceStatus, SyncDataType.Food, SyncDataType.Activity],
+                DataTypes = [],
             },
             config, CancellationToken.None);
         result.Success.Should().BeTrue(result.Message);

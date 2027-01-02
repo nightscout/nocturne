@@ -16,6 +16,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 }));
 
 import { transformChartData } from "@nocturne/charts/core";
+import { chartShowUnsmoothed } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./ReportGlucoseChartHarness.test.svelte";
 
 function transformed(withheldCategories: string[] = []) {
@@ -74,6 +75,39 @@ describe("ReportGlucoseChart", () => {
           .poll(() => page.getByText("Not available with your access: Insulin, Carbs").elements())
           .toHaveLength(insulin ? 1 : 0);
       } finally {
+        getChartData.mockImplementation(() => remoteQuery(() => transformed()));
+      }
+    }
+  );
+
+  it.each([true, false])(
+    "draws the unsmoothed values and names them, as the viewer's setting says (insulin: %s)",
+    async (insulin) => {
+      const data = transformChartData({
+        maxBasalRate: 1,
+        minIob: 0,
+        maxIob: 2,
+        maxCob: 20,
+        glucoseData: [60, 65, 70].map((minute) => ({
+          time: from.getTime() + minute * 60_000,
+          sgv: 120,
+          unsmoothedBehindMgdl: 131,
+        })),
+      });
+      getChartData.mockImplementation(() => remoteQuery(() => data));
+      const points = page.getByTestId("unsmoothed-points");
+      const key = page.getByText("Unsmoothed", { exact: true });
+      try {
+        await render(Harness, { props: { from, to, insulin } });
+        await expect.element(points).toBeInTheDocument();
+        await expect.element(key).toBeVisible();
+
+        chartShowUnsmoothed.current = false;
+
+        await expect.element(points).not.toBeInTheDocument();
+        await expect.element(key).not.toBeInTheDocument();
+      } finally {
+        chartShowUnsmoothed.current = true;
         getChartData.mockImplementation(() => remoteQuery(() => transformed()));
       }
     }

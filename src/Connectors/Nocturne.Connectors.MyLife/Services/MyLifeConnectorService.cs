@@ -340,7 +340,7 @@ public class MyLifeConnectorService(
                     // Only once the carbs that take the place of those deleted here are stored.
                     if (carbsStand)
                         await DeleteGoneTreatmentsAsync(
-                            batch.Events, ev => Deletes(ev, sinceTicks), types, treatmentContext, cancellationToken);
+                            batch.Events, ev => Deletes(ev, sinceTicks), types, cancellationToken);
                     await PublishRecordTypeAsync(result, types,
                         records.BGChecks, config, cancellationToken, monthCtx);
                     await PublishRecordTypeAsync(result, types,
@@ -453,28 +453,20 @@ public class MyLifeConnectorService(
     /// <summary>
     ///     Deletes the records of the <paramref name="gone"/> events whose type this run syncs. A temp basal has an id of
     ///     another shape and is left to the reconcile of its window: deleting one from before it would leave its time
-    ///     with no rate. The carbs of a bolus can be those of an entry that is still there, so a run that does not store
-    ///     carbs leaves them.
+    ///     with no rate. A bolus event holds records of several types: those the run does not sync stay
+    ///     (<see cref="SwitchedOffRecords"/>).
     /// </summary>
     private async Task DeleteGoneTreatmentsAsync(
         IReadOnlyList<MyLifeEvent> events, Func<MyLifeEvent, bool> gone, HashSet<SyncDataType> activeTypes,
-        MyLifeContext context, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         var keys = GoneKeys(events, ev => gone(ev) && TypesOf(ev).Any(activeTypes.Contains));
         if (keys.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return;
 
         var ids = keys.Keys.SelectMany(key => new[] { MyLifeFactory.TreatmentId(key), MyLifeFactory.SiteChangeId(key) }).ToHashSet();
-        if (!activeTypes.Contains(SyncDataType.CarbIntake))
-        {
-            var holding = context.MealEntries.Values.Where(entry => !entry.Deleted)
-                .SelectMany(entry => entry.Boluses).Select(bolus => bolus.LegacyId).Where(ids.Remove).ToHashSet();
-            if (holding.Count > 0)
-                LogDeleted(await publisher.Treatments.DeleteBolusesAsync(ConnectorSource, holding, cancellationToken));
-        }
-
-        if (ids.Count > 0)
-            LogDeleted(await publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, cancellationToken));
+        using var switchedOff = SwitchedOffRecords.Open(RecordSwitches.Off(SupportedDataTypes, activeTypes));
+        LogDeleted(await publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, cancellationToken));
 
         static SyncDataType[] TypesOf(MyLifeEvent ev) => ev.EventTypeId switch
         {

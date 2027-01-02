@@ -223,30 +223,14 @@ public partial class TidepoolConnectorService
         }
 
         if (onlyWhereMissing)
-            return await PublishOlderGlucoseSilentlyAsync(
-                result, activeTypes, await MissingReadingsAsync(bgValues, cancellationToken), config, cancellationToken);
+            return await PublishLateGlucoseAsync(
+                result, activeTypes,
+                bgValues.GroupBy(bg => bg?.DeviceId).Select(device => _sensorGlucoseMapper.MapBgValues([.. device]).ToList()),
+                TidepoolConstants.SameReadingWindow, config, cancellationToken);
 
         var readings = _sensorGlucoseMapper.MapBgValues(bgValues).ToList();
         return await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken)
                || readings.Count == 0;
-    }
-
-    private async Task<List<SensorGlucose>> MissingReadingsAsync(
-        TidepoolBgValue[] bgValues, CancellationToken cancellationToken)
-    {
-        var devices = bgValues.GroupBy(bg => bg?.DeviceId)
-            .Select(device => _sensorGlucoseMapper.MapBgValues([.. device]).ToList())
-            .Where(readings => readings.Count > 0)
-            .ToList();
-        if (devices.Count == 0 || Publisher is not { IsAvailable: true } publisher)
-            return [.. devices.SelectMany(readings => readings)];
-
-        var held = await publisher.Glucose.GetHeldSensorGlucoseTimesAsync(
-            ConnectorSource,
-            devices.Min(readings => readings[0].Timestamp) - TidepoolConstants.SameReadingWindow,
-            devices.Max(readings => readings[^1].Timestamp) + TidepoolConstants.SameReadingWindow,
-            cancellationToken);
-        return LateReadings.WhereMissing(devices, held, TidepoolConstants.SameReadingWindow);
     }
 
     /// <summary>What every read of one run works with.</summary>

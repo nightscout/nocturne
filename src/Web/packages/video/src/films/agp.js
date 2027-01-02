@@ -6,10 +6,17 @@ export default {
     title: "Ambulatory Glucose Profile",
     line: "Your readings from 14 days, shown as one typical day.",
   },
+  watch: {
+    title: "How to read the Ambulatory Glucose Profile (AGP)",
+    description:
+      "Learn to read the AGP chart: the line in the middle, the shaded bands and your time in range. Then see how to change the report from 14 days to 30 days.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       card: "Ambulatory glucose profile",
       heading: "The 24-hour glucose pattern",
+      chapter: "Read the median line and the shaded bands",
       beats: [
         {
           at: [0.14, 0.65],
@@ -26,6 +33,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "Look further back",
+      chapter: "Change the report from 14 days to 30 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -44,6 +52,7 @@ export default {
     {
       card: "Ambulatory glucose profile",
       heading: "The pattern over 30 days",
+      chapter: "Check that the pattern is the same over 30 days",
       beats: [
         {
           at: [0.317, 0.4],
@@ -54,6 +63,7 @@ export default {
     {
       card: "Time in ranges",
       heading: "Time in range over 30 days",
+      chapter: "Compare time in range with its target",
       beats: [
         {
           at: [0.5, 0.82],

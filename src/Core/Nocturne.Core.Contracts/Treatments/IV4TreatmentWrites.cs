@@ -4,7 +4,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Contracts.Treatments;
 
 /// <summary>
-/// Sends upstream what one V4 action writes to the records v1 and v3 serve as treatments. The repositories report
+/// Sends upstream what one V4 action writes to the records v1 and v3 serve as treatments or activities. The repositories report
 /// those writes themselves; an action says only what they do not.
 /// </summary>
 public interface IV4TreatmentWrites

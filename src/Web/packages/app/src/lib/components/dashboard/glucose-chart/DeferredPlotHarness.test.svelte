@@ -60,6 +60,7 @@
       sgv: number;
       direction?: string;
       outsideSensorRange?: string;
+      unsmoothedBehindMgdl?: number;
     }[];
     withheldCategories?: string[];
     /** The readings the sensor marked invalid. */
@@ -144,7 +145,7 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
-    {legend}
+    legend={basalShown ? undefined : legend}
     {plotSnapshot}
     {recordsPlotSize}
     deferDrawing={deferred}
