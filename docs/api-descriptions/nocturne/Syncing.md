@@ -17,7 +17,7 @@ A connection carries several independent streams — glucose, treatments (boluse
   - LibreLinkUp: its whole graph, on every sync.
   - Tidepool: the last 30 days, every three hours, and its sensor glucose once a day.
   - Google Health: the last two days. Nights, food and fluids on every sync; steps, heart rate and weight once an hour.
-- Tandem: when the pump's clock was set after the last sync, the days it was off the time zone are read again and the stored records move to their true time.
+- Tandem: when the pump's clock was set after the last sync, the days it was off the time zone are read again and the stored records move to their true time. The days before a trip that the time zone does not know of stay as they are.
 - When a type has **no** data yet, it performs an initial backfill over a bounded window (currently 6 months) so a new connection fills in recent history.
 - Profiles and food are small and fetched in full on every sync rather than windowed.
 - Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) is unaffected, and so is the SSV2 cursor mode, except for its pump modes, which have no cursor and follow the same schedule.

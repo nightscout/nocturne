@@ -446,6 +446,39 @@ public class GoogleHealthConnectorServiceTests
         Assert.Equal(twoDaysBack, windows[3].From);
     }
 
+    /// <summary>A look back reads thousands of points that are stored already. Only the new ones are announced to open clients.</summary>
+    [Fact]
+    public async Task A_look_back_announces_only_the_points_since_the_last_sync()
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : Json("""
+                {"dataPoints":[
+                    {"name":"a","heartRate":{"sampleTime":{"physicalTime":"2026-10-20T10:00:05Z"},"beatsPerMinute":"60"}},
+                    {"name":"b","heartRate":{"sampleTime":{"physicalTime":"LATEST"},"beatsPerMinute":"70"}}
+                ]}
+                """.Replace("LATEST", Now.AddMinutes(-5).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture))),
+            new FakeTimeProvider(Now));
+        fixture.State.Resume.Remove(GoogleHealthState.LookedBackAt);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        fixture.State.Resume[GoogleHealthState.BackfillCursor] = Utc("2026-10-01T00:00:00Z");
+        fixture.State.Resume[GoogleHealthState.BackfillFloor] = Utc("2026-10-01T00:00:00Z");
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncHeartRate = true;
+        var written = new List<(decimal Value, WriteOrigin Origin)>();
+        fixture.Writer.Setup(writer => writer.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(), It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<GoogleHealthReading>, IReadOnlyCollection<Nocturne.Core.Models.SleepSession>, int, WriteOrigin, CancellationToken>(
+                (readings, _, _, origin, _) => written.AddRange(readings.Select(reading => (reading.Value, origin))))
+            .Returns(Task.CompletedTask);
+
+        Assert.True((await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None)).Success);
+
+        Assert.Equal([(60m, WriteOrigin.Backfill), (70m, WriteOrigin.Live)], written);
+    }
+
     /// <summary>A look-back that Google does not answer is not made again by the next sync, which reads what is new.</summary>
     [Fact]
     public async Task A_look_back_that_fails_does_not_fail_the_next_sync()

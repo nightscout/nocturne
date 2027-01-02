@@ -485,6 +485,16 @@ public sealed class GoogleHealthConnectorService(
             }
             var reconciliationRun = Guid.Empty;
             var stage = "native_reconciliation_begin";
+
+            // The points a look back reads again are thousands that are stored already, so they are not announced as new.
+            async Task WriteReadingsAsync(IReadOnlyCollection<GoogleHealthReading> readings)
+            {
+                var again = IsLog(type) ? [] : readings.Where(reading => reading.Mills < from.ToUnixTimeMilliseconds()).ToArray();
+                if (again.Length > 0)
+                    await writer.WriteAsync(again, [], config.BatchSize, WriteOrigin.Backfill, ct);
+                await writer.WriteAsync([.. readings.Except(again)], [], config.BatchSize, origin, ct);
+            }
+
             try
             {
                 reconciliationRun = await writer.BeginReconciliationAsync([type], typeFrom, typeTo, ct);
@@ -558,7 +568,7 @@ public sealed class GoogleHealthConnectorService(
                     }
                     var unique = MaterializeHeartRateBuckets(buckets);
                     stage = "native_write";
-                    await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
+                    await WriteReadingsAsync(unique);
                     AddCount(result, type, unique.Count);
                 }
                 else
@@ -571,7 +581,7 @@ public sealed class GoogleHealthConnectorService(
                         if (IsLog(type))
                             Array.ForEach(keys, Unread.AddRead);
                         stage = "native_write";
-                        await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
+                        await WriteReadingsAsync(unique);
                         AddCount(result, type, unique.Length);
                     }
                 if (unreadable.Keys.Count > 0)

@@ -1411,4 +1411,98 @@ public class TandemPumpClockTests
         rejected.Should().BeFalse();
         at.Utc.Should().Be(Utc(11, 3, 15, 0));
     }
+
+    private static TandemPumpEvent SetBy(uint seq, string wall, TimeSpan shift)
+    {
+        var time = DateTime.Parse(wall, System.Globalization.CultureInfo.InvariantCulture).TimeOfDay;
+        return TimeChanged(seq, wall, time, time + shift);
+    }
+
+    private static readonly TandemPumpEvent SetBackOnTime = SetBy(500, "2026-11-01T08:00:00", TimeSpan.FromHours(-1));
+    private static readonly TandemPumpEvent ToLosAngeles = SetBy(1000, "2026-12-01T12:00:00", TimeSpan.FromHours(-3));
+    private static readonly TandemPumpEvent FromLosAngeles = SetBy(1100, "2026-12-05T10:00:00", TimeSpan.FromHours(3));
+    private static readonly TandemPumpEvent ToLosAngelesAgain = SetBy(1200, "2026-12-20T12:00:00", TimeSpan.FromHours(-3));
+
+    /// <summary>What a run that reads the last of <paramref name="sets"/> first finds misread before it.</summary>
+    private static (DateTime Since, DateTime Until)? Misread(DateTime first, params TandemPumpEvent[] sets) =>
+        TandemPumpClock.MisreadBeforeSet(
+            Zone, [Basal(sets[^1].SeqNum - 1, "2026-11-20T12:00:00"), Basal(sets[^1].SeqNum + 1, "2026-12-30T12:00:00")],
+            sets, 1, sets[^1].SeqNum - 1, first);
+
+    /// <summary>
+    /// The zone does not know of a trip, so read back from the set that began one, all the days before it look wrong. They
+    /// were right, for a pump that was set for daylight saving and for one that never was.
+    /// </summary>
+    [Fact]
+    public void A_set_for_a_trip_the_zone_does_not_know_of_makes_no_earlier_day_wrong()
+    {
+        Misread(Utc(3, 20, 0, 0), SetBackOnTime, ToLosAngeles).Should().BeNull();
+        Misread(Utc(11, 10, 0, 0), ToLosAngeles).Should().BeNull();
+        Misread(Utc(3, 20, 0, 0), SetBackOnTime, ToLosAngeles, FromLosAngeles, ToLosAngelesAgain)
+            .Should().BeNull("the days at home between two trips are right");
+        Misread(Utc(3, 20, 0, 0), SetBackOnTime, SetBy(1000, "2026-12-01T12:00:00", TimeSpan.FromHours(-1)))
+            .Should().BeNull("a pump set for daylight saving in time is not an hour ahead of it");
+    }
+
+    [Fact]
+    public void The_set_that_ends_a_trip_or_a_mistake_makes_only_the_days_of_it_wrong()
+    {
+        var trip = Misread(Utc(3, 20, 0, 0), SetBackOnTime, ToLosAngeles, FromLosAngeles);
+        trip!.Value.Until.Should().Be(Utc(12, 5, 18, 0));
+        trip.Value.Since.Should().BeAfter(Utc(11, 30, 17, 0).AddTicks(-1)).And.BeBefore(Utc(12, 1, 17, 0));
+
+        var mistake = Misread(
+            Utc(3, 20, 0, 0), SetBackOnTime, SetBy(1000, "2026-12-01T12:00:00", TimeSpan.FromHours(1)),
+            SetBy(1100, "2026-12-03T12:00:00", TimeSpan.FromHours(-1)));
+        mistake!.Value.Until.Should().Be(Utc(12, 3, 16, 0));
+        mistake.Value.Since.Should().BeAfter(Utc(11, 30, 17, 0).AddTicks(-1)).And.BeBefore(Utc(12, 1, 17, 0));
+    }
+
+    /// <summary>The newest event of the last run is the second of two sets, and no event had followed the first either.</summary>
+    [Theory]
+    [InlineData(1031)]
+    [InlineData(1035)]
+    public void Two_sets_in_a_row_that_no_event_followed_still_show_the_days_before_them(uint second)
+    {
+        TandemPumpEvent[] sets =
+        [
+            SetBy(1030, "2026-11-03T18:00:00", TimeSpan.FromHours(-1)), SetBy(second, "2026-11-03T17:00:10", TimeSpan.FromSeconds(20)),
+        ];
+
+        var misread = TandemPumpClock.MisreadBeforeSet(
+            Zone, [Basal(1020, "2026-11-03T12:00:00"), .. sets, Basal(1040, "2026-11-03T17:30:00")], sets, 1, second, Utc(3, 20, 0, 0));
+
+        misread!.Value.Since.Should().BeBefore(Utc(11, 1, 7, 0));
+        misread.Value.Until.Should().BeCloseTo(Utc(11, 3, 22, 0), TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>A factory clock, set right when the pump is set up, does not count against a pump that is a few weeks old.</summary>
+    [Fact]
+    public void A_late_set_of_a_pump_set_up_some_weeks_before_is_found()
+    {
+        var misread = Misread(
+            new DateTime(2008, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DateChanged(1, "2008-01-01T00:05:00", new DateOnly(2008, 1, 1), new DateOnly(2026, 10, 1)),
+            SetBy(1030, "2026-11-03T18:00:00", TimeSpan.FromHours(-1)));
+
+        misread!.Value.Since.Should().BeBefore(Utc(11, 1, 7, 0)).And.BeAfter(Utc(10, 30, 0, 0));
+    }
+
+    [Fact]
+    public void Past_days_are_read_back_only_from_a_set_that_put_the_clock_right()
+    {
+        static DateTime Read(string wall, uint seq, params TandemPumpEvent[] sets)
+        {
+            var ev = Basal(seq, wall);
+            return TandemPumpClock.OfPastDays(Zone, [ev], sets, Utc(3, 20, 0, 0)).ToUtc(ev);
+        }
+
+        var late = SetBy(600, "2026-11-10T08:00:00", TimeSpan.FromHours(-1));
+
+        Read("2026-11-05T12:00:00", 550, late).Should().Be(Utc(11, 5, 16, 0));
+        Read("2026-11-05T12:00:00", 550, late, ToLosAngeles).Should().Be(Utc(11, 5, 16, 0), "the trip is not what put the clock right");
+        Read("2026-11-20T12:00:00", 900, late, ToLosAngeles).Should().Be(Utc(11, 20, 17, 0));
+        Read("2026-12-03T12:00:00", 1050, late, ToLosAngeles, FromLosAngeles).Should().Be(Utc(12, 3, 20, 0));
+        Read("2026-12-03T12:00:00", 1050, late, ToLosAngeles, FromLosAngeles, ToLosAngelesAgain).Should().Be(Utc(12, 3, 20, 0));
+    }
 }

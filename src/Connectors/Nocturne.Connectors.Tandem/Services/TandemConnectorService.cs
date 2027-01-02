@@ -379,12 +379,13 @@ public partial class TandemConnectorService
                 ConnectorSource, rangeGap.From, device.AssignmentId,
                 unanswered is null ? "run the range again to read it" : "the next scheduled syncs read it");
         ReportUnanswered(result, fetched.Gaps, window);
-        // A window of past days can end before a set of the clock that says how far off they were.
-        List<TandemPumpEvent> dating = window is null ? allEvents : [.. allEvents, .. TandemPumpClock.AnchorsAfter(allEvents, clockChanges)];
-        var clock = TandemPumpClock.Of(time, dating, clockChanges);
+        var clock = window is null
+            ? TandemPumpClock.Of(time, allEvents, clockChanges)
+            : TandemPumpClock.OfPastDays(time, allEvents, clockChanges, first);
         var misread = readsOwed || position is not { SequenceNumber: > 0 }
             ? null
-            : TandemPumpClock.MisreadBeforeSet(time, dating, clockChanges, position.SequenceGroup, position.SequenceNumber);
+            : TandemPumpClock.MisreadBeforeSet(
+                time, allEvents, clockChanges, position.SequenceGroup, position.SequenceNumber, first);
         var held = follows is null
             ? null
             : await ReadHeldExercisesAsync(

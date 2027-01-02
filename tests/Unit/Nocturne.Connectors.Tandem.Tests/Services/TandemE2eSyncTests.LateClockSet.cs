@@ -36,7 +36,7 @@ public partial class TandemE2eSyncTests
         StoringConnectorPublisher store, DateTime now, string newest, string[] log, string[]? sets = null, SyncRequest? request = null)
     {
         var fixture = new Fixture(
-            PumperUpTo(newest, "2026-10-20T00:00:00"), TandemPumpLogJson.PumpLogs(log, sets ?? []),
+            PumperUpTo(newest, "2026-06-01T00:00:00"), TandemPumpLogJson.PumpLogs(log, sets ?? []),
             clock: new FakeTimeProvider(new DateTimeOffset(now)), publisher: store, timezoneOffset: 0,
             timeZoneId: "America/New_York");
 
@@ -156,5 +156,33 @@ public partial class TandemE2eSyncTests
         new[] { 1, 2, 3, 4 }.Select(id => StoredAs<Bolus>(store, $"tandem_bolus_{id}")!.Timestamp).Should().Equal(
             Utc(2026, 10, 30, 16, 0, 30), Utc(2026, 11, 2, 16, 0, 30), Utc(2026, 12, 1, 16, 0, 30), Utc(2027, 1, 4, 16, 0, 30));
         store.State.Should().BeOfType<InMemoryConnectorStateStore>().Which.Vendor.Should().NotContainKey(OwedKey);
+    }
+
+    /// <summary>
+    /// The person travels to Los Angeles and sets the pump for it, which the zone does not know of. Nothing stored before
+    /// the trip moves, during it or after the way home.
+    /// </summary>
+    [Fact]
+    public async Task A_trip_moves_no_record_stored_before_it()
+    {
+        string[] log =
+        [
+            Logs.Event(20, 1000, "2026-09-10T12:00:30", """{"completionStatus": 3, "bolusId": 7, "iob": 2, "insulinDelivered": 5, "insulinRequested": 5}"""),
+            Logs.Basal(1010, "2026-09-20T08:00:00"),
+        ];
+        var away = Logs.Event(13, 1020, "2026-09-20T12:00:00", """{"timePrior": 43200000, "timeAfter": 32400000}""");
+        var home = Logs.Event(13, 1040, "2026-09-24T09:00:00", """{"timePrior": 32400000, "timeAfter": 43200000}""");
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 9, 10, 0, 0, 0) };
+        await NewYorkRunAsync(store, Utc(2026, 9, 20, 13, 0, 0), "2026-09-20T08:00:00", log);
+
+        string[] during = [.. log, Logs.Basal(1030, "2026-09-20T10:00:00")];
+        for (var run = 0; run < 3; run++)
+            await NewYorkRunAsync(store, Utc(2026, 9, 20, 18 + run, 0, 0), "2026-09-20T10:00:00", during, [away]);
+        StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 9, 10, 16, 0, 30));
+
+        for (var run = 0; run < 3; run++)
+            await NewYorkRunAsync(store, Utc(2026, 9, 24, 18 + run, 0, 0), "2026-09-24T13:00:00", [.. during, Logs.Basal(1050, "2026-09-24T13:00:00")], [away, home]);
+        StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 9, 10, 16, 0, 30));
+        MovedBasals(store).Should().Contain(("tandem_basal_1030", Utc(2026, 9, 20, 17, 0, 0)));
     }
 }
