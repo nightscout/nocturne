@@ -147,6 +147,9 @@ internal sealed class GlookoSyncContext
     /// <summary>The stored carb intakes this pass changed with their boluses.</summary>
     internal int ReplacedCarbs { get; set; }
 
+    /// <summary>The stored basals of a pen this pass gave the amount Glooko changed them to.</summary>
+    internal int ReplacedBasals { get; set; }
+
     /// <summary>The stored boluses this pass removed because Glooko now says that they delivered nothing.</summary>
     internal int RemovedBoluses { get; set; }
 

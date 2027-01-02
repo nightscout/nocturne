@@ -56,10 +56,11 @@ public static class GlookoModeKinds
         switch (mode)
         {
             case GlookoReadMode.V2:
-                // A pump bolus has a sync key and a pen dose of V3 has none. SSV2 names the feeds V2 does not read.
+                // A pen dose of V3 that was stored before it got a sync key has none, and a pump bolus has one. SSV2 names
+                // the feeds V2 does not read.
                 var doses = Kept(
                     GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind,
-                    GlookoV4TreatmentMapper.ExtendedBolusKind);
+                    GlookoV4TreatmentMapper.ExtendedBolusKind, GlookoV4TreatmentMapper.PenBolusKind);
                 kinds[typeof(Bolus)] = doses with { WithoutSyncIdentifier = true };
                 var carbs = Kept(GlookoV4TreatmentMapper.CarbsEventKind, GlookoV4TreatmentMapper.ExtendedCarbsKind);
                 kinds[typeof(CarbIntake)] = carbs with { Ids = appCarbs ?? [] };

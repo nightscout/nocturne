@@ -113,6 +113,7 @@ public class NightscoutPullGuardTests
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetClosedSpanTreatmentsAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakesAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredBolusesAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredBasalInjectionsAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.HasPatientInsulinsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.HasPatientDevicesAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetHeldCarbIntakeIdsAsync)}",
