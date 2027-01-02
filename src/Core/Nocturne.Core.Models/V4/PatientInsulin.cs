@@ -139,9 +139,9 @@ public class PatientInsulin
             && (Role == i.Role || Role == InsulinRole.Both || i.Role == InsulinRole.Both));
 
     /// <summary>
-    /// Whether this insulin, made primary, ends that <paramref name="other"/> is. A basal one leaves one used for
-    /// both, which stays the primary bolus insulin that gives insulin on board its action time. One that is not
-    /// current leaves each that is.
+    /// Whether <paramref name="other"/> stops being primary when this insulin is made primary. A basal one leaves one
+    /// used for both, which stays the primary bolus insulin that gives insulin on board its action time. One that is
+    /// not current leaves each that is.
     /// </summary>
     public bool TakesPrimaryFrom(PatientInsulin other) =>
         (IsCurrent || !other.IsCurrent)
