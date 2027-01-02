@@ -632,7 +632,7 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
             await sink.OnCreatedAsync(sent);
             _upstream.Documents.Should().ContainSingle();
 
-            await boluses.DeleteAsync(bolus.Id);
+            await boluses.DeleteAsync(bolus.Id, WriteOrigin.Live);
             await sink.DeleteUpstreamAsync(sent, [new SentDocument(bolus.Id.ToString(), IsNocturnes: true)]);
         });
 

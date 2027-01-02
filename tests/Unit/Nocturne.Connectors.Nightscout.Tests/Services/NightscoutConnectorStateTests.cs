@@ -156,6 +156,7 @@ public class NightscoutConnectorStateTests
             ["Treatments.GapTo"] = from,
             ["DeviceStatus"] = from,
             ["Activity"] = from,
+            ["ProfileHistory"] = Now.UtcDateTime,
         }, "nothing is stored of the last two, so they owe the whole history");
 
         store.Watermark = Now.UtcDateTime.AddMinutes(-5);

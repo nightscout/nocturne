@@ -826,7 +826,7 @@ public class NightscoutTreatmentReconcileTests
         {
             From = Now.UtcDateTime.AddDays(-2),
             To = Now.UtcDateTime.AddDays(-1),
-            DataTypes = [SyncDataType.CarbIntake],
+            DataTypes = [.. NightscoutTreatmentSwitches.Types],
         });
 
         harness.StoredAskedOf.Should().BeEmpty();
