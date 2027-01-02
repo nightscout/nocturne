@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Validators.V4;
 
 namespace Nocturne.API.Controllers.V4.Health;
 
@@ -10,6 +12,7 @@ namespace Nocturne.API.Controllers.V4.Health;
 /// <typeparam name="TModel">The domain model the controller reads and writes.</typeparam>
 /// <typeparam name="TUpsertRequest">The request body a create or update carries.</typeparam>
 public abstract class HealthSeriesControllerBase<TModel, TUpsertRequest> : HealthRecordControllerBase<TModel>
+    where TUpsertRequest : IHealthSampleRequest
 {
     protected abstract Task<IEnumerable<TModel>> ReadRangeAsync(
         DateTime from, DateTime to, int count, int skip, CancellationToken ct);
@@ -33,6 +36,8 @@ public abstract class HealthSeriesControllerBase<TModel, TUpsertRequest> : Healt
 
     /// <remarks>
     /// The payload is sized and validated before it is mapped, so an oversized or invalid one is not projected first.
+    /// A sync identifier without a data source is refused here and not by the validator, which an update runs too: an
+    /// activity uploaded to a legacy route can be stored with such a pair, and a client sends it back as it was read.
     /// </remarks>
     protected async Task<ActionResult<IEnumerable<TModel>>> CreateResponseAsync(
         TUpsertRequest[] requests, CancellationToken ct)
@@ -42,6 +47,12 @@ public abstract class HealthSeriesControllerBase<TModel, TUpsertRequest> : Healt
 
         if (await this.ValidateEachAsync(requests, RecordTypeName, ct) is { } rejected)
             return rejected;
+
+        var unkeyed = Array.FindIndex(
+            requests, request => !string.IsNullOrEmpty(request.SyncIdentifier) && string.IsNullOrWhiteSpace(request.DataSource));
+        if (unkeyed >= 0)
+            return this.BadRequestProblem(
+                $"{RecordTypeName} at index {unkeyed} is invalid: DataSource: {RecordColumnRules.DataSourceRequiredMessage}");
 
         return await CreateResponseAsync([.. requests.Select(ToModel)], ct);
     }

@@ -2,7 +2,7 @@ namespace Nocturne.API.Models.Requests.V4;
 
 /// <summary>Request body for a fluid intake record on the V4 API.</summary>
 /// <seealso cref="Nocturne.API.Controllers.V4.Health.FluidIntakeController"/>
-public class UpsertFluidIntakeRequest
+public class UpsertFluidIntakeRequest : IHealthSampleRequest
 {
     /// <summary>When the drink was taken.</summary>
     public DateTimeOffset Timestamp { get; set; }

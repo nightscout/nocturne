@@ -4,7 +4,7 @@ namespace Nocturne.API.Models.Requests.V4;
 /// Request body for upserting a step count measurement via the V4 API.
 /// </summary>
 /// <seealso cref="Nocturne.API.Controllers.V4.Health.StepCountController"/>
-public class UpsertStepCountRequest
+public class UpsertStepCountRequest : IHealthSampleRequest
 {
     /// <summary>
     /// When the step count was recorded.

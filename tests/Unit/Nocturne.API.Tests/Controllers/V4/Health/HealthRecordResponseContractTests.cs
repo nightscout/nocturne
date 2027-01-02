@@ -10,6 +10,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -40,6 +41,61 @@ public class HealthRecordResponseContractTests
 
     private BodyWeightController BodyWeight() =>
         new(_bodyWeights.Object) { ProblemDetailsFactory = new EchoingProblemDetailsFactory() };
+
+    // ── A sync identifier without a data source ─────────────────────
+
+    public static TheoryData<string, Func<string?, string?, Task<ActionResult?>>> SampleCreates()
+    {
+        static T With<T>(T controller) where T : ControllerBase
+        {
+            controller.ProblemDetailsFactory = new EchoingProblemDetailsFactory();
+            return controller;
+        }
+
+        return new()
+        {
+            {
+                "Heart rate",
+                async (source, sync) => (await With(new HeartRateController(Mock.Of<IHeartRateService>())).CreateHeartRates(
+                    [new() { Bpm = 60 }, new() { Bpm = 61, DataSource = source, SyncIdentifier = sync }])).Result
+            },
+            {
+                "Step count",
+                async (source, sync) => (await With(new StepCountController(Mock.Of<IStepCountService>())).CreateStepCounts(
+                    [new() { Metric = 1 }, new() { Metric = 2, DataSource = source, SyncIdentifier = sync }])).Result
+            },
+            {
+                "Fluid intake",
+                async (source, sync) => (await With(new FluidIntakeController(Mock.Of<IFluidIntakeService>())).CreateFluidIntakes(
+                    [new() { VolumeMl = 1 }, new() { VolumeMl = 2, DataSource = source, SyncIdentifier = sync }])).Result
+            },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(SampleCreates))]
+    public async Task A_new_sample_with_a_sync_identifier_needs_a_data_source(string name, Func<string?, string?, Task<ActionResult?>> create)
+    {
+        foreach (var none in new[] { null, "", " " })
+            Problem(await create(none, "1"), 400).Detail
+                .Should().Be($"{name} at index 1 is invalid: DataSource: {RecordColumnRules.DataSourceRequiredMessage}");
+
+        (await create("watch", "1")).Should().BeOfType<OkObjectResult>();
+        (await create(null, null)).Should().BeOfType<OkObjectResult>();
+    }
+
+    /// <summary>A sample stored from a legacy upload can hold the pair, and a client sends it back as it was read.</summary>
+    [Fact]
+    public async Task A_stored_sample_with_a_sync_identifier_and_no_data_source_can_be_edited()
+    {
+        var request = new UpsertHeartRateRequest { Timestamp = DateTimeOffset.UtcNow.AddHours(-1), Bpm = 95, SyncIdentifier = "1" };
+        _heartRates
+            .Setup(s => s.UpdateHeartRateAsync(MongoId, It.IsAny<HeartRate>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, HeartRate sent, CancellationToken _) => sent);
+
+        new UpsertHeartRateRequestValidator().Validate(request).IsValid.Should().BeTrue();
+        (await HeartRate().UpdateHeartRate(MongoId, request)).Result.Should().BeOfType<OkObjectResult>();
+    }
 
     // ── A count nobody supplied ─────────────────────────────────────
 

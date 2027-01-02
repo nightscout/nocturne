@@ -19,7 +19,7 @@ public class UpsertFluidIntakeRequestValidator : AbstractValidator<UpsertFluidIn
         RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.App).MaximumLength(RecordColumnLengths.HealthSampleLabel);
-        RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier).WithinProvenance();
+        RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
     }
 }

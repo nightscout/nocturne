@@ -4,7 +4,7 @@ namespace Nocturne.API.Models.Requests.V4;
 /// Request body for upserting a heart rate measurement via the V4 API.
 /// </summary>
 /// <seealso cref="Nocturne.API.Controllers.V4.Health.HeartRateController"/>
-public class UpsertHeartRateRequest
+public class UpsertHeartRateRequest : IHealthSampleRequest
 {
     /// <summary>
     /// When the heart rate measurement was taken.
