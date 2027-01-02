@@ -1080,5 +1080,149 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             .Select(e => e.CorrelationId).ToListAsync();
     }
 
+    [Fact]
+    public async Task ContestedOverrideLookupSkipsSnapshotScansWhenNoOtherSourceExistsAndBoundsThemBySourceWhenOneDoes()
+    {
+        const string device = "openaps://rig";
+        var tenant = await InsertTenantAsync();
+        var start = DateTimeOffset
+            .FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeMilliseconds()).UtcDateTime;
+        var spanIds = new List<Guid>();
+
+        await using (var seed = Context(tenant))
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                var key = $"override-{i}";
+                var at = start.AddHours(i * 2);
+                var spanId = Guid.CreateVersion7();
+                spanIds.Add(spanId);
+                seed.ApsSnapshots.Add(new ApsSnapshotEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key,
+                    DataSource = Source, Device = device, AidAlgorithm = "OpenAps", Timestamp = at,
+                });
+                seed.StateSpans.Add(new StateSpanEntity
+                {
+                    Id = spanId, TenantId = tenant, LegacyId = key, Source = device,
+                    Category = nameof(StateSpanCategory.Override), State = "Custom",
+                    StartTimestamp = at, EndTimestamp = at.AddHours(1),
+                });
+            }
+
+            seed.ApsSnapshots.AddRange(Enumerable.Range(0, 1500).Select(i => new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bulk-aps-{i}",
+                DataSource = Source, Device = device, AidAlgorithm = "OpenAps", Timestamp = start.AddMinutes(i),
+            }));
+            seed.PumpSnapshots.AddRange(Enumerable.Range(0, 100).Select(i => new PumpSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bulk-pump-{i}",
+                DataSource = Source, Device = device, Timestamp = start.AddMinutes(i),
+            }));
+            seed.UploaderSnapshots.AddRange(Enumerable.Range(0, 100).Select(i => new UploaderSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bulk-uploader-{i}",
+                DataSource = Source, Device = device, Timestamp = start.AddMinutes(i),
+            }));
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var analyze = new NpgsqlCommand(
+                "ANALYZE aps_snapshots, pump_snapshots, uploader_snapshots, state_spans", conn);
+            await analyze.ExecuteNonQueryAsync();
+        }
+
+        OpenedStatusOverrides? captured = null;
+        var keeper = new Mock<IStatusOverrideKeeper>();
+        keeper.Setup(k => k.CountUnheldAsync(
+                It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
+            .Callback<OpenedStatusOverrides, RecordSelector, CancellationToken>((opened, _, _) => captured = opened)
+            .ReturnsAsync(0);
+
+        var singleCapture = new QueryCapture();
+        var singleRepo = new SourceOwnedDataRepository(
+            new SuppliedContextFactory(() => Context(tenant, singleCapture)), User(), keeper.Object);
+
+        await singleRepo.CountsBySourceAsync(Source, CancellationToken.None);
+
+        captured.Should().NotBeNull();
+        captured!.Spans.Should().HaveCount(12).And.OnlyContain(s => !s.Contested);
+        singleCapture.Queries.Should().NotContain(q =>
+            q.Sql.Contains("state_spans")
+            && (q.Sql.Contains("aps_snapshots") || q.Sql.Contains("pump_snapshots") || q.Sql.Contains("uploader_snapshots")));
+
+        await using (var seed = Context(tenant))
+        {
+            seed.ApsSnapshots.Add(new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "other-non-null",
+                DataSource = OtherSource, Device = device, AidAlgorithm = "OpenAps",
+                Timestamp = start.AddMinutes(30),
+            });
+            seed.ApsSnapshots.Add(new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "other-null",
+                DataSource = null, Device = device, AidAlgorithm = "OpenAps",
+                Timestamp = start.AddHours(2).AddMinutes(30),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var analyze = new NpgsqlCommand("ANALYZE aps_snapshots", conn);
+            await analyze.ExecuteNonQueryAsync();
+        }
+
+        captured = null;
+        var multiCapture = new QueryCapture();
+        var multiRepo = new SourceOwnedDataRepository(
+            new SuppliedContextFactory(() => Context(tenant, multiCapture)), User(), keeper.Object);
+
+        await multiRepo.CountsBySourceAsync(Source, CancellationToken.None);
+
+        captured.Should().NotBeNull();
+        captured!.Spans.Should().HaveCount(12);
+        captured.Spans.Where(s => s.Contested).Select(s => s.Id)
+            .Should().BeEquivalentTo([spanIds[0], spanIds[1]]);
+
+        var correlated = multiCapture.Queries
+            .Where(q => q.Sql.Contains("state_spans") && q.Sql.Contains("aps_snapshots"))
+            .ToList();
+        correlated.Should().NotBeEmpty();
+
+        await using var explainDb = Context(tenant);
+        await explainDb.Database.OpenConnectionAsync();
+        await using var transaction = await explainDb.Database.BeginTransactionAsync();
+        var connection = (NpgsqlConnection)explainDb.Database.GetDbConnection();
+        foreach (var (sql, parameters) in correlated)
+        {
+            await using var explain = new NpgsqlCommand($"EXPLAIN (FORMAT JSON) {sql}", connection);
+            explain.Parameters.AddRange(parameters);
+            var plan = (string)(await explain.ExecuteScalarAsync())!;
+
+            var apsScans = ScansOf(JsonNode.Parse(plan)![0]!["Plan"]!)
+                .Where(scan => (string)scan["Relation Name"]! == "aps_snapshots")
+                .ToList();
+            apsScans.Should().Contain(scan => BoundBySource(scan),
+                "the range subquery must use an index bounded on tenant_id and data_source:\n{0}\n{1}",
+                sql, plan);
+            apsScans.Should().OnlyContain(scan => BoundBySource(scan) || IsPointTimestampScan(scan),
+                "contested override lookup must not range-scan excluded sources:\n{0}\n{1}",
+                sql, plan);
+        }
+    }
+
+    private static bool IsPointTimestampScan(JsonNode node) =>
+        (string)node["Node Type"]! is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan"
+        && node["Index Cond"]?.GetValue<string>() is { } cond
+        && cond.Contains("tenant_id")
+        && cond.Contains("\"timestamp\" =");
+
     private static TestAuditActor User() => new() { SubjectName = "tester" };
 }
