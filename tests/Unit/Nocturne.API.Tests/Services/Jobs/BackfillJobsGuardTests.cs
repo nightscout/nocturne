@@ -16,7 +16,7 @@ public partial class BackfillJobsGuardTests
     [Fact]
     public void A_job_of_each_tenant_that_resumes_at_once_has_a_cap()
     {
-        var resuming = Directory.EnumerateFiles(Path.Combine(RepositoryRoot.Path, "src", "API"), "*.cs", SearchOption.AllDirectories)
+        var resuming = RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, "src", "API"), "*.cs")
             .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Source: File.ReadAllText(path)))
             .Where(file => file.Source.Contains(nameof(IScheduledJob)) && ResumesAtOnce().IsMatch(file.Source)
                 && !file.Source.Contains($"{nameof(JobEnrolment)}.{nameof(JobEnrolment.Platform)};"))

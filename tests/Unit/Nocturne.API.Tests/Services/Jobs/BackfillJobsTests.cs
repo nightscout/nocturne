@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Jobs;
 using Xunit;
@@ -31,6 +32,6 @@ public class BackfillJobsTests
         (BackfillJobs.MaxConcurrency + ConnectorCap).Should().BeLessThan(JobSchedulerOptions.DefaultParallelism);
     }
 
-    /// <summary>What <see cref="ConnectorPollJob{TConfig}"/> takes at most.</summary>
+    /// <summary><see cref="ConnectorBackgroundService{TConfig}.MaxConcurrency"/>.</summary>
     private const int ConnectorCap = 8;
 }

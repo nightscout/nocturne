@@ -30,6 +30,9 @@ public class InAppNotificationServiceTests
 
     public InAppNotificationServiceTests()
     {
+        _repository
+            .Setup(r => r.FindBySourceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<Func<string, bool>>(_ => true));
         _bell.Setup(b => b.HiddenTypesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))

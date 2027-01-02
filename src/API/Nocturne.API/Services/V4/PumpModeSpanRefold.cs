@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
@@ -88,7 +89,7 @@ internal static class PumpModeSpanRefold
     /// is still to run for the tenant; null when none is.
     /// </summary>
     /// <remarks>
-    /// <see cref="ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
+    /// <see cref="BackfillJobs.ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
     /// tenant can interleave: one's reset between the other's reset and folds deletes the rows those folds wrote,
     /// and the user's edits are then carried from those rows. Each rebuild finishes once and is never due again,
     /// so one that waits for the others runs alone once it starts. No rebuild may wait for one that waits for it.

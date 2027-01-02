@@ -49,6 +49,9 @@ public class MealMatchingServiceTests
 
     public MealMatchingServiceTests()
     {
+        _notificationRepository
+            .Setup(r => r.FindBySourceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         _settingsService
             .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MyFitnessPalMatchingSettings());
