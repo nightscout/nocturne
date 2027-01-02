@@ -74,19 +74,20 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
     return said.join(" ");
   }
 
-  it("the guide promises it only then, on every screen and on paper", () => {
-    for (const start of ["new", "nightscout"]) {
-      for (const hosting of ["hosted", "self-hosted"]) {
-        const said = everyScreen({ ...PLAN, start: [start], hosting: [hosting] });
-        for (const promise of Object.values(PROMISES)) {
-          expect(said.includes(promise), `${start} ${hosting}: ${promise}`).toBe(reads);
-        }
-        if (!reads) expect(said).not.toMatch(/from your (?:link|plan)|with this plan/i);
-        // The address of the button has names of products in both cases.
-        expect(said).not.toContain("does not send your answers");
-        expect(said.includes("does not know your answers from this guide")).toBe(!reads);
-      }
+  it.each([
+    ["new", "hosted"],
+    ["new", "self-hosted"],
+    ["nightscout", "hosted"],
+    ["nightscout", "self-hosted"],
+  ])("the guide promises it only then, on every screen and on paper: %s, %s", (start, hosting) => {
+    const said = everyScreen({ ...PLAN, start: [start], hosting: [hosting] });
+    for (const promise of Object.values(PROMISES)) {
+      expect(said.includes(promise), `${start} ${hosting}: ${promise}`).toBe(reads);
     }
+    if (!reads) expect(said).not.toMatch(/from your (?:link|plan)|with this plan/i);
+    // The address of the button has names of products in both cases.
+    expect(said).not.toContain("does not send your answers");
+    expect(said.includes("does not know your answers from this guide")).toBe(!reads);
   });
 
   it("the button to the site and the warnings are there in both cases", () => {

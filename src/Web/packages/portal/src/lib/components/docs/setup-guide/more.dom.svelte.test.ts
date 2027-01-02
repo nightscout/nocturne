@@ -815,6 +815,28 @@ describe("the steps", () => {
     expect(guide.glucoseShows).toBe(true);
   });
 
+  it.each([
+    ["the plan", PlanMap],
+    ["the printed page", OnePage],
+    ["the end of the part", ChapterDone],
+  ])("do not say on %s to stop before a new sensor is connected", (_name, page) => {
+    moved();
+    const look = () => {
+      const chapter = guide.plan.chapters.find(({ id }) => id === "first-reading")!;
+      if (page === ChapterDone) show(ChapterDone, { chapter });
+      else show(page as typeof PlanMap, {});
+      return text();
+    };
+    const SHOWS = /Glucose shows in Nocturne/;
+    expect(look()).toMatch(SHOWS);
+    guide.answer("glucose", ["libre3-plus"]);
+    expect(look()).not.toMatch(SHOWS);
+    expect(text()).not.toMatch(/you can stop here/i);
+    expect(text()).toContain("You saw the first reading.");
+    finishAll();
+    expect(look()).toMatch(SHOWS);
+  });
+
   it("say that no glucose shows when Nightscout had the only one", () => {
     moved();
     guide.answer("glucose", ["dexcom-one-plus"]);

@@ -266,15 +266,15 @@ describe("a plan from before", () => {
 describe("an event", () => {
   const SECRETS = /zebedee|hunter2|copy=|plan=|#/i;
 
-  it("never has what a person typed, a link of a plan or more than one product", async () => {
-    const products = new Set<string>(PRODUCTS.map(({ id }) => id));
-    for (const answers of [
-      NEW,
-      { ...NEW, start: ["nightscout"], runner: ["loop"] },
-      { ...NEW, start: ["both"] },
-      { ...NEW, hosting: ["self-hosted"], server: ["linux"] },
-    ]) {
-      guide.clear();
+  it.each<[string, Answers]>([
+    ["a new site", NEW],
+    ["a move", { ...NEW, start: ["nightscout"], runner: ["loop"] }],
+    ["both", { ...NEW, start: ["both"] }],
+    ["a server", { ...NEW, hosting: ["self-hosted"], server: ["linux"] }],
+  ])(
+    "never has what a person typed, a link of a plan or more than one product: %s",
+    async (_name, answers) => {
+      const products = new Set<string>(PRODUCTS.map(({ id }) => id));
       plan(answers);
       guide.call("Zebedee");
       docsSite.set("zebedee.example.com");
@@ -295,16 +295,16 @@ describe("an event", () => {
           await press("I see this").catch(() => press("Nobody uses it now"));
         }
       }
+      expect(sent.length).toBeGreaterThan(25);
+      for (const [event, { u, props }] of sent) {
+        const all = JSON.stringify([event, u, props]);
+        expect(all).not.toMatch(SECRETS);
+        const named = Object.values(props).filter((value) => products.has(value));
+        expect(named.length, all).toBeLessThanOrEqual(1);
+        expect(Object.values(props).join(" "), all).not.toContain("dexcom-g7");
+      }
     }
-    expect(sent.length).toBeGreaterThan(60);
-    for (const [event, { u, props }] of sent) {
-      const all = JSON.stringify([event, u, props]);
-      expect(all).not.toMatch(SECRETS);
-      const named = Object.values(props).filter((value) => products.has(value));
-      expect(named.length, all).toBeLessThanOrEqual(1);
-      expect(Object.values(props).join(" "), all).not.toContain("dexcom-g7");
-    }
-  });
+  );
 
   it("drops a value that is not in the list, whatever sends it", () => {
     const props = {

@@ -62,6 +62,8 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** The person saw the first reading, and nothing sends the next ones now. */
+  readonly lacksReadings?: boolean;
   /** Accounts that alone have the glucose now, each with the source that takes their place. */
   readonly keepsGlucose?: Readonly<Partial<Record<ProductId, ProductId>>>;
   /** Accounts whose switches the person turned off for an earlier plan. */
@@ -2509,6 +2511,7 @@ export function chapterResult(
         : "Your site is ready.";
     }
     case "first-reading":
+      if (reader.lacksReadings) return "You saw the first reading.";
       return has("enter-meter-value")
         ? "The first value shows in Nocturne."
         : "Glucose shows in Nocturne.";

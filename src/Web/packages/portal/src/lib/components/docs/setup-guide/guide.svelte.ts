@@ -296,6 +296,7 @@ export class SetupGuide {
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
     moves: this.hasNightscout,
+    lacksReadings: this.connections.connected.has("nocturne") && !this.glucoseShows,
     forSetup: this.products.length > 0,
     switchedOff: PRODUCTS.map(({ id }) => id).filter((id) => hasDosesOff(id, this.done)),
     keepsGlucose: Object.fromEntries(

@@ -53,10 +53,14 @@
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
       {#if isReading}
         {#each chapterLimits(chapter) as limit (limit)}<p>{limit}</p>{/each}
-        <p>
-          The most important part is done. You can stop here, today or for good.
-          {#if next}The other parts add to it.{/if}
-        </p>
+        {#if guide.stepReader.lacksReadings}
+          <p>This part is done.</p>
+        {:else}
+          <p>
+            The most important part is done. You can stop here, today or for good.
+            {#if next}The other parts add to it.{/if}
+          </p>
+        {/if}
         <p>
           Keep the alarms of {alarmSources(guide.stepReader)} on. Nocturne does not replace them.
         </p>
