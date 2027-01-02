@@ -410,7 +410,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="type">The type.</param>
     /// <param name="served">What the sync read already (<see cref="RecentRecords{T}.Served"/>).</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
-    /// <returns>False when the source did not answer, so the gap has to wait for the next sync.</returns>
+    /// <returns>
+    /// False when the source did not say of each what became of it, so the gap has to wait for a later sync. It waits
+    /// no longer than <see cref="GoneMeanwhileWait"/>: a dose stored twice days ago weighs less than none of the gap.
+    /// </returns>
     private async Task<bool> DeleteGoneMeanwhileAsync(
         SyncDataType type, IReadOnlyDictionary<string, DateTime>? served, CancellationToken cancellationToken)
     {
@@ -427,9 +430,31 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var read = new Dictionary<string, DateTime>(window.Served);
         foreach (var (key, at) in served ?? new Dictionary<string, DateTime>())
             read.TryAdd(key, at);
-        return await DeleteGoneUpstreamAsync(
-            TreatmentsGoneUpstream(publisher), from, read, window.Unreadable, [], new HashSet<string>(), full: false, cancellationToken, until) is not null;
+        var gone = await DeleteGoneUpstreamAsync(
+            TreatmentsGoneUpstream(publisher), from, read, window.Unreadable, [], new HashSet<string>(), full: false, cancellationToken, until);
+        var waitKey = $"{TreatmentsFullReconcileKey}.Wait.{type}";
+        var since = await ResumeStampAsync(waitKey, cancellationToken);
+        var now = Clock.GetUtcNow().UtcDateTime;
+        if (gone is null && (since is null || now - since < GoneMeanwhileWait))
+        {
+            if (since is null)
+                await SetResumeStampAsync(waitKey, now, cancellationToken);
+            _logger.LogWarning(
+                "[{ConnectorSource}] What came while {Type} was off waits: the source did not say which stored records it deleted meanwhile",
+                ConnectorSource, type);
+            return false;
+        }
+
+        if (since is not null)
+            await SetResumeStampAsync(waitKey, null, cancellationToken);
+        if (gone is null)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Reading what came while {Type} was off, though the source did not say which stored records it deleted meanwhile; one it sent again can be stored twice",
+                ConnectorSource, type);
+        return true;
     }
+
+    private static readonly TimeSpan GoneMeanwhileWait = TimeSpan.FromDays(1);
 
     /// <summary>
     ///     Upper bound for the first page of a paginated fetch. Nightscout applies an
@@ -1471,7 +1496,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="full">Whether this is the full reconcile (<see cref="RecentRecords{T}.Full"/>).</param>
     /// <param name="cancellationToken">Cancels the lookups.</param>
     /// <param name="until">The latest stored time to judge, or null for now.</param>
-    /// <returns>The ids confirmed gone, whose rows are deleted, or null when a lookup failed.</returns>
+    /// <returns>
+    /// The ids confirmed gone, whose rows are deleted, or null when a lookup failed or, with <paramref name="until"/>, one
+    /// that was cut off before is not tried again yet.
+    /// </returns>
     private async Task<IReadOnlySet<string>?> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
         DateTime windowStart,
@@ -1490,6 +1518,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             && !LookedUpRecently(id, now) && !LookedUpRecently(CutOff(id), now);
 
         var stored = await gone.StoredAsync(windowStart, until ?? now, cancellationToken);
+        if (until is not null && stored.Keys.Any(id => !read.ContainsKey(id) && !unreadable.Contains(id) && LookedUpRecently(CutOff(id), now)))
+            return null;
         var missingKept = kept
             .Where(k => Missing(k.Id) && Missing(LegacyIdCase.Stored(k.SourceId)!)
                 && (stored.ContainsKey(k.Id) || k.DocumentAt >= windowStart))

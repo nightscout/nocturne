@@ -511,6 +511,69 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         (await StoredAsync(id)).GetValueOrDefault(nameof(Bolus)).Should().Be(insulin);
     }
 
+    /// <summary>Edits of the part that is on are followed one after another, also back to an amount it had before.</summary>
+    [Fact]
+    public async Task Edits_there_of_a_meal_sent_from_here_are_followed_in_turn_while_a_switch_is_off()
+    {
+        var on = AllBut(SyncDataType.Boluses);
+        var id = MongoObjectId.NewObjectId();
+        await WithWriteBackAsync(Switches, service => service.CreateTreatmentsAsync([new Treatment
+        {
+            Id = id, EventType = "Meal Bolus", Insulin = 5, Carbs = 30, CreatedAt = DateTime.UtcNow.AddHours(-2).ToString("o"),
+        }]));
+        Add(TimeSpan.FromMinutes(5), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(on);
+        var document = _upstream.Documents.Single(d => (string?)d.Document["eventType"] == "Meal Bolus").Document;
+
+        foreach (var carbs in new[] { 45.0, 50, 45, 30 })
+        {
+            document["carbs"] = carbs;
+            await ForgetEarlierSendsAsync(id);
+            await SyncAsync(on);
+            await SyncAsync(on);
+            (await StoredAsync(id)).Should().BeEquivalentTo(new Dictionary<string, double?> { [nameof(Bolus)] = 5, [nameof(CarbIntake)] = carbs });
+        }
+
+        document["insulin"] = 7;
+        await SyncAsync(on);
+        await SyncAsync(Switches);
+        (await StoredAsync(id)).Should().BeEquivalentTo(new Dictionary<string, double?> { [nameof(Bolus)] = 7, [nameof(CarbIntake)] = 30 });
+    }
+
+    /// <summary>Drops the sends of the carbs that read as an echo for an hour, as if it had passed.</summary>
+    private async Task ForgetEarlierSendsAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.CarbIntakes.SingleAsync(c => c.LegacyId == id);
+        row.WriteBackSentFingerprint = WriteBackFingerprint.Accepted(
+            null, WriteBackFingerprint.Sends(row.WriteBackSentFingerprint!).First(), DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The source does not answer the searches by id at first: the dose sent again waits rather than count twice.</summary>
+    [Fact]
+    public async Task A_dose_sent_again_waits_until_the_source_says_what_became_of_the_old_one()
+    {
+        var id = AddMeal(TimeSpan.FromHours(20));
+        Add(TimeSpan.FromMinutes(30), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(Switches);
+        await SyncAsync(AllBut(SyncDataType.Boluses));
+        _upstream.Remove(id);
+        var again = Add(TimeSpan.FromHours(20), t => (t["eventType"], t["insulin"]) = ("Correction Bolus", 4));
+        _state.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow;
+
+        _upstream.FailsWithBadGateway = query => query.Contains(id, StringComparison.Ordinal);
+        await SyncAsync(Switches);
+        (await StoredAsync(again)).Should().BeEmpty();
+        (await StoredAsync(id)).Should().ContainKey(nameof(Bolus));
+
+        _upstream.FailsWithBadGateway = null;
+        await SyncAsync(Switches);
+        (await StoredAsync(again)).Should().Contain(nameof(Bolus), 4);
+        (await StoredAsync(id)).Should().BeEmpty();
+        _state.Resume.Keys.Should().NotContain(key => key.Contains("Wait"));
+    }
+
     [Fact]
     public async Task A_temporary_target_keeps_the_end_it_has_when_a_switch_is_turned_on_again()
     {

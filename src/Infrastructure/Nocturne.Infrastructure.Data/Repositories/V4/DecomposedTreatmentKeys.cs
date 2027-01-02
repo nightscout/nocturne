@@ -608,9 +608,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 }
             }
 
-            foreach (var table in DecomposedTreatmentTables.All)
+            var leavesOut = records[0].LeavesOut;
+            foreach (var table in DecomposedTreatmentTables.All.Where(table => !leavesOut.Contains(table.Model)))
                 await table.StampSentAsync(db, stamp, byCorrelation, token);
-            await stamp.WriteAsync(TreatmentSpans(db), token);
+            if (!leavesOut.Contains(typeof(StateSpan)))
+                await stamp.WriteAsync(TreatmentSpans(db), token);
+
+            // The rows it left out still are the record's.
+            if (leavesOut.Count > 0)
+                return;
 
             // Before the deleted rows below, which count as rows of their keys once they are written.
             if (stamp.KeysWithoutARow() is { Length: > 0 } takenBack)

@@ -770,7 +770,7 @@ public class NightscoutTreatmentWriteBackSink(
     protected override async Task<bool> SendEditAsync(
         NightscoutConnectorConfiguration config, Treatment item, CancellationToken ct)
     {
-        var halves = await SplitAsync(config, item, ct);
+        var halves = PreBolusSplit.ForWriteBack(item);
         if (item.LegacyId is not { Length: > 0 } legacyId)
             return await SendHalfAsync(config, item, halves[0], null, null, ct);
 
@@ -784,6 +784,8 @@ public class NightscoutTreatmentWriteBackSink(
         if (halves.Count == 1)
             return carbsCopy is null || await RemoveAsync(config, carbsForms, ct);
 
+        // Only now, since the first half is not sent when its document holds a part that is not Nocturne's to change.
+        await RemoveSplitCopiesAsync(config, item, carriesCarbs: true, ct);
         if (carbsCopy is { } held && held.Id == held.Identifier && Mills(held.CreatedAt) != halves[1].Mills)
         {
             if (!await RemoveAsync(config, carbsForms, ct))

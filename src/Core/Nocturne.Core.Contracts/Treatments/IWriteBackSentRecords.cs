@@ -286,6 +286,12 @@ public sealed record WriteBackSentRecord(
     /// </summary>
     public IReadOnlyCollection<Guid>? Rows { get; init; }
 
+    /// <summary>
+    /// For an upstream edit a pull applied, the kinds of record it left as they are: their rows keep what they had, so a
+    /// pull that takes those kinds reads the document as an edit it has yet to apply. The same for each record of a call.
+    /// </summary>
+    public IReadOnlySet<Type> LeavesOut { get; init; } = new HashSet<Type>();
+
     /// <summary>Whether the send went to the document of another record than the row it is stamped on.</summary>
     public bool OnlyCarried { get; init; }
 
