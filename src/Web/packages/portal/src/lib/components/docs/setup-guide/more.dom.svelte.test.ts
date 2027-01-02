@@ -591,6 +591,13 @@ describe("the steps", () => {
   it.each<[string, string, string, string, string]>([
     ["nightscout", "both", "gluroo", "glucose", "Leave only the glucose of Gluroo on"],
     ["both", "nightscout", "gluroo", "glucose", "Leave only the glucose of Gluroo on"],
+    [
+      "nightscout",
+      "both",
+      "nocturneremote",
+      "step",
+      "Turn off the insulin and the carbs of Nocturne Remote",
+    ],
     ["nightscout", "both", "tidepool", "step", "Turn off the insulin and the carbs of Tidepool"],
     ["both", "nightscout", "tidepool", "step", "Turn off the insulin and the carbs of Tidepool"],
   ])(
@@ -638,7 +645,21 @@ describe("the steps", () => {
     answer({ ...TANDEM, start: ["both"] });
     expect(guide.done).toContain(OFF);
     guide.finish(connectsIt()!);
-    expect(guide.isDone(guide.find(OFF)!.step)).toBe(false);
+    for (const id of [OFF, "nightscout/stop-nightscout"]) {
+      expect(guide.isDone(guide.find(id)!.step)).toBe(false);
+    }
+  });
+
+  it("do not offer Gluroo while the person leaves Nightscout for later", () => {
+    answer({ start: ["nightscout"], more: ["gluroo"] });
+    guide.reachMap();
+    finishAll();
+    expect(guide.picture.sends.map(({ id }) => id)).not.toContain("nightscout");
+    answer({ start: ["both"], more: ["gluroo"] });
+    expect(guide.picture.sends.map(({ id }) => id)).toContain("nightscout");
+    guide.leftGlucoseOn("gluroo");
+    guide.setAside(guide.next!);
+    expect(guide.next).toBeUndefined();
   });
 
   it("move the focus to what is next when a card is done", async () => {

@@ -211,7 +211,7 @@ const answer = (answers: Answers) => {
 };
 
 /** Follows each card and each step to the end, and returns what broke a rule. */
-function follow(person: Person, turnsNightscoutOff: boolean): string[] {
+function follow(person: Person, turnsNightscoutOff: boolean, most = 150): string[] {
   const wrong: string[] = [];
   const obeyCards = () => {
     for (let card = guide.stillOn[0], n = 0; card && n < 9; card = guide.stillOn[n], n++) {
@@ -222,7 +222,8 @@ function follow(person: Person, turnsNightscoutOff: boolean): string[] {
       }
     }
   };
-  for (let n = 0; n < 150; n++) {
+  obeyCards();
+  for (let n = 0; n < most; n++) {
     obeyCards();
     const last = guide.plan.chapters.find(({ id }) => id === "turn-off-nightscout");
     const isLeft = last?.steps.some((step) => !guide.isDone(step)) === true;
@@ -241,7 +242,7 @@ function follow(person: Person, turnsNightscoutOff: boolean): string[] {
     if (comesBack && beside.length > 1) wrong.push(`${beside.join(" and ")}, after ${step.id}`);
     wrong.push(...person.doubles().map((double) => `${double}, after ${step.id}`));
   }
-  wrong.push(...person.missing());
+  if (most > 0) wrong.push(...person.missing());
   return wrong;
 }
 
@@ -270,6 +271,16 @@ describe("a person who follows the guide, changes the answers, and follows it ag
     for (const change of SETUPS) {
       const count = countOfChanges(setup, change);
       if (count === 0 || count > 2) continue;
+      if (count === 1 && setup.answers.start !== change.answers.start) {
+        // The person does what the cards say, and then goes back without a step.
+        guide.adopt(JSON.parse(saved));
+        answer({ ...change.answers, hosting: setup.answers.hosting });
+        const undecided = person.copy();
+        const only = follow(undecided, turnsNightscoutOff, 0);
+        answer(setup.answers);
+        only.push(...follow(undecided, turnsNightscoutOff));
+        wrong.push(...only.map((what) => `to ${change.name} without a step: ${what}`));
+      }
       guide.adopt(JSON.parse(saved));
       const { hosting } = setup.answers;
       answer({ ...change.answers, hosting });
