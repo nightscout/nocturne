@@ -92,8 +92,8 @@ public sealed class ProfileActivationWriter
     /// <remarks>
     /// A confirmation of an activation the batch inserts is written with the settlement rather than
     /// with the row, so no row the store writes names one it may refuse. A refused write settles nothing:
-    /// the family is planned again from what was read, with only the writes the store took, and the
-    /// rows it took are settled to that plan.
+    /// the family is planned again from what was read, with only the writes the store took, each under the
+    /// id it is stored under, and the rows it took are settled to that plan.
     /// </remarks>
     public async Task<IReadOnlyList<ProfileActivation?>> WriteBatchAsync(
         IReadOnlyList<ProfileActivationWrite> writes,
@@ -124,15 +124,26 @@ public sealed class ProfileActivationWriter
         foreach (var activation in confirmations.Keys)
             activation.RequestedActivationId = null;
 
+        var planned = writes.Select(w => w.Activation.Id).ToList();
         var written = await store([.. writes.Select(w => w.Activation)]);
         if (written.All(w => w is null))
             return written;
+
+        // An overlapping write of the same activation can have stored it first, under an id this plan does not know.
+        var renamed = false;
+        foreach (var ((activation, _), row, id) in writes.Zip(written, planned))
+        {
+            if (row is null || row.Id == id)
+                continue;
+            activation.Id = row.Id;
+            renamed = true;
+        }
 
         var accepted = writes.Where((_, i) => written[i] is not null).ToList();
         family.Written(accepted.Select(w => w.Activation));
         foreach (var (activation, requested) in confirmations)
             activation.RequestedActivationId = requested;
-        if (accepted.Count < writes.Count)
+        if (renamed || accepted.Count < writes.Count)
         {
             family.Reset();
             foreach (var (write, sentEnd) in writes.Zip(sentEnds))

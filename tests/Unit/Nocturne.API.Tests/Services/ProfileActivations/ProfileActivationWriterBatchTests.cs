@@ -115,6 +115,28 @@ public class ProfileActivationWriterBatchTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwitchAnOverlappingWriteStoredFirstIsSettledUnderTheIdItHas()
+    {
+        var running = await _repository.CreateAsync(Requested("Base", T0), WriteOrigin.Live);
+        var overtaken = Requested("Sport", T0.AddHours(1));
+        var effective = Requested("Sport", T0.AddHours(1).AddMinutes(1));
+        effective.Phase = ProfileActivationPhase.Effective;
+        var first = Guid.Empty;
+
+        await _writer.WriteBatchAsync([new(overtaken, null), new(effective, null)], async batch =>
+        {
+            var row = await _repository.CreateAsync(Requested("Sport", T0.AddHours(1)), WriteOrigin.Live);
+            first = row.Id;
+            return [row, await _repository.CreateAsync(batch[1], WriteOrigin.Live)];
+        }, CancellationToken.None);
+
+        (await ReadAsync(running.Id)).EndTimestamp.Should().Be(T0.AddHours(1));
+        (await ReadAsync(effective.Id)).RequestedActivationId.Should().Be(first);
+        overtaken.Id.Should().Be(first, "the caller reads the activation it passed");
+        (await _context.ProfileActivations.CountAsync()).Should().Be(3);
+    }
+
+    [Fact]
     public async Task AStoredActivationWhoseReplacementIsRefusedIsStillEndedByASwitchTheStoreTook()
     {
         var stored = await _repository.CreateAsync(Requested("Base", T0), WriteOrigin.Live);

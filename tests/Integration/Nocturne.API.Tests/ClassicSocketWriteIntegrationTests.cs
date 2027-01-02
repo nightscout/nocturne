@@ -561,19 +561,28 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
             Dose(_at.AddMinutes(-10 * round), clientId: round % 2 == 0 ? null : $"{1_700_000_000_000 + round}")));
 
         (await StoredAsync("treatments")).Select(t => t!["insulin"]!.GetValue<double>()).Should().Equal(Enumerable.Repeat(5.0, rounds));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.CountAsync()).Should().Be(rounds, "a read would hide a second row of one dose");
     }
 
-    /// <summary>Every kind of record a treatment is stored as; each send is answered with the one stored.</summary>
+    /// <summary>Every kind of record a treatment is stored as; each send is answered with an id that names the one stored.</summary>
     [Fact]
     public async Task ATreatmentOfAnyTypeSentAgainWhileTheFirstSendIsOpen_IsStoredOnceAndAckedToEachSend()
     {
         foreach (var eventType in EventTypes)
         {
             var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => AddAsync("treatments", Treatment(eventType))));
+            var ids = answers.Select(a => a.AsArray().Should().ContainSingle(eventType).Which!["_id"]!.GetValue<string>()).ToList();
 
-            var id = (await StoredAsync("treatments")).Should().ContainSingle(eventType).Which!["_id"]!.GetValue<string>();
-            answers.Select(a => a.AsArray().SingleOrDefault()?["_id"]?.GetValue<string>()).Should().AllBe(id, eventType);
-            await RemoveAsync("treatments", id);
+            (await StoredAsync("treatments")).Should().ContainSingle(eventType);
+            foreach (var (id, notes) in ids.Select((id, i) => (id, $"edit {i}")))
+            {
+                (await UpdateAsync("treatments", id, $$"""{"notes":"{{notes}}"}""")).Should().Be("success", eventType);
+                (await StoredAsync("treatments")).Should().ContainSingle(eventType).Which!["notes"]!.GetValue<string>().Should().Be(notes, eventType);
+            }
+
+            await RemoveAsync("treatments", ids[^1]);
+            (await StoredAsync("treatments")).Should().BeEmpty(eventType);
         }
     }
 
