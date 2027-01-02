@@ -165,71 +165,87 @@ public class PatientInsulinRepository : IPatientInsulinRepository
         var entity = await ctx.PatientInsulins
             .AsNoTracking()
             .Where(e => e.IsCurrent && e.IsPrimary && (e.Role == "Bolus" || e.Role == "Both"))
+            // Two hold the mark until SetPrimaryAsync follows the write that stored the second, or after a restore.
+            .OrderByDescending(e => e.SysUpdatedAt)
+            .ThenBy(e => e.Id)
             .FirstOrDefaultAsync(ct);
 
         return entity is null ? null : PatientInsulinMapper.ToDomainModel(entity);
     }
 
-    /// <summary>
-    /// Sets a specific insulin record as primary, clearing other primary flags in the same role scope.
-    /// </summary>
-    /// <param name="insulinId">The unique identifier of the insulin record to set as primary.</param>
-    /// <param name="ct">The cancellation token.</param>
+    /// <inheritdoc />
     public async Task SetPrimaryAsync(Guid insulinId, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var target = await ctx.PatientInsulins.FindAsync([insulinId], ct)
-            ?? throw new KeyNotFoundException($"PatientInsulin {insulinId} not found");
-
-        // Determine which roles need to have their primary cleared
-        var rolesToClear = target.Role switch
+        await ctx.ExecuteInTransactionAsync(async token =>
         {
-            "Bolus" => new[] { "Bolus", "Both" },
-            "Basal" => new[] { "Basal", "Both" },
-            "Both" => new[] { "Bolus", "Basal", "Both" },
-            _ => new[] { target.Role }
-        };
+            await LockForPrimaryAsync(ctx, token);
+            var target = await ctx.PatientInsulins.SingleOrDefaultAsync(e => e.Id == insulinId, token)
+                ?? throw new KeyNotFoundException($"PatientInsulin {insulinId} not found");
 
-        // Clear IsPrimary on all other insulins that share the same role scope
-        var conflicting = await ctx.PatientInsulins
-            .Where(e => e.Id != insulinId && e.IsPrimary && rolesToClear.Contains(e.Role))
-            .ToListAsync(ct);
+            string[] rolesToClear = target.Role switch
+            {
+                "Bolus" => ["Bolus", "Both"],
+                // One for both stays the primary bolus insulin, which gives insulin on board its action time.
+                "Basal" => ["Basal"],
+                "Both" => ["Bolus", "Basal", "Both"],
+                _ => [target.Role],
+            };
 
-        foreach (var entity in conflicting)
-        {
-            entity.IsPrimary = false;
-            entity.SysUpdatedAt = _time.GetUtcNow().UtcDateTime;
-        }
+            var conflicting = await ctx.PatientInsulins
+                .Where(e => e.Id != insulinId && e.IsPrimary && rolesToClear.Contains(e.Role))
+                // One that is not in use serves nothing, so it takes the mark from none that is.
+                .Where(e => target.IsCurrent || !e.IsCurrent)
+                .ToListAsync(token);
 
-        target.IsPrimary = true;
-        target.SysUpdatedAt = _time.GetUtcNow().UtcDateTime;
+            foreach (var entity in conflicting)
+            {
+                entity.IsPrimary = false;
+                entity.SysUpdatedAt = _time.GetUtcNow().UtcDateTime;
+            }
 
-        await ctx.SaveChangesAsync(ct);
+            target.IsPrimary = true;
+            target.SysUpdatedAt = _time.GetUtcNow().UtcDateTime;
+
+            await ctx.SaveChangesAsync(token);
+        }, ct);
     }
+
+    private const int PrimaryLockClass = 0x5049_4E53;
+
+    /// <summary>
+    /// Keeps two writes from each clearing the primary that the other sets. Taken before the insulins are read.
+    /// </summary>
+    private static Task LockForPrimaryAsync(NocturneDbContext ctx, CancellationToken ct) =>
+        ctx.LockForTransactionAsync(PrimaryLockClass, ctx.TenantId, ct);
 
     /// <inheritdoc />
     public async Task<(MirroredRows Rows, int SkippedDeleted)> MirrorAsync(
         IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        if (await ctx.FindOrAddCopiesAsync([.. insulins.Select(PatientInsulinMapper.ToEntity)], copiedBefore, ct) is not { } mirrored)
-            return (MirroredRows.None, 0);
-
-        var own = mirrored.Own.Select(PatientInsulinMapper.ToDomainModel).ToList();
-        foreach (var insulin in insulins)
+        return await ctx.ExecuteInTransactionAsync(async token =>
         {
-            if (!mirrored.Copies.TryGetValue(insulin.Id, out var copy))
-                continue;
+            await LockForPrimaryAsync(ctx, token);
+            if (await ctx.FindOrAddCopiesAsync([.. insulins.Select(PatientInsulinMapper.ToEntity)], copiedBefore, token) is not { } mirrored)
+                return (MirroredRows.None, 0);
 
-            PatientInsulinMapper.UpdateEntity(copy, insulin);
-            copy.IsPrimary = insulin.IsPrimary && !insulin.LeavesPrimaryTo(own);
-            if (!copy.IsPrimary)
-                continue;
-            foreach (var gone in mirrored.Withdrawn.Where(gone => insulin.SharesRoleWith(PatientInsulinMapper.ToDomainModel(gone))))
-                gone.IsPrimary = false;
-        }
+            var own = mirrored.Own.Select(PatientInsulinMapper.ToDomainModel).ToList();
+            foreach (var insulin in insulins)
+            {
+                if (!mirrored.Copies.TryGetValue(insulin.Id, out var copy))
+                    continue;
 
-        await ctx.SaveChangesAsync(ct);
-        return (mirrored.Rows, mirrored.SkippedDeleted);
+                PatientInsulinMapper.UpdateEntity(copy, insulin);
+                copy.IsPrimary = insulin.IsPrimary && !insulin.LeavesPrimaryTo(own);
+                if (!copy.IsPrimary)
+                    continue;
+                foreach (var gone in mirrored.Withdrawn.Where(gone => insulin.SharesRoleWith(PatientInsulinMapper.ToDomainModel(gone))))
+                    gone.IsPrimary = false;
+            }
+
+            await ctx.SaveChangesAsync(token);
+            return (mirrored.Rows, mirrored.SkippedDeleted);
+        }, ct: ct);
     }
 }
