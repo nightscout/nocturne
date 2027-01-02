@@ -588,7 +588,7 @@ it("prints the plan, and leaves the name out when the person wants that", async 
 });
 
 describe("a doubt about a product", () => {
-  const DOUBT = /nobody checked|not checked|could not confirm|unconfirmed/i;
+  const DOUBT = /may not|may need more/i;
   /** The card of the choice, the map, the plan on paper, and each step with its help open. */
   function screens(answers: Answers, card: QuestionId): string[] {
     plan(answers);
@@ -622,10 +622,10 @@ describe("a doubt about a product", () => {
     }
   });
 
-  it("stays for a sensor that nobody checked", () => {
+  it("stays for a sensor without a known way", () => {
     const [sensor] = matrix.sensors.filter(({ id }) => SENSOR_ACCOUNT[id] === null);
     const shown = screens({ ...NEW, glucose: [sensor.id] }, "glucose");
-    expect(shown[0]).toContain("Nobody checked yet that Nocturne can read it directly.");
+    expect(shown[0]).toContain("Nocturne may not get glucose from it directly.");
     expect(shown.slice(1).some((said) => DOUBT.test(said))).toBe(true);
   });
 });

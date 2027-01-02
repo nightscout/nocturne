@@ -318,16 +318,18 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
     nightscoutIsOff: true,
     chapters: plan.chapters.map((chapter) => ({
       ...chapter,
-      steps: chapter.steps.map(({ leavesOff, ...step }) => ({
-        ...step,
-        id: afterNightscout(step.id),
-        ...(leavesOff && {
-          leavesOff: leavesOff.flatMap((each) => {
-            const by = now(each.by);
-            return each.untilNightscoutIsOff || !by ? [] : [{ ...each, by }];
+      steps: chapter.steps
+        .filter(({ id, kind }) => !BEFORE_NIGHTSCOUT_IS_OFF.includes(kind) || done.includes(id))
+        .map(({ leavesOff, ...step }) => ({
+          ...step,
+          id: afterNightscout(step.id),
+          ...(leavesOff && {
+            leavesOff: leavesOff.flatMap((each) => {
+              const by = now(each.by);
+              return each.untilNightscoutIsOff || !by ? [] : [{ ...each, by }];
+            }),
           }),
-        }),
-      })),
+        })),
     })),
     dosesBy: now(plan.dosesBy),
     glucoseBy: now(plan.glucoseBy),
@@ -340,6 +342,14 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
     }),
   };
 }
+
+/** What a person looks at before they turn Nightscout off. A later answer makes no new one. */
+const BEFORE_NIGHTSCOUT_IS_OFF: readonly StepKind[] = [
+  "check-nobody-uses-nightscout",
+  "check-alerts",
+  "check-every-app",
+  "compare-days",
+];
 
 function planWithSite(selections: Selections, done: readonly string[]): Plan {
   const plan = planFor(selections);

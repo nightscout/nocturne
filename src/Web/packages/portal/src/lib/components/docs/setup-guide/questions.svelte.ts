@@ -131,7 +131,7 @@ function sensors(): Option[] {
     ...matrix.sensors.map(({ id, name, maker }) => ({
       id,
       title: name,
-      description: SENSOR_ACCOUNT[id] === null ? unchecked() : undefined,
+      description: SENSOR_ACCOUNT[id] === null ? notDirectly() : undefined,
       search: words("cgm", maker, wordsOf(SENSOR_ACCOUNT[id])),
       ...deviceLook("sensor", id),
     })),
@@ -180,8 +180,10 @@ function runner(pump: PumpId, option: SystemOption): Option {
       };
     default: {
       const app = productOfSystem(pump, option.id);
-      const facts = option.unchecked
-        ? ["Nobody checked yet that this app can run this pump."]
+      const facts = option.withoutSource
+        ? [
+            "It is possible that this app cannot run this pump. Select it only if it runs the pump now.",
+          ]
         : undefined;
       return {
         id: option.id,
@@ -263,7 +265,7 @@ function sensorAppOptions(asker: Asker): { options: Option[]; otherPhone: Option
 export const systemApp = (pump: PumpId, { kind, id }: SystemOption) =>
   kind === "open-source" || kind === "unlisted" ? productOfSystem(pump, id) : null;
 
-const unchecked = () => "Nobody checked yet that Nocturne can read it directly.";
+const notDirectly = () => "Nocturne may not get glucose from it directly.";
 
 function makerApp({ sensor, sensorMaker, makerApp: name }: Asker): Option {
   const known = name ? `The ${name} app` : sensorMaker && `The app from ${sensorMaker}`;
@@ -272,7 +274,7 @@ function makerApp({ sensor, sensorMaker, makerApp: name }: Asker): Option {
     title: known ?? "The app that came with the sensor",
     description:
       sensor && SENSOR_ACCOUNT[sensor] === null
-        ? unchecked()
+        ? notDirectly()
         : known && "The app that comes with the sensor",
     search: "official original",
     ...(sensor ? deviceLook("sensor", sensor) : { icon: Droplet }),
@@ -286,7 +288,11 @@ const sensorApp = ({ id, note, only, unlisted }: AppChoice): Option => ({
   facts: [
     ...(only ?? []).map((version) => `Only for this version of the sensor: ${version}`),
     ...(note ? [note] : []),
-    ...(unlisted ? ["Nobody checked yet that this app can read this sensor."] : []),
+    ...(unlisted
+      ? [
+          "It is possible that this app cannot read this sensor. Select it only if it shows the readings now.",
+        ]
+      : []),
   ],
   search: wordsOf(id),
   ...lookOf(id, "app"),
@@ -419,7 +425,7 @@ export function endingService(query: string): { name: string; instead: string } 
 /** What a person can still do when a search finds no answer in any question. */
 export function noAnswerText(id: QuestionId): string {
   return id === "glucose"
-    ? "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+    ? "The guide has no sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
     : "There is no answer with that name. You can continue without it, and the rest of the guide works.";
 }
 

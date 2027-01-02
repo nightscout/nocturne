@@ -109,7 +109,14 @@
   const misfits = $derived(misfitNotes(guide.blockers, asker.helps));
   const leftOut = $derived(misfitNotes(guide.misfitsOf("more"), asker.helps));
   const ending = $derived(endingOf(guide));
-  const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
+  /** A part that only waits for these names them itself. */
+  const notYet = $derived([
+    ...new Set(
+      plan.chapters
+        .filter(({ status, waitsFor }) => status !== "not-yet" || waitsFor.length > 0)
+        .flatMap((chapter) => chapter.notYet)
+    ),
+  ]);
 
   // Read one time: the plan comes together after the last question, and is still after that.
   const assembling = guide.assembling && !prefersReducedMotion.current;
@@ -125,6 +132,7 @@
   const opensSetup = $derived(guide.products.length > 0 && guide.siteReady);
   /** Why an app that sends to Nightscout must stay there for now. */
   const senderWait = $derived.by(() => {
+    if (!guide.hasNightscout) return undefined;
     const waitsFor = plan.chapters.flatMap((chapter) => chapter.waitsFor);
     const isLeft = (kind: StepKind) =>
       plan.chapters.some(
@@ -176,7 +184,7 @@
   {:else if guide.aside.includes(chapter.id)}
     You left this part for later.
   {:else if chapter.status !== "to-do"}
-    {chapterWait(chapter)}
+    {chapterWait(chapter, guide.hasNightscout)}
   {:else if count > 0}
     {count} of {chapter.steps.length} steps done
   {:else if isExtra(chapter, guide.done)}

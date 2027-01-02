@@ -38,8 +38,13 @@
     asker: { self: asker.self, name: named ? asker.name : "" },
     site: sited ? guide.site : undefined,
   });
+  // Without steps, the last part of a move only repeats what another part waits for.
   const chapters = $derived(
-    guide.plan.chapters.filter(({ steps, asks }) => steps.length > 0 || asks.length > 0)
+    guide.plan.chapters.filter(
+      ({ id, steps, asks, status }) =>
+        steps.length > 0 ||
+        (id !== "turn-off-nightscout" && (asks.length > 0 || status === "not-yet"))
+    )
   );
   const leftAccounts = $derived(
     guide.plan.leftOut.filter(({ what }) => !guide.stillOn.some((each) => each.what === what))
@@ -201,13 +206,13 @@
               You left this part for later.
             </p>
           {/if}
-          {#if chapter.asks.length > 0}
+          {#if chapter.asks.length > 0 || chapter.status === "not-yet" || chapter.notYet.length > 0}
             <p
               class="break-after-avoid mt-1 text-sm font-medium print:flow-root print:text-xs"
               data-waits
             >
-              {chapterWait(chapter)}
-              {@render answerFirst(chapter.asks)}
+              {chapterWait(chapter, guide.hasNightscout)}
+              {#if chapter.asks.length > 0}{@render answerFirst(chapter.asks)}{/if}
             </p>
           {/if}
           {#if reason}
@@ -269,7 +274,8 @@
           </ol>
           {#if chapter.id === "first-reading" && chapter.steps.length > 0}
             <p class="mt-2 text-sm font-medium print:text-xs">
-              {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
+              {chapterResult(chapter, reader)}
+              {#if !reader.lacksReadings}You can stop here, or do the rest on another day.{/if}
             </p>
           {/if}
         </li>

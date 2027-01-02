@@ -177,7 +177,7 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     const text = unlisted();
     expect(text.picture).toBeUndefined();
     expect(listed(text)).toEqual([{ permission: "Blood glucose", level: "Read" }]);
-    expect(said(text)).toContain("could not confirm");
+    expect(said(text)).toContain("may need more");
   });
 });
 

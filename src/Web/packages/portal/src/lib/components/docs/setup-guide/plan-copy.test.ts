@@ -135,23 +135,34 @@ describe("a copy of a plan", () => {
     expect(readCopy(`${fragment}.`)).toBeNull();
   });
 
-  it("does not take one step for another one", () => {
+  const ownerOfMark = new Map<string, string>();
+
+  // Each case also compares its steps with those of the cases before it.
+  it.each(
+    ["new", "nightscout", "nocturne", "both"].flatMap((start) =>
+      ["hosted", "self-hosted"].map((hosting) => [start, hosting])
+    )
+  )("does not take one step for another one: %s, %s", (start, hosting) => {
     const ids = new Set<string>();
-    for (const start of ["new", "nightscout", "nocturne", "both"]) {
-      for (const hosting of ["hosted", "self-hosted"]) {
-        for (const { id } of matrix.sensors) {
-          for (const pump of matrix.pumps) {
-            for (const system of systemOptions(pump.id)) {
-              const devices = { glucose: [id], pump: [pump.id], runner: [system.id] };
-              const answers = { ...LARGE, start: [start], hosting: [hosting], ...devices };
-              for (const step of stepsOf(answers)) ids.add(step);
-            }
-          }
+    for (const { id } of matrix.sensors) {
+      for (const pump of matrix.pumps) {
+        for (const system of systemOptions(pump.id)) {
+          const devices = { glucose: [id], pump: [pump.id], runner: [system.id] };
+          const answers = { ...LARGE, start: [start], hosting: [hosting], ...devices };
+          for (const step of stepsOf(answers)) ids.add(step);
         }
       }
     }
-    expect(ids.size).toBeGreaterThan(500);
-    expect(new Set([...ids].map(stepMark)).size).toBe(ids.size);
+    expect(ids.size).toBeGreaterThan(50);
+    for (const id of ids) {
+      const mark = stepMark(id);
+      expect(ownerOfMark.get(mark) ?? id).toBe(id);
+      ownerOfMark.set(mark, id);
+    }
+  });
+
+  it("does not take one step for another one: all cases together", () => {
+    expect(ownerOfMark.size).toBeGreaterThan(500);
   });
 
   it("has nothing that is not an answer, a question, a step or a part of the guide", () => {

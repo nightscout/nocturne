@@ -62,6 +62,8 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** The person saw the first reading, and nothing sends the next ones now. */
+  readonly lacksReadings?: boolean;
   /** Accounts that alone have the glucose now, each with the source that takes their place. */
   readonly keepsGlucose?: Readonly<Partial<Record<ProductId, ProductId>>>;
   /** Accounts whose switches the person turned off for an earlier plan. */
@@ -201,6 +203,8 @@ function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
       return "the Windows 11 widget";
     case "samsung-tv":
       return "the Samsung TV app";
+    case "windows-tray":
+      return "the Windows tray app";
     default:
       return name;
   }
@@ -613,7 +617,7 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
         ...(app
           ? []
           : [
-              `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+              `This token gives only a small access, and ${name} may need more. If data is missing in ${name}, create a new token and set only that data to Read.`,
             ]),
         KEEP_OPEN(),
       ],
@@ -764,10 +768,12 @@ interface About {
   readonly reader: StepReader;
 }
 
-/** What nobody knows about an account when no app on a phone can send to it. */
-function uncheckedWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
+/** What may not arrive in an account when no app on a phone can send to it. */
+function doubtWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
   return id === "carelink" && (phone === NO_PHONE || noApp)
-    ? ["Nobody checked yet that CareLink gets new data without an app on a phone."]
+    ? [
+        "CareLink may not get new data without an app on a phone. Connect CareLink as the plan says. If no data arrives, go on with another part of the plan.",
+      ]
     : [];
 }
 
@@ -894,7 +900,7 @@ function prepare(need: NeedId | undefined, { step, product, reader }: About): St
         ...account("The CareLink user name, the password and the region of the account."),
         body: [
           "You sign in on the page of CareLink later. Nocturne does not get the password. Do not enter it in this guide.",
-          ...uncheckedWithoutPhone("carelink", reader),
+          ...doubtWithoutPhone("carelink", reader),
         ],
       };
     case "tandem-account":
@@ -1841,7 +1847,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   }),
   "check-active": ({ product, reader }) => {
     const { name } = product;
-    const unchecked = uncheckedWithoutPhone(product.id, reader);
+    const doubt = doubtWithoutPhone(product.id, reader);
     const listed = nameInList(product);
     const onPhone = product.role === "app";
     return {
@@ -1856,7 +1862,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
               "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself.",
             ]
           : []),
-        ...unchecked,
+        ...doubt,
       ],
       device: "here",
       action: { label: "Open Connectors & apps", ...CONNECTORS },
@@ -1865,7 +1871,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         {
           problem: `${name} is not Active`,
           fix:
-            unchecked.length > 0
+            doubt.length > 0
               ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
               : isMoreSource(product.id) && !onPhone
                 ? `Look at the page of ${name} in Nocturne. Make sure that what you entered is correct. Then look again.`
@@ -2445,13 +2451,24 @@ export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefi
   steps.find((step) => startsProduct(step, steps));
 
 /** Why a chapter has nothing to do now, or not all of it. It names the accounts that wait. */
-export function chapterWait(chapter: Pick<Chapter, "status" | "waitsFor" | "waiting">): string {
-  const { waiting } = chapter;
-  if (waiting.length === 0) return waitText(chapter);
-  const names = formatList(waiting.map((id) => productOf(id).name));
-  return waiting.length === 1
-    ? `${names} needs an answer first.`
-    : `${names} need an answer first.`;
+export function chapterWait(
+  chapter: Pick<Chapter, "status" | "waitsFor" | "waiting" | "notYet">,
+  fromNightscout: boolean
+): string {
+  const { waiting, waitsFor, notYet } = chapter;
+  const names = (ids: readonly ProductId[]) =>
+    formatList(ids.map((id) => inSentence(productOf(id))));
+  if (waiting.length > 0) {
+    return waiting.length === 1
+      ? `${names(waiting)} needs an answer first.`
+      : `${names(waiting)} need an answer first.`;
+  }
+  if (notYet.length > 0 && waitsFor.length === 0) {
+    return notYet.length === 1
+      ? `Nocturne has no way for ${names(notYet)} yet. The other parts work without it.`
+      : `Nocturne has no way for ${names(notYet)} yet. The other parts work without them.`;
+  }
+  return waitText(chapter, fromNightscout);
 }
 
 /** What is true after the preparation of one need. */
@@ -2494,6 +2511,7 @@ export function chapterResult(
         : "Your site is ready.";
     }
     case "first-reading":
+      if (reader.lacksReadings) return "You saw the first reading.";
       return has("enter-meter-value")
         ? "The first value shows in Nocturne."
         : "Glucose shows in Nocturne.";

@@ -203,7 +203,7 @@ export interface SystemOption {
   readonly note?: string;
   readonly docs?: string;
   /** The person selected it, and no source says that it runs this pump. */
-  readonly unchecked?: boolean;
+  readonly withoutSource?: boolean;
 }
 
 /**
@@ -221,7 +221,7 @@ export function systemOptions(
     const runs = pumps.some((known) => known === pump);
     // A pump that no open-source system runs was never offered with one.
     if (!runs && !(open.length > 0 && selected.includes(id))) return [];
-    return [{ id, name: product(id).name, kind: "unlisted" as const, unchecked: !runs }];
+    return [{ id, name: product(id).name, kind: "unlisted" as const, withoutSource: !runs }];
   });
   return [
     ...matrix
@@ -499,12 +499,12 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   // Until then, nobody knows what the others must leave off.
   const openGlucose = glucose.by !== null && glucoseBy === null ? (glucoseDraft?.asks ?? []) : [];
   const moreAsks = unique<Question>([
-    ...(moreAccounts.length > 0 || (moreApps.length > 0 && !fromNightscout) ? openGlucose : []),
+    ...(moreAccounts.length > 0 || (moreApps.length > 0 && !nightscoutSends) ? openGlucose : []),
     ...(moreAccounts.length > 0 && selections.usesPump && !pump ? (["pump"] as const) : []),
     ...(moreAccounts.length > 0 && pump && !system ? (["system"] as const) : []),
   ]);
   /** Who already has the glucose of an app. Nightscout has it until that app moves. */
-  const glucoseFrom = glucoseBy ?? (fromNightscout ? "nightscout" : undefined);
+  const glucoseFrom = glucoseBy ?? (nightscoutSends ? "nightscout" : undefined);
   const [connectedApp] = glucoseFrom || openGlucose.length > 0 ? [] : moreApps;
   if (connectedApp) brings.set("glucose", connectedApp);
 
@@ -615,7 +615,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
   // Nocturne cannot read.
   const noGlucoseAlerts: LimitId[] =
-    onlyMeter || (!fromNightscout && glucoseDraft?.status === "not-yet")
+    onlyMeter || (!nightscoutSends && glucoseDraft?.status === "not-yet")
       ? ["no-glucose-alerts"]
       : [];
   const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
@@ -734,7 +734,12 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     };
   }
 
+  /** The first reading came from Nightscout, and no other way brings the next one. */
+  const lostGlucose =
+    fromNightscout && !nightscoutSends && !onlyMeter && glucoseDraft?.status === "not-yet";
+
   function firstReadingChapter(): Draft {
+    if (lostGlucose) return { id: "first-reading", status: "not-yet", waitsFor: ["glucose"] };
     if (firstSource === null) {
       if (onlyMeter) {
         return { id: "first-reading", steps: [step("enter-meter-value", ["meter"])] };
@@ -767,12 +772,14 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   // Nightscout gets nothing new from a sender that moved, so whoever still reads it or gets its
   // alarms must be on Nocturne first.
-  const stillOnNightscout = [
-    ...(alertsChapter.notYet?.length ? (["alerts"] as const) : []),
-    ...(followersDraft?.notYet?.length ? (["followers"] as const) : []),
-    // Only the new owner can set up the alerts that replace the ones of Nightscout.
-    ...(handOver ? (["new-owner"] as const) : []),
-  ];
+  const stillOnNightscout = nightscoutSends
+    ? [
+        ...(alertsChapter.notYet?.length ? (["alerts"] as const) : []),
+        ...(followersDraft?.notYet?.length ? (["followers"] as const) : []),
+        // Only the new owner can set up the alerts that replace the ones of Nightscout.
+        ...(handOver ? (["new-owner"] as const) : []),
+      ]
+    : [];
 
   function senderChapters(): Draft[] {
     const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers);
@@ -793,7 +800,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         return { ...draft, status: "not-yet", waitsFor: stillOnNightscout, steps: [] };
       }
       const steps = draft.steps ?? [];
-      const unchecked = unique(steps.flatMap((s) => s.product ?? [])).filter(
+      const toCheck = unique(steps.flatMap((s) => s.product ?? [])).filter(
         (id) => !steps.some((s) => s.product === id && s.kind === "check-active")
       );
       return {
@@ -802,7 +809,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         steps: [
           ...(draft === first ? [nobodyLeft, ...alertsFirst] : []),
           ...steps,
-          ...unchecked.map((id) => step("check-active", [id], { product: id })),
+          ...toCheck.map((id) => step("check-active", [id], { product: id })),
         ],
       };
     });
@@ -866,7 +873,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     ({ id, steps = [] }) => id === "turn-off-nightscout" && steps.length > 0
   );
 
-  const safeToStopAfter = firstSource === null && !onlyMeter ? null : "first-reading";
+  const safeToStopAfter =
+    lostGlucose || (firstSource === null && !onlyMeter) ? null : "first-reading";
   const stopIndex = drafts.findIndex(({ id }) => id === safeToStopAfter);
 
   const covered: Plan["covered"][number][] = [];

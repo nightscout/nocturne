@@ -156,6 +156,8 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.opening.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** Nightscout can still send what nothing else sends. */
+  readonly hasNightscout = $derived(this.moves && !this.plan.nightscoutIsOff);
   /**
    * A test alert arrived, so the alerts work without a chat app too. A caregiver can need the app
    * for the test alert itself, and then the step before it is sufficient.
@@ -189,7 +191,13 @@ export class SetupGuide {
   /** The part to do next. A part for later is never the next one. */
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
-  readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  readonly glucoseShows = $derived.by(() => {
+    const { connected } = this.connections;
+    const { nightscoutIsOff, glucoseBy } = this.plan;
+    // The first reading was from Nightscout, and a new sensor can have another source.
+    const waits = nightscoutIsOff && glucoseBy !== undefined && !connected.has(glucoseBy);
+    return connected.has("nocturne") && !waits;
+  });
   /** What is on in Nocturne and does not fit this plan. */
   readonly stillOn = $derived(
     stillOn(this.plan, this.done, (source) => this.connections.connected.has(source))
@@ -242,7 +250,7 @@ export class SetupGuide {
     const { sensor: id, noApp } = this.reading.selections;
     if (!sensor || this.skippedApp || !lacksGlucose(this.plan)) return undefined;
     // Nightscout brings the readings of a sensor that Nocturne cannot read.
-    if (this.moves && !noApp) return undefined;
+    if (this.hasNightscout && !noApp) return undefined;
     const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
     if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
     const account = SENSOR_ACCOUNT[id];
@@ -250,7 +258,7 @@ export class SetupGuide {
       name: product(account).name,
       onPhone: PHONE_ACCOUNTS.includes(account),
     };
-    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.moves });
+    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.hasNightscout });
   });
   /**
    * The person has no phone, and did not say yet if an app reads the sensor, which changes the
@@ -287,7 +295,8 @@ export class SetupGuide {
     hosting: this.reading.selections.hosting,
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
-    moves: this.moves,
+    moves: this.hasNightscout,
+    lacksReadings: this.connections.connected.has("nocturne") && !this.glucoseShows,
     forSetup: this.products.length > 0,
     switchedOff: PRODUCTS.map(({ id }) => id).filter((id) => hasDosesOff(id, this.done)),
     keepsGlucose: Object.fromEntries(
