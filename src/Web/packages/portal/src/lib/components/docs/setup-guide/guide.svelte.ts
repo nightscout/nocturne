@@ -21,14 +21,7 @@ import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { NIGHTSCOUT_OFF, productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
-import {
-  MORE_SOURCES,
-  PHONE_ACCOUNTS,
-  SENSOR_ACCOUNT,
-  product,
-  type DataKind,
-  type ProductId,
-} from "./products.js";
+import { PHONE_ACCOUNTS, PRODUCTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
 import {
   connections,
   isDone,
@@ -40,6 +33,16 @@ import {
   type Connection,
 } from "./progress.js";
 import { APP_NOT_SURE, MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
+import {
+  afterNightscoutOff,
+  hasDosesOff,
+  isStepOf,
+  stillOn,
+  withAllSwitches,
+  withOnlyGlucose,
+  withoutAccount,
+  type StillOn,
+} from "./still-on.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noAppText, noWayText } from "./text.svelte.js";
 import {
@@ -88,32 +91,6 @@ const TOPICS: readonly TopicId[] = [
   "more",
   "hosting",
 ];
-
-/** An id starts with what the step is about, and that can be more than the product. */
-const isStepOf = (product: ProductId, id: string) =>
-  id.split("/", 1)[0].split("+").includes(product);
-
-/** The person turned the account on, and its last step did not ask them to leave this data off. */
-function brings(account: ProductId, data: DataKind, done: readonly string[]): boolean {
-  const own = done.filter((id) => isStepOf(account, id)).map((id) => id.split("/"));
-  const off = own.flatMap(([, kind, kinds = ""]) =>
-    kind === "enter-account" ? kinds.split("+") : []
-  );
-  return (
-    product(account).carries.includes(data) &&
-    own.some(([, kind]) => kind === "turn-on-connector") &&
-    !off.includes(data) &&
-    (!off.includes(`${data}-nightscout`) || done.includes(NIGHTSCOUT_OFF))
-  );
-}
-
-/** An account that must be off in this plan, and who takes its place. */
-export interface StillOn {
-  readonly what: ProductId;
-  readonly doses?: ProductId;
-  /** The new source of the glucose, while it is not connected. */
-  readonly glucose?: ProductId;
-}
 
 /** The parts that a chat app adds steps to. */
 const CHAT_PARTS: readonly string[] = ["server", "alerts", "more-alerts"] satisfies ChapterId[];
@@ -205,23 +182,22 @@ export class SetupGuide {
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
-  /**
-   * Accounts that the person turned on, and that bring doses a second time in this plan. One that
-   * is no answer any more is among them: the guide knows no step that turned it off.
-   */
-  readonly stillOn = $derived.by((): StillOn[] => {
-    const { leftOut, chapters, dosesBy, glucoseBy } = this.plan;
-    return MORE_SOURCES.filter((what) => brings(what, "insulin", this.done)).flatMap((what) => {
-      const out = leftOut.find((each) => each.what === what);
-      const waits = glucoseBy && !this.connections.connected.has(glucoseBy);
-      const glucose = waits && brings(what, "glucose", this.done) ? glucoseBy : undefined;
-      if (out) return [{ what, doses: out.doses, glucose }];
-      const isInPlan = chapters.some(
-        ({ steps, waiting }) =>
-          waiting.includes(what) || steps.some(({ product: id }) => id === what)
-      );
-      return !isInPlan && dosesBy && dosesBy !== what ? [{ what, glucose }] : [];
-    });
+  /** What is on in Nocturne and does not fit this plan. */
+  readonly stillOn = $derived(
+    stillOn(this.plan, this.done, (source) => this.connections.connected.has(source))
+  );
+  /** The cards of the plan. One that waits for the new source of the doses is not for today. */
+  readonly cards = $derived.by(() => {
+    const cards = this.stillOn.filter(({ form }) => form !== "later");
+    const connects = (chapter: Chapter | undefined, { doses }: StillOn) =>
+      chapter?.steps.some((step) => step.product === doses) === true;
+    const isSoon = (card: StillOn) =>
+      card.doses !== undefined &&
+      !card.dosesAreOn &&
+      this.next !== undefined &&
+      !connects(this.next, card) &&
+      this.plan.chapters.some((chapter) => connects(chapter, card));
+    return { now: cards.filter((card) => !isSoon(card)), soon: cards.filter(isSoon) };
   });
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
@@ -305,6 +281,10 @@ export class SetupGuide {
     alarms: this.alarms,
     moves: this.moves,
     forSetup: this.products.length > 0,
+    switchedOff: PRODUCTS.map(({ id }) => id).filter((id) => hasDosesOff(id, this.done)),
+    keepsGlucose: Object.fromEntries(
+      this.stillOn.flatMap(({ what, glucose, step }) => (step && glucose ? [[what, glucose]] : []))
+    ),
     carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
     site: this.printing ? undefined : this.site,
   });
@@ -482,6 +462,7 @@ export class SetupGuide {
         (id) => id === step.id || !isStepOf(account, id) || id.split("/")[1] !== step.kind
       );
     }
+    if (step.id === NIGHTSCOUT_OFF) this.done = afterNightscoutOff(step, this.done);
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;
@@ -491,7 +472,17 @@ export class SetupGuide {
 
   /** The account is off, so each of its steps is to do again when the plan needs it. */
   turnedOff(what: ProductId): void {
-    this.done = this.done.filter((id) => !isStepOf(what, id));
+    this.done = withoutAccount(what, this.done);
+    this.save();
+  }
+
+  leftGlucoseOn(what: ProductId): void {
+    this.done = withOnlyGlucose(what, this.done);
+    this.save();
+  }
+
+  turnedSwitchesOn(what: ProductId): void {
+    this.done = withAllSwitches(what, this.done);
     this.save();
   }
 
