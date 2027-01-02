@@ -17,6 +17,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Outbound;
@@ -86,6 +87,7 @@ public class GoogleHealthConnectorServiceTests
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
             ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""")
             : Json("{\"dataPoints\":[]}"), clock);
+        fixture.State.Resume[GoogleHealthState.LookedBackAt] = now.UtcDateTime;
         var config = fixture.Configuration();
         config.ImportFrom = now.UtcDateTime.Date.ToString("O");
 
@@ -136,7 +138,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(writer => writer.CompleteReconciliationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         fixture.Writer.Verify(writer => writer.AbandonReconciliationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Null(fixture.LastSavedConfiguration);
-        Assert.Empty(fixture.State.Resume);
+        Assert.Equal([GoogleHealthState.LookedBackAt], fixture.State.Resume.Keys);
     }
 
     [Fact]
@@ -345,6 +347,162 @@ public class GoogleHealthConnectorServiceTests
             It.Is<IReadOnlyCollection<string>>(types => types.Single() == "weight"), liveFrom, Now, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private static string Night(string name, string end, string stage) =>
+        $$$"""{"name":"users/me/dataTypes/sleep/dataPoints/{{{name}}}","sleep":{"interval":{"startTime":"2026-10-20T23:00:00Z","endTime":"{{{end}}}"},"stages":[{"startTime":"2026-10-20T23:00:00Z","endTime":"{{{end}}}","type":"{{{stage}}}"}]}}""";
+
+    /// <summary>
+    /// A tracker uploads a night after a sync has passed its end. A later sync stores it, and the syncs after that read it
+    /// again and write it only when Google changed it, or when a range a person asked for may have withdrawn it.
+    /// </summary>
+    [Fact]
+    public async Task A_night_uploaded_after_a_sync_passed_its_end_is_written_once()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 21, 7, 30, 0, TimeSpan.Zero));
+        const string end = "2026-10-21T07:00:00Z";
+        string? night = null;
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.SleepScope}}"}""");
+            var (from, to) = FilterWindow(request);
+            return Json($$"""{"dataPoints":[{{(night is not null && from <= ParseFilterTime(end) && ParseFilterTime(end) < to ? night : "")}}]}""");
+        }, clock);
+        fixture.SetSession("refresh", GoogleHealthClient.SleepScope);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = clock.GetUtcNow().UtcDateTime.AddMinutes(-15);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncSleep = true;
+        var written = new List<SleepStageType>();
+        fixture.Writer.Setup(writer => writer.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(), It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<GoogleHealthReading>, IReadOnlyCollection<Nocturne.Core.Models.SleepSession>, int, WriteOrigin, CancellationToken>(
+                (_, nights, _, _, _) => written.AddRange(nights.Select(stored => stored.Stages!.Single().Stage)))
+            .Returns(Task.CompletedTask);
+
+        async Task SyncAsync(SyncRequest? request = null)
+        {
+            Assert.True((await fixture.Service.SyncDataAsync(request ?? new SyncRequest(), config, CancellationToken.None)).Success);
+            clock.Advance(TimeSpan.FromMinutes(15));
+        }
+
+        await SyncAsync();
+        Assert.Empty(written);
+
+        night = Night("n1", end, "DEEP");
+        await SyncAsync();
+        await SyncAsync();
+        Assert.Equal([SleepStageType.Deep], written);
+
+        night = Night("n1", end, "REM");
+        await SyncAsync();
+        await SyncAsync();
+        Assert.Equal([SleepStageType.Deep, SleepStageType.Rem], written);
+
+        night = null;
+        await SyncAsync(new SyncRequest { From = Utc("2026-10-21T00:00:00Z"), To = Utc("2026-10-21T08:00:00Z") });
+        night = Night("n1", end, "REM");
+        await SyncAsync();
+        Assert.Equal([SleepStageType.Deep, SleepStageType.Rem, SleepStageType.Rem], written);
+    }
+
+    /// <summary>
+    /// Heart rates, steps and weights uploaded late are read again once an hour. The sync that does it reads no day twice:
+    /// its history month ends where the live read began.
+    /// </summary>
+    [Fact]
+    public async Task The_measured_types_of_the_last_days_are_read_again_once_an_hour()
+    {
+        var clock = new FakeTimeProvider(Now);
+        var windows = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+            windows.Add(FilterWindow(request));
+            return Json("{\"dataPoints\":[]}");
+        }, clock);
+        fixture.State.Resume.Remove(GoogleHealthState.LookedBackAt);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        fixture.State.Resume[GoogleHealthState.BackfillCursor] = Utc("2026-10-21T00:00:00Z");
+        fixture.State.Resume[GoogleHealthState.BackfillFloor] = Utc("2026-10-01T00:00:00Z");
+        var config = fixture.Configuration();
+        var twoDaysBack = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+
+        await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+        Assert.Equal(2, windows.Count);
+        Assert.Equal(twoDaysBack, windows[0].From);
+        Assert.Equal((new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), twoDaysBack), windows[1]);
+
+        windows.Clear();
+        for (var run = 0; run < 4; run++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(15));
+            await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+        }
+
+        Assert.Equal(4, windows.Count);
+        Assert.All(windows.Take(3), window => Assert.True(window.From > Now.AddMinutes(-10), $"{window} looks back"));
+        Assert.Equal(twoDaysBack, windows[3].From);
+    }
+
+    /// <summary>A look back reads thousands of points that are stored already. Only the new ones are announced to open clients.</summary>
+    [Fact]
+    public async Task A_look_back_announces_only_the_points_since_the_last_sync()
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : Json("""
+                {"dataPoints":[
+                    {"name":"a","heartRate":{"sampleTime":{"physicalTime":"2026-10-20T10:00:05Z"},"beatsPerMinute":"60"}},
+                    {"name":"b","heartRate":{"sampleTime":{"physicalTime":"LATEST"},"beatsPerMinute":"70"}}
+                ]}
+                """.Replace("LATEST", Now.AddMinutes(-5).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture))),
+            new FakeTimeProvider(Now));
+        fixture.State.Resume.Remove(GoogleHealthState.LookedBackAt);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        fixture.State.Resume[GoogleHealthState.BackfillCursor] = Utc("2026-10-01T00:00:00Z");
+        fixture.State.Resume[GoogleHealthState.BackfillFloor] = Utc("2026-10-01T00:00:00Z");
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncHeartRate = true;
+        var written = new List<(decimal Value, WriteOrigin Origin)>();
+        fixture.Writer.Setup(writer => writer.WriteAsync(
+                It.IsAny<IReadOnlyCollection<GoogleHealthReading>>(), It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+                It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyCollection<GoogleHealthReading>, IReadOnlyCollection<Nocturne.Core.Models.SleepSession>, int, WriteOrigin, CancellationToken>(
+                (readings, _, _, origin, _) => written.AddRange(readings.Select(reading => (reading.Value, origin))))
+            .Returns(Task.CompletedTask);
+
+        Assert.True((await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None)).Success);
+
+        Assert.Equal([(60m, WriteOrigin.Backfill), (70m, WriteOrigin.Live)], written);
+    }
+
+    /// <summary>A look-back that Google does not answer is not made again by the next sync, which reads what is new.</summary>
+    [Fact]
+    public async Task A_look_back_that_fails_does_not_fail_the_next_sync()
+    {
+        var clock = new FakeTimeProvider(Now);
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+            return FilterWindow(request).From < Now.AddDays(-1)
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                : Json("{\"dataPoints\":[]}");
+        }, clock);
+        fixture.State.Resume.Remove(GoogleHealthState.LookedBackAt);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        fixture.State.Resume[GoogleHealthState.BackfillCursor] = Utc("2026-10-01T00:00:00Z");
+        fixture.State.Resume[GoogleHealthState.BackfillFloor] = Utc("2026-10-01T00:00:00Z");
+        var config = fixture.Configuration();
+
+        Assert.False((await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None)).Success);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        Assert.True((await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None)).Success);
+    }
+
     private static readonly TimeSpan CivilMargin = TimeSpan.FromHours(14);
 
     private const string NutritionPoint =
@@ -528,10 +686,8 @@ public class GoogleHealthConnectorServiceTests
         var result = await fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal(new DateTimeOffset(2026, 9, 10, 9, 55, 0, TimeSpan.Zero), requestedFrom[0]);
-        var today = Now.UtcDateTime.Date;
-        var monthStart = new DateTime(today.AddDays(-1).Year, today.AddDays(-1).Month, 1);
-        Assert.Equal(today.AddDays(-7) > monthStart ? today.AddDays(-7) : monthStart, requestedFrom[1].UtcDateTime.Date);
+        // The seven days of history lie within the live read, so they are not asked for a second time.
+        Assert.Equal([new DateTimeOffset(2026, 9, 10, 9, 55, 0, TimeSpan.Zero)], requestedFrom);
     }
 
     [Theory]
@@ -727,7 +883,7 @@ public class GoogleHealthConnectorServiceTests
             It.IsAny<WriteOrigin>(),
             It.IsAny<CancellationToken>()), Times.Exactly(bounded ? 1 : 2));
         Assert.Equal(originalState, fixture.StoredConfiguration);
-        Assert.Empty(fixture.State.Resume);
+        Assert.Equal([GoogleHealthState.LookedBackAt], fixture.State.Resume.Keys);
         Assert.Empty(fixture.State.Vendor);
     }
 
@@ -1309,7 +1465,7 @@ public class GoogleHealthConnectorServiceTests
         fixture.Writer.Verify(value => value.AbandonReconciliationAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.Null(fixture.LastSavedConfiguration);
-        Assert.Empty(fixture.State.Resume);
+        Assert.Equal([GoogleHealthState.LookedBackAt], fixture.State.Resume.Keys);
     }
 
     [Fact]
@@ -2002,7 +2158,7 @@ public class GoogleHealthConnectorServiceTests
         Assert.Equal((previewOnly, previewOnly ? null : (ConnectorSyncReason?)ConnectorSyncReason.GoogleHealthPermissionDenied),
             (result.Success, result.Reason));
         Assert.Empty(fixture.Writer.Invocations);
-        Assert.Empty(fixture.State.Resume);
+        Assert.Equal([GoogleHealthState.LookedBackAt], fixture.State.Resume.Keys);
     }
 
     [Fact]
@@ -2041,8 +2197,10 @@ public class GoogleHealthConnectorServiceTests
             ["accountKey"] = "account"
         };
 
+        /// <remarks>The last days were just read again, so a sync reads the measured types from its live position.</remarks>
         public Fixture(Func<HttpRequestMessage, HttpResponseMessage> responder, TimeProvider? timeProvider = null)
         {
+            State.Resume[GoogleHealthState.LookedBackAt] = ((timeProvider as FakeTimeProvider) ?? TimeProvider.System).GetUtcNow().UtcDateTime;
             var tenant = SettableTenantAccessor.Resolved(tenantId);
             var configurations = new Mock<IConnectorConfigurationService>();
             configurations.Setup(value => value.GetSecretsAsync(

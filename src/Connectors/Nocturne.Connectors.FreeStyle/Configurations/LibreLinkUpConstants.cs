@@ -9,6 +9,12 @@ namespace Nocturne.Connectors.FreeStyle.Configurations;
 public static class LibreLinkUpConstants
 {
     /// <summary>
+    ///     How near a stored reading a past one of the graph is left out. The newest reading and the graph hold the same
+    ///     sensor at different times, so most points of the graph lie beside a reading stored when it was the newest.
+    /// </summary>
+    public static readonly TimeSpan SameReadingWindow = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     ///     The server of each region that <see cref="LibreLinkUpConnectorConfiguration.Region"/> offers, which is
     ///     the one list of regions.
     /// </summary>
