@@ -5,7 +5,7 @@ public enum Viewer
 {
     Here,
 
-    /// <summary>They opened the screen or pressed a key on it just now.</summary>
+    /// <summary>They opened the screen or pressed a key on it, and what they want to hear can still come.</summary>
     Asks,
 
     /// <summary>They can have left it for something else.</summary>
@@ -29,7 +29,10 @@ public sealed class Presence
     private static readonly TimeSpan LearnsFor = TimeSpan.FromMinutes(1);
 
     /// <summary>How long a key can take to change the screen.</summary>
-    private static readonly TimeSpan AsksFor = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan KeyAsksFor = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a site can take to give the glucose that someone opened the app for.</summary>
+    private static readonly TimeSpan OpeningAsksFor = TimeSpan.FromSeconds(20);
 
     /// <summary>After this what the TV said last does not count any more.</summary>
     private static readonly TimeSpan OldAfter = TimeSpan.FromSeconds(5);
@@ -38,7 +41,7 @@ public sealed class Presence
     private bool? _last;
     private bool _isSure;
     private DateTimeOffset _openedAt;
-    private DateTimeOffset _usedAt;
+    private DateTimeOffset _asksUntil;
     private DateTimeOffset _knownAt;
 
     public bool IsInFront { get; private set; }
@@ -49,17 +52,23 @@ public sealed class Presence
     /// <param name="isAlerting">Whether an alert is up. During one, and until the TV answered after it, someone can have left.</param>
     /// <param name="now">The time now.</param>
     public Viewer ViewerAt(bool isAlerting, DateTimeOffset now) =>
-        now - _usedAt < AsksFor ? Viewer.Asks : isAlerting || !_isSure ? Viewer.Unknown : Viewer.Here;
+        now < _asksUntil ? Viewer.Asks : isAlerting || !_isSure ? Viewer.Unknown : Viewer.Here;
 
     /// <summary>Takes note that someone opened the app.</summary>
     public void Opened(DateTimeOffset now)
     {
         _openedAt = now;
         Used(now);
+        _asksUntil = now + OpeningAsksFor;
     }
 
     /// <summary>Takes note that someone pressed a key on the app's own screen.</summary>
-    public void Used(DateTimeOffset now) => (IsInFront, _isSure, _last, _usedAt, _knownAt) = (true, true, null, now, now);
+    public void Used(DateTimeOffset now)
+    {
+        (IsInFront, _isSure, _last, _knownAt) = (true, true, null, now);
+        if (_asksUntil < now + KeyAsksFor)
+            _asksUntil = now + KeyAsksFor;
+    }
 
     /// <summary>Begins to depend on the answer. One from long ago does not count: a film can be playing since.</summary>
     public void Wake(DateTimeOffset now)

@@ -482,9 +482,60 @@ public class SpeechTests
         Unsure(One(low), pill, isKey: true).Should().Equal(["Settings, button.", "Current glucose. 3.6 millimoles per liter. Low. Rising slowly, up 0.4. 2 minutes ago."], "someone is there");
         Unsure(One(low), pill, isKey: true, again: true).Should().HaveCount(2);
         Unsure(One(), pill).Should().BeEmpty();
-        Unsure(new SetupPage("Not connected", "The code expired.", null, null, false, [], 0), pill).Should().BeEmpty("nobody pressed a key");
-        Unsure(One(), pill).Should().BeEmpty();
+        Unsure(new SetupPage("Not connected", "The code expired.", null, null, false, [], 0), pill).Should().ContainSingle("someone began that");
+        Unsure(One(), pill).Should().BeEmpty("nobody pressed a key");
         Say(One(), pill).Should().ContainSingle("it is sure again").Which.Should().StartWith("Current glucose. 6.7");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(15)]
+    public void Someone_who_opens_the_app_during_an_alert_hears_the_glucose_that_comes_later(int seconds)
+    {
+        var presence = new Presence();
+        var pill = new ScreenView([], [new AlertPill(Card().Alert, null, false)]);
+        presence.Opened(Now);
+        string[] At(double after, SetupView own)
+        {
+            var before = _voice.Said.Count;
+            presence.Take(true, true, Now.AddSeconds(after));
+            _speech.Show(own, pill, Now, Now.AddSeconds(after), viewer: presence.ViewerAt(true, Now.AddSeconds(after)));
+            _voice.Text = TextState.Said;
+            return [.. _voice.Said.Skip(before)];
+        }
+
+        var old = One(Person(Alex, null, field: GlucoseField.Old, state: "Old reading", detail: null, age: "1 h ago"));
+        At(0, old).Single().Should().StartWith("Critical alert");
+        At(0.1, old).Single().Should().StartWith("Last glucose. Old reading.");
+        At(seconds, One(Person(Alex, null, "2.9", GlucoseField.VeryLow, "Very low"))).Single().Should().StartWith("Current glucose. 2.9");
+    }
+
+    [Fact]
+    public void A_text_that_takes_the_place_of_another_during_an_alert_is_read_and_one_that_waits_ends_nothing()
+    {
+        var pill = new ScreenView([], [new AlertPill(Card().Alert, null, false)]);
+        string[] Unsure(SetupView own, ScreenView alerts)
+        {
+            var before = _voice.Said.Count;
+            _speech.Show(own, alerts, Now, _time, viewer: Viewer.Unknown);
+            return [.. _voice.Said.Skip(before)];
+        }
+
+        Say(null, pill);
+        var none = One(Person(Alex, null, "\u2013", GlucoseField.None, "No connection", null, "The TV keeps trying.", null));
+        Show(none, pill).Single().Should().StartWith("Glucose. No connection.");
+        Unsure(One(), pill).Single().Should().StartWith("Current glucose. 6.7");
+
+        _voice.Text = TextState.Said;
+        Say(One(), Cards(Card()));
+        Unsure(One(), NoAlerts).Should().Equal("Alert card closed.");
+        Unsure(One(focus: SetupFocus.Legend), NoAlerts).Should().BeEmpty();
+        _voice.Text.Should().Be(TextState.Speaking);
+
+        var log = new SetupPage("Connecting", null, null, null, false, [], 0);
+        Unsure(log, NoAlerts).Should().Equal("Connecting.");
+        Unsure(log with { Title = "Scan to log in" }, NoAlerts).Should().Equal("Scan to log in.");
     }
 
     [Fact]

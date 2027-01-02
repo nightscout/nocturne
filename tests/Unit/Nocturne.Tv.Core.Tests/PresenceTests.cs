@@ -29,8 +29,13 @@ public class PresenceTests
     [Fact]
     public void Someone_asks_for_a_moment_after_a_key_also_during_an_alert()
     {
+        _presence.Used(_now.AddSeconds(1));
+        _presence.ViewerAt(true, _now.AddSeconds(19)).Should().Be(Viewer.Asks, "the glucose can still come");
+        _now = _now.AddSeconds(20);
+        _presence.ViewerAt(false, _now).Should().Be(Viewer.Here);
+        _presence.ViewerAt(true, _now).Should().Be(Viewer.Unknown);
+        _presence.Used(_now);
         _presence.ViewerAt(true, _now.AddSeconds(1)).Should().Be(Viewer.Asks);
-        _presence.ViewerAt(false, _now.AddSeconds(2)).Should().Be(Viewer.Here);
         _presence.ViewerAt(true, _now.AddSeconds(2)).Should().Be(Viewer.Unknown);
     }
 
@@ -66,7 +71,7 @@ public class PresenceTests
     [Fact]
     public void During_an_alert_it_is_not_sure_until_the_tv_says_twice_after_it_where_the_screen_is()
     {
-        After(4, true);
+        After(20, true);
         State.Viewer.Should().Be(Viewer.Here);
         After(1, false);
         After(10, true, isAlerting: true).Should().BeTrue();

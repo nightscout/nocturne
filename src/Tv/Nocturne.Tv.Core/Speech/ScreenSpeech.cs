@@ -135,8 +135,14 @@ public sealed class ScreenSpeech(IVoice voice)
         }
     }
 
+    /// <summary>
+    /// Whether what changes by itself on the app's own screen is read. A page to connect or to log in changes only after
+    /// someone began that, perhaps on a phone.
+    /// </summary>
+    private bool ReadsOwn => _viewer != Viewer.Unknown || _own is { IsMain: false };
+
     private bool MayFollow(Topic topic, DateTimeOffset now) =>
-        (_viewer != Viewer.Unknown || !topic.IsOwn || _asked.Contains(topic)) && (!_failed.TryGetValue(topic, out var failed) || now >= failed.At);
+        (ReadsOwn || !topic.IsOwn || _asked.Contains(topic)) && (!_failed.TryGetValue(topic, out var failed) || now >= failed.At);
 
     /// <summary>Has a topic wait longer each time, as the voice can be at fault, or the text.</summary>
     private void Failed(Topic topic, DateTimeOffset now)
@@ -178,9 +184,10 @@ public sealed class ScreenSpeech(IVoice voice)
             return;
         voice.Stop();
         _current = null;
-        _asked.Remove(current);
         if (!Replaces(by, current))
             Wait(current);
+        else if (by.IsOwn && current.IsOwn)
+            _asked.Add(by);
     }
 
     /// <summary>Whether nobody misses what was cut off once the other was read.</summary>
@@ -293,7 +300,8 @@ public sealed class ScreenSpeech(IVoice voice)
         if (_waiting.Any(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about && !_failed.ContainsKey(t)))
             return;
         _waiting.RemoveAll(t => t.About is About.Item or About.Panel);
-        Add(new Topic(about), cuts: IsReadingLess());
+        // Nothing ends for a text that has to wait.
+        Add(new Topic(about), cuts: IsReadingLess() && (ReadsOwn || _current is { IsOwn: true }));
     }
 
     /// <summary>The words for it now, or null when it is not on the screen any more.</summary>
