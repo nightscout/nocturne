@@ -302,8 +302,13 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
   const connectsAgain = before.chapters.some(({ steps }) =>
     steps.some((step) => connectsNightscout(step) && !done.includes(step.id))
   );
-  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF) || connectsAgain) {
-    return before;
+  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF)) return before;
+  if (connectsAgain) {
+    const chapters = before.chapters.map((chapter) => ({
+      ...chapter,
+      nightscoutComesBack: true as const,
+    }));
+    return { ...before, chapters };
   }
   const plan = planWithSite({ ...selections, nightscoutIsOff: true }, done);
   const { dosesAfterNightscout: after, leftOut } = plan;

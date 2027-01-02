@@ -132,6 +132,8 @@ export interface PlanStep {
 }
 
 export interface Chapter {
+  /** Nightscout was off and comes back, so the account that took its place waits again. */
+  readonly nightscoutComesBack?: true;
   readonly id: ChapterId;
   readonly status: ChapterStatus;
   readonly steps: readonly PlanStep[];
@@ -292,6 +294,7 @@ const stepsOf = (id: ProductId): PlanStep[] =>
 
 /** The step after which Nightscout sends nothing more to Nocturne. */
 export const NIGHTSCOUT_OFF = "nightscout/turn-off-nightscout-connector";
+export const NIGHTSCOUT_STOPPED = "nightscout/stop-nightscout";
 
 /** It turns the connection of Nightscout on, also after the person turned it off. */
 export const connectsNightscout = ({ kind }: PlanStep) =>
