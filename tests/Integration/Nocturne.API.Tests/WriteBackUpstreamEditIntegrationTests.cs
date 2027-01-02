@@ -284,7 +284,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             TimeProvider.System,
             publisher.Object);
         var result = await connector.SyncDataAsync(
-            new SyncRequest { From = scheduled ? null : from, DataTypes = [SyncDataType.Boluses] },
+            new SyncRequest { From = scheduled ? null : from, DataTypes = [.. NightscoutTreatmentSwitches.Types] },
             new NightscoutConnectorConfiguration { Url = _connectorUrl, ApiSecret = "integration-secret-0001", MaxCount = maxCount },
             CancellationToken.None);
         result.Success.Should().Be(succeeds);

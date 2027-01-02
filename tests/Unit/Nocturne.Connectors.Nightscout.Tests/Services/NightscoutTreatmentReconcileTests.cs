@@ -1013,7 +1013,7 @@ public class NightscoutTreatmentReconcileTests
         {
             var config = new NightscoutConnectorConfiguration { Url = Url, ApiSecret = "secret" };
             return NewService().SyncDataAsync(
-                request ?? new SyncRequest { From = At.UtcDateTime.AddMinutes(-5), To = null, DataTypes = [SyncDataType.CarbIntake] },
+                request ?? new SyncRequest { From = At.UtcDateTime.AddMinutes(-5), To = null, DataTypes = [.. NightscoutTreatmentSwitches.Types] },
                 config,
                 CancellationToken.None);
         }

@@ -203,7 +203,7 @@ public class MigrationController : ControllerBase
 
     /// <summary>
     /// Start a migration using saved connector credentials (e.g., after Nightscout connector setup),
-    /// over the history the connector is set to import. The request does not name the address, so one on a private
+    /// over the history the connector is set to import, and with only the types of record that are on there. The request does not name the address, so one on a private
     /// network has to be approved for the connector first
     /// (<see cref="IConnectorConfigurationService.GetOriginsToApproveAsync"/>).
     /// </summary>
@@ -251,6 +251,8 @@ public class MigrationController : ControllerBase
             NightscoutUrl = url,
             NightscoutApiSecret = apiSecret,
             StartDate = source.HistoryStart(_timeProvider.GetUtcNow().UtcDateTime),
+            Collections = source.Collections,
+            SwitchedOff = source.SwitchedOff,
         };
 
         if (await _connectorConfigService.GetStoredAsync(connectorName, ct) is { } stored
