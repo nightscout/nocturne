@@ -742,14 +742,16 @@ describe("the steps", () => {
     expect(JSON.stringify(guide.picture.sends)).not.toMatch(/Nightscout/);
   });
 
-  it("say nothing that needs Nightscout after it is off, whatever the next answer is", () => {
-    const changes: Answers[] = [
+  const CHANGES: Readonly<Record<string, Answers[]>> = {
+    sensor: [
       ...matrix.sensors.map(({ id }) => ({ glucose: [id] })),
       { glucose: ["meter"] },
       { glucose: [] },
-      ...matrix.pumps.flatMap(({ id }) =>
-        systemOptions(id).map((option) => ({ insulin: ["pump"], pump: [id], runner: [option.id] }))
-      ),
+    ],
+    pump: matrix.pumps.flatMap(({ id }) =>
+      systemOptions(id).map((option) => ({ insulin: ["pump"], pump: [id], runner: [option.id] }))
+    ),
+    answer: [
       { insulin: ["pump"], pump: [], runner: [] },
       { insulin: [] },
       { phone: ["none"] },
@@ -761,10 +763,22 @@ describe("the steps", () => {
       { places: ["phone"], displays: ["sugarmate"] },
       ...MORE_SOURCES.map((id) => ({ more: [id] })),
       { more: ["nocturneremote", "gluroo", "tidepool"] },
-    ];
-    for (const before of [{}, { more: ["gluroo"] }, TANDEM] as Answers[]) {
-      for (const change of changes) {
-        moved(before);
+    ],
+  };
+  const MOVED: Readonly<Record<string, Answers>> = {
+    "nothing else": {},
+    Gluroo: { more: ["gluroo"] },
+    "a t:slim": TANDEM,
+  };
+
+  describe.each(Object.keys(MOVED))("after Nightscout is off, with %s", (start) => {
+    it.each(Object.keys(CHANGES))("say nothing that needs it with another %s", (group) => {
+      const before = MOVED[start];
+      moved(before);
+      const { answers, done } = guide;
+      const copy = JSON.stringify({ answers, open: [], done, aside: [], mapped: true });
+      for (const change of CHANGES[group]) {
+        guide.adopt(JSON.parse(copy));
         for (const [id, options] of Object.entries(change)) guide.answer(id as QuestionId, options);
         const { plan, stepReader } = guide;
         const said = [
@@ -788,7 +802,17 @@ describe("the steps", () => {
         const wrong = said.filter((line) => NEEDS_NIGHTSCOUT.test(line));
         expect(wrong, JSON.stringify({ before, change })).toEqual([]);
       }
-    }
+    });
+  });
+
+  it("do not say that glucose shows before a new sensor is connected", () => {
+    moved();
+    expect(guide.glucoseShows).toBe(true);
+    guide.answer("glucose", ["libre3-plus"]);
+    expect(guide.plan.glucoseBy).toBe("librelinkup");
+    expect(guide.glucoseShows).toBe(false);
+    finishAll();
+    expect(guide.glucoseShows).toBe(true);
   });
 
   it("say that no glucose shows when Nightscout had the only one", () => {
@@ -810,6 +834,10 @@ describe("the steps", () => {
     answer({ start: ["nightscout"], ...EQUIL });
     show(OnePage, {});
     expect(text()).toContain("If Nightscout does not have it, do not expect it in Nocturne.");
+    expect(text()).not.toContain("Turn Nightscout off");
+    guide.answer("glucose", []);
+    show(OnePage, {});
+    expect(text()).toContain("What measures your glucose?");
     expect(text()).not.toContain("Turn Nightscout off");
   });
 

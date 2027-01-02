@@ -191,7 +191,13 @@ export class SetupGuide {
   /** The part to do next. A part for later is never the next one. */
   readonly next = $derived(this.nextAfter());
   /** Glucose shows in Nocturne, and the person saw it. */
-  readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  readonly glucoseShows = $derived.by(() => {
+    const { connected } = this.connections;
+    const { nightscoutIsOff, glucoseBy } = this.plan;
+    // The first reading was from Nightscout, and a new sensor can have another source.
+    const waits = nightscoutIsOff && glucoseBy !== undefined && !connected.has(glucoseBy);
+    return connected.has("nocturne") && !waits;
+  });
   /** What is on in Nocturne and does not fit this plan. */
   readonly stillOn = $derived(
     stillOn(this.plan, this.done, (source) => this.connections.connected.has(source))

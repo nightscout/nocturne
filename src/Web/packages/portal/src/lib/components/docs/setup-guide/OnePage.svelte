@@ -38,12 +38,12 @@
     asker: { self: asker.self, name: named ? asker.name : "" },
     site: sited ? guide.site : undefined,
   });
+  // Without steps, the last part of a move only repeats what another part waits for.
   const chapters = $derived(
     guide.plan.chapters.filter(
       ({ id, steps, asks, status }) =>
         steps.length > 0 ||
-        asks.length > 0 ||
-        (status === "not-yet" && id !== "turn-off-nightscout")
+        (id !== "turn-off-nightscout" && (asks.length > 0 || status === "not-yet"))
     )
   );
   const leftAccounts = $derived(
