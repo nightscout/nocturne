@@ -1,22 +1,29 @@
 namespace Nocturne.Tv.Core.Speech;
 
-public enum VoiceState
+/// <summary>What became of the last text.</summary>
+public enum TextState
 {
-    /// <summary>It cannot speak now: it is not there yet, or it failed.</summary>
-    NotReady,
-    Ready,
-
-    /// <summary>It can speak, but the last text did not reach its end: something else on the TV spoke.</summary>
-    CutOff,
     Speaking,
+
+    /// <summary>It was said, as far as the TV tells.</summary>
+    Said,
+
+    /// <summary>It did not reach its end: something else on the TV spoke.</summary>
+    CutOff,
+
+    /// <summary>The TV did not take it, or could not say it.</summary>
+    Failed,
 }
 
 /// <summary>What speaks. It gets one text at a time.</summary>
 public interface IVoice
 {
-    VoiceState State { get; }
+    /// <summary>Whether it can be given a text now.</summary>
+    bool IsReady { get; }
 
-    /// <summary>Begins to say something. False when it could not.</summary>
+    TextState Text { get; }
+
+    /// <summary>Begins to say something in place of what it says. False when it could not.</summary>
     bool Say(string text);
 
     /// <summary>Ends what is being said.</summary>

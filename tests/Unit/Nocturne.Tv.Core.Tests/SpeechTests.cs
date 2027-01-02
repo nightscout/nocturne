@@ -17,6 +17,7 @@ public class SpeechTests
 
     private readonly Voice _voice = new();
     private readonly ScreenSpeech _speech;
+    private DateTimeOffset _time = Now;
 
     public SpeechTests() => _speech = new ScreenSpeech(_voice);
 
@@ -51,14 +52,14 @@ public class SpeechTests
     private string[] Show(SetupView? own, ScreenView? alerts = null, bool again = false)
     {
         var before = _voice.Said.Count;
-        _speech.Show(own, alerts ?? NoAlerts, Now, Now, again);
+        _speech.Show(own, alerts ?? NoAlerts, Now, _time, again);
         return [.. _voice.Said.Skip(before)];
     }
 
     /// <summary>Ends what is being said, and gives what comes after it while the screen stays as it is.</summary>
     private string[] Then(SetupView? own, ScreenView? alerts = null)
     {
-        _voice.State = VoiceState.Ready;
+        _voice.Text = TextState.Said;
         return Show(own, alerts);
     }
 
@@ -66,7 +67,7 @@ public class SpeechTests
     private string[] Say(SetupView? own, ScreenView? alerts = null, bool again = false)
     {
         List<string> said = [.. Show(own, alerts, again)];
-        while (_voice.State == VoiceState.Speaking)
+        while (_voice.Text == TextState.Speaking)
             said.AddRange(Then(own, alerts));
         return [.. said];
     }
@@ -75,23 +76,26 @@ public class SpeechTests
     {
         public List<string> Said { get; } = [];
 
-        public VoiceState State { get; set; } = VoiceState.Ready;
+        public bool IsReady { get; set; } = true;
 
-        public bool Works { get; set; } = true;
+        public TextState Text { get; set; } = TextState.Said;
+
+        /// <summary>What it does not take.</summary>
+        public Func<string, bool> Refuses { get; set; } = _ => false;
 
         public bool Say(string text)
         {
-            State.Should().BeOneOf(VoiceState.Ready, VoiceState.CutOff);
-            if (!Works)
+            (IsReady, Text == TextState.Speaking).Should().Be((true, false));
+            if (Refuses(text))
                 return false;
             Said.Add(text);
-            State = VoiceState.Speaking;
+            Text = TextState.Speaking;
             return true;
         }
 
         public int Stops { get; private set; }
 
-        public void Stop() => (State, Stops) = (VoiceState.Ready, Stops + 1);
+        public void Stop() => (Text, Stops) = (TextState.Said, Stops + 1);
     }
 
     [Fact]
@@ -252,10 +256,13 @@ public class SpeechTests
         var (critical, warning) = (Card(), Card(AlertSeverity.Warning, null, rule: "High"));
         Show(null, Cards(warning)).Should().Equal("Warning. High. Started 1 minute ago.");
         Show(null, Cards(critical, warning)).Single().Should().StartWith("Critical alert.");
-        Show(null, Cards(critical with { Selected = CardChoice.Acknowledge }, warning)).Should().Equal("Acknowledge, button.");
-        Then(null, Cards(critical with { Selected = CardChoice.Acknowledge }, warning)).Should().Equal("Warning. High. Started 1 minute ago.");
+        var right = Cards(critical with { Selected = CardChoice.Acknowledge }, warning);
+        Show(null, right).Should().Equal("Acknowledge, button.");
+        Then(null, right).Should().Equal(
+            ["Critical alert. Urgent low. Started 1 minute ago. Acknowledge, button."], "nobody heard to what the button belongs");
+        Then(null, right).Should().Equal("Warning. High. Started 1 minute ago.");
         Show(null, Cards(critical with { Selected = CardChoice.Acknowledge })).Should().BeEmpty();
-        _voice.State.Should().Be(VoiceState.Ready, "the warning is gone");
+        _voice.Text.Should().Be(TextState.Said, "the warning is gone");
     }
 
     [Fact]
@@ -274,15 +281,15 @@ public class SpeechTests
         screen.Update(Sam, [Of(Sam, "No data")], Now.AddSeconds(0.5));
         At(0.5);
         At(1.4);
-        _voice.State = VoiceState.Ready;
+        _voice.Text = TextState.Said;
         At(5);
         _voice.Said.Select(s => s.Split(". Started")[0]).Should().BeEquivalentTo("Critical alert. Alex: Urgent low", "Critical alert. Sam: No data");
         _voice.Said[0].Should().EndWith("Hide, button.").And.NotBe(_voice.Said[1]);
 
-        _voice.State = VoiceState.Ready;
+        _voice.Text = TextState.Said;
         At(59);
         At(61);
-        _voice.State = VoiceState.Ready;
+        _voice.Text = TextState.Said;
         At(62);
         _voice.Said.Skip(2).Should().HaveCount(2).And.OnlyContain(s => s.StartsWith("Critical alert, still active. "));
     }
@@ -359,21 +366,139 @@ public class SpeechTests
     public void An_alert_waits_for_a_voice_that_is_late_or_fails_and_has_the_words_of_the_moment()
     {
         var card = Card();
-        _voice.State = VoiceState.NotReady;
+        _voice.IsReady = false;
         Show(null, Cards(card)).Should().BeEmpty();
-        _voice.Works = false;
-        Then(null, Cards(card)).Should().BeEmpty();
-        _voice.Works = true;
+        _voice.IsReady = true;
+        _voice.Refuses = _ => true;
+        Show(null, Cards(card)).Should().BeEmpty();
+        _voice.Refuses = _ => false;
+        Show(null, Cards(card)).Should().BeEmpty("it is not asked many times in a second");
 
-        _speech.Show(null, Cards(card), Now.AddMinutes(4), Now);
+        _time = Now.AddSeconds(5);
+        _speech.Show(null, Cards(card), Now.AddMinutes(4), _time);
         _voice.Said.Should().Equal("Critical alert. Urgent low. Started 5 minutes ago. Hide, button.");
-        _voice.State = VoiceState.NotReady;
-        Show(null, Cards(card));
-        Then(null, Cards(card)).Should().ContainSingle("it failed while it read");
+        _voice.Text = TextState.Failed;
+        Show(null, Cards(card)).Should().BeEmpty();
+        _time = _time.AddSeconds(10);
+        Show(null, Cards(card)).Should().ContainSingle("it failed while it read");
 
-        _voice.State = VoiceState.NotReady;
-        Show(null, NoAlerts);
-        Then(null, NoAlerts).Should().Equal(["Alert card closed."], "the alert is gone");
+        _voice.Text = TextState.Failed;
+        Show(null, NoAlerts).Should().Equal(["Alert card closed."], "the alert is gone");
+    }
+
+    [Fact]
+    public void A_voice_that_was_slow_but_said_it_is_not_asked_to_say_it_again()
+    {
+        Show(One()).Should().ContainSingle();
+        (_voice.IsReady, _voice.Text) = (false, TextState.Said);
+        Show(One()).Should().BeEmpty();
+        _voice.IsReady = true;
+        Say(One()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_text_that_the_voice_refuses_does_not_keep_the_rest_waiting()
+    {
+        var (bad, warning) = (Card(rule: "\u2620"), Card(AlertSeverity.Warning, null, rule: "High"));
+        var asked = 0;
+        _voice.Refuses = text => text.Contains('\u2620') && ++asked > 0;
+        Show(One(), Cards(bad, warning)).Should().BeEmpty();
+        Say(One(), Cards(bad, warning)).Select(s => s.Split('.')[0]).Should().Equal("Warning", "Current glucose");
+        for (var second = 0; second < 600; second++)
+        {
+            _time = _time.AddSeconds(1);
+            Say(One(), Cards(bad, warning)).Should().BeEmpty();
+        }
+
+        asked.Should().BeInRange(5, 10);
+    }
+
+    [Fact]
+    public void A_warning_cuts_off_the_glucose_and_is_read_also_after_the_time_of_its_card()
+    {
+        var screen = new AlertScreen(new AlertScreenSettings());
+        screen.Follow(Alex, "Alex", Now);
+        TvAlert Of(string rule, AlertSeverity severity) => new(new AlertKey(Alex, Guid.NewGuid()), rule, severity, Now, false, false);
+        string[] At(double seconds, bool ends = false)
+        {
+            if (ends)
+                _voice.Text = TextState.Said;
+            return Show(One(), screen.View(Now.AddSeconds(seconds)));
+        }
+
+        At(0).Single().Should().StartWith("Current glucose.");
+        var (warning, next, critical) = (Of("High", AlertSeverity.Warning), Of("Rising", AlertSeverity.Warning), Of("Urgent low", AlertSeverity.Critical));
+        screen.Update(Alex, [warning], Now);
+        At(1).Single().Should().StartWith("Warning. High.");
+        screen.Update(Alex, [warning, next, critical], Now);
+        At(2).Single().Should().StartWith("Critical alert.");
+        At(20).Should().BeEmpty();
+        At(21, ends: true).Single().Should().StartWith("Warning. ");
+        At(22).Should().BeEmpty();
+        _voice.Text.Should().Be(TextState.Speaking, "the card had its time, but the alert is active");
+
+        screen.Update(Alex, [critical], Now);
+        At(23).Single().Should().StartWith("Current glucose.", "the warnings are over");
+        At(24, ends: true).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void While_someone_can_have_left_only_what_they_ask_for_is_read_of_the_screen()
+    {
+        var critical = Card();
+        var (card, pill, low) = (Cards(critical), new ScreenView([], [new AlertPill(critical.Alert, null, false)]), Person(Alex, null, "3.6", GlucoseField.Low, "Low"));
+        string[] Unsure(SetupView own, ScreenView alerts, bool again = false)
+        {
+            var before = _voice.Said.Count;
+            do
+            {
+                _voice.Text = TextState.Said;
+                _speech.Show(own, alerts, Now, _time, again, onlyAsked: true);
+                again = false;
+            }
+            while (_voice.Text == TextState.Speaking);
+            return [.. _voice.Said.Skip(before)];
+        }
+
+        Show(One()).Should().ContainSingle();
+        Show(One(), card).Single().Should().StartWith("Critical alert.");
+        Unsure(One(), card).Should().BeEmpty("the glucose that it cut off can be behind a film now");
+        Unsure(One(focus: SetupFocus.Legend), pill).Should().HaveCount(2).And.Contain(s => s.StartsWith("Current glucose.") && s.EndsWith("Basal, switch, on. 1 of 2."));
+
+        Unsure(One(low), pill).Should().Equal("Settings, button.");
+        Unsure(One(low), pill).Should().BeEmpty();
+        Unsure(One(low), pill, again: true).Should().HaveCount(2);
+        Unsure(One(), pill).Should().BeEmpty();
+        Say(One(), pill).Should().ContainSingle("it is sure again").Which.Should().StartWith("Current glucose. 6.7");
+    }
+
+    [Fact]
+    public void A_range_that_changed_is_read_after_the_key_that_cut_it_off()
+    {
+        var low = Person(Alex, null, "3.6", GlucoseField.Low, "Low", detail: null, age: null);
+        Say(One());
+        Show(One(low)).Should().Equal("Current glucose. 3.6 millimoles per liter. Low.");
+        Say(One(low, SetupFocus.Legend)).Should().Equal("Basal, switch, on. 1 of 2.", "Current glucose. 3.6 millimoles per liter. Low.");
+    }
+
+    [Fact]
+    public void The_alert_that_has_the_remote_goes_first()
+    {
+        var (first, second) = (Card(), Card(selected: null, rule: "No data"));
+        _voice.IsReady = false;
+        Show(null, Cards(second));
+        Show(null, Cards(first, second));
+        _voice.IsReady = true;
+        Say(null, Cards(first, second)).Select(s => s.Split('.')[1]).Should().Equal(" Urgent low", " No data");
+    }
+
+    [Fact]
+    public void An_alert_that_gets_more_serious_while_it_is_read_is_not_read_to_its_end_first()
+    {
+        var card = Card(AlertSeverity.Warning, null);
+        Show(null, Cards(card)).Should().ContainSingle();
+        Show(null, Cards(card with { Alert = card.Alert with { Severity = AlertSeverity.Critical }, Selected = CardChoice.Hide })).Single()
+            .Should().StartWith("Critical alert.");
     }
 
     [Fact]
@@ -381,13 +506,13 @@ public class SpeechTests
     {
         var card = Card(AlertSeverity.Warning, null);
         Show(null, Cards(card)).Should().ContainSingle();
-        _voice.State = VoiceState.CutOff;
+        _voice.Text = TextState.CutOff;
         Show(null, Cards(card)).Should().ContainSingle();
-        _voice.State = VoiceState.CutOff;
+        _voice.Text = TextState.CutOff;
         Show(null, Cards(card)).Should().BeEmpty();
         Say(One(), Cards(card)).Should().HaveCount(2, "the screen and the alert on it");
         Show(One(), again: true);
-        _voice.State = VoiceState.CutOff;
+        _voice.Text = TextState.CutOff;
         Show(One()).Should().BeEmpty("only alerts are that important");
     }
 
@@ -420,30 +545,10 @@ public class SpeechTests
     {
         var all = Show(One());
         Show(null).Should().BeEmpty();
-        _voice.State.Should().Be(VoiceState.Ready, "a film plays now");
+        _voice.Text.Should().Be(TextState.Said, "a film plays now");
         Say(One()).Should().Equal(all);
         _speech.ForgetOwn();
         Say(One()).Should().Equal(all);
-    }
-
-    [Fact]
-    public void The_screen_counts_as_left_only_once_the_tv_says_twice_that_it_was_in_front_and_is_not()
-    {
-        var presence = new Presence();
-        bool Take(bool inFront, bool isAlerting = false)
-        {
-            presence.Take(inFront, isAlerting);
-            return presence.IsInFront;
-        }
-
-        presence.Opened();
-        (Take(false), Take(false)).Should().Be((true, true), "this TV can be one that never says it");
-        (Take(true), Take(true), Take(false), Take(false)).Should().Be((true, true, true, false));
-        (Take(true, isAlerting: true), Take(true, isAlerting: true), Take(true), Take(false)).Should().Be((false, false, false, false), "that was the card");
-        (Take(true), Take(true)).Should().Be((false, true), "someone came back");
-        (Take(false), Take(false)).Should().Be((true, false));
-        presence.Opened();
-        presence.IsInFront.Should().BeTrue();
     }
 
     [Fact]

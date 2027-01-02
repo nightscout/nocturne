@@ -31,7 +31,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private static readonly TimeSpan ReadGlucoseAtMostEvery = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentQueue<Action> _posted = new();
-    private readonly Speaker _speaker = new();
+    private readonly VoiceGuide _voice = new(new Speaker(), () => Now, TizenLog);
     private readonly Presence _presence = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -51,6 +51,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private ScreenView _shown = new([], []);
     private bool _speaks;
     private bool _saysAgain;
+
     /// <summary>Whether the stored links are followed. They are not yet when the storage failed as the app started.</summary>
     private bool _followsStored;
 
@@ -77,11 +78,15 @@ internal sealed class TvApp : NUIApplication, ISetupActions
                 AskAgain(key);
                 _alerts.Press(key, Now);
             }, key => _alerts.Release(key, Now), _alerts.Drawn);
-        _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue), AskAgain);
-        _speech = new ScreenSpeech(_speaker);
+        _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue), key =>
+        {
+            _presence.Used(Now);
+            AskAgain(key);
+        });
+        _speech = new ScreenSpeech(_voice);
         FollowStored();
         _setup.Open();
-        _presence.Opened();
+        _presence.Opened(Now);
 
         _tick = new Timer(TickMilliseconds);
         _tick.Tick += (_, _) =>
@@ -96,7 +101,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         base.OnAppControlReceived(e);
         _setup.Open();
-        _presence.Opened();
+        _presence.Opened(Now);
         _speech.ForgetOwn();
         _readGlucoseAt = Now;
     }
@@ -116,7 +121,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         {
             var view = _shown = _alerts.View(Now);
             _overlay.Draw(view, Now);
-            if ((view.Cards.Count > 0 || (_speaks && _setup.IsOpen)) && Now >= _checkAppsAt)
+            if ((view.Cards.Count > 0 || (_setup.IsOpen && (_speaks || _presence.Learns(Now)))) && Now >= _checkAppsAt)
             {
                 _checkAppsAt = Now + CheckAppsEvery;
                 _ = CheckAppsAsync();
@@ -161,19 +166,23 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         var again = _saysAgain;
         _saysAgain = false;
-        var speaks = _displayOn && _speaker.IsOn();
+        var speaks = _displayOn && _voice.IsOn();
         if (!speaks)
         {
             if (_speaks)
-                _speaker.Stop();
+                _voice.Stop();
             _speaks = false;
             return;
         }
 
         if (!_speaks)
+        {
             _speech.Forget();
+            _presence.Wake(Now);
+        }
+
         _speaks = true;
-        _speech.Show(_presence.IsInFront ? _setup.View : null, _shown, DateTimeOffset.UtcNow, Now, again);
+        _speech.Show(_presence.IsInFront ? _setup.View : null, _shown, DateTimeOffset.UtcNow, Now, again, !_presence.IsSure || _overlay.IsVisible);
     }
 
     private void AskAgain(RemoteKey key) => _saysAgain |= key is RemoteKey.Up or RemoteKey.Down;
@@ -238,7 +247,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         {
             _alerts.ArtMode = art;
             if (own is { } isInFront)
-                _presence.Take(isInFront, _overlay.IsVisible);
+                _presence.Take(isInFront, _overlay.IsVisible, Now);
         });
     }
 

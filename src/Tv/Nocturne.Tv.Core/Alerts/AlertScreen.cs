@@ -231,6 +231,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
         var cards = new List<(Person Person, Tracked Tracked)>();
         var pills = new List<(Person Person, Tracked Tracked)>();
+        var passed = new List<(Person Person, Tracked Tracked)>();
         foreach (var person in _people.Values.Where(p => p.AskedAt >= _awakeSince))
         {
             var onlyCritical = now - person.LastContact >= GoneAfter;
@@ -256,8 +257,8 @@ public sealed class AlertScreen(AlertScreenSettings settings)
                 var critical = tracked.Alert.Severity == AlertSeverity.Critical;
                 if (now - tracked.CardSince < (critical ? LargeCardFor : SmallCardFor))
                     cards.Add((person, tracked));
-                else if (critical)
-                    pills.Add((person, tracked));
+                else
+                    (critical ? pills : passed).Add((person, tracked));
             }
         }
 
@@ -279,12 +280,17 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         _ended.RemoveAll(e => now - e.Since >= EndedFor);
 
         return new ScreenView(
-            [.. cards.Select(c => new AlertCard(
-                c.Tracked.Alert, NameOf(c.Person),
-                c.Tracked.Alert.Key == _controlled ? _selected : null,
-                c.Tracked.AcknowledgeFailed, IsStale(c.Person, now)))],
+            [.. cards.Select(Card)],
             [.. pills.Select(p => new AlertPill(p.Tracked.Alert, NameOf(p.Person), IsStale(p.Person, now)))])
-        { Ended = [.. _ended.Select(e => e.Name)] };
+        {
+            Ended = [.. _ended.Select(e => e.Name)],
+            Passed = [.. passed.Select(Card)],
+        };
+
+        AlertCard Card((Person Person, Tracked Tracked) c) => new(
+            c.Tracked.Alert, NameOf(c.Person),
+            c.Tracked.Alert.Key == _controlled ? _selected : null,
+            c.Tracked.AcknowledgeFailed, IsStale(c.Person, now));
     }
 
     /// <summary>

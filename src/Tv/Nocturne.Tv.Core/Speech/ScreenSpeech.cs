@@ -10,7 +10,8 @@ namespace Nocturne.Tv.Core.Speech;
 /// </summary>
 /// <remarks>
 /// What waits is not a text but what it is about. It gets its words when its turn comes, so that they are true then, and
-/// has none when it is gone from the screen. An alert waits until it was read, however long the voice takes.
+/// has none when it is over. An alert waits until it was read, however long the voice takes, and also after the time of
+/// its card, until it ends or someone hides or answers it.
 /// A new glucose is not read while the range stays the same: with one every few minutes, nobody could follow a film.
 /// </remarks>
 public sealed class ScreenSpeech(IVoice voice)
@@ -21,10 +22,17 @@ public sealed class ScreenSpeech(IVoice voice)
     /// <summary>The last alert that something else on the TV cut off. It is read again once, and not without end.</summary>
     private Topic? _cutOff;
 
+    /// <summary>What the voice did not take, how often, and when it is asked again. Meanwhile the rest has its turn.</summary>
+    private readonly Dictionary<Topic, (int Times, DateTimeOffset At)> _failed = [];
+
     /// <summary>Whether the card that is being read had the remote, so that its buttons were read too.</summary>
     private bool _currentHeld;
     private Own? _own;
     private ScreenView _alerts = new([], []);
+    private bool _onlyAsked;
+
+    /// <summary>What someone wants to hear of the app's own screen: they opened it, or pressed a key on it.</summary>
+    private readonly HashSet<Topic> _asked = [];
     private DateTimeOffset _clock;
     private DateTimeOffset _notBefore = DateTimeOffset.MinValue;
 
@@ -60,7 +68,9 @@ public sealed class ScreenSpeech(IVoice voice)
     public void Forget()
     {
         _waiting.Clear();
-        (_current, _own, _alerts) = (null, null, new ScreenView([], []));
+        _failed.Clear();
+        _asked.Clear();
+        (_current, _cutOff, _own, _alerts) = (null, null, null, new ScreenView([], []));
     }
 
     /// <summary>Takes the app's own screen as not read yet, as when someone opens it again.</summary>
@@ -72,46 +82,62 @@ public sealed class ScreenSpeech(IVoice voice)
     /// <param name="clock">The time of the sites.</param>
     /// <param name="now">The time now.</param>
     /// <param name="again">Whether someone pressed a key that asks for all of it again where it changes nothing.</param>
-    public void Show(SetupView? own, ScreenView alerts, DateTimeOffset clock, DateTimeOffset now, bool again = false)
+    /// <param name="onlyAsked">
+    /// Whether someone can have left the app's own screen. Then only what they ask for is read of it, and the rest waits.
+    /// </param>
+    public void Show(SetupView? own, ScreenView alerts, DateTimeOffset clock, DateTimeOffset now, bool again = false, bool onlyAsked = false)
     {
-        switch (voice.State)
+        if (_current is { } last && voice.Text is not TextState.Speaking and var end)
         {
-            case VoiceState.NotReady when _current is { } failed:
-                Wait(failed);
-                _current = null;
-                break;
-            case VoiceState.CutOff when _current is { About: About.Alert } alert && alert != _cutOff:
-                Wait(alert);
-                (_cutOff, _current) = (alert, null);
-                break;
-            case VoiceState.Ready or VoiceState.CutOff:
-                _current = null;
-                break;
+            _current = null;
+            if (end == TextState.Failed)
+            {
+                Failed(last, now);
+            }
+            else if (end == TextState.CutOff && last.About == About.Alert && last != _cutOff)
+            {
+                _cutOff = last;
+                Wait(last);
+            }
+            else
+            {
+                _failed.Remove(last);
+            }
         }
 
-        _clock = clock;
+        (_clock, _onlyAsked) = (clock, onlyAsked);
         // First, as an alert that is there already keeps the rest from cutting it off.
         TakeAlerts(alerts, again && alerts.HoldsRemote);
         TakeOwn(own is null ? null : Own.Of(own), again && !alerts.HoldsRemote);
         EndWhatIsGone();
-        if (_current is null && voice.State is VoiceState.Ready or VoiceState.CutOff && now >= _notBefore)
-            SayNext();
+        if (_current is null && now >= _notBefore && voice.IsReady)
+            SayNext(now);
     }
 
-    private void SayNext()
+    private void SayNext(DateTimeOffset now)
     {
-        while (_waiting.Count > 0)
+        foreach (var next in _waiting.Where(t => MayFollow(t, now)).OrderBy(PlaceOf).ToList())
         {
-            var next = _waiting.OrderBy(PlaceOf).First();
             _waiting.Remove(next);
             if (TextOf(next) is not { Length: > 0 } text)
                 continue;
             if (voice.Say(text))
                 (_current, _currentHeld) = (next, next.About == About.Alert && HolderOf(_alerts)?.Alert.Key == next.Alert);
             else
-                Wait(next);
+                Failed(next, now);
             return;
         }
+    }
+
+    private bool MayFollow(Topic topic, DateTimeOffset now) =>
+        (!_onlyAsked || !topic.IsOwn || _asked.Contains(topic)) && (!_failed.TryGetValue(topic, out var failed) || now >= failed.At);
+
+    /// <summary>Has a topic wait longer each time, as the voice can be at fault, or the text.</summary>
+    private void Failed(Topic topic, DateTimeOffset now)
+    {
+        var times = _failed.TryGetValue(topic, out var before) ? before.Times + 1 : 1;
+        _failed[topic] = (times, now + TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(2, times - 1))));
+        Wait(topic);
     }
 
     /// <summary>The card that has the remote goes before the other critical ones, and those before the rest.</summary>
@@ -133,6 +159,7 @@ public sealed class ScreenSpeech(IVoice voice)
     /// <summary>Has a topic read next after what is being read, or in its place.</summary>
     private void Add(Topic topic, bool cuts = false)
     {
+        _failed.Remove(topic);
         Wait(topic);
         if (cuts)
             Cut(topic);
@@ -145,10 +172,22 @@ public sealed class ScreenSpeech(IVoice voice)
             return;
         voice.Stop();
         _current = null;
-        var isReplaced = current.About is About.Button or About.CardClosed || (by.IsOwn && current.IsOwn && current.About != About.Person) || (current.About == About.Alert && by.Alert == current.Alert);
-        if (!isReplaced)
+        _asked.Remove(current);
+        if (!Replaces(by, current))
             Wait(current);
     }
+
+    /// <summary>Whether nobody misses what was cut off once the other was read.</summary>
+    private static bool Replaces(Topic by, Topic current) => current.About switch
+    {
+        About.Button or About.CardClosed => true,
+        About.Alert => by == current,
+        About.Person => false,
+        _ => by.IsOwn && current.IsOwn,
+    };
+
+    /// <summary>Whether what is being read can be cut off by anything that someone has to hear or asked for.</summary>
+    private bool IsReadingLess() => _current is { IsOwn: true } or { About: About.AlertAgain or About.CardClosed };
 
     private void EndWhatIsGone()
     {
@@ -176,7 +215,7 @@ public sealed class ScreenSpeech(IVoice voice)
             var was = CardOf(before, key);
             var isNew = was is null || was.Alert.Severity != card.Alert.Severity || (card.AcknowledgeFailed && !was.AcknowledgeFailed);
             if (isNew)
-                Add(new Topic(About.Alert, key), cuts: card.Large && !IsReadingCritical());
+                Add(new Topic(About.Alert, key), cuts: IsReadingLess() || (card.Large && (_current?.Alert == key || !IsReadingCritical())));
             else if (card.Selected is not null && (again || held?.Alert.Key != key))
                 Add(new Topic(About.Alert, key), cuts: again);
             else if (card.Selected is not null && card.Selected != was!.Selected)
@@ -245,10 +284,15 @@ public sealed class ScreenSpeech(IVoice voice)
     private void AddOwn(About about)
     {
         // The larger part has the smaller one in it.
-        if (_waiting.Any(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about))
+        if (_waiting.Where(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about).ToList() is { Count: > 0 } larger)
+        {
+            _asked.UnionWith(larger);
             return;
+        }
+
         _waiting.RemoveAll(t => t.About is About.Item or About.Panel);
-        Add(new Topic(about), cuts: _current is { IsOwn: true } or { About: About.AlertAgain or About.CardClosed });
+        Add(new Topic(about), cuts: IsReadingLess());
+        _asked.Add(new Topic(about));
     }
 
     /// <summary>The words for it now, or null when it is not on the screen any more.</summary>
@@ -262,7 +306,7 @@ public sealed class ScreenSpeech(IVoice voice)
                 // Not that the alert is over: someone can have hidden or answered it.
                 return HolderOf(_alerts) is null ? "Alert card closed." : null;
             case About.Alert or About.AlertAgain:
-                if (CardOf(_alerts, topic.Alert) is { } card)
+                if ((CardOf(_alerts, topic.Alert) ?? _alerts.Passed.FirstOrDefault(c => c.Alert.Key == topic.Alert)) is { } card)
                     return TextOf(card);
                 return _alerts.Pills.FirstOrDefault(p => p.Alert.Key == topic.Alert) is { } pill
                     ? Words.Join(

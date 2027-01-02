@@ -481,7 +481,9 @@ Nocturne then says:
 - **For an alert:** how serious it is, whose alert it is, its name and when it started. For a
   critical alert, it also says which buttons you can use. This also works over a film.
 - **When the range changes** while the app is on the screen, for example from in range to low.
-  It does not say each new reading, and it does not say the glucose over a film.
+  While an alert is on the screen, this waits until you press a button of the remote or the
+  alert goes away. It does not say each new reading, and it does not say the glucose over a
+  film.
 
 To hear the whole screen again, press **Up** or **Down** until nothing else changes. For one
 person, this is when you are on **Settings**. If the app shows more than one person, it reads
