@@ -1537,6 +1537,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             {
                 Id = Guid.CreateVersion7(), TenantId = tenant.Id, AlertInstanceId = instance.Id, AlertRuleChannelId = tenant.Channel.Id,
                 ChannelType = channelType, Destination = tenant.Channel.Destination, Status = "pending", Payload = "{}", CreatedAt = Opened,
+                DispatchedAt = channelType is ChannelType.TelegramGroup ? Opened : null,
             });
             await db.SaveChangesAsync();
         }
