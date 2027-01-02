@@ -701,7 +701,7 @@ function accountText({ id, name }: Pick<Product, "id" | "name">): {
       return {
         title: `Enter the address and the secret of ${name}`,
         where:
-          "In Gluroo, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”. The address and the secret are there. If you cannot find this page, open “Menu”, “Devices and Integrations”, and then “Other”.",
+          "In Gluroo, open “Connections”, and then “DIY / Nightscout (Loop)”. Generate the credentials there: they are the address and the secret. If you cannot find this page, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”.",
         body: "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide.",
         fix: "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them.",
       };

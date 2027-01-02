@@ -481,6 +481,14 @@ describe("the steps", () => {
     expect([card(), guide.stillOn]).toEqual([null, []]);
   });
 
+  it("keep the step of an account done when its switches go on after Nightscout", () => {
+    answer({ start: ["nightscout"], more: ["tidepool"] });
+    guide.reachMap();
+    finishAll();
+    expect(guide.done).toContain("tidepool/enter-account/glucose");
+    expect(guide.complete).toBe(true);
+  });
+
   it("open the switches again that no step turned on when Nightscout went off", () => {
     answer({ start: ["nightscout"], more: ["tidepool"] });
     guide.reachMap();
@@ -574,6 +582,65 @@ describe("the steps", () => {
     expect(steps().some((id) => id.startsWith("carelink/enter-account"))).toBe(false);
     answer({ ...sensor, insulin: ["pump"], pump: ["twiist"], runner: ["twiist Loop"] });
     expect(guide.stillOn.map(({ what, form }) => [what, form])).toEqual([["carelink", "glucose"]]);
+  });
+
+  const OFF = "nightscout/turn-off-nightscout-connector";
+  const connectsIt = () =>
+    guide.plan.chapters
+      .flatMap((chapter) => chapter.steps)
+      .find((step) => /^connect-nightscout/.test(step.kind) && !guide.isDone(step));
+
+  it.each<[string, string, string, string, string]>([
+    ["nightscout", "both", "gluroo", "glucose", "Leave only the glucose of Gluroo on"],
+    ["both", "nightscout", "gluroo", "glucose", "Leave only the glucose of Gluroo on"],
+    ["nightscout", "both", "tidepool", "step", "Turn off the insulin and the carbs of Tidepool"],
+    ["both", "nightscout", "tidepool", "step", "Turn off the insulin and the carbs of Tidepool"],
+  ])(
+    "stop the doses before Nightscout comes back: from %s to %s, with %s",
+    (from, to, what, form, title) => {
+      answer({ start: [from], glucose: ["dexcom-one-plus"], more: [what] });
+      guide.reachMap();
+      finishAll();
+      guide.answer("glucose", ["dexcom-g7"]);
+      finishAll();
+      guide.answer("glucose", ["dexcom-one-plus"]);
+      finishAll();
+      expect(guide.done).toContain(OFF);
+      expect(guide.stillOn).toEqual([]);
+      answer({ start: [to], glucose: ["dexcom-one-plus"], more: [what] });
+      expect(guide.cards.now).toMatchObject([
+        { what, form, doses: "nightscout", dosesAreOn: false },
+      ]);
+      for (const page of [PlanMap, OnePage]) {
+        show(page, {});
+        expect(card()!.textContent).toContain(title);
+        expect(card()!.textContent).toContain("before you connect it");
+      }
+      expect(guide.connections.connected).not.toContain("nightscout");
+      const before = guide.stillOn;
+      guide.adopt(readCopy(copyFragment(guide))!);
+      expect(guide.stillOn).toEqual(before);
+      if (form === "step") guide.finish(guide.find(before[0].step!)!.step);
+      else guide.leftGlucoseOn(before[0].what);
+      guide.finish(connectsIt()!);
+      expect(guide.done).not.toContain(OFF);
+      expect(guide.connections.connected).toContain("nightscout");
+      expect(guide.stillOn.filter((each) => each.form !== "off")).toEqual([]);
+    }
+  );
+
+  it("open the step that turns Nightscout off when it is on again beside the pump", () => {
+    answer({ ...TANDEM, start: ["nightscout"] });
+    guide.reachMap();
+    finishAll();
+    const again = guide.find("hosted+nightscout/connect-nightscout-in-setup")!.step;
+    // To look at a finished step again connects nothing.
+    guide.finish(again);
+    expect(guide.done).toContain(OFF);
+    answer({ ...TANDEM, start: ["both"] });
+    expect(guide.done).toContain(OFF);
+    guide.finish(connectsIt()!);
+    expect(guide.isDone(guide.find(OFF)!.step)).toBe(false);
   });
 
   it("move the focus to what is next when a card is done", async () => {

@@ -20,7 +20,14 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { NIGHTSCOUT_OFF, productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
+import {
+  NIGHTSCOUT_OFF,
+  connectsNightscout,
+  productOfSystem,
+  type Chapter,
+  type Plan,
+  type PlanStep,
+} from "./plan.js";
 import { PHONE_ACCOUNTS, PRODUCTS, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
 import {
   connections,
@@ -108,7 +115,7 @@ export class SetupGuide {
   open = $state<QuestionId[]>([]);
   name = $state("");
   /** Finished steps, by the id that the plan gives them. */
-  done = $state<string[]>([]);
+  done = $state.raw<string[]>([]);
   /** Parts that the person left for later. The guide does not offer them as the next part. */
   aside = $state<string[]>([]);
   /** The person saw the plan, so a changed answer is held until they save it. */
@@ -455,8 +462,12 @@ export class SetupGuide {
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
+    // Nightscout is on again, so the step that turns it off is to do again.
+    if (connectsNightscout(step) && !this.isDone(step)) {
+      this.done = this.done.filter((id) => id !== NIGHTSCOUT_OFF);
+    }
     // A domain that comes later can add a step to an installation that is finished.
-    for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
+    this.done = [...new Set([...this.done, ...withEarlierSteps(step.id)])];
     // The page of the account has one state, so the same step with other switches is not done now.
     if (step.kind === "enter-account" && step.product) {
       const { product: account } = step;

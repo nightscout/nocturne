@@ -97,5 +97,6 @@ export function connections(
     connected.add("nocturne");
     connected.add(first ?? "meter");
   }
+  if (done.includes(NIGHTSCOUT_OFF)) connected.delete("nightscout");
   return { ready, connected };
 }
