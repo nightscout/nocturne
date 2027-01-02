@@ -29,9 +29,9 @@ public sealed class ScreenSpeech(IVoice voice)
     private bool _currentHeld;
     private Own? _own;
     private ScreenView _alerts = new([], []);
-    private bool _onlyAsked;
+    private Viewer _viewer;
 
-    /// <summary>What someone wants to hear of the app's own screen: they opened it, or pressed a key on it.</summary>
+    /// <summary>What waited of the app's own screen as someone opened it or pressed a key on it, so that they are there to hear it.</summary>
     private readonly HashSet<Topic> _asked = [];
     private DateTimeOffset _clock;
     private DateTimeOffset _notBefore = DateTimeOffset.MinValue;
@@ -82,10 +82,8 @@ public sealed class ScreenSpeech(IVoice voice)
     /// <param name="clock">The time of the sites.</param>
     /// <param name="now">The time now.</param>
     /// <param name="again">Whether someone pressed a key that asks for all of it again where it changes nothing.</param>
-    /// <param name="onlyAsked">
-    /// Whether someone can have left the app's own screen. Then only what they ask for is read of it, and the rest waits.
-    /// </param>
-    public void Show(SetupView? own, ScreenView alerts, DateTimeOffset clock, DateTimeOffset now, bool again = false, bool onlyAsked = false)
+    /// <param name="viewer">Who is at the app's own screen. While that is unknown only what they asked for is read of it.</param>
+    public void Show(SetupView? own, ScreenView alerts, DateTimeOffset clock, DateTimeOffset now, bool again = false, Viewer viewer = Viewer.Here)
     {
         if (_current is { } last && voice.Text is not TextState.Speaking and var end)
         {
@@ -105,10 +103,14 @@ public sealed class ScreenSpeech(IVoice voice)
             }
         }
 
-        (_clock, _onlyAsked) = (clock, onlyAsked);
+        // What was read is asked for only if someone asks again.
+        _asked.RemoveWhere(t => t != _current && !_waiting.Contains(t));
+        (_clock, _viewer) = (clock, viewer);
         // First, as an alert that is there already keeps the rest from cutting it off.
         TakeAlerts(alerts, again && alerts.HoldsRemote);
         TakeOwn(own is null ? null : Own.Of(own), again && !alerts.HoldsRemote);
+        if (viewer == Viewer.Asks)
+            _asked.UnionWith(_waiting.Where(t => t.IsOwn));
         EndWhatIsGone();
         if (_current is null && now >= _notBefore && voice.IsReady)
             SayNext(now);
@@ -120,7 +122,11 @@ public sealed class ScreenSpeech(IVoice voice)
         {
             _waiting.Remove(next);
             if (TextOf(next) is not { Length: > 0 } text)
+            {
+                _failed.Remove(next);
                 continue;
+            }
+
             if (voice.Say(text))
                 (_current, _currentHeld) = (next, next.About == About.Alert && HolderOf(_alerts)?.Alert.Key == next.Alert);
             else
@@ -130,7 +136,7 @@ public sealed class ScreenSpeech(IVoice voice)
     }
 
     private bool MayFollow(Topic topic, DateTimeOffset now) =>
-        (!_onlyAsked || !topic.IsOwn || _asked.Contains(topic)) && (!_failed.TryGetValue(topic, out var failed) || now >= failed.At);
+        (_viewer != Viewer.Unknown || !topic.IsOwn || _asked.Contains(topic)) && (!_failed.TryGetValue(topic, out var failed) || now >= failed.At);
 
     /// <summary>Has a topic wait longer each time, as the voice can be at fault, or the text.</summary>
     private void Failed(Topic topic, DateTimeOffset now)
@@ -250,7 +256,7 @@ public sealed class ScreenSpeech(IVoice voice)
         {
             _waiting.RemoveAll(t => t.IsOwn);
             AddOwn(About.Screen);
-            if (again || now.IsMain)
+            if (again || (before is null && now.IsMain))
             {
                 foreach (var key in Keys(_alerts).Where(k => CardOf(_alerts, k)?.Selected is null && !_waiting.Contains(new Topic(About.Alert, k)) && _current?.Alert != k))
                     Wait(new Topic(About.AlertAgain, key));
@@ -284,15 +290,10 @@ public sealed class ScreenSpeech(IVoice voice)
     private void AddOwn(About about)
     {
         // The larger part has the smaller one in it.
-        if (_waiting.Where(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about).ToList() is { Count: > 0 } larger)
-        {
-            _asked.UnionWith(larger);
+        if (_waiting.Any(t => t.About is About.Item or About.Panel or About.Screen && t.About >= about && !_failed.ContainsKey(t)))
             return;
-        }
-
         _waiting.RemoveAll(t => t.About is About.Item or About.Panel);
         Add(new Topic(about), cuts: IsReadingLess());
-        _asked.Add(new Topic(about));
     }
 
     /// <summary>The words for it now, or null when it is not on the screen any more.</summary>

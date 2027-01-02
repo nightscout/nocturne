@@ -182,7 +182,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         }
 
         _speaks = true;
-        _speech.Show(_presence.IsInFront ? _setup.View : null, _shown, DateTimeOffset.UtcNow, Now, again, !_presence.IsSure || _overlay.IsVisible);
+        _speech.Show(_presence.IsInFront ? _setup.View : null, _shown, DateTimeOffset.UtcNow, Now, again, _presence.ViewerAt(_overlay.IsVisible, Now));
     }
 
     private void AskAgain(RemoteKey key) => _saysAgain |= key is RemoteKey.Up or RemoteKey.Down;

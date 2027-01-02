@@ -1,5 +1,17 @@
 namespace Nocturne.Tv.Core.Speech;
 
+/// <summary>What is known of someone at the app's own screen.</summary>
+public enum Viewer
+{
+    Here,
+
+    /// <summary>They opened the screen or pressed a key on it just now.</summary>
+    Asks,
+
+    /// <summary>They can have left it for something else.</summary>
+    Unknown,
+}
+
 /// <summary>
 /// Whether the app's own screen is in front. The app is not told when someone leaves it with the Home button, so it asks
 /// the TV whether it is.
@@ -16,21 +28,28 @@ public sealed class Presence
     /// <summary>How long after that it is asked whether it ever says that the app is in front.</summary>
     private static readonly TimeSpan LearnsFor = TimeSpan.FromMinutes(1);
 
+    /// <summary>How long a key can take to change the screen.</summary>
+    private static readonly TimeSpan AsksFor = TimeSpan.FromSeconds(2);
+
     /// <summary>After this what the TV said last does not count any more.</summary>
     private static readonly TimeSpan OldAfter = TimeSpan.FromSeconds(5);
 
     private bool _tells;
     private bool? _last;
+    private bool _isSure;
     private DateTimeOffset _openedAt;
+    private DateTimeOffset _usedAt;
     private DateTimeOffset _knownAt;
 
     public bool IsInFront { get; private set; }
 
-    /// <summary>Whether that is known now. During an alert, and until the TV answered after it, someone can have left.</summary>
-    public bool IsSure { get; private set; }
-
     /// <summary>Whether to ask the TV also while nobody needs the answer yet.</summary>
     public bool Learns(DateTimeOffset now) => now - _openedAt < (_tells ? OpensFor : LearnsFor);
+
+    /// <param name="isAlerting">Whether an alert is up. During one, and until the TV answered after it, someone can have left.</param>
+    /// <param name="now">The time now.</param>
+    public Viewer ViewerAt(bool isAlerting, DateTimeOffset now) =>
+        now - _usedAt < AsksFor ? Viewer.Asks : isAlerting || !_isSure ? Viewer.Unknown : Viewer.Here;
 
     /// <summary>Takes note that someone opened the app.</summary>
     public void Opened(DateTimeOffset now)
@@ -40,13 +59,13 @@ public sealed class Presence
     }
 
     /// <summary>Takes note that someone pressed a key on the app's own screen.</summary>
-    public void Used(DateTimeOffset now) => (IsInFront, IsSure, _last, _knownAt) = (true, true, null, now);
+    public void Used(DateTimeOffset now) => (IsInFront, _isSure, _last, _usedAt, _knownAt) = (true, true, null, now, now);
 
     /// <summary>Begins to depend on the answer. One from long ago does not count: a film can be playing since.</summary>
     public void Wake(DateTimeOffset now)
     {
         if (now - _knownAt >= OldAfter)
-            (IsInFront, IsSure, _last) = (false, false, null);
+            (IsInFront, _isSure, _last) = (false, false, null);
     }
 
     /// <summary>Takes over what the TV says.</summary>
@@ -58,7 +77,7 @@ public sealed class Presence
         _tells |= inFront;
         if (isAlerting)
         {
-            (IsSure, _last) = (false, null);
+            (_isSure, _last) = (false, null);
             return;
         }
 
@@ -66,6 +85,6 @@ public sealed class Presence
         var isAgain = _last == inFront;
         _last = inFront;
         if (isAgain && (inFront || now - _openedAt >= OpensFor))
-            (IsInFront, IsSure, _knownAt) = (inFront || !_tells, true, now);
+            (IsInFront, _isSure, _knownAt) = (inFront || !_tells, true, now);
     }
 }

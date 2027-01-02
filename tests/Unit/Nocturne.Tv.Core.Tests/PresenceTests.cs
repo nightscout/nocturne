@@ -24,6 +24,16 @@ public class PresenceTests
         return _presence.IsInFront;
     }
 
+    private (bool IsInFront, Viewer Viewer) State => (_presence.IsInFront, _presence.ViewerAt(false, _now));
+
+    [Fact]
+    public void Someone_asks_for_a_moment_after_a_key_also_during_an_alert()
+    {
+        _presence.ViewerAt(true, _now.AddSeconds(1)).Should().Be(Viewer.Asks);
+        _presence.ViewerAt(false, _now.AddSeconds(2)).Should().Be(Viewer.Here);
+        _presence.ViewerAt(true, _now.AddSeconds(2)).Should().Be(Viewer.Unknown);
+    }
+
     [Fact]
     public void The_screen_is_left_once_the_tv_says_it_twice()
     {
@@ -57,17 +67,17 @@ public class PresenceTests
     public void During_an_alert_it_is_not_sure_until_the_tv_says_twice_after_it_where_the_screen_is()
     {
         After(4, true);
-        _presence.IsSure.Should().BeTrue();
+        State.Viewer.Should().Be(Viewer.Here);
         After(1, false);
         After(10, true, isAlerting: true).Should().BeTrue();
-        _presence.IsSure.Should().BeFalse("an alert over a film also counts as the app");
+        State.Viewer.Should().Be(Viewer.Unknown, "an alert over a film also counts as the app");
         After(1, false);
-        (_presence.IsInFront, _presence.IsSure).Should().Be((true, false));
+        State.Should().Be((true, Viewer.Unknown));
         After(1, false);
-        (_presence.IsInFront, _presence.IsSure).Should().Be((false, true));
+        State.Should().Be((false, Viewer.Here));
         After(10, true, isAlerting: true).Should().BeFalse();
         _presence.Used(_now);
-        (_presence.IsInFront, _presence.IsSure).Should().Be((true, true), "someone pressed a key on it");
+        State.Should().Be((true, Viewer.Asks), "someone pressed a key on it");
     }
 
     [Theory]
@@ -78,7 +88,7 @@ public class PresenceTests
         After(2, true);
         _now = _now.AddHours(1);
         _presence.Wake(_now);
-        (_presence.IsInFront, _presence.IsSure).Should().Be((false, false));
+        State.Should().Be((false, Viewer.Unknown));
         After(1, inFront).Should().BeFalse();
         After(1, inFront).Should().Be(inFront);
     }

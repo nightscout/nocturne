@@ -164,6 +164,9 @@ public class SpeechTests
         var pill = new ScreenView([], [new AlertPill(Card().Alert, null, false)]);
         Say(One(), pill);
         Say(One(), pill, again: true).Should().Equal([.. all, "Critical alert, still active. Urgent low. Started 1 minute ago."]);
+        Say(Two(Sam), pill).Should().ContainSingle("only the page changed");
+        _speech.ForgetOwn();
+        Say(Two(Sam), pill).Should().HaveCount(2);
     }
 
     [Fact]
@@ -414,6 +417,15 @@ public class SpeechTests
     }
 
     [Fact]
+    public void A_screen_that_the_voice_refuses_does_not_keep_the_remote_silent()
+    {
+        _voice.Refuses = text => text.Contains("Sam");
+        Say(Two(Alex)).Should().BeEmpty();
+        Say(Two(Alex) with { Focus = SetupFocus.Settings }).Should().Equal("Settings, button.");
+        Say(Two(Alex)).Should().ContainSingle().Which.Should().StartWith("Alex. 6.7").And.EndWith("1 of 2.");
+    }
+
+    [Fact]
     public void A_warning_cuts_off_the_glucose_and_is_read_also_after_the_time_of_its_card()
     {
         var screen = new AlertScreen(new AlertScreenSettings());
@@ -447,14 +459,14 @@ public class SpeechTests
     {
         var critical = Card();
         var (card, pill, low) = (Cards(critical), new ScreenView([], [new AlertPill(critical.Alert, null, false)]), Person(Alex, null, "3.6", GlucoseField.Low, "Low"));
-        string[] Unsure(SetupView own, ScreenView alerts, bool again = false)
+        string[] Unsure(SetupView own, ScreenView alerts, bool isKey = false, bool again = false)
         {
             var before = _voice.Said.Count;
             do
             {
                 _voice.Text = TextState.Said;
-                _speech.Show(own, alerts, Now, _time, again, onlyAsked: true);
-                again = false;
+                _speech.Show(own, alerts, Now, _time, again, isKey ? Viewer.Asks : Viewer.Unknown);
+                (isKey, again) = (false, false);
             }
             while (_voice.Text == TextState.Speaking);
             return [.. _voice.Said.Skip(before)];
@@ -463,11 +475,14 @@ public class SpeechTests
         Show(One()).Should().ContainSingle();
         Show(One(), card).Single().Should().StartWith("Critical alert.");
         Unsure(One(), card).Should().BeEmpty("the glucose that it cut off can be behind a film now");
-        Unsure(One(focus: SetupFocus.Legend), pill).Should().HaveCount(2).And.Contain(s => s.StartsWith("Current glucose.") && s.EndsWith("Basal, switch, on. 1 of 2."));
+        Unsure(One(), pill).Should().ContainSingle().Which.Should().StartWith("Critical alert, still active.");
+        Unsure(One(focus: SetupFocus.Legend), pill, isKey: true).Should().ContainSingle().Which.Should().StartWith("Current glucose.").And.EndWith("Basal, switch, on. 1 of 2.");
 
-        Unsure(One(low), pill).Should().Equal("Settings, button.");
-        Unsure(One(low), pill).Should().BeEmpty();
-        Unsure(One(low), pill, again: true).Should().HaveCount(2);
+        Unsure(One(low, SetupFocus.Legend), pill).Should().BeEmpty();
+        Unsure(One(low), pill, isKey: true).Should().Equal(["Settings, button.", "Current glucose. 3.6 millimoles per liter. Low. Rising slowly, up 0.4. 2 minutes ago."], "someone is there");
+        Unsure(One(low), pill, isKey: true, again: true).Should().HaveCount(2);
+        Unsure(One(), pill).Should().BeEmpty();
+        Unsure(new SetupPage("Not connected", "The code expired.", null, null, false, [], 0), pill).Should().BeEmpty("nobody pressed a key");
         Unsure(One(), pill).Should().BeEmpty();
         Say(One(), pill).Should().ContainSingle("it is sure again").Which.Should().StartWith("Current glucose. 6.7");
     }
