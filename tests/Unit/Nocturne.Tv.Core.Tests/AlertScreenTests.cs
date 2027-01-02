@@ -183,7 +183,9 @@ public class AlertScreenTests
         After(5);
         Press(RemoteKey.Back).Should().BeFalse("the key belongs to what is playing");
         After(9.9).Cards.Should().ContainSingle();
-        After(0.1).Should().BeEquivalentTo(new ScreenView([], []));
+        var after = After(0.1);
+        after.Should().BeEquivalentTo(new ScreenView([], []) { Passed = after.Passed });
+        after.Passed.Should().ContainSingle("it is still active").Which.Selected.Should().BeNull();
     }
 
     [Theory]

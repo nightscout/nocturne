@@ -45,7 +45,7 @@ You need a Samsung smart TV from **2022 or later**. An earlier model cannot inst
 The app runs on a 2022 The Frame. It may not work on every model.
 
 Before you use the TV as one of your alarms, [test it](#alerts-on-the-tv): with HDMI, for a
-whole night, and after a power cut.
+whole night, after a power cut, and with Voice Guide if you use it.
 
 TVs from other brands cannot use the app. To show glucose on them, open a
 [clock](/docs/sharing/clock) in the browser of the TV.
@@ -380,6 +380,7 @@ To see the full graph of one person, select the person and press **OK**.
   - With HDMI: while a console or a set-top box is playing.
   - For a whole night: in the morning, before you open the app again.
   - After a power cut: when the TV has its power again.
+  - With Voice Guide: while a film plays, and the TV must read the alert aloud.
 
 </Callout>
 
@@ -465,6 +466,41 @@ not show it.
   insulin that nobody entered. Do not use it to decide about treatment.
 
 </Callout>
+
+## Read aloud with Voice Guide
+
+Voice Guide is the setting of a Samsung TV that reads the screen aloud, for people who cannot
+see it well. When it is on, Nocturne also speaks. The voice is in English. To turn it on, look
+for **Voice Guide** in the accessibility settings of the TV.
+
+Nocturne then says:
+
+- **In the app:** the current glucose, its unit, the range, the trend, the change and the age of
+  the reading. When you move with the remote, it says what you are on, such as a setting, and if
+  it is on or off.
+- **For an alert:** how serious it is, whose alert it is, its name and when it started. For a
+  critical alert, it also says which buttons you can use. This also works over a film.
+- **When the range changes** while the app is on the screen, for example from in range to low.
+  While an alert is on the screen, this waits until you press a button of the remote or the
+  alert goes away. It does not say each new reading. It does not say the glucose over a film,
+  except for a short time after you leave the app.
+
+To hear the whole screen again, press **Up** or **Down** until nothing else changes. For one
+person, this is when you are on **Settings**. If the app shows more than one person, it reads
+the person you are on in full, and the others in short.
+
+<Callout type="warning" title="Do not depend on the voice">
+
+  The voice belongs to the TV, and it can fail, stop or stay silent without telling you. The
+  app then still shows its cards. It also makes its sound for a critical alert, unless you set
+  that to off. Test the voice with an alert before you use it, and keep another alarm that you
+  can hear.
+
+</Callout>
+
+Voice Guide does not describe the graph, and it does not read the forecast, the insulin or the
+carbs. It also speaks for warnings, which make no sound without it, and while **Sound for
+critical alerts** is off. Other people in the room can hear what it says.
 
 ## Settings
 

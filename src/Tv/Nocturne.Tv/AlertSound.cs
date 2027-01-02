@@ -12,6 +12,8 @@ internal static class AlertSound
 
     private static readonly byte[] Samples = Make();
 
+    public static TimeSpan Length { get; } = TimeSpan.FromSeconds(Samples.Length / 2.0 / Rate);
+
     /// <summary>Plays it to the end. Throws when the TV plays no sound.</summary>
     public static void Play()
     {

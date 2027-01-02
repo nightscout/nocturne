@@ -177,8 +177,9 @@ describe("the Samsung TV page", () => {
       "A TV without a connection shows no alerts",
       "Nocturne never counts an alert on a TV as an alert that reached a person",
       "It may not work on every model.",
-      "Before you use the TV as one of your alarms, test it: with HDMI, for a whole night, and after a power cut.",
+      "Before you use the TV as one of your alarms, test it: with HDMI, for a whole night, after a power cut, and with Voice Guide if you use it.",
       "Alerts may not come up on your TV in the situations below.",
+      "The voice belongs to the TV, and it can fail, stop or stay silent without telling you.",
       "The app may stop when the certificate expires. Write down the date, and renew it in time. Do not depend on the TV.",
       "After a power cut, open Nocturne once and make sure that it shows the glucose.",
     ]) {

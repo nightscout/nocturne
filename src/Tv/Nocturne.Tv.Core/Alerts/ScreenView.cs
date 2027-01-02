@@ -53,6 +53,9 @@ public sealed record ScreenView(IReadOnlyList<AlertCard> Cards, IReadOnlyList<Al
     /// <summary>The names of the people whose alerts no longer come, because their site ended the link to this TV.</summary>
     public IReadOnlyList<string> Ended { get; init; } = [];
 
+    /// <summary>The less serious alerts that are still active after the time of their card. They are not on the screen.</summary>
+    public IReadOnlyList<AlertCard> Passed { get; init; } = [];
+
     /// <summary>Whether a card takes the keys of the remote. They go to what is playing at any other time.</summary>
     public bool HoldsRemote => Cards.Any(c => c.Selected is not null);
 }
