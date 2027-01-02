@@ -6,10 +6,17 @@ export default {
     title: "Week to Week",
     line: "Each day of the week as its own line, on one 24-hour axis.",
   },
+  watch: {
+    title: "How to compare the days of your week",
+    description:
+      "Each day of the week is a line of its own on one 24-hour chart. See where the days are alike and where they differ, then go back a week and compare the two.",
+    thumbnail: { scene: 0, beat: 1 },
+  },
   scenes: [
     {
       selector: CHART,
       heading: "This week",
+      chapter: "Read one line for each day of the week",
       beats: [
         {
           at: [0.159, 0.7],
@@ -24,6 +31,7 @@ export default {
     {
       selector: '[class="@container space-y-6"]',
       heading: "Compare with last week",
+      chapter: "Go back one week",
       beats: [
         {
           do: [{ click: "button:has(.lucide-chevron-left)" }],
@@ -34,6 +42,7 @@ export default {
     {
       selector: CHART,
       heading: "Last week",
+      chapter: "Find the highest and the lowest point of last week",
       beats: [
         {
           at: [0.874, 0.144],

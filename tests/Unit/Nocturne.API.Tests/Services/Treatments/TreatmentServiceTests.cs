@@ -536,7 +536,7 @@ public class TreatmentServiceTests
 
     private static void ShouldShowTheKeptSpan(List<BulkWriteRejection<Treatment>> recorded) =>
         recorded.Should().ContainSingle().Which.Reason.Should()
-            .Be("This record is now stored as a data exclusion, and an upload cannot change that. The stored span was kept.");
+            .Be("The time span of this record is now stored as a data exclusion, and an upload cannot change that. The stored span was kept.");
 
     [Fact]
     public async Task UpdateTreatmentAsync_WhenNotFound_ShouldNotPublish()

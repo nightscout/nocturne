@@ -4,10 +4,17 @@ export default {
     title: "Estimated HbA1c",
     line: "What a lab HbA1c test would read, estimated for each day.",
   },
+  watch: {
+    title: "How to compare your estimated HbA1c with a lab result",
+    description:
+      "See how Nocturne estimates your HbA1c from your sensor readings, and how the estimate changes over time. Then add a result from the lab and compare the two.",
+    thumbnail: { scene: 0, beat: 1 },
+  },
   scenes: [
     {
       card: "Estimated HbA1c",
       heading: "How the estimate works",
+      chapter: "How the estimate is calculated",
       beats: [
         {
           element: '[data-slot="card-description"]',
@@ -25,6 +32,7 @@ export default {
       card: "Estimated HbA1c",
       focus: [0],
       heading: "Your estimate over time",
+      chapter: "See how the estimate changed over time",
       beats: [
         {
           path: [
@@ -39,6 +47,7 @@ export default {
     {
       card: "Lab results",
       heading: "Add a lab result",
+      chapter: "Add an HbA1c result from the lab",
       beats: [
         {
           do: [{ type: "#lab-date", text: "2026-10-10" }],
@@ -61,6 +70,7 @@ export default {
       card: "Estimated HbA1c",
       focus: [0],
       heading: "Compare it on the chart",
+      chapter: "Compare the lab result with the estimate",
       beats: [
         {
           on: 'polygon[data-testid="lab-marker"]',

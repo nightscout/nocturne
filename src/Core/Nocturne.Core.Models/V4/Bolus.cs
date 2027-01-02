@@ -152,7 +152,8 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
 
     /// <summary>
     /// Whether a write onto a stored row keeps the <see cref="InsulinContext"/> of the row. Set for a dose sent again by
-    /// a writer who may not see the row, since a copy of the settings on this record would be in the answer. It has no
+    /// a writer who may not see the row, since a copy of the settings on this record would be in the answer, and by a
+    /// connector that sends stored doses again in each sync, since the person can have other settings by then. It has no
     /// effect on a new row, or on one that holds no settings.
     /// </summary>
     [JsonIgnore]

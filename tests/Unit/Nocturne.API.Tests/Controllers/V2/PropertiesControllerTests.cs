@@ -220,7 +220,7 @@ public class PropertiesControllerTests
     public async Task PrettyProperties_LeaveOutTheFieldsNightscoutHasNot()
     {
         var entry = EntryProjection.FromSensorGlucose(
-            new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 120, DataSource = "manual" });
+            new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 120, SmoothedMgdl = 120, UnsmoothedMgdl = 131, DataSource = "manual" });
         var properties = new Dictionary<string, object> { ["buckets"] = new[] { entry } };
         _mockPropertiesService
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<CancellationToken>()))
@@ -237,6 +237,7 @@ public class PropertiesControllerTests
             var content = Assert.IsType<ContentResult>(result.Result).Content;
             Assert.Contains("\"sgv\": 120", content);
             Assert.DoesNotContain("recordId", content);
+            Assert.DoesNotContain("unsmoothedBehindMgdl", content);
             Assert.DoesNotContain("data_source", content);
         }
     }

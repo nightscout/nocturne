@@ -34,6 +34,7 @@
   </p>
 {/if}
 <CodeBlock code={runCommand} class="mb-4" />
+<p class="text-muted-foreground mb-4">After you paste it, press <strong>Enter</strong>.</p>
 <More title="If Cloud Shell disconnects">
   <Callout type="tip" title="Keep the run alive if Cloud Shell disconnects">
     <p>
@@ -48,7 +49,7 @@
 {#if !guide.host || guide.duckDns}
   <p class="text-muted-foreground mb-4">
     {#if !guide.host}<strong class="text-foreground">A domain under duckdns.org:</strong>{/if}
-    The installer asks early on for your DuckDNS token.
+    The installer asks early on for your DuckDNS token. Wait for that before you paste the token.
     <strong>Nothing appears on screen as you paste it</strong>. The token is hidden. The installer
     tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not
     accept it, you can paste another. If you press Enter with nothing pasted, the installer tells

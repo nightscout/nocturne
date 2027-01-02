@@ -241,12 +241,14 @@ internal static class LegacyIdCaseCopies
             }
         }
 
-        if (kept.Entity is StateSpanEntity open && !edited.Contains(nameof(StateSpanEntity.EndTimestamp)))
+        // Of two categories, the end and the metadata of the copy belong to another kind of record.
+        var sameRecord = kept.Entity is not StateSpanEntity span || span.Category == ((StateSpanEntity)copy.Entity).Category;
+        if (sameRecord && kept.Entity is StateSpanEntity open && !edited.Contains(nameof(StateSpanEntity.EndTimestamp)))
             FillEnd(open, (StateSpanEntity)copy.Entity, taken);
         if (kept.Entity is IKeepsStayedCopies keeper && ((IKeepsStayedCopies)copy.Entity).StayedCopyIds is { Length: > 0 } stayed)
             keeper.StayedCopyIds = [.. (keeper.StayedCopyIds ?? []).Union(stayed).Order()];
         FillKeys(kept, copy, nameof(V4TimeSeriesEntityBase.AdditionalPropertiesJson), edited);
-        if (kept.Entity is not StateSpanEntity span || span.Category == ((StateSpanEntity)copy.Entity).Category)
+        if (sameRecord)
             FillKeys(kept, copy, nameof(StateSpanEntity.MetadataJson), edited);
         if (kept.Entity is IWriteBackTracked row && copy.Entity is IWriteBackTracked { WrittenLive: true })
             row.WrittenLive = true;

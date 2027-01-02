@@ -143,7 +143,7 @@ public class NightscoutConnectorStateTests
         var owedFrom = stored.AddMinutes(-5);
 
         var result = await Service(Source(), store).SyncDataAsync(
-            new SyncRequest { From = from, To = Now.UtcDateTime, DataTypes = [.. Types, SyncDataType.DeviceStatus, SyncDataType.Activity] },
+            new SyncRequest { From = from, To = Now.UtcDateTime, DataTypes = [.. Types.Union(NightscoutTreatmentSwitches.All), SyncDataType.DeviceStatus, SyncDataType.Activity] },
             Config(), CancellationToken.None);
 
         result.Success.Should().BeTrue();
@@ -156,6 +156,7 @@ public class NightscoutConnectorStateTests
             ["Treatments.GapTo"] = from,
             ["DeviceStatus"] = from,
             ["Activity"] = from,
+            ["ProfileHistory"] = Now.UtcDateTime,
         }, "nothing is stored of the last two, so they owe the whole history");
 
         store.Watermark = Now.UtcDateTime.AddMinutes(-5);

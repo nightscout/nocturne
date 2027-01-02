@@ -46,8 +46,9 @@ public class LibreLinkUpConnectorConfiguration : BaseConnectorConfiguration
     /// <summary>
     ///     LibreLinkUp region
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.Region, DefaultValue = "EU", AllowedValues = ["EU", "EU2", "US", "AE", "AP", "AU", "CA", "DE", "FR", "JP"])]
-    public string Region { get; set; } = "EU";
+    [ConnectorProperty(ConnectorPropertyKey.Region, DefaultValue = LibreLinkUpConstants.Configuration.DefaultRegion,
+        AllowedValues = ["EU", "EU2", "US", "AE", "AP", "AU", "CA", "DE", "FR", "JP", "LA"])]
+    public string Region { get; set; } = LibreLinkUpConstants.Configuration.DefaultRegion;
 
     /// <summary>
     ///     The LibreLinkUp patient id or full name of the person to read (for caregiver accounts)

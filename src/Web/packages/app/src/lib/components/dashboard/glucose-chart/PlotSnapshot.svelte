@@ -34,6 +34,7 @@
       pointColorMode: LineColorMode | undefined;
       pointColor: string | undefined;
       showPoints: boolean;
+      showUnsmoothed: boolean;
       areaMode: AreaMode;
       areaOpacity: number;
       units: GlucoseUnits;
@@ -87,6 +88,7 @@
   });
 
   // GlucoseChartCard's starting legend, which decides the track layout.
+  // svelte-ignore state_referenced_locally
   const legend: LegendState = {
     iob: true,
     cob: true,
@@ -102,6 +104,7 @@
     activitySpans: false,
     pumpModes: true,
     expandedPumpModes: false,
+    unsmoothed: style.showUnsmoothed,
     toggle() {},
   };
 </script>

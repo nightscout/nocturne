@@ -12,7 +12,8 @@ namespace Nocturne.Connectors.Tandem.Services;
 /// A range that starts above the resume point leaves out what lies between, and one with a window that was not
 /// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes
 /// anything, and a store that does not take the record fails the run there, since what the range stores moves the
-/// resume point past the stretch.
+/// resume point past the stretch. So are the days that a new set of the pump's clock shows to be stored at the wrong
+/// time (<see cref="MisreadDays"/>).
 /// </remarks>
 public partial class TandemConnectorService
 {
@@ -22,7 +23,22 @@ public partial class TandemConnectorService
         var owed = new TandemOwedHistory(skipped.From!.Value, skipped.To)
             .Hull(await VendorStateAsync<TandemOwedHistory>(key, cancellationToken));
         await SetVendorStateAsync(key, owed, cancellationToken);
-        ReportHistoryToCome(skipped);
+    }
+
+    /// <summary>
+    /// The days of <paramref name="misread"/>, whose stored records a new set of the pump's clock shows to be at the wrong
+    /// time, or <c>null</c> when the run reads them all itself. A pump is set by hand, often days after its zone moved,
+    /// and until then nothing says that its clock is off.
+    /// </summary>
+    /// <param name="misread">What the last runs, which did not know of the set, read wrong (<see cref="TandemPumpClock.MisreadBeforeSet"/>).</param>
+    /// <param name="first">The pump's first event.</param>
+    /// <param name="readFrom">The first day of an open-ended run, which reads every day from there on.</param>
+    private static HistoryStretch? MisreadDays((DateTime Since, DateTime Until) misread, DateTime? first, DateTime? readFrom)
+    {
+        // The run that read a set which put the clock wrong moved the events before it on that pump day too.
+        var from = TimeBounds.Later(misread.Since.Date.AddDays(-1), first);
+        var to = TimeBounds.Earlier(misread.Until, readFrom);
+        return from < to ? new HistoryStretch(from, to) : null;
     }
 
     /// <summary>

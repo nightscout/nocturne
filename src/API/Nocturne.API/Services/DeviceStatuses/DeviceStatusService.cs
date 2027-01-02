@@ -1,3 +1,4 @@
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -84,6 +85,8 @@ internal sealed class DeviceStatusService(
                 served = await AnnounceWrittenAsync(statuses, result);
                 await AnnounceInvalidatedAsync(result.Invalidated, named!);
             }
+
+            await RecordKeptAsync(result, source);
         }
 
         List<BulkWriteRejection<DeviceStatus>> later =
@@ -119,6 +122,12 @@ internal sealed class DeviceStatusService(
         await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), rejected);
         return (storable, refused);
     }
+
+    /// <summary>Shows the owner the statuses for which a stored span was kept. Their uploader is answered as if all of each was stored.</summary>
+    private Task RecordKeptAsync(DeviceStatusDecomposition result, string? source) =>
+        UnstorableText.RecordAsync(
+            [.. result.SpansKept.Select(k => new BulkWriteRejection<DeviceStatus>(0, k.Status, StateSpanWriteScopeGuard.KeptReason(k.Stored)))],
+            r => UnstorableText.Of(r, source), rejected);
 
     /// <summary>A status with neither a snapshot nor an override that opens a span stores no text of its id (<see cref="MongoObjectId.NewRowId"/>).</summary>
     private string? ReasonFor(DeviceStatus status) =>
@@ -182,8 +191,12 @@ internal sealed class DeviceStatusService(
             return null;
 
         await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
-        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken, stored.AnchorId) is null)
+        // A path can name the status by the whole id it was sent with, which the stored one is a short form of.
+        if (!MongoObjectId.IsObjectId(id) && id != stored.AnchorId?.ToString())
+            status.Id = id;
+        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken, stored.AnchorId) is not { } result)
             return null;
+        await RecordKeptAsync(result, source: null);
 
         if (origin != WriteOrigin.Live)
             return status;

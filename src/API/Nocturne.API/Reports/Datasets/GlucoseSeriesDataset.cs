@@ -143,6 +143,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
                 Direction = reading.Direction,
                 DataSource = reading.DataSource,
                 OutsideSensorRange = reading.OutsideSensorRange,
+                UnsmoothedBehindMgdl = reading.UnsmoothedBehindMgdl,
             });
             last = index;
         }

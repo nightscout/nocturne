@@ -1,6 +1,6 @@
 <Project Sdk="Tizen.NET.Sdk/1.2.1">
 
-    <!-- Not in nocturne.sln: it builds only with Samsung's SDK package, and signs with a certificate only its owner has. -->
+    <!-- Not in nocturne.sln: it builds only with Samsung's SDK package. tv-app.yml builds it in CI. -->
     <PropertyGroup>
         <OutputType>Exe</OutputType>
         <TargetFramework>tizen90</TargetFramework>

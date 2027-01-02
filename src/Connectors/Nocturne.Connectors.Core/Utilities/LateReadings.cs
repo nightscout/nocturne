@@ -1,15 +1,15 @@
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.Connectors.Tidepool.Services;
+namespace Nocturne.Connectors.Core.Utilities;
 
-/// <summary>Which sensor readings of a late upload fill a gap.</summary>
+/// <summary>Which sensor readings that reached a source late fill a gap.</summary>
 internal static class LateReadings
 {
     /// <summary>
     ///     The readings of <paramref name="devices"/> with no time of <paramref name="held"/>, and no reading taken
     ///     from another device, within <paramref name="window"/>. The device with the most readings goes first.
     /// </summary>
-    /// <remarks>Readings of one device are not compared with each other: a sensor is read every 5 minutes.</remarks>
+    /// <remarks>Readings of one device are not compared with each other: they are one sensor's own series.</remarks>
     public static List<SensorGlucose> WhereMissing(
         IEnumerable<IReadOnlyList<SensorGlucose>> devices, IEnumerable<DateTime> held, TimeSpan window)
     {

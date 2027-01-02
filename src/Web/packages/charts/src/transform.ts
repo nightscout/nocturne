@@ -34,6 +34,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     dataSource: p.dataSource,
     startsRun: p.startsRun === true,
     ...(p.outsideSensorRange ? { outsideSensorRange: p.outsideSensorRange } : {}),
+    ...(p.unsmoothedBehindMgdl == null ? {} : { unsmoothed: p.unsmoothedBehindMgdl }),
     color: getGlucoseColor(p.sgv ?? 0, thresholds),
   });
 

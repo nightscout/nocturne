@@ -10,6 +10,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { onDestroy } from "svelte";
   import { createLegendState } from "@nocturne/charts";
+  import { chartShowUnsmoothed } from "#lib/stores/appearance-store.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import {
     getReportPrintContext,
@@ -47,7 +48,7 @@
       : undefined
   );
 
-  const legend = createLegendState();
+  const legend = createLegendState(chartShowUnsmoothed);
   const heightClass = "h-[400px] @md:h-[450px] print:h-[400px]";
 
   setReportPrintMeta(() => ({ orientation: "landscape" }));

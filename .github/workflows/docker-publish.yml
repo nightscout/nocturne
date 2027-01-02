@@ -564,3 +564,27 @@ jobs:
             gh release create "$VERSION" --generate-notes "${prerelease[@]}" "${assets[@]}"
           fi
 
+  # No other job needs these two, so a release is complete without the TV app when its build fails.
+  # Running the failed jobs again attaches it.
+  tv-app:
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tv-app.yml
+
+  tv-app-release:
+    needs: [create-release, tv-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nocturne-tv
+          path: dist
+      - name: Attach the TV app to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber

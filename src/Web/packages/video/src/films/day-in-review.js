@@ -9,10 +9,17 @@ export default {
     title: "Day in Review",
     line: "One day in detail: glucose, insulin, carbs and each decision of your pump.",
   },
+  watch: {
+    title: "How to look at one day in detail",
+    description:
+      "Go through one day: the glucose readings, the meals, the insulin and what the pump decided at each moment. Then use the arrow to go back to the day before.",
+    thumbnail: { scene: 1, beat: 0 },
+  },
   scenes: [
     {
       selector: '[class*="@4xl:grid-cols-3"]',
       heading: "The day in numbers",
+      chapter: "See the main numbers of the day",
       beats: [
         {
           chart: 0,
@@ -26,6 +33,7 @@ export default {
       focus: [0],
       fill: 0.98,
       heading: "Wednesday's glucose",
+      chapter: "Follow the glucose line through the morning",
       beats: [
         {
           at: [0.311, 0.18],
@@ -36,6 +44,7 @@ export default {
     {
       selector: '[class="space-y-6 print:hidden"]',
       heading: "Step through the day",
+      chapter: "Move through the day to see what the pump decided",
       beats: [
         {
           element: APS,
@@ -56,6 +65,7 @@ export default {
     {
       selector: '[class*="@4xl:grid-cols-3"]',
       heading: "Another day",
+      chapter: "Go back to the day before",
       beats: [
         {
           do: [{ click: "button:has(.lucide-chevron-left)" }],

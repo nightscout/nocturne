@@ -97,17 +97,20 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.IdReads.Should().BeEmpty();
     }
 
+    /// <summary>The types whose records a treatment holds, so no other collection is read.</summary>
+    private static readonly IReadOnlyList<SyncDataType> TreatmentTypes = NightscoutTreatmentSwitches.All;
+
     private async Task CrawlAsync() =>
         (await SyncAsync(new SyncRequest
         {
             From = _started.UtcDateTime.AddHours(-1),
             To = DateTime.UtcNow,
-            DataTypes = [SyncDataType.CarbIntake],
+            DataTypes = [.. TreatmentTypes],
         })).Success.Should().BeTrue();
 
     private async Task<SyncResult> CatchUpAsync()
     {
-        var result = await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        var result = await SyncAsync(new SyncRequest { DataTypes = [.. TreatmentTypes] });
         result.Success.Should().BeTrue();
         return result;
     }
@@ -546,7 +549,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             From = DateTime.UtcNow.AddHours(-2),
             To = DateTime.UtcNow,
-            DataTypes = [SyncDataType.CarbIntake],
+            DataTypes = [.. TreatmentTypes],
         })).Success.Should().BeTrue();
 
     /// <summary>The meal is stored once, under its key and at <paramref name="at"/>.</summary>
@@ -985,6 +988,40 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             await CatchUpAsync();
             (await LiveAsync()).Should().Equal((HashedKey, at.UtcDateTime));
+        }
+    }
+
+    /// <summary>The second copy is no record that the source took back: the one it is joined with takes the move.</summary>
+    [Fact]
+    public async Task An_override_stored_twice_is_joined_when_a_person_moved_the_second_copy()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temporary Override";
+            t["duration"] = 30;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment Stored(string legacyId, DateTimeOffset storedAt) => new()
+        {
+            Id = legacyId,
+            EventType = "Temporary Override",
+            Duration = 30,
+            CreatedAt = storedAt.ToString("O"),
+            DataSource = NightscoutSource,
+        };
+        await PublishAsync(Stored(HashedKey, _started));
+        await PublishAsync(Stored(id, at));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var copy = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
+        await PutAsync($"/api/v4/state-spans/{copy.Id}", new { category = nameof(StateSpanCategory.Exercise), state = "Moved" });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await db.StateSpans.AsNoTracking().Select(s => new { s.LegacyId, s.Category }).ToListAsync())
+                .Should().Equal(new { LegacyId = (string?)HashedKey, Category = nameof(StateSpanCategory.Exercise) });
         }
     }
 
@@ -1868,7 +1905,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
         _upstream.Remove(id);
         _upstream.IdReadAnswer = status;
-        await SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+        await SyncAsync(new SyncRequest { DataTypes = [.. TreatmentTypes] });
         (await DosesAsync(id)).Boluses.Should().ContainSingle();
 
         _upstream.IdReadAnswer = null;

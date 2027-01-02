@@ -4,10 +4,17 @@
  */
 export default {
   intro: { title: "Glucose Distribution", line: "How your time divides across glucose ranges." },
+  watch: {
+    title: "How to see your time in each glucose range",
+    description:
+      "See how your time divides between low, in range and high, with or without the tight range from 70 to 140 mg/dL. Then find the hours of the day that are hard.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       card: "Distribution chart",
       heading: "Time in each range",
+      chapter: "See how much time is in each glucose range",
       beats: [
         {
           at: [0.71, 0.5],
@@ -30,6 +37,7 @@ export default {
     {
       card: "Hourly distribution",
       heading: "Range by hour of the day",
+      chapter: "Find the hours that are easy and the hours that are hard",
       beats: [
         {
           path: [

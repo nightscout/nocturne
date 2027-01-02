@@ -7,11 +7,18 @@ export default {
     title: "Year Overview",
     line: "Every day of your year in one calendar, colored by your glucose.",
   },
+  watch: {
+    title: "How to see a whole year of glucose in one calendar",
+    description:
+      "See a year of glucose as a calendar with one colored square for each day. Change what the colors show, then follow the Glycemia Risk Index from month to month.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       selector: "div:has(> div.mb-3 > h2)",
       fill: 0.6,
       heading: "Your year, day by day",
+      chapter: "Read the color of each day",
       beats: [
         {
           at: [0.876, 0.07],
@@ -27,6 +34,7 @@ export default {
       selector: "div:has(> div.mb-3 > h2)",
       fill: 0.6,
       heading: "Change what the colors show",
+      chapter: "Change the colors to time in range",
       beats: [
         {
           do: [
@@ -50,6 +58,7 @@ export default {
     {
       selector: "div.mt-4.border-t",
       heading: "Glycemia Risk Index, month by month",
+      chapter: "Follow the Glycemia Risk Index month by month",
       beats: [
         {
           element: "dl",

@@ -54,6 +54,7 @@ export function mergeRealtimeGlucose(
       direction: e.direction,
       dataSource: e.data_source,
       outsideSensorRange: rangeSideOf(e.outsideSensorRange),
+      ...(e.unsmoothedBehindMgdl == null ? {} : { unsmoothed: e.unsmoothedBehindMgdl }),
       color: getGlucoseColor(sgv, colourBy),
     });
   }

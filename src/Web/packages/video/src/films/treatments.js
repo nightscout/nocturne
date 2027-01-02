@@ -6,11 +6,18 @@ export default {
     title: "Treatment Log",
     line: "Every dose, meal and device event, in one list you can add to.",
   },
+  watch: {
+    title: "How to log carbs in the treatment log",
+    description:
+      "See every dose, meal and device event of a week in one list. Then add an entry of 45 grams of carbs, find it in the list and see how the totals change.",
+    thumbnail: { scene: 1, beat: 1 },
+  },
   scenes: [
     {
       selector: "dl.bg-border",
       fill: 0.98,
       heading: "The week in numbers",
+      chapter: "See how many records the week has",
       beats: [
         {
           element: `${FIGURE(1)} dd`,
@@ -27,6 +34,7 @@ export default {
     {
       selector: '[data-slot="card"]:has(#search)',
       heading: "Add a record",
+      chapter: "Add a carb entry",
       beats: [
         {
           do: [
@@ -46,6 +54,7 @@ export default {
       selector: "tbody tr:nth-child(1)",
       fill: 0.98,
       heading: "In the log",
+      chapter: "Find the new entry in the log",
       beats: [
         { element: "td:nth-child(4)", note: "The new entry of 45g is now at the top of the log." },
       ],
@@ -54,6 +63,7 @@ export default {
       selector: "dl.bg-border",
       fill: 0.98,
       heading: "The totals",
+      chapter: "See the totals with the new entry",
       beats: [
         {
           element: `${FIGURE(3)} dd`,

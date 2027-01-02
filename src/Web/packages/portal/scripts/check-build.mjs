@@ -1,12 +1,13 @@
-// Fails the deploy when the prerendered site has no copy: a build whose
-// translations compile to empty strings still succeeds and prerenders blank
-// headings. It also fails when a page in the sitemap was not built, or its head lacks what search
-// engines and link previews read. Run after `pnpm run build`, before uploading the artifact. Pass a
-// build directory as the first argument (defaults to `build`).
+// Fails the deploy when the prerendered site has no copy: a build whose translations compile to
+// empty strings still succeeds and prerenders blank headings. It also fails when a page in the
+// sitemap was not built, or its head lacks what search engines and link previews read, or when a
+// docs video has no page that they can read it on. Run after `pnpm run build`, before uploading the
+// artifact. Pass a build directory as the first argument (defaults to `build`).
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { videosWithNoLink, watchPageProblems } from "./watch-page-problems.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const buildDir = resolve(process.argv[2] ?? resolve(here, "../build"));
@@ -126,6 +127,41 @@ for (const url of urls) {
 if (urls.length === 0) console.log("FAIL sitemap.xml  missing or empty");
 else if (badPages === 0) console.log(`ok   sitemap.xml  ${urls.length} pages`);
 if (urls.length === 0 || badPages > 0) failed = true;
+
+const videos = JSON.parse(
+  readFileSync(fileURLToPath(import.meta.resolve("@nocturne/video/manifest.json")), "utf8")
+);
+const inBuild = (path) => existsSync(resolve(buildDir, path.slice(1)));
+let badVideos = 0;
+for (const [id, video] of Object.entries(videos)) {
+  const url = urls.find((each) => new URL(each).pathname === `/docs/videos/${id}`);
+  const path = pagePath(`docs/videos/${id}.html`);
+  const problems =
+    url && path
+      ? watchPageProblems({
+          url,
+          video,
+          html: readFileSync(path, "utf8"),
+          sitemap: readFileSync(sitemap, "utf8"),
+          inBuild,
+        })
+      : ["no page in the build and the sitemap"];
+  if (problems.length === 0) continue;
+  console.log(`FAIL video ${id}  ${problems.join(", ")}`);
+  badVideos++;
+}
+for (const name of readdirSync(resolve(buildDir, "docs"), { recursive: true, encoding: "utf8" })) {
+  if (!name.endsWith(".html")) continue;
+  const unlinked = videosWithNoLink(readFileSync(resolve(buildDir, "docs", name), "utf8"));
+  for (const id of unlinked.filter(
+    (each) => resolve("/", name) !== resolve("/videos", `${each}.html`)
+  )) {
+    console.log(`FAIL docs/${name}  shows the video ${id} with no link to its page`);
+    badVideos++;
+  }
+}
+if (badVideos === 0) console.log(`ok   videos  ${Object.keys(videos).length} pages`);
+else failed = true;
 
 if (!existsSync(resolve(buildDir, "robots.txt"))) {
   console.log("FAIL robots.txt  not found");

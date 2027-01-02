@@ -3,8 +3,11 @@ import type { LegendState } from "./context.svelte.js";
 /**
  * The legend's toggles, as the dashboard starts them: override, profile and activity lanes hidden,
  * everything else shown. Hiding pump modes also collapses their list.
+ *
+ * `unsmoothed` is where the host keeps that toggle, so that it outlives the chart.
  */
-export function createLegendState(): LegendState {
+export function createLegendState(unsmoothed?: { current: boolean }): LegendState {
+  let showUnsmoothed = $state(true);
   let showIob = $state(true);
   let showCob = $state(true);
   let showBasal = $state(true);
@@ -63,6 +66,9 @@ export function createLegendState(): LegendState {
     get expandedPumpModes() {
       return expandedPumpModes;
     },
+    get unsmoothed() {
+      return unsmoothed ? unsmoothed.current : showUnsmoothed;
+    },
     toggle(key: string) {
       switch (key) {
         case "iob":
@@ -100,6 +106,10 @@ export function createLegendState(): LegendState {
           break;
         case "activitySpans":
           showActivitySpans = !showActivitySpans;
+          break;
+        case "unsmoothed":
+          if (unsmoothed) unsmoothed.current = !unsmoothed.current;
+          else showUnsmoothed = !showUnsmoothed;
           break;
         case "expandedPumpModes":
           expandedPumpModes = !expandedPumpModes;

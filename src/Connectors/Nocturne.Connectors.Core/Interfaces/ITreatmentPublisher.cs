@@ -227,6 +227,10 @@ public interface ITreatmentPublisher
     Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.GetLiveFromSourceAsync"/>
+    Task<IReadOnlyList<BasalInjection>> GetStoredBasalInjectionsAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Writes boluses whose amount the source changed onto their stored rows, where a publish would insert a second
     /// bolus (<see cref="ISyncKeyedRepository{T}.ReplaceChangedAsync"/>). A row whose treatment Nightscout holds from
@@ -243,6 +247,14 @@ public interface ITreatmentPublisher
     /// <returns>How many rows changed. A failure of the store is thrown.</returns>
     Task<int> ReplaceChangedCarbIntakesAsync(
         IReadOnlyList<ChangedRecord<CarbIntake>> changes,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="ReplaceChangedBolusesAsync"/>, for basal injections.</summary>
+    /// <returns>How many rows changed. A failure of the store is thrown.</returns>
+    Task<int> ReplaceChangedBasalInjectionsAsync(
+        IReadOnlyList<ChangedRecord<BasalInjection>> changes,
         string source,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
@@ -389,6 +401,14 @@ public interface ITreatmentPublisher
     /// The live boluses <paramref name="source"/> has stored under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
     Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
+        string source,
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live basal injections <paramref name="source"/> has stored under one of <paramref name="legacyIds"/>, by legacy id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, BasalInjection>> GetStoredBasalInjectionsAsync(
         string source,
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);

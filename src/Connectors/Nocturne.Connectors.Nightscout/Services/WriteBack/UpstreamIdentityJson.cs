@@ -51,7 +51,7 @@ internal static class UpstreamIdentityJson
 {
     private const string IdentifierName = "identifier";
     private const string IdName = "_id";
-    private const string EntryRecordIdName = "recordId";
+    private static readonly string[] EntryOwnNames = ["recordId", "unsmoothedBehindMgdl"];
 
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
     {
@@ -146,7 +146,10 @@ internal static class UpstreamIdentityJson
         identifier.Get = document => ((ProcessableDocumentBase)document).Id;
 
         if (typeof(Entry).IsAssignableFrom(info.Type))
-            info.Properties.Single(p => p.Name == EntryRecordIdName).ShouldSerialize = (_, _) => false;
+        {
+            foreach (var own in info.Properties.Where(p => EntryOwnNames.Contains(p.Name)))
+                own.ShouldSerialize = (_, _) => false;
+        }
 
         var id = info.Properties.FirstOrDefault(p => p.Name == IdName);
         if (typeof(Treatment).IsAssignableFrom(info.Type))

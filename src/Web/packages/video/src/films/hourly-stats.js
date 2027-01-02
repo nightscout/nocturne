@@ -7,10 +7,17 @@ export default {
     title: "Hourly Patterns",
     line: "Every day laid over one clock, to find your best and hardest hours.",
   },
+  watch: {
+    title: "How to find the hours of the day that are hard",
+    description:
+      "See time in range for each hour of the day, and which hours have the most highs and lows. Then look at 30 days to check if the same hours are still the hardest.",
+    thumbnail: { scene: 1, beat: 0 },
+  },
   scenes: [
     {
       selector: GLANCE,
       heading: "At a glance",
+      chapter: "Find the hour with the least time in range",
       beats: [
         {
           element: '[data-testid="worst-hours"] li:nth-child(1)',
@@ -22,6 +29,7 @@ export default {
     {
       card: "Hour by hour",
       heading: "Hour by hour",
+      chapter: "Read the highs and the lows of each hour",
       beats: [
         {
           at: [0.333, 0.62],
@@ -37,6 +45,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "A longer view",
+      chapter: "Change the report from 14 days to 30 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -52,6 +61,7 @@ export default {
     {
       selector: GLANCE,
       heading: "The pattern over 30 days",
+      chapter: "See which hours are the hardest over 30 days",
       beats: [
         {
           element: '[data-testid="worst-hours"] li:nth-child(1)',

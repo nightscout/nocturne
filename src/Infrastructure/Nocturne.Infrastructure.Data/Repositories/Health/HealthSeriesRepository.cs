@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// </summary>
 /// <remarks>
 /// A committed write that stores, changes, deletes or retires a row is announced
-/// (<see cref="IRecordChangePublisher"/>) as <typeparamref name="TModel"/>, naming no record; one on a
+/// (<see cref="IRecordChangePublisher"/>) as <typeparamref name="TModel"/>, naming the records of a call that stored or changed any; one on a
 /// unit is announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>).
 /// A write that changes no row announces nothing.
 /// </remarks>
@@ -53,6 +53,13 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         if (wrote)
             await lease.WroteAsync(_changes, typeof(TModel));
         return result;
+    }
+
+    private async Task<IReadOnlyList<TModel>> NamedAsync(DbContextLease lease, IReadOnlyList<TModel> records, bool wrote)
+    {
+        if (wrote)
+            await lease.WroteAsync(_changes, records);
+        return records;
     }
 
     /// <summary><see cref="PersonEdits.AgainAsync{TRow, TResult}"/>, unless the write is part of a caller's unit, whose transaction the first try ended.</summary>
@@ -159,7 +166,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
         }
 
-        return await AnnouncedAsync(lease, plan.Writes.Select(w => ToDomain(w.Answer)).ToList(), written > 0);
+        return await NamedAsync(lease, plan.Writes.Select(w => ToDomain(w.Answer)).ToList(), written > 0);
     }
 
     /// <inheritdoc />
@@ -178,7 +185,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         PersonEdits.Write(entity, db.AuditContext, () => entity.EditKeepingSyncKey(() => Apply(entity, update)));
         // The new time may be before the caller's history clamp, which PostgreSQL checks the updated row against.
         var written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
-        return await AnnouncedAsync(lease, ToDomain(entity), written > 0);
+        return (await NamedAsync(lease, [ToDomain(entity)], written > 0))[0];
     }
 
     /// <inheritdoc />

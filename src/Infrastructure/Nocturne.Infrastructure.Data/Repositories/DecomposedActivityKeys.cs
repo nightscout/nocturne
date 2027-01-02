@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -5,6 +6,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -89,10 +91,13 @@ public sealed class DecomposedActivityKeys(
         string source, DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
+        // The delete below spares a span that a person moved, so it is not named as one the source can lose.
+        var spans = Spans(db).AsNoTracking().Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to)
+            .Where(s => s.Source == source);
+        var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, ct);
         List<StoredLegacyId> stored =
         [
-            .. await Spans(db).AsNoTracking().Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to)
-                .StoredFromSource(SourcedLegacyRows.Spans, source).ToListAsync(ct),
+            .. await spans.Where(s => !moved.Contains(s.Id)).StoredFromSource(SourcedLegacyRows.Spans, source).ToListAsync(ct),
             .. await db.HeartRates.AsNoTracking().Where(h => h.Timestamp >= from && h.Timestamp <= to)
                 .StoredFromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source).ToListAsync(ct),
             .. await db.StepCounts.AsNoTracking().Where(s => s.Timestamp >= from && s.Timestamp <= to)
@@ -125,6 +130,9 @@ public sealed class DecomposedActivityKeys(
         var (deleted, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
+            await DecomposedTreatmentTables.LockSpansAsync(db, keys, token);
+            var moved = await DecomposedTreatmentTables.SpansMovedByAPersonAsync(db, spans, token);
+            spans = spans.Where(s => !moved.Contains(s.Id));
             var heartRates = db.HeartRates.FromSource(SourcedLegacyRows.Original<HeartRateEntity>(), source, keys);
             var stepCounts = db.StepCounts.FromSource(SourcedLegacyRows.Original<StepCountEntity>(), source, keys);
             var sessions = Sessions(db).FromSource(SessionKey, source, keys);
@@ -171,15 +179,64 @@ public sealed class DecomposedActivityKeys(
             var spans = await StateSpanWithdrawal.DeleteUneditedAsync(
                 db, Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys), auditedSince, db.AuditContext,
                 $"data_source={source};legacy_id={string.Join(",", keys)}", reopened, token);
-            return spans.Select(s => s.LegacyId!).ToHashSet(StringComparer.Ordinal);
+            return spans;
         }, ct: ct);
 
-        if (deleted.Count > 0)
-            await changes.PublishWrittenAsync([typeof(StateSpan)]);
+        if (deleted.Count > 0 && changes is not null)
+            await changes.PublishAsync(
+                RecordsChanged.Of(WriteOrigin.Live, deleted: deleted.Select(StateSpanMapper.ToDomainModel).ToList()), CancellationToken.None);
         await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
 
-        return deleted;
+        return deleted.Select(s => s.LegacyId!).ToHashSet(StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> GetHeldUpstreamAsync(
+        IReadOnlyCollection<string> ids, bool orHeldBefore = false, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return new Dictionary<string, string?>();
+
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
+        await using var db = await contexts.CreateAsync(ct);
+        var rows = await db.ReadPlannedForAsync(ids.Count, async token =>
+        {
+            List<HeldRow> named =
+            [
+                .. await Asked(Spans(db).Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)))
+                    .Select(s => new HeldRow(s.Id, s.LegacyId, s.Source, s.WriteBackSentFingerprint)).ToListAsync(token),
+                .. await FromAsync(db.HeartRates, h => new HeldRow(h.Id, h.OriginalId, h.DataSource, h.WriteBackSentFingerprint), token),
+                .. await FromAsync(db.StepCounts, c => new HeldRow(c.Id, c.OriginalId, c.DataSource, c.WriteBackSentFingerprint), token),
+                .. await FromAsync(Sessions(db), s => new HeldRow(s.Id, s.OriginalId, s.DataSource, s.WriteBackSentFingerprint), token),
+            ];
+            return named.Where(row => row.Kept is not null || DataSources.IsOfANightscoutSite(row.Source)).ToList();
+        }, ct);
+
+        var byName = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            byName.TryAdd(row.Id.ToString(), row.Kept);
+            if (LegacyIdCase.Stored(row.Key) is { } key)
+                byName.TryAdd(key, row.Kept);
+        }
+
+        return ids.Distinct(StringComparer.Ordinal).Where(id => byName.ContainsKey(LegacyIdCase.Stored(id)!))
+            .ToDictionary(id => id, id => byName[LegacyIdCase.Stored(id)!], StringComparer.Ordinal);
+
+        Task<List<HeldRow>> FromAsync<T>(IQueryable<T> live, Expression<Func<T, HeldRow>> read, CancellationToken token)
+            where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
+            Asked(live.Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id))).Select(read).ToListAsync(token);
+
+        IQueryable<T> Asked<T>(IQueryable<T> named) where T : class, IWriteBackFingerprinted =>
+            orHeldBefore ? named.AsNoTracking() : named.AsNoTracking().WhereSendAccepted();
+    }
+
+    /// <param name="Id">The row's uuid.</param>
+    /// <param name="Key">Its legacy id.</param>
+    /// <param name="Source">Its source.</param>
+    /// <param name="Kept">What it keeps of its sends (<see cref="WriteBackFingerprint.Stored"/>).</param>
+    private sealed record HeldRow(Guid Id, string? Key, string? Source, string? Kept);
 
     /// <inheritdoc />
     public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(

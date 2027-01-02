@@ -6635,6 +6635,7 @@ msgstr "Gerät"
 msgid "Prefix to match..."
 msgstr "Präfix zum Abgleichen..."
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -29935,7 +29936,7 @@ msgstr "Median der Glukosewerte in den Stunden vor und nach jedem Katheterwechse
 #~ msgid "Video Complete"
 #~ msgstr ""
 
-#: ../portal/src/lib/components/docs/Video.svelte
+#: ../portal/src/lib/components/docs/VideoTranscript.svelte
 msgid "Transcript"
 msgstr "Transkript"
 
@@ -39579,9 +39580,8 @@ msgstr "Verbinde dich mit deinem Server und führe diese zwei Befehle aus. Sie e
 #~ msgid "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
 #~ msgstr "Gib deine Domain in die Leiste oben auf der Seite ein. Die unten stehenden Befehle enthalten sie dann. Verbinde dich dann mit deinem Server und führe die zwei Befehle aus."
 
-#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
-msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
-msgstr "<0/> Der Installer fragt frühzeitig nach deinem DuckDNS-Token. <1>Beim Einfügen erscheint nichts auf dem Bildschirm</1>. Das Token ist verborgen. Der Installer teilt dir mit, wie viele Zeichen er gelesen hat, damit du siehst, dass das Einfügen geklappt hat. Wenn DuckDNS es nicht akzeptiert, kannst du ein anderes einfügen."
+#~ msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+#~ msgstr "<0/> Der Installer fragt frühzeitig nach deinem DuckDNS-Token. <1>Beim Einfügen erscheint nichts auf dem Bildschirm</1>. Das Token ist verborgen. Der Installer teilt dir mit, wie viele Zeichen er gelesen hat, damit du siehst, dass das Einfügen geklappt hat. Wenn DuckDNS es nicht akzeptiert, kannst du ein anderes einfügen."
 
 #: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Finds the public IP address of the server"
@@ -49597,6 +49597,7 @@ msgstr "Die Seite zeigt jetzt nur die Schritte für einen verwalteten Dienst. Si
 msgid "The page now shows only the steps to self-host. See <0>the installation guide</0>."
 msgstr "Die Seite zeigt jetzt nur die Schritte zum Selbsthosten. Sieh dir <0>die Installationsanleitung</0> an."
 
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
 #: ../portal/src/lib/components/docs/hosting/HostingPicker.svelte
 msgid "Select one, and the page shows only the steps for it."
 msgstr "Wähle eine Option, damit die Seite nur die passenden Schritte zeigt."
@@ -63882,9 +63883,8 @@ msgstr ""
 msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr ""
+#~ msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
@@ -63920,9 +63920,8 @@ msgstr ""
 msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr ""
+#~ msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
@@ -76072,17 +76071,15 @@ msgstr ""
 msgid "I cannot connect"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
-msgstr ""
+#~ msgid "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "The server does not accept the password"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
-msgstr ""
+#~ msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Cloud Shell is a place to enter commands, on the page of Oracle."
@@ -76452,21 +76449,17 @@ msgstr ""
 msgid "Other ways to serve HTTPS"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
-msgstr ""
+#~ msgid "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Open a terminal on your computer. On Windows, open PowerShell."
-msgstr ""
+#~ msgid "Open a terminal on your computer. On Windows, open PowerShell."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
-msgstr ""
+#~ msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
-msgstr ""
+#~ msgid "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
 msgid "A computer is easier for this than a phone. For a server at home, you can also use its own keyboard and screen."
@@ -76527,9 +76520,8 @@ msgstr ""
 msgid "in <0/> instead."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
-msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
-msgstr ""
+#~ msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "<0/> The installer prints the two records to create by hand in <1/>."
@@ -79776,4 +79768,139 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "LoopFollow still says that the site needs a token"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Show unsmoothed points"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
+msgstr ""
+
+#. 0: params.id
+#: ../portal/src/routes/docs/videos/[id]/+page.server.ts
+msgid "Video not found: {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/Video.svelte
+msgid "See this video with its chapters"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Read more"
+msgstr ""
+
+#. 0: clockTime(entry.duration)
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Length {0}, without sound. Published <0/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Chapters"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "Which computer do you use to install the app?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "This page has the steps for Windows, Mac and Linux. Use the ones with the name of your system."
+msgstr ""
+
+#. 0: computerName(computer.current)
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "The page shows only the steps for {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Open the Start menu, type <0>PowerShell</0>, and press <1>Enter</1>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Press <0>Cmd + Space</0>, type <1>Terminal</1>, and press <2>Return</2> (Enter)."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Open the list of apps, type <0>Terminal</0>, and press <1>Enter</1>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Windows"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Mac"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Linux"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Type the commands in the window that is connected to the server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that the address and the user name are correct, and that the server is on. If ssh does not work, look again for a console on the page of the hosting company."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the hosting company says how to use it."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. When <0/> wants the password, type the value of <1/> from <2/>, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. When <1/> wants the password, type the value of <2/> from the variables of your stack, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Find the address of the server, the user name, and the password or the key. The page of your hosting company shows them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Open a terminal on your computer: <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end. Then press <1>Enter</1>. <2/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "The first time, it wants to know if you trust the server. Enter <0/>. Wait until it wants the password. Then type the password, and press <1>Enter</1>. Nothing appears on the screen as you type it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "In the browser, with the console of your hosting company"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Many hosting companies have a console on the page of the server. Look for a button with a name such as <0>Console</0> or <1>Terminal</1>. If it wants a user name and a password, use those of the server. If you cannot paste into the console, use <2/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "From your computer, with <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "How to connect to your server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "Paste the commands, and press <0>Enter</0>. If <1/> wants a password, type the password of your user on the server, and press <2>Enter</2>. The password does not show while you type it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "After you paste it, press <0>Enter</0>."
 msgstr ""
