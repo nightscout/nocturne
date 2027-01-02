@@ -259,9 +259,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     ResumePointAsync("Treatments", request.Resume.Point(ResumeFamily.Treatments), cancellationToken,
                         request.Resume.IsEstimate(ResumeFamily.Treatments)));
 
-                await OwePartsAsync(
-                    "Treatments", [.. NightscoutTreatmentSwitches.All.Where(type => SupportedDataTypes.Contains(type) && !activeTypes.Contains(type))],
-                    request.To, TreatmentsFullReconcileWindow, cancellationToken);
+                SyncDataType[] leftOut = [.. NightscoutTreatmentSwitches.All.Where(type => SupportedDataTypes.Contains(type) && !activeTypes.Contains(type))];
+                await OwePartsAsync("Treatments", leftOut, request.To, TreatmentsFullReconcileWindow, cancellationToken);
+                foreach (var type in leftOut)
+                    await EndWaitAsync(type, cancellationToken);
 
                 var (outcome, recent) = await CrawlAndReconcileAsync(
                     Treatments, treatmentFrom, request.To, openEnded,
@@ -399,7 +400,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             TreatmentTime,
             page => PublishInBatchesAsync(page, config, cancellationToken),
             config.MaxCount, cancellationToken);
+        if (await OwedPartsFromAsync("Treatments", type, cancellationToken) is null)
+            await EndWaitAsync(type, cancellationToken);
         return outcome with { Count = others.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count };
+    }
+
+    private async Task EndWaitAsync(SyncDataType type, CancellationToken cancellationToken)
+    {
+        if (await ResumeStampAsync(WaitKey(type), cancellationToken) is not null)
+            await SetResumeStampAsync(WaitKey(type), null, cancellationToken);
     }
 
     /// <summary>
@@ -432,7 +441,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             read.TryAdd(key, at);
         var gone = await DeleteGoneUpstreamAsync(
             TreatmentsGoneUpstream(publisher), from, read, window.Unreadable, [], new HashSet<string>(), full: false, cancellationToken, until);
-        var waitKey = $"{TreatmentsFullReconcileKey}.Wait.{type}";
+        var waitKey = WaitKey(type);
         var since = await ResumeStampAsync(waitKey, cancellationToken);
         var now = Clock.GetUtcNow().UtcDateTime;
         if (gone is null && (since is null || now - since < GoneMeanwhileWait))
@@ -445,14 +454,18 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             return false;
         }
 
-        if (since is not null)
-            await SetResumeStampAsync(waitKey, null, cancellationToken);
         if (gone is null)
             _logger.LogWarning(
                 "[{ConnectorSource}] Reading what came while {Type} was off, though the source did not say which stored records it deleted meanwhile; one it sent again can be stored twice",
                 ConnectorSource, type);
         return true;
     }
+
+    /// <summary>
+    ///     The resume stamp of when <see cref="DeleteGoneMeanwhileAsync"/> first had to wait for the gap of
+    ///     <paramref name="type"/>. It stands until the gap is read, which can take several syncs.
+    /// </summary>
+    private static string WaitKey(SyncDataType type) => $"{TreatmentsFullReconcileKey}.Wait.{type}";
 
     private static readonly TimeSpan GoneMeanwhileWait = TimeSpan.FromDays(1);
 

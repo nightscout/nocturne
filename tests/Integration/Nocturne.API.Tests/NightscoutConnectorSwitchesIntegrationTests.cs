@@ -16,6 +16,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -507,6 +508,9 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         (await SyncAsync(on)).ItemsSynced[SyncDataType.CarbIntake].Should().Be(0, "it is written once");
         (await StoredAsync(id)).Should().Contain(nameof(Bolus), 5);
 
+        await WithWriteBackAsync(on, service => service.PatchTreatmentAsync(id, Patch("""{"carbs":40}""")));
+        ((double?)_upstream.Documents.Single(d => (string?)d.Document["eventType"] != "BG Check").Document["insulin"]).Should().Be(insulin, "the old dose does not go back");
+
         await SyncAsync(Switches);
         (await StoredAsync(id)).GetValueOrDefault(nameof(Bolus)).Should().Be(insulin);
     }
@@ -538,6 +542,51 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         await SyncAsync(on);
         await SyncAsync(Switches);
         (await StoredAsync(id)).Should().BeEquivalentTo(new Dictionary<string, double?> { [nameof(Bolus)] = 7, [nameof(CarbIntake)] = 30 });
+    }
+
+    /// <summary>What Nocturne sent and the source did not change is no edit, also when its only record is of a type that is off.</summary>
+    [Fact]
+    public async Task A_bolus_sent_from_here_is_not_written_by_each_sync_while_its_switch_is_off()
+    {
+        await WithWriteBackAsync(Switches, service => service.CreateTreatmentsAsync([new Treatment
+        {
+            Id = MongoObjectId.NewObjectId(), EventType = "Correction Bolus", Insulin = 5, CreatedAt = DateTime.UtcNow.AddHours(-2).ToString("o"),
+        }]));
+        Add(TimeSpan.FromMinutes(5), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(AllBut(SyncDataType.Boluses));
+
+        await using var scope = OpenScope();
+        using var off = SwitchedOffRecords.Open(new HashSet<Type> { typeof(Bolus), typeof(TempBasal) });
+        using var pull = NightscoutPull.Begin();
+        var read = JsonSerializer.Deserialize<Treatment>(
+            _upstream.Documents.First(d => (string?)d.Document["eventType"] == "Correction Bolus").Document.ToJsonString(), UpstreamIdentityJson.ReadOptions)!;
+        var selected = await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
+            .SelectForRepublishAsync(DataSources.NightscoutConnector, [read], CancellationToken.None);
+
+        selected.Count.Should().Be(0);
+    }
+
+    /// <summary>The wait ends after a day without an answer, and the doses of the gap come in all the same.</summary>
+    [Fact]
+    public async Task The_wait_for_an_answer_ends_after_a_day()
+    {
+        var id = AddMeal(TimeSpan.FromHours(20));
+        Add(TimeSpan.FromMinutes(30), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(Switches);
+        await SyncAsync(AllBut(SyncDataType.Boluses));
+        _upstream.Remove(id);
+        var later = Add(TimeSpan.FromHours(1), t => (t["eventType"], t["insulin"]) = ("Correction Bolus", 4));
+        await SyncAsync(AllBut(SyncDataType.Boluses));
+        _state.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow;
+        _upstream.FailsWithBadGateway = query => query.Contains(id, StringComparison.Ordinal);
+        await SyncAsync(Switches);
+        (await StoredAsync(later)).Should().BeEmpty();
+
+        _state.Resume["TreatmentsFullReconcile.Wait.Boluses"] = DateTime.UtcNow.AddHours(-25);
+        await SyncAsync(Switches);
+
+        (await StoredAsync(later)).Should().Contain(nameof(Bolus), 4);
+        _state.Resume.Keys.Should().NotContain(key => key.Contains("Wait"));
     }
 
     /// <summary>Drops the sends of the carbs that read as an echo for an hour, as if it had passed.</summary>

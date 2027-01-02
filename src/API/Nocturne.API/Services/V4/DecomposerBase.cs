@@ -359,8 +359,13 @@ public abstract class DecomposerBase
         /// <summary>Whether any row keeps what was sent; a record sent before that was kept has none.</summary>
         public bool Kept => Governing.Count > 0;
 
-        /// <summary>Whether a row that the pull writes keeps a send that <paramref name="names"/> the document.</summary>
-        public bool Matches(Func<string, bool> names) => Governing.Any(stored => _taken.Contains(stored) && names(stored));
+        /// <summary>
+        /// Whether a row that the pull writes keeps a send that <paramref name="names"/> the document. With none of those, a
+        /// row that it leaves as it is answers, by <paramref name="namesWhole"/>: an edit that was applied in part is then
+        /// one that the record has yet to take.
+        /// </summary>
+        public bool Matches(Func<string, bool> names, Func<string, bool> namesWhole) =>
+            Governing.Any(_taken.Contains) ? Governing.Any(stored => _taken.Contains(stored) && names(stored)) : Governing.Any(namesWhole);
 
         /// <summary>
         /// Whether the record went upstream as the two halves of a split meal in a send upstream may
@@ -540,6 +545,7 @@ public abstract class DecomposerBase
         CancellationToken ct,
         Func<string, bool>? uploadedNameCanNameRecord = null,
         Func<TDocument, string, bool>? sentCopy = null,
+        Func<TDocument, string, bool>? sentWhole = null,
         Func<string, string, bool>? namesSplitHalf = null,
         Func<string, string?>? sentUnder = null,
         Func<TDocument, OlderName<TDocument>, Task<bool>>? isOutdated = null)
@@ -793,7 +799,7 @@ public abstract class DecomposerBase
                 return planned;
             if (!maySend.TryGetValue(name.Key, out var state))
                 return WasSentBeforeTheSweep(name.Key, document) ? planned with { Echo = true, KnownEcho = true } : planned;
-            if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
+            if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored), stored => (sentWhole ?? sentCopy)(document, stored)))
                 return planned with { Echo = true, KnownEcho = sentCopy is not null && state.Kept };
             if (state.SentSplit || IsSplitHalf(name))
                 return planned with { Echo = true, ChangedSplitHalf = true };

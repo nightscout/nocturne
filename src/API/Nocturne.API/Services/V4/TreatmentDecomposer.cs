@@ -686,6 +686,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             sentCopy: (treatment, stored) => WriteBackFingerprint.Of(treatment) is var fingerprint
                 && (WriteBackFingerprint.MayBeSent(stored, fingerprint, now)
                     || WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.InPart(fingerprint), now)),
+            sentWhole: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
             sentUnder: MongoObjectId.Coerce,
             isOutdated: IsOutdatedAsync);
@@ -3070,7 +3071,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Select(e => new WriteBackSentRecord(
                     e.Treatment.Treatment.Id, null,
                     [
-                        e.Treatment.Classification.LeavesOut
+                        SwitchedOffRecords.Types.Count > 0
                             ? WriteBackFingerprint.InPart(WriteBackFingerprint.Of(e.Treatment.Treatment))
                             : WriteBackFingerprint.Of(e.Treatment.Treatment),
                     ],
