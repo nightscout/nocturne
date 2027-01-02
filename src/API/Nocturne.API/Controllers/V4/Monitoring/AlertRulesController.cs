@@ -70,6 +70,9 @@ public class AlertRulesController : ControllerBase
     /// <summary>The problem code of a save refused because its conditions test data the caller may not read.</summary>
     internal const string RuleDataUnreadableCode = "rule_data_unreadable";
 
+    /// <summary>The code of the 409 for a save of a rule that was changed since it was read (<see cref="AlertRuleVersion"/>).</summary>
+    internal const string RuleChangedCode = "rule_changed";
+
     private readonly INocturneDbContextFactory _contextFactory;
     private readonly ITenantMembershipRepository _members;
     private readonly ISubjectRepository _subjects;
@@ -390,7 +393,8 @@ public class AlertRulesController : ControllerBase
     }
 
     /// <summary>
-    /// Update an alert rule.
+    /// Update an alert rule. The request replaces the rule and its channels. Send the <c>version</c> that the rule was
+    /// read with, so that a rule changed since is refused with <c>409 Conflict</c> and keeps that change.
     /// </summary>
     [HttpPut("{id:guid}")]
     [RequireScope(Scope.AlertsReadWrite)]
@@ -399,6 +403,7 @@ public class AlertRulesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AlertRuleResponse>> UpdateRule(
         Guid id, [FromBody] UpdateAlertRuleRequest request, CancellationToken ct)
     {
@@ -488,6 +493,15 @@ public class AlertRulesController : ControllerBase
 
             var rules = new AlertRuleRepository(unit, _time);
             await rules.LockRelationsAsync(token);
+            if (request.Version is { } seen)
+            {
+                if (await _alerts.GetRuleAsync(id, token) is not { } stored)
+                    return NotFound();
+                if (AlertRuleVersion.Of(stored) != seen)
+                    return this.ProblemWithCode(
+                        RuleChangedCode, "The rule was changed after it was read. Read it again.", StatusCodes.Status409Conflict);
+            }
+
             if (await _referenceService.DetectCycleAsync(id, RuleTrees.AlertStateTargets(leaves).ToList(), token))
                 return this.BadRequestProblem("Cyclical alert_state reference detected.");
             if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
@@ -867,6 +881,11 @@ public class AlertRulesController : ControllerBase
         {
             response.Hold = holds.GetValueOrDefault(response.Id);
             response.HeldBackBy = [.. holdBacks[response.Id]];
+        }
+        if (mayEdit)
+        {
+            foreach (var (rule, response) in rules.Zip(responses))
+                response.Version = AlertRuleVersion.Of(rule);
         }
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
             response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels, states);
@@ -1326,6 +1345,11 @@ public class AlertRuleResponse
     public object ClientConfiguration { get; set; } = new { };
     /// <summary>Flat list of delivery channels. Dispatched in parallel when the rule fires.</summary>
     public List<AlertRuleChannelResponse> Channels { get; set; } = [];
+    /// <summary>
+    /// Changes with everything a save of the rule replaces, its channels included. Send it with an update
+    /// (<see cref="UpdateAlertRuleRequest.Version"/>). Only for a caller that may change rules.
+    /// </summary>
+    public string? Version { get; set; }
     /// <summary>The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md
     /// §6.5.6). An id whose rule was deleted is left out.</summary>
     public List<Guid> Supersedes { get; set; } = [];
@@ -1407,6 +1431,11 @@ public class UpdateAlertRuleRequest
     /// relation. Each is another rule of the tenant, and none may supersede this rule, directly or
     /// through other rules (docs/alerts/engine-semantics.md §6.5.6).</summary>
     public List<Guid>? Supersedes { get; set; }
+    /// <summary>
+    /// The <see cref="AlertRuleResponse.Version"/> of the rule this request was made from. A rule that was changed since
+    /// is refused with 409, as the request would undo that change. Without it, the request replaces the rule as it is.
+    /// </summary>
+    public string? Version { get; set; }
 }
 
 /// <summary>
