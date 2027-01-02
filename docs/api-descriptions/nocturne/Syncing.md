@@ -13,8 +13,8 @@ A connection carries several independent streams — glucose, treatments (boluse
 
 - On a normal background sync each enabled type fetches from `latest_stored_record − 5min` (a small overlap absorbs clock drift).
 - A source can receive a reading behind a newer one: a phone fills the gap after a signal loss, or a tracker uploads a night hours after it ended. The resume point has then passed it, so some connectors also re-read recent data. A late glucose reading is stored only where none is held, and never counts as the current one for an alert.
-  - Dexcom Share: the last 24 hours, once an hour.
-  - LibreLinkUp: its whole graph, on every sync.
+  - Dexcom Share: the last 24 hours, once an hour. A gap from before Nocturne first read this account stays.
+  - LibreLinkUp: its whole graph, on every sync. A gap from before Nocturne first read this person stays.
   - Tidepool: the last 30 days, every three hours, and its sensor glucose once a day.
   - Google Health: the last two days. Nights, food and fluids on every sync; steps, heart rate and weight once an hour.
 - Tandem: when the pump's clock was set after the last sync, the days it was off the time zone are read again and the stored records move to their true time. When the clock was set for a trip that the time zone does not know of, the days stored before the day of that set stay as they are. The day of the set can be off until the clock is set back.

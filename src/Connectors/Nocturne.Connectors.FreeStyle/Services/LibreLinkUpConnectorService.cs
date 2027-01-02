@@ -173,6 +173,9 @@ public class LibreConnectorService(
                 return result;
             }
 
+            var accountSince = request.Resume.Scheduled
+                ? await AccountSinceAsync(_selectedConnection?.PatientId, cancellationToken)
+                : null;
             var earlier = sensorGlucose.FindAll(reading => reading.Timestamp <= since);
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorGlucose.Except(earlier).ToList(), config, cancellationToken);
@@ -182,9 +185,11 @@ public class LibreConnectorService(
                 sensorStarts, config, cancellationToken);
 
             // The phone fills a gap after the signal returns, and a newer reading has by then moved the resume point past it.
-            if (request.Resume.Scheduled)
+            // A gap from before this person was followed stays, since the graph holds another person's readings of that time.
+            if (accountSince is { } followedSince)
                 await PublishLateGlucoseAsync(
-                    result, activeTypes, [earlier], LibreLinkUpConstants.SameReadingWindow, config, cancellationToken);
+                    result, activeTypes, [earlier.FindAll(reading => reading.Timestamp >= followedSince)],
+                    LibreLinkUpConstants.SameReadingWindow, config, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
