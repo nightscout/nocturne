@@ -826,7 +826,7 @@ public class NightscoutTreatmentReconcileTests
         {
             From = Now.UtcDateTime.AddDays(-2),
             To = Now.UtcDateTime.AddDays(-1),
-            DataTypes = [.. NightscoutTreatmentSwitches.Types],
+            DataTypes = [SyncDataType.CarbIntake],
         });
 
         harness.StoredAskedOf.Should().BeEmpty();
@@ -1013,7 +1013,7 @@ public class NightscoutTreatmentReconcileTests
         {
             var config = new NightscoutConnectorConfiguration { Url = Url, ApiSecret = "secret" };
             return NewService().SyncDataAsync(
-                request ?? new SyncRequest { From = At.UtcDateTime.AddMinutes(-5), To = null, DataTypes = [SyncDataType.CarbIntake] },
+                request ?? new SyncRequest { From = At.UtcDateTime.AddMinutes(-5), To = null, DataTypes = [.. NightscoutTreatmentSwitches.Types] },
                 config,
                 CancellationToken.None);
         }

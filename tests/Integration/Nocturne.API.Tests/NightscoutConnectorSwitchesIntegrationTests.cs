@@ -551,6 +551,8 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
 
     private JsonObject Document(string id) => _upstream.Documents.Single(d => d.Id == id).Document;
 
+    private double Number(string id, string field) => double.Parse(Document(id)[field]!.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+
     private static JsonElement Patch(string json) => JsonSerializer.Deserialize<JsonElement>(json);
 
     public static TheoryData<SyncDataType, string, string> PartlyHeld() => new()
@@ -609,8 +611,8 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
 
         await WithWriteBackAsync(on, service => service.PatchTreatmentAsync(id, Patch("""{"carbs":40}""")));
 
-        ((double)Document(id)["insulin"]!).Should().Be(insulin);
-        ((double)Document(id)["carbs"]!).Should().Be(carbs);
+        Number(id, "insulin").Should().Be(insulin);
+        Number(id, "carbs").Should().Be(carbs);
     }
 
     /// <summary>A record entered over v4 has no legacy id, and its document is under its own id.</summary>
