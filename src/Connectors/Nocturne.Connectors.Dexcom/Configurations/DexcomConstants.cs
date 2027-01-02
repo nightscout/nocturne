@@ -7,6 +7,24 @@ namespace Nocturne.Connectors.Dexcom.Configurations;
 /// </summary>
 public static class DexcomConstants
 {
+    /// <summary>How far back a scheduled run reads once per <see cref="LookBackInterval"/>: all that Dexcom Share keeps.</summary>
+    public static readonly TimeSpan LookBack = TimeSpan.FromHours(24);
+
+    /// <summary>
+    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a reading behind a newer one
+    ///     can wait after its upload.
+    /// </summary>
+    public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(1);
+
+    /// <summary>
+    ///     How near a stored reading one of the look-back is left out: under half the sensor's 5 minutes, so a single
+    ///     missing reading is still stored.
+    /// </summary>
+    public static readonly TimeSpan SameReadingWindow = TimeSpan.FromMinutes(2);
+
+    /// <summary>The resume-state key of when the last look-back was started.</summary>
+    public const string LookBackStamp = "lookback";
+
     /// <summary>
     ///     Known Dexcom Share servers
     /// </summary>

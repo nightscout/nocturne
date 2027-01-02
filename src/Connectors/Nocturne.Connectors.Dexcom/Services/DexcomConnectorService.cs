@@ -67,6 +67,37 @@ public class DexcomConnectorService
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, DexcomConnectorConfiguration config) =>
         [ResumeFamily.Glucose];
 
+    protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
+        new Dictionary<string, IReadOnlyCollection<SyncDataType>>
+        {
+            [DexcomConstants.LookBackStamp] = [SyncDataType.Glucose],
+        };
+
+    /// <summary>
+    ///     Whether this run reads the whole <see cref="DexcomConstants.LookBack"/>. The phone fills a gap after the signal
+    ///     returns, and a newer reading has by then moved the resume point past it.
+    /// </summary>
+    /// <remarks>
+    ///     Recorded before the read, so a look-back that fails does not hold back the next run's new readings.
+    /// </remarks>
+    private async Task<bool> LooksBackAsync(SyncRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.Resume.Scheduled)
+            return false;
+
+        var now = Clock.GetUtcNow().UtcDateTime;
+        var last = await ReadStateBestEffortAsync(
+            "read when the past readings were last read again; reading them again", (DateTime?)null,
+            () => ResumeStampAsync(DexcomConstants.LookBackStamp, cancellationToken), cancellationToken);
+        if (!FullWalkSchedule.IsDue(last, DexcomConstants.LookBackInterval, now))
+            return false;
+
+        await WriteStateBestEffortAsync(
+            "record the look-back",
+            () => SetResumeStampAsync(DexcomConstants.LookBackStamp, now, cancellationToken), cancellationToken);
+        return true;
+    }
+
     /// <summary>
     ///     Performs sync, publishing SensorGlucose records directly to the V4 data store.
     /// </summary>
@@ -86,8 +117,11 @@ public class DexcomConnectorService
 
         try
         {
-            var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, ConcreteGaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
+            var since = ConcreteGaplessWindowStart(request, ResumeFamily.Glucose);
+            var readFrom = await LooksBackAsync(request, cancellationToken)
+                ? TimeBounds.Earlier(since, Clock.GetUtcNow().UtcDateTime - DexcomConstants.LookBack)
+                : since;
+            var sensorGlucose = await FetchSensorGlucoseAsync(config, session, readFrom, cancellationToken);
 
             if (sensorGlucose == null)
             {
@@ -95,8 +129,11 @@ public class DexcomConnectorService
                 return result;
             }
 
+            var late = readFrom < since ? sensorGlucose.FindAll(reading => reading.Timestamp < since) : [];
             await PublishRecordTypeAsync(result, activeTypes,
-                sensorGlucose, config, cancellationToken);
+                sensorGlucose.Except(late).ToList(), config, cancellationToken);
+            await PublishLateGlucoseAsync(
+                result, activeTypes, [late], DexcomConstants.SameReadingWindow, config, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
