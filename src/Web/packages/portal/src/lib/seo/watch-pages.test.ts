@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { VIDEOS, clockTime, momentIn, type Video } from "#lib/data/videos.js";
@@ -82,6 +83,27 @@ describe("the moment in an address", () => {
   });
 });
 
+const { DOMParser } = new Window();
+type Document = ReturnType<InstanceType<typeof DOMParser>["parseFromString"]>;
+
+/** The structured data of a video, as a test changes it. */
+type VideoData = {
+  "@type": string;
+  name?: string;
+  description?: string;
+  thumbnailUrl?: string[];
+  uploadDate: string;
+  duration: string;
+  contentUrl: string;
+  hasPart: { name: string; startOffset: number; url: string }[];
+};
+
+function element(document: Document, selector: string) {
+  const found = document.querySelector(selector);
+  if (!found) throw new Error(`No ${selector} on the page`);
+  return found;
+}
+
 /** A page as the site builds it, cut down to what the check reads. */
 function built(page: SitePage, video: Video) {
   const chapters = video.chapters.map(
@@ -108,49 +130,74 @@ describe("the check of the built page", () => {
   const video = videos[0][1];
   const good = built(page, video);
   const problems = (change: Partial<typeof good>) => watchPageProblems({ ...good, ...change });
-  const withHtml = (from: string | RegExp, to: string) => {
-    const html = good.html.replace(from, to);
-    expect(html).not.toBe(good.html);
-    return problems({ html });
+  /** The problems of the good page once `change` was made to it, or to the VideoObject in it. */
+  const changed = (change: (document: Document, object: VideoData) => void) => {
+    const document = new DOMParser().parseFromString(good.html, "text/html");
+    const script = element(document, "script");
+    const data: { "@graph": VideoData[] } = JSON.parse(script.textContent);
+    change(document, data["@graph"][1]);
+    script.textContent = JSON.stringify(data);
+    const html = document.documentElement.outerHTML;
+    return { html, problems: problems({ html }) };
   };
 
   it("finds nothing wrong with a good page", () => {
     expect(problems({})).toEqual([]);
   });
 
-  it("asks for a VideoObject", () => {
-    expect(withHtml("VideoObject", "Article")).toEqual(["0 VideoObjects"]);
-    expect(withHtml(structuredData(SITE, page), "")).toEqual(["0 VideoObjects"]);
+  it("finds nothing wrong with a page that was parsed and not changed", () => {
+    expect(changed(() => {}).problems).toEqual([]);
   });
 
-  it.each([
-    ["name", /"name":"How to read[^"]*","description"/, '"description"', "name is not the heading"],
-    ["description", /"description":"[^"]*",/, "", "description is not shown"],
-    ["thumbnail", /"thumbnailUrl":\[[^\]]*\],/, "", "no thumbnail in the build"],
-    ["time zone", /("uploadDate":"[^"]*)Z"/, '$1"', "uploadDate is no time with a zone"],
+  it("asks for a VideoObject", () => {
+    expect(changed((_, object) => (object["@type"] = "Article")).problems).toEqual([
+      "0 VideoObjects",
+    ]);
+    expect(changed((document) => element(document, "script").remove()).problems).toEqual([
+      "0 VideoObjects",
+    ]);
+  });
+
+  it.each<[string, (document: Document, object: VideoData) => void, string]>([
+    ["name", (_, object) => delete object.name, "name is not the heading"],
+    ["description", (_, object) => delete object.description, "description is not shown"],
+    ["thumbnail", (_, object) => delete object.thumbnailUrl, "no thumbnail in the build"],
+    [
+      "time zone",
+      (_, object) => (object.uploadDate = "2026-10-24T17:59:33"),
+      "uploadDate is no time with a zone",
+    ],
     [
       "duration",
-      '"duration":"PT1M14S"',
-      '"duration":"PT74S"',
+      (_, object) => (object.duration = "PT74S"),
       "duration is not the length of the film",
     ],
-    ["video file", /"contentUrl":"[^"]*"/, '"contentUrl":"x"', "no video file in the build"],
-    ["chapters", /"hasPart":\[.*\]\}\]/, '"hasPart":[]}]', "chapters are missing"],
-    ["clip name", /("Clip","name":")[^"]*/, "$1", "chapter 1: name"],
-    ["clip time", '"startOffset":27', '"startOffset":26', "chapter 2: times"],
-    ["clip address", "agp?t=27", "agp#27", "chapter 2: url"],
+    ["video file", (_, object) => (object.contentUrl = "x"), "no video file in the build"],
+    ["chapters", (_, object) => (object.hasPart = []), "chapters are missing"],
+    ["clip name", (_, { hasPart }) => (hasPart[0].name = ""), "chapter 1: name"],
+    ["clip time", (_, { hasPart }) => (hasPart[1].startOffset = 26), "chapter 2: times"],
+    ["clip address", (_, { hasPart }) => (hasPart[1].url = `${good.url}#27`), "chapter 2: url"],
     [
       "link of a chapter",
-      '../../docs/videos/agp?t=27"',
-      '"',
+      (document) => element(document, 'a[href$="?t=27"]').removeAttribute("href"),
       "chapter 2: is not in the list on the page",
     ],
-    ["heading", /<h1>.*<\/h1>/, "<h1></h1>", "name is not the heading"],
-    ["poster", 'poster="../../videos/agp.webp"', "", "the poster is not the thumbnail"],
-    ["preview image", /content="[^"]*agp.webp"/, 'content="x"', "og:image is not the thumbnail"],
-    ["player", /<source[^>]*>/, "", "contentUrl is not what plays"],
-  ])("finds a page without its %s", (_, from, to, problem) => {
-    expect(withHtml(from, to)).toContain(problem);
+    ["heading", (document) => element(document, "h1").remove(), "name is not the heading"],
+    [
+      "poster",
+      (document) => element(document, "video").removeAttribute("poster"),
+      "the poster is not the thumbnail",
+    ],
+    [
+      "preview image",
+      (document) => element(document, "meta").setAttribute("content", "x"),
+      "og:image is not the thumbnail",
+    ],
+    ["player", (document) => element(document, "source").remove(), "contentUrl is not what plays"],
+  ])("finds a page without its %s", (_, change, problem) => {
+    const { html, problems: found } = changed(change);
+    expect(html).not.toBe(changed(() => {}).html);
+    expect(found).toContain(problem);
   });
 
   it("finds a file that the build lacks, a short film and another sitemap entry", () => {
