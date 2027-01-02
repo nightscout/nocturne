@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -1005,7 +1007,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .Where(s => s.Id is { } id && correlationIds.ContainsKey(id))
             .ToHashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
         var batch = statuses
-            .Select(ds => new BatchStatus(ds, ds.Id, CorrelationIdFor(ds.Id, correlationIds), ResolveTimestamp(ds)))
+            .Select(ds => new BatchStatus(ds, ds.Id, CorrelationIdFor(ds.Id, correlationIds, GroupIdOf), ResolveTimestamp(ds)))
             .ToList();
         var result = into ?? new DeviceStatusDecomposition();
         result.CorrelationId = batch[0].CorrelationId;
@@ -1469,6 +1471,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var ids = await _deviceService.ResolveManyAsync(sightings, ct);
         return [.. slots.Select(s => (s.Pump is { } p ? ids[p] : null, s.Uploader is { } u ? ids[u] : null))];
     }
+
+    /// <summary>
+    /// The correlation id of a status not stored yet, made of its id: two uploads of it that overlap find no stored group,
+    /// and its extras and sensor state report are held off a second one only by the correlation id.
+    /// </summary>
+    private static Guid GroupIdOf(string id) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"devicestatus\n{id}")).AsSpan(0, 16));
 
     private BatchModels BuildModels(
         BatchStatus status, string? source, Guid? pumpDeviceId, Guid? uploaderDeviceId,

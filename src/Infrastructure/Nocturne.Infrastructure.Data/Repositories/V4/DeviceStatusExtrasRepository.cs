@@ -330,7 +330,6 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
                 ct))
             .ToLookup(e => e.Timestamp);
 
-        var uploaded = await StoredUnderIdsOfAsync(ctx, candidates, ct);
         return [.. candidates.Select(candidate =>
         {
             var extras = Parse(DeviceStatusExtrasMapper.ToEntity(candidate).ExtrasJson);
@@ -341,7 +340,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
                     ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
                     : e.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
-                is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : uploaded.GetValueOrDefault(candidate);
+                is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 
         static JsonNode? Parse(string? json) => json is null ? null : JsonNode.Parse(json);
@@ -358,29 +357,6 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             foreach (var name in members.Select(m => m.Key).Where(name => !modelled.Contains(name)).ToList())
                 members.Remove(name);
         }
-    }
-
-    /// <summary>
-    /// The live row stored under the uploaded id of each of <paramref name="candidates"/> that kept one, where that row has
-    /// another correlation id: one that shares it is held by that.
-    /// </summary>
-    private static async Task<Dictionary<DeviceStatusExtras, DeviceStatusExtras>> StoredUnderIdsOfAsync(
-        NocturneDbContext ctx, IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct)
-    {
-        var found = new Dictionary<DeviceStatusExtras, DeviceStatusExtras>(ReferenceEqualityComparer.Instance);
-        var byId = candidates.Where(c => c.Id != Guid.Empty).ToLookup(c => MongoObjectId.FromGuid(c.Id), StringComparer.Ordinal);
-        foreach (var chunk in RangesOf([.. byId.Select(same => same.Key)]).Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
-        {
-            var rows = await ctx.WriteWithHistoryClampLiftedAsync(
-                token => ctx.DeviceStatusExtras.AsNoTracking().Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(chunk)).ToListAsync(token), ct);
-            foreach (var row in rows)
-            {
-                foreach (var candidate in byId[MongoObjectId.FromGuid(row.Id)].Where(c => c.CorrelationId != row.CorrelationId))
-                    found.TryAdd(candidate, DeviceStatusExtrasMapper.ToDomainModel(row));
-            }
-        }
-
-        return found;
     }
 
     /// <inheritdoc />

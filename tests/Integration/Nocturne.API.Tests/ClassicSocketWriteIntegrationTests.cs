@@ -81,6 +81,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         {
             case "BG Check": data["glucose"] = 100; data["glucoseType"] = "Finger"; data["units"] = "mg/dl"; break;
             case "Carb Correction": data["carbs"] = 10; break;
+            case "Meal Bolus": data["carbs"] = 10; data["insulin"] = 1; data["foodType"] = "Pizza"; break;
             case "Correction Bolus": data["insulin"] = 1; break;
             case "Temp Basal": data["absolute"] = 1; data["duration"] = 30; break;
             case "Temporary Target": data["targetTop"] = 120; data["targetBottom"] = 100; data["duration"] = 30; break;
@@ -569,7 +570,7 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
     [Fact]
     public async Task ATreatmentOfAnyTypeSentAgainWhileTheFirstSendIsOpen_IsStoredOnceAndAckedToEachSend()
     {
-        foreach (var eventType in EventTypes)
+        foreach (var eventType in EventTypes.Append("Meal Bolus"))
         {
             var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => AddAsync("treatments", Treatment(eventType))));
             var ids = answers.Select(a => a.AsArray().Should().ContainSingle(eventType).Which!["_id"]!.GetValue<string>()).ToList();
@@ -602,6 +603,40 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         }
     }
 
+    /// <summary>A dose sent without an id is stored whatever became of the one sent like it before, as Nightscout inserts it.</summary>
+    [Theory]
+    [InlineData("moved")]
+    [InlineData("moved and deleted")]
+    [InlineData("without the client id")]
+    public async Task ADoseLikeAnEarlierOneThatIsNoLongerThere_IsStoredBesideIt(string earlier)
+    {
+        var dose = Dose(_at, clientId: null);
+        var id = (await AddAsync("treatments", dose))[0]!["_id"]!.GetValue<string>();
+        if (earlier == "without the client id")
+            dose["NSCLIENT_ID"] = "1700000000001";
+        else
+            await UpdateAsync("treatments", id, $$"""{"created_at":"{{_at.AddMinutes(-10):yyyy-MM-ddTHH:mm:ss.fffZ}}"}""");
+        if (earlier == "moved and deleted")
+            await RemoveAsync("treatments", id);
+
+        (await AddAsync("treatments", dose)).AsArray().Should().ContainSingle();
+
+        (await StoredAsync("treatments")).Sum(t => t!["insulin"]!.GetValue<double>()).Should().Be(earlier == "moved and deleted" ? 5 : 10);
+    }
+
+    [Fact]
+    public async Task TwoDosesWithOneSyncIdentifier_StayTwo()
+    {
+        foreach (var minutes in new[] { 0, -10 })
+        {
+            var dose = Dose(_at.AddMinutes(minutes), clientId: null);
+            dose["syncIdentifier"] = "one";
+            await AddAsync("treatments", dose);
+        }
+
+        (await StoredAsync("treatments")).Sum(t => t!["insulin"]!.GetValue<double>()).Should().Be(10);
+    }
+
     private static JsonObject Dose(DateTimeOffset at, string? clientId)
     {
         var dose = new JsonObject
@@ -631,8 +666,18 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         }
     }
 
-    [Fact]
-    public async Task AStatusWithNoSnapshotUploadedAgainWhileTheFirstUploadIsOpen_IsStoredOnce()
+    /// <summary>
+    /// With and without a snapshot, and with and without an id. Without an id, the classic socket alone names a status by
+    /// what it holds; v1 recognises one only when it has no snapshot.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    public async Task AStatusUploadedAgainWhileTheFirstUploadIsOpen_IsStoredOnce(bool withPump, bool withId, bool viaSocket)
     {
         const int rounds = 10;
         for (var round = 0; round < rounds; round++)
@@ -641,13 +686,24 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
             {
                 ["device"] = "d", ["custom"] = "value", ["created_at"] = _at.AddMinutes(-5 * round).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             };
+            if (withPump)
+                status["pump"] = new JsonObject { ["reservoir"] = 100.0 };
+            if (withId)
+                status["_id"] = $"6750d1f2a3b4c5d6e7f809{round:x2}";
             await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
             {
+                if (viaSocket)
+                {
+                    await AddAsync("devicestatus", status);
+                    return;
+                }
                 using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", status);
-                response.EnsureSuccessStatusCode();
+                response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
             }));
         }
 
         (await StoredAsync("devicestatus")).Should().HaveCount(rounds);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.DeviceStatusExtras.CountAsync()).Should().Be(rounds);
     }
 }

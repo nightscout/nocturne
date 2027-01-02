@@ -6,7 +6,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// second of two uploads of one status that overlap finds the rows of the first.
 /// </summary>
 /// <remarks>
-/// A unique index on the correlation id would not do: each of two uploads of a status with no snapshot makes its own.
+/// A unique index on the correlation id would not do: each of two uploads of a status sent without an id makes its own.
 /// The transaction asks for it before it writes, and takes any other advisory lock after it.
 /// </remarks>
 public static class StatusExtrasWriteLock

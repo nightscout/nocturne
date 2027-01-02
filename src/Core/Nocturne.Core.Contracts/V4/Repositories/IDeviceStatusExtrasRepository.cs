@@ -55,10 +55,10 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     Task<IEnumerable<DeviceStatusExtras>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Creates the extras of statuses that wrote no snapshot, but for each that a live row already holds: one with the same
-    /// extras at the same timestamp, or the one stored under the id it was uploaded with. Such a status has no other identity
-    /// than these, and the look and the insert are one step, so of two uploads at once one is stored. A row the caller's
-    /// history clamp hides is found too, so a match may only decide what is written, never be answered.
+    /// Creates the extras of statuses that wrote no snapshot, but for each that a live row with the same extras at the same
+    /// timestamp already holds. One uploaded without an id has no other identity, and the look and the insert are one step, so
+    /// of two uploads at once one is stored. A row the caller's history clamp hides is found too, so a match may only decide
+    /// what is written, never be answered.
     /// </summary>
     Task<LoneStatusExtrasWrite> CreateUnlessHeldAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, WriteOrigin origin, CancellationToken ct = default);

@@ -79,7 +79,7 @@ public sealed class TreatmentSocketCollection(
         Permits(document, writeScopes)
         && (Scope.Satisfies(writeScopes, Scope.TherapyReadWrite)
             || !await treatments.ReachesAProfileSwitchAsync(
-                [Read(document)], SentId(document) is { } id ? [id] : [], create: true, cancellationToken));
+                [Read(document)], [SentId(document) ?? IdOfContent(document)], create: true, cancellationToken));
 
     protected override Task<string> CurrentIdAsync(string id, CancellationToken cancellationToken) =>
         treatments.GetCurrentTreatmentIdAsync(id, cancellationToken);
@@ -132,16 +132,10 @@ public sealed class TreatmentSocketCollection(
 
     protected override void SetId(Treatment record, string id) => record.Id = id;
 
-    /// <summary>
-    /// Leaves the id to the create, which makes it of the content and the client ids, as of a v1 POST: two sends of one
-    /// treatment that overlap both match nothing, and under a fresh id each would be stored. One the create has nothing to
-    /// name by gets a fresh id.
-    /// </summary>
-    protected override void NameNew(Treatment record)
-    {
-        if (!TreatmentDecomposer.IdentitiesOf(record).Any())
-            base.NameNew(record);
-    }
+    protected override long? TimeOf(Treatment record) => record.Mills;
+
+    protected override Task<bool> IsDeletedAsync(string id, CancellationToken cancellationToken) =>
+        treatments.IsTreatmentDeletedByUserAsync(id, cancellationToken);
 
     /// <summary>
     /// The upload of its own app that the new one repeats, also where reads show another source's copy for it; else the

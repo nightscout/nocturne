@@ -126,12 +126,16 @@ public abstract class DecomposerBase
     /// <see cref="GetStoredCorrelationIdsAsync"/>, else one minted and recorded in
     /// <paramref name="correlationIds"/> so the batch's duplicates of the legacy id share it.
     /// </summary>
-    protected static Guid CorrelationIdFor(string? legacyId, Dictionary<string, Guid> correlationIds)
+    /// <param name="legacyId">The legacy id of the group.</param>
+    /// <param name="correlationIds">The ids known so far.</param>
+    /// <param name="mint">Makes the id of a group that has none; a fresh one when not given.</param>
+    protected static Guid CorrelationIdFor(
+        string? legacyId, Dictionary<string, Guid> correlationIds, Func<string, Guid>? mint = null)
     {
         if (legacyId is null)
             return Guid.CreateVersion7();
         if (!correlationIds.TryGetValue(legacyId, out var correlationId))
-            correlationIds[legacyId] = correlationId = Guid.CreateVersion7();
+            correlationIds[legacyId] = correlationId = mint?.Invoke(legacyId) ?? Guid.CreateVersion7();
         return correlationId;
     }
 

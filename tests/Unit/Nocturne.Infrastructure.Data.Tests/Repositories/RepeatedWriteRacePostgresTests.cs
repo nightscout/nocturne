@@ -94,27 +94,42 @@ public class RepeatedWriteRacePostgresTests(RepeatedWriteRacePostgresTests.Datab
         (await db.TreatmentFoods.Select(line => line.Carbs).ToListAsync()).Should().Equal(30m);
     }
 
-    /// <summary>Each of the two uploads makes a correlation id of its own, so only what they hold, or the id sent, is the same.</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("6750d1f2a3b4c5d6e7f80912")]
-    public async Task Two_overlapping_uploads_of_a_status_with_no_snapshot_store_its_extras_once(string? sent)
+    /// <summary>The first line an upload makes, and the line an overlapping upload of the same meal has made by then.</summary>
+    [Fact]
+    public async Task A_first_food_line_that_overlaps_a_replace_is_not_a_second_line()
     {
-        DeviceStatusExtras Status(string value) => new()
-        {
-            Id = sent is null ? Guid.Empty : MongoObjectId.NewRowId(sent),
-            CorrelationId = Guid.CreateVersion7(), Timestamp = At, Device = "phone", Extras = new() { ["custom"] = value },
-        };
+        var intake = Guid.CreateVersion7();
+        await using var db = Context();
+        db.CarbIntakes.Add(new CarbIntakeEntity { Id = intake, TenantId = _tenant, Carbs = 40, LegacyId = "doc-1", Timestamp = At });
+        await db.SaveChangesAsync();
+        TreatmentFood Line() => new() { CarbIntakeId = intake, Carbs = 40, Note = "Pizza" };
+
+        await OverlapAsync<TreatmentFoodEntity>(
+            f => new TreatmentFoodRepository(f).ReplaceForCarbIntakesAsync([intake], [Line()]),
+            f => new TreatmentFoodRepository(f).CreateFirstAsync([Line()]));
+
+        (await db.TreatmentFoods.Select(line => line.Carbs).ToListAsync()).Should().Equal(40m);
+    }
+
+    /// <summary>Each of two uploads of a status sent without an id makes a correlation id of its own, so only what they hold is the same.</summary>
+    [Fact]
+    public async Task Two_overlapping_uploads_of_a_status_with_no_snapshot_store_its_extras_once()
+    {
         LoneStatusExtrasWrite? held = null;
 
         await OverlapAsync<DeviceStatusExtrasEntity>(
-            f => Extras(f).CreateUnlessHeldAsync([Status("first")], WriteOrigin.Live),
-            async f => held = await Extras(f).CreateUnlessHeldAsync([Status(sent is null ? "first" : "again")], WriteOrigin.Live));
+            f => Extras(f).CreateUnlessHeldAsync([Status()], WriteOrigin.Live),
+            async f => held = await Extras(f).CreateUnlessHeldAsync([Status()], WriteOrigin.Live));
 
         await using var db = Context();
         var stored = (await db.DeviceStatusExtras.ToListAsync()).Should().ContainSingle().Which;
         held!.Held.Should().ContainSingle().Which!.Id.Should().Be(stored.Id);
         held.Created.Created.Should().BeEmpty();
+
+        static DeviceStatusExtras Status() => new()
+        {
+            CorrelationId = Guid.CreateVersion7(), Timestamp = At, Device = "phone", Extras = new() { ["custom"] = "value" },
+        };
     }
 
     [Fact]

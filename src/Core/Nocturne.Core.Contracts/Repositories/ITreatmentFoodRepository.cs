@@ -53,6 +53,14 @@ public interface ITreatmentFoodRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="CreateManyAsync"/> for the carb intakes that hold no entry. The look and the save are one step against
+    /// <see cref="ReplaceForCarbIntakesAsync"/>.
+    /// </summary>
+    Task CreateFirstAsync(
+        IReadOnlyCollection<TreatmentFood> entries,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Update a food breakdown entry.
     /// </summary>
     Task<TreatmentFood?> UpdateAsync(

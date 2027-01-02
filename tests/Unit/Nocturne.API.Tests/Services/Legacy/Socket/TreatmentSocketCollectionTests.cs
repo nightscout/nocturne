@@ -392,20 +392,19 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
-    public async Task A_new_treatment_without_an_id_is_named_by_the_create()
+    public async Task Two_sends_of_one_new_treatment_without_an_id_share_an_ObjectId_and_another_treatment_has_its_own()
     {
-        var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
+        var dose = $$"""{"created_at":"{{At}}","eventType":"Correction Bolus","insulin":5,"NSCLIENT_ID":"1"}""";
 
-        _created.Single().Id.Should().BeNullOrEmpty();
-        answer.Should().ContainSingle().Which.Written.Should().BeTrue();
-    }
+        (await Add(dose)).Should().ContainSingle().Which.Written.Should().BeTrue();
+        await Add(dose);
+        await Add(dose.Replace("\"1\"", "\"2\""));
+        await Add(dose.Replace(",\"NSCLIENT_ID\":\"1\"", ""));
 
-    [Fact]
-    public async Task A_new_treatment_the_create_cannot_name_is_stored_under_a_fresh_ObjectId()
-    {
-        await Add($$"""{"created_at":"{{At}}","notes":"no type"}""");
-
-        _created.Single().Id.Should().MatchRegex("^[0-9a-f]{24}$");
+        var ids = _created.Select(t => t.Id).ToList();
+        ids.Should().HaveCount(4).And.AllSatisfy(id => id.Should().MatchRegex("^[0-9a-f]{24}$"));
+        ids[1].Should().Be(ids[0]);
+        ids.Distinct().Should().HaveCount(3);
     }
 
     [Fact]

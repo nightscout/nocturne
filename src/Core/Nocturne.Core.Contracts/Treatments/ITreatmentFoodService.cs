@@ -44,7 +44,7 @@ public interface ITreatmentFoodService
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Adds food breakdown entries in one write.</summary>
+    /// <summary>Adds the first food breakdown entries of carb intakes, in one write. One that holds an entry already gets none.</summary>
     Task AddManyAsync(
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default

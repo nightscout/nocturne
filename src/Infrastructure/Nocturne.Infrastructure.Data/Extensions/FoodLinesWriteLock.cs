@@ -1,8 +1,8 @@
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
-/// A tenant's food line lock (<see cref="AdvisoryLockExtensions"/>): what replaces the food lines of a meal holds it from
-/// its delete to its commit, since a delete does not see the lines that another replace has not committed.
+/// A tenant's food line lock (<see cref="AdvisoryLockExtensions"/>): what replaces the food lines of a meal, or adds
+/// its first, holds it to its commit, since neither sees the lines that another has not committed.
 /// </summary>
 /// <remarks>
 /// It is not on the row of the meal, which the history clamp of the writer can hide. It is taken before any row is written,

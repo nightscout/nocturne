@@ -118,8 +118,21 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     protected abstract void SetId(T record, string id);
 
-    /// <summary>Names a <paramref name="record"/> sent without an <c>_id</c> that matched no stored one.</summary>
-    protected virtual void NameNew(T record) => SetId(record, MongoObjectId.NewObjectId());
+    /// <summary>
+    /// The time of <paramref name="record"/>, by which a record stored under the id of a document sent without one
+    /// (<see cref="IdOfContent"/>) is known for that document; null when the collection gives every such document a
+    /// fresh id.
+    /// </summary>
+    protected virtual long? TimeOf(T record) => null;
+
+    /// <summary>Whether a person deleted the document stored under <paramref name="id"/>.</summary>
+    protected virtual Task<bool> IsDeletedAsync(string id, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
+    /// An id made of all that <paramref name="document"/> holds. Two sends of one document that overlap both match nothing
+    /// stored, so only an id they share keeps them one; documents that differ in anything share none.
+    /// </summary>
+    protected string IdOfContent(JsonObject document) => MongoObjectId.Derive($"{Name}\n{document.ToJsonString()}");
 
     /// <summary>
     /// What the collection answers a new document with when it re-sends a stored one, or null when it
@@ -255,7 +268,23 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         }
         else
         {
-            NameNew(record);
+            var own = IdOfContent(document);
+            SetId(record, own);
+            if (TimeOf(record) is not { } at)
+            {
+                SetId(record, MongoObjectId.NewObjectId());
+            }
+            else if (await GetUploadedAsync(record, own, cancellationToken) is [var held, ..])
+            {
+                // Stored since the match by the other send of this document, unless it was moved since: then it is another event.
+                if (TimeOf(held) == at)
+                    return [Matched(held)];
+                SetId(record, MongoObjectId.NewObjectId());
+            }
+            else if (await IsDeletedAsync(own, cancellationToken))
+            {
+                SetId(record, MongoObjectId.NewObjectId());
+            }
         }
 
         return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];

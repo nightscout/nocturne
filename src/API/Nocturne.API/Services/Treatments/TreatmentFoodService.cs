@@ -195,7 +195,7 @@ public class TreatmentFoodService : ITreatmentFoodService
     public Task AddManyAsync(
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default
-    ) => _treatmentFoodRepository.CreateManyAsync(entries, cancellationToken);
+    ) => _treatmentFoodRepository.CreateFirstAsync(entries, cancellationToken);
 
     /// <inheritdoc />
     public Task ReplaceForCarbIntakesAsync(

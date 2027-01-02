@@ -236,10 +236,17 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
     }
 
     /// <inheritdoc />
-    public async Task CreateManyAsync(
+    public Task CreateManyAsync(
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default
-    )
+    ) => CreateManyAsync(entries, firstOnly: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task CreateFirstAsync(IReadOnlyCollection<TreatmentFood> entries, CancellationToken cancellationToken = default) =>
+        CreateManyAsync(entries, firstOnly: true, cancellationToken);
+
+    private async Task CreateManyAsync(
+        IReadOnlyCollection<TreatmentFood> entries, bool firstOnly, CancellationToken cancellationToken)
     {
         if (entries.Count == 0)
             return;
@@ -250,7 +257,15 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
         var rows = entries.Select(TreatmentFoodMapper.ToEntity).ToList();
         await db.ExecuteInTransactionAsync(async ct =>
         {
-            db.Set<TreatmentFoodEntity>().AddRange(rows);
+            Guid[] lined = [];
+            if (firstOnly)
+            {
+                await db.LockFoodLinesAsync(ct);
+                Guid[] intakes = [.. rows.Select(row => row.CarbIntakeId).Distinct()];
+                lined = await db.TreatmentFoods.Where(tf => intakes.Contains(tf.CarbIntakeId)).Select(tf => tf.CarbIntakeId).Distinct().ToArrayAsync(ct);
+            }
+
+            db.Set<TreatmentFoodEntity>().AddRange(rows.Where(row => !lined.Contains(row.CarbIntakeId)));
             var written = await db.SaveChangesAsync(ct);
             await SettleUploadedAsync(db, [.. entries.Select(line => line.CarbIntakeId).Distinct()], ct);
             return written;
