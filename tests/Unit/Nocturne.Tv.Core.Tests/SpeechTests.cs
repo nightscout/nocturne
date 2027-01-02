@@ -396,7 +396,7 @@ public class SpeechTests
     {
         Say(null, Cards(Card()));
         Show(null).Should().Equal("Alert card closed.");
-        Say(One()).Should().ContainSingle().Which.Should().StartWith("Current glucose.");
+        Show(One()).Should().ContainSingle().Which.Should().StartWith("Current glucose.");
     }
 
     [Fact]

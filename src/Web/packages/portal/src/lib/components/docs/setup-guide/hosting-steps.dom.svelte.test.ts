@@ -262,6 +262,13 @@ it("keeps the details that a step does not need, closed", async () => {
   expect(more.textContent).toContain("certificate_files");
 });
 
+it("says where to type the commands of the installer, before anything else", () => {
+  guide.answer("server", ["linux"]);
+  const { body, device } = stepText(stepOf("install-server"), "get-ready", guide.stepReader);
+  expect(device).toBe("server");
+  expect(body[0]).toBe("Type the commands in the window that is connected to the server.");
+});
+
 it("puts the Oracle account in a step of its own, before anything on the server", () => {
   guide.answer("server", ["oracle-cloud"]);
   const kinds = installKinds().map(({ kind }) => kind);
