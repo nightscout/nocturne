@@ -6,10 +6,17 @@ export default {
     title: "Data Quality",
     line: "Find readings that may come from the sensor, not from your glucose.",
   },
+  watch: {
+    title: "How to find false lows from lying on your sensor",
+    description:
+      "When you sleep on a sensor, it can show a low that is not real: a compression low. See how to search a night for these readings, and how to review each one.",
+    thumbnail: { scene: 1, beat: 1 },
+  },
   scenes: [
     {
       selector: STRIP,
       heading: "Compression lows to review",
+      chapter: "See how many possible false lows wait for a review",
       beats: [
         {
           element: "dl > div:first-child",
@@ -21,6 +28,7 @@ export default {
     {
       card: "Run detection",
       heading: "Scan your nights",
+      chapter: "Search a night for false lows",
       beats: [
         {
           do: [{ type: "#start-date", text: "2026-12-20" }],
@@ -35,6 +43,7 @@ export default {
     {
       selector: STRIP,
       heading: "Review what it found",
+      chapter: "See what the search found",
       beats: [
         {
           element: "dl > div:first-child",
@@ -46,6 +55,7 @@ export default {
     {
       selector: '[data-slot="card"]:has(a[href$="compression-lows"])',
       heading: "Accept or dismiss",
+      chapter: "Accept a false low, or dismiss a real one",
       beats: [
         {
           element: "p.font-medium",

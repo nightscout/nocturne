@@ -4,10 +4,17 @@ export default {
     title: "Step Count",
     line: "Your steps through each day, with your glucose on the same line.",
   },
+  watch: {
+    title: "How to see your steps and glucose together",
+    description:
+      "See how many steps you take on an average day. Then read your steps and your glucose on one line for an active day, and go back a week to see a day like it.",
+    thumbnail: { scene: 1, beat: 0 },
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your steps in numbers",
+      chapter: "See the steps of 14 days in numbers",
       beats: [
         {
           element: "dl > div:nth-child(2)",
@@ -19,6 +26,7 @@ export default {
       card: "Step count actogram",
       focus: [9, 10, 11],
       heading: "An active day",
+      chapter: "Read steps and glucose through an active day",
       beats: [
         {
           chart: 10,
@@ -36,6 +44,7 @@ export default {
     {
       card: "Step count actogram",
       heading: "Go back a week",
+      chapter: "Show the week before",
       beats: [
         {
           do: [{ click: 'button[aria-label="Older week"]' }],
@@ -47,6 +56,7 @@ export default {
       card: "Step count actogram",
       focus: [9, 10, 11],
       heading: "The Sunday before",
+      chapter: "Read the same day one week earlier",
       beats: [
         {
           chart: 10,

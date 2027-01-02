@@ -4,10 +4,17 @@ export default {
     title: "Nocturne",
     line: "Free, open source, and made by the people who use it.",
   },
+  watch: {
+    title: "Who makes Nocturne",
+    description:
+      "Nocturne is free and open source. See how many people have helped to build and translate it, and when the community meets in Vancouver for HackDiabetes 26.",
+    thumbnail: { scene: 0, beat: 0 },
+  },
   scenes: [
     {
       selector: '[data-film="top"]',
       heading: "Built by the community",
+      chapter: "See how many people have helped to build Nocturne",
       beats: [
         {
           element: '[data-film="stats"] > :first-child',
@@ -29,6 +36,7 @@ export default {
     {
       selector: '[data-film="event"]',
       heading: "HackDiabetes 26",
+      chapter: "When and where the community meets",
       beats: [
         {
           element: ".text-6xl",

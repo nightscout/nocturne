@@ -9,10 +9,17 @@ export default {
     title: "Site Change Impact",
     line: "How your glucose moves in the hours around a pump site change.",
   },
+  watch: {
+    title: "How to see glucose before and after a pump site change",
+    description:
+      "See what your glucose does in the hours before and after you change your pump site. Then use 90 days of data, so that the report has more changes to compare.",
+    thumbnail: { scene: 0, beat: 1 },
+  },
   scenes: [
     {
       card: "Glucose pattern around site changes",
       heading: "Glucose around a site change",
+      chapter: "See glucose in the hours around a site change",
       beats: [
         {
           at: [0.34, 0.2],
@@ -27,6 +34,7 @@ export default {
     {
       selector: HEADER,
       heading: "Use more site changes",
+      chapter: "Change the report to 90 days",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -39,6 +47,7 @@ export default {
     {
       selector: "div.space-y-4 > div:nth-child(2)",
       heading: "Ninety days of site changes",
+      chapter: "See how many site changes the report uses",
       beats: [
         {
           element: "div.gap-x-4.text-sm > div:first-child",
@@ -51,6 +60,7 @@ export default {
     {
       card: "Glucose pattern around site changes",
       heading: "The pattern over 90 days",
+      chapter: "Compare glucose before and after, over 90 days",
       beats: [
         {
           at: [0.41, 0.3],
@@ -66,6 +76,7 @@ export default {
     {
       card: "Understanding this report",
       heading: "What to look for",
+      chapter: "Which pattern to discuss with your care team",
       beats: [
         {
           element: ".border-t",

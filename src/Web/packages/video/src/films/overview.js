@@ -3,10 +3,17 @@ const REPORT = (name) => `section[aria-label="All reports"] a[href="/reports/${n
 
 export default {
   intro: { title: "Reports", line: "Your glucose at a glance, with every report one step away." },
+  watch: {
+    title: "A tour of the reports page in Nocturne",
+    description:
+      "Start on the reports page: your time in range, your average glucose and your typical day. Then see which report answers which question, with two as examples.",
+    thumbnail: { scene: 1, beat: 1 },
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your last 14 days",
+      chapter: "See time in range and the key figures of 14 days",
       beats: [
         {
           at: [0.6, 0.85],
@@ -22,6 +29,7 @@ export default {
     {
       card: "Typical day",
       heading: "Your typical day",
+      chapter: "Follow the median glucose of a typical day",
       beats: [
         {
           at: [0.14, 0.75],
@@ -34,6 +42,7 @@ export default {
       selector: REPORT("agp"),
       fill: 0.6,
       heading: "Every report",
+      chapter: "Find the AGP, the report that shows your typical day",
       beats: [
         {
           element: ".font-medium",
@@ -45,6 +54,7 @@ export default {
       selector: REPORT("hourly-stats"),
       fill: 0.6,
       heading: "Every report",
+      chapter: "Find the report that compares the hours of the day",
       beats: [
         {
           element: ".font-medium",

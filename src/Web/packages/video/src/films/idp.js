@@ -3,10 +3,17 @@ const SHEET = '[role="dialog"] button';
 
 export default {
   intro: { title: "Insulin Dosing Profile", line: "Your insulin and your glucose, side by side." },
+  watch: {
+    title: "How to read the Insulin Dosing Profile",
+    description:
+      "See your glucose, your insulin and your Glycemia Risk Index score in one report. Learn what the score means, and how to set the period before a clinic visit.",
+    thumbnail: { scene: 1, beat: 0 },
+  },
   scenes: [
     {
       card: "Glycemia Risk Index",
       heading: "Glycemia Risk Index",
+      chapter: "What the Glycemia Risk Index score means",
       beats: [
         {
           on: "circle.fill-foreground",
@@ -22,6 +29,7 @@ export default {
       card: "Glucose pattern",
       focus: [1, 2],
       heading: "Your boluses",
+      chapter: "See the hours with the most boluses",
       beats: [
         {
           chart: 2,
@@ -34,6 +42,7 @@ export default {
       selector: "div.sticky",
       fill: 0.9,
       heading: "Ready for a clinic visit",
+      chapter: "Set the period for a clinic visit",
       beats: [
         {
           do: [{ click: 'button[aria-label="Change date range"]' }],
@@ -52,6 +61,7 @@ export default {
     {
       card: "Glycemia Risk Index",
       heading: "Thirty days",
+      chapter: "See the score over 30 days",
       beats: [
         {
           on: "circle.fill-foreground",
