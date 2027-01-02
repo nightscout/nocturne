@@ -38,6 +38,7 @@ public static class DeviceStatusExtrasMapper
     /// <returns>A new instance of DeviceStatusExtras domain model.</returns>
     public static DeviceStatusExtras ToDomainModel(DeviceStatusExtrasEntity entity)
     {
+        RowsAsRead.Read(entity);
         return new DeviceStatusExtras
         {
             Id = entity.Id,

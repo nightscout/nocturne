@@ -35,6 +35,7 @@ public static class StepCountMapper
     /// </summary>
     public static StepCount ToDomainModel(StepCountEntity entity)
     {
+        RowsAsRead.Read(entity);
         return new StepCount
         {
             Id = entity.OriginalId ?? entity.Id.ToString(),

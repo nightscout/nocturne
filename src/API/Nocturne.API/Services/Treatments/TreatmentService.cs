@@ -1420,8 +1420,10 @@ internal class TreatmentService : ITreatmentService
         using var telling = _telling?.ByTheWriter();
         Treatment? held = null;
         var began = BeginAnnouncedWrite();
-        var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
+        var existing = await RefusingAsync(() => merged, () => RowsAsRead.WritingOverAsync(() => _store.EditAsync(id, async (stored, ct) =>
         {
+            kept.Clear();
+            held = null;
             var before = stored.ShallowCopy();
             // A client restates the type it reads, which is that of the dose alone when the upload is an exercise too.
             var eventType = stored.EventType;
@@ -1440,7 +1442,7 @@ internal class TreatmentService : ITreatmentService
             before.IsValid = false;
             held = before;
             return new TreatmentEdit(before);
-        }, TreatmentWriteMode.Patch, cancellationToken));
+        }, TreatmentWriteMode.Patch, cancellationToken)));
         if (existing is null) return null;
 
         // The merged record carries the upsert key, which the wire would coerce to a different

@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V3;
 
@@ -395,18 +396,21 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if (await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is not { } stored)
-            return await DeviceStatusMissingAsync(id, cancellationToken);
+        return await RowsAsRead.WritingOverAsync<ActionResult>(async () =>
+        {
+            if (await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is not { } stored)
+                return await DeviceStatusMissingAsync(id, cancellationToken);
 
-        if (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, patchData, ToDocument(stored), id, replace: false) is { } refused)
-            return refused;
+            if (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, patchData, ToDocument(stored), id, replace: false) is { } refused)
+                return refused;
 
-        JsonMergePatch.ApplyClientPatch(stored, patchData);
-        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+            JsonMergePatch.ApplyClientPatch(stored, patchData);
+            _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
 
-        return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
-            ? await DeviceStatusMissingAsync(id, cancellationToken)
-            : V3Patched();
+            return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
+                ? await DeviceStatusMissingAsync(id, cancellationToken)
+                : V3Patched();
+        });
     }
 
     /// <summary>

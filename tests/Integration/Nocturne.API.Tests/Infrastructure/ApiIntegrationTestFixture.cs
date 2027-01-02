@@ -531,6 +531,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     JwtClock)));
                 ContextOpenLog.Register(services);
                 BroadcastLog.Register(services);
+                StatementHook.Register(services);
                 SecretEncryptionSwitch.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);

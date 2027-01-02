@@ -91,6 +91,7 @@ public static class SleepSessionMapper
     /// </summary>
     public static SleepSession ToDomainModel(SleepSessionEntity entity, bool includeChildren = false)
     {
+        RowsAsRead.Read(entity);
         var session = new SleepSession
         {
             Id = entity.Id.ToString(),

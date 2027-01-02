@@ -44,6 +44,7 @@ public static class FoodMapper
     /// </summary>
     public static Food ToDomainModel(FoodEntity entity)
     {
+        RowsAsRead.Read(entity);
         var uploaded = MapperHelpers.DeserializeJson<JsonObject>(entity.AdditionalPropertiesJson);
         var date = LongOf(uploaded, DateKey);
         var food = new Food

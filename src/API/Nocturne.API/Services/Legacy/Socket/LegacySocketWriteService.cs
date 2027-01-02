@@ -166,13 +166,13 @@ public sealed class LegacySocketWriteService(
     /// read for the checks then changes in the named fields alone. Answers success when nothing is stored
     /// under the id, as upstream's update by a filter that matches nothing does.
     /// </summary>
-    private async Task<JsonNode> UpdateAsync(
+    private Task<JsonNode> UpdateAsync(
         ILegacySocketCollection collection,
         string id,
         IReadOnlyList<string> paths,
         Func<JsonObject, bool> change,
         LegacySocketPermissions permissions,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => RowsAsRead.WritingOverAsync<JsonNode>(async () =>
     {
         if (await collection.FindAsync(id, cancellationToken) is not { } found)
             return Result("success");
@@ -209,7 +209,7 @@ public sealed class LegacySocketWriteService(
         }
 
         return Result("success");
-    }
+    });
 
     private async Task<JsonNode> RemoveAsync(
         ILegacySocketCollection collection,
