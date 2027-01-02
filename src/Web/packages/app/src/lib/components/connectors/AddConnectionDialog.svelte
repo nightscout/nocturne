@@ -20,6 +20,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import TabletSmartphone from "@lucide/svelte/icons/tablet-smartphone";
+  import Watch from "@lucide/svelte/icons/watch";
   import { resolve } from "$app/paths";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
@@ -102,6 +103,7 @@
   const googleHealthVisible = $derived(
     googleHealth !== null && (!term || "google health".includes(term))
   );
+  const pebbleVisible = $derived(!term || "pebble".includes(term));
   const googleHealthUnavailable = $derived(
     !!googleHealth &&
       !googleHealth.failed &&
@@ -191,6 +193,23 @@
   {/if}
 {/snippet}
 
+{#snippet pebbleRow()}
+  <li>
+    <Item variant="row" href={resolve("settings/connectors/pebble")}>
+      <span class="flex size-8 shrink-0 items-center justify-center" aria-hidden="true">
+        <Watch class="size-6 text-muted-foreground" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-medium">Pebble</span>
+        <span class="block text-sm text-muted-foreground">
+          Steps, heart rate and sleep from the watch, without the Nocturne watchface
+        </span>
+      </span>
+      {@render chevron()}
+    </Item>
+  </li>
+{/snippet}
+
 <Dialog.Root bind:open onOpenChange={(next) => !next && reset()}>
   <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col" data-testid="add-connection-dialog">
     <Dialog.Header>
@@ -249,7 +268,7 @@
           {@render loadFailure()}
         {:else if uploaderApps === undefined}
           {@render loadingRows()}
-        {:else if visibleApps.length === 0}
+        {:else if visibleApps.length === 0 && !pebbleVisible}
           <p class="py-3 text-sm text-muted-foreground">No apps match.</p>
         {:else}
           <ul class="divide-y border-y">
@@ -282,6 +301,9 @@
                 </Item>
               </li>
             {/each}
+            {#if pebbleVisible}
+              {@render pebbleRow()}
+            {/if}
           </ul>
         {/if}
 
@@ -368,14 +390,8 @@
           {@render loadFailure()}
         {:else if connectors === undefined}
           {@render loadingRows()}
-        {:else if visibleConnectors.length === 0 && !googleHealthVisible}
-          <p class="py-3 text-sm text-muted-foreground">
-            {#if term}
-              No services match.
-            {:else}
-              All available connectors are configured.
-            {/if}
-          </p>
+        {:else if visibleConnectors.length === 0 && !googleHealthVisible && !pebbleVisible}
+          <p class="py-3 text-sm text-muted-foreground">No services match.</p>
         {:else}
           <ul class="divide-y border-y">
             {#if googleHealthVisible && googleHealth && !googleHealthUnavailable}
@@ -413,6 +429,9 @@
                 {/if}
               </li>
             {/each}
+            {#if pebbleVisible}
+              {@render pebbleRow()}
+            {/if}
             {#if googleHealthVisible && googleHealth && googleHealthUnavailable}
               {@render googleHealthRow(googleHealth)}
             {/if}

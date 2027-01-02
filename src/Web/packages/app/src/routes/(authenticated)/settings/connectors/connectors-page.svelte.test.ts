@@ -1102,6 +1102,24 @@ describe("add a connection", () => {
     await expect.element(browserPage.getByRole("button", { name: /Home Assistant/ })).toHaveFocus();
   });
 
+  it.each([/A cloud account/, /An app on your phone or computer/])(
+    "offers Pebble under %s, and finds it by its name",
+    async (branch) => {
+      await render(ConnectorsPage);
+      await browserPage.getByRole("button", { name: "Add a connection" }).click();
+
+      const dialog = browserPage.getByRole("dialog");
+      await dialog.getByRole("button", { name: branch }).click();
+      await dialog.getByRole("searchbox").fill("pebb");
+
+      const pebble = dialog.getByRole("link", { name: /^Pebble/ });
+      await expect.element(pebble).toHaveAttribute("href", "/settings/connectors/pebble");
+
+      await dialog.getByRole("searchbox").fill("zzz");
+      await expect.element(pebble).not.toBeInTheDocument();
+    }
+  );
+
   it("shows an unavailable Google Health as a reason, not a link", async () => {
     mocks.googleHealth.mockReturnValue(
       remoteQuery(() => ({ available: false, configured: false, connected: false }), {
