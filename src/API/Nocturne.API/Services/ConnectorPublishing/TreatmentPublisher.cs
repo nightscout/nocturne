@@ -157,6 +157,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => _repositories.CarbIntakes.GetLiveFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<BasalInjection>> GetStoredBasalInjectionsAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _basalInjectionRepository.GetLiveFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
     public Task<int> ReplaceChangedBolusesAsync(
         IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin,
         CancellationToken cancellationToken = default)
@@ -170,6 +175,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         CancellationToken cancellationToken = default)
         => ReplaceChangedAsync(
             changes, _repositories.CarbIntakes, source, origin, beforeWrite: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<int> ReplaceChangedBasalInjectionsAsync(
+        IReadOnlyList<ChangedRecord<BasalInjection>> changes, string source, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => ReplaceChangedAsync(
+            changes, _basalInjectionRepository, source, origin,
+            records => AttributeBasalInjectionsAsync(records, source, origin, cancellationToken), cancellationToken);
 
     /// <remarks>Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does.</remarks>
     private async Task<int> ReplaceChangedAsync<TRecord, TRepository>(
@@ -695,7 +708,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateBasalInjectionsAsync(
         IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _basalInjectionRepository, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(
+            records, _basalInjectionRepository, source, StoredRedate.Record, cancellationToken, keyed: _basalInjectionRepository);
 
     public Task<bool> RedateBGChecksAsync(
         IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default)
@@ -767,12 +781,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
             records, _basalInjectionRepository, source, origin, cancellationToken,
-            beforeWrite: async recordList =>
-            {
-                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Basal, origin, cancellationToken);
-                await _patientDeviceStamper.StampAsync(
-                    recordList, DeviceAttributionCategories.BasalInjection, source, cancellationToken);
-            });
+            beforeWrite: recordList => AttributeBasalInjectionsAsync(recordList, source, origin, cancellationToken));
+
+    private async Task AttributeBasalInjectionsAsync(
+        List<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        await ResolvePatientInsulinsAsync(records, InsulinRole.Basal, origin, cancellationToken);
+        await _patientDeviceStamper.StampAsync(records, DeviceAttributionCategories.BasalInjection, source, cancellationToken);
+    }
 
     /// <inheritdoc cref="ConnectorPublisherBase.LatestTimestampAsync" />
     /// <remarks>The v1 <c>treatments</c> collection spans every decomposed treatment type.</remarks>
@@ -968,6 +984,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public async Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         => await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, BasalInjection>> GetStoredBasalInjectionsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => await StoredRedate.ReadAsync(_basalInjectionRepository, legacyIds, source, cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> DeleteTreatmentsAsync(
