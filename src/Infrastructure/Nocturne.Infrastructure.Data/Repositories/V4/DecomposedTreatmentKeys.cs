@@ -1214,7 +1214,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] forms = key is null ? [] : [.. LegacyIdCase.LookupForms([key])];
-        Guid[] ids = [.. rowIds.Distinct()];
+        // A record with no legacy id goes upstream under its own id.
+        Guid[] ids = [.. rowIds.Concat(Guid.TryParse(key, out var own) ? [own] : []).Distinct()];
         return await db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
@@ -1230,12 +1231,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     sends.AddRange(rows.Select(row => row.Sends).OfType<string>().Where(WriteBackFingerprint.SendAccepted));
                 }
 
-                Guid[] shared = [.. groups];
-                foreach (var table in DecomposedTreatmentTables.All.Where(table => shared.Length > 0 && !kinds.Contains(table.Model)))
-                {
-                    if (await table.HasEverInGroupAsync(db, shared, token))
-                        kinds.Add(table.Model);
-                }
+                // Only the two halves of a meal are stored under keys of their own.
+                Guid?[] shared = [.. groups];
+                if (shared.Length > 0 && !kinds.Contains(typeof(Bolus))
+                    && await db.Boluses.IncludingDeleted().AsNoTracking().AnyAsync(b => shared.Contains(b.CorrelationId), token))
+                    kinds.Add(typeof(Bolus));
+                if (shared.Length > 0 && !kinds.Contains(typeof(CarbIntake))
+                    && await db.CarbIntakes.IncludingDeleted().AsNoTracking().AnyAsync(c => shared.Contains(c.CorrelationId), token))
+                    kinds.Add(typeof(CarbIntake));
 
                 if (await db.StateSpans.IncludingDeleted().AsNoTracking()
                         .AnyAsync(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || ids.Contains(s.Id), token))

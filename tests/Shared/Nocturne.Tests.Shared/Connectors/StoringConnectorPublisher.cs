@@ -563,7 +563,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 Stored.Values.OfType<T>().Where(record => record.LegacyId is { } id && legacyIds.Contains(id)).ToDictionary(record => record.LegacyId!));
 
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
-    public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key));
+    public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key =>
+        key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key) && SwitchedOffRecords.Types.All(type => type.Name != key.Type));
 
     public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(AddStatuses(deviceStatuses, replaceHeld: true) >= 0);
     public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));

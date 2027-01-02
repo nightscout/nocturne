@@ -555,7 +555,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // Also produce a Bolus if insulin was delivered
             Write<V4Models.Bolus>(hasInsulin);
             // Carbs alone are those the wizard was given, unless they are stored beside it without the bolus they were sent with.
-            Write<V4Models.CarbIntake>(hasNutrition && PartsApartScope.Of(treatment.Id)?.Carbs is not null);
+            // So are they when the calculation is left out, unless it is stored already (ClassifyAsync).
+            Write<V4Models.CarbIntake>(hasNutrition && (PartsApartScope.Of(treatment.Id)?.Carbs is not null 
+                || SwitchedOffRecords.Types.Contains(typeof(V4Models.BolusCalculation))));
         }
 
         // A dose with nutrition produces both records regardless of its event type.
@@ -858,7 +860,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string[] keys = [.. copies.Select(c => c.Key)];
         var before = (await _repositories.DeviceEvents.GetByLegacyIdsAsync(keys, ct)).Where(V4Models.PumpSuspensionEvents.Reads).ToList();
         await using (var db = await _contexts.CreateAsync(ct))
-            await StoredCopies.PrepareAsync(db, copies, _corrections, ct);
+            await StoredCopies.PrepareAsync(db, copies, _corrections, SwitchedOffRecords.Types, ct);
         if (before.Count == 0)
             return;
 
@@ -908,7 +910,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             (kept, removed) = await db.ExecuteInTransactionAsync(
                 async token =>
                 {
-                    var merged = await StoredCopies.MergeAsync(db, copies, _corrections, token);
+                    var merged = await StoredCopies.MergeAsync(db, copies, _corrections, SwitchedOffRecords.Types, token);
                     var (_, swept) = await SweepDecomposedTablesAsync(db, delete, token);
                     await StoredCopies.SettleSpansAsync(db, _corrections, token);
                     return (merged, swept);
@@ -3055,7 +3057,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             CancellationToken.None);
         await _keys.RecordAppliedAsync(
             [.. upstreamEdits
-                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index) && !e.Treatment.Classification.LeavesOut
+                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index) && !AppliesInPart(e.Treatment)
                     && !(e.Treatment.Treatment.Id is { } id && appliedInPart.Contains(id)))
                 .Select(e => new WriteBackSentRecord(
                     e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
@@ -3063,10 +3065,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await JoinCopiesAsync(
             writing.Concat(invalid.Invalidating).Where(w => !result.Rejected.ContainsKey(w.Index)).Select(w => w.Treatment), origin, CancellationToken.None);
+        foreach (var (treatment, _) in upstreamEdits.Where(e => !result.Rejected.ContainsKey(e.Treatment.Index) && AppliesInPart(e.Treatment)))
+            _skipped.IsFirst(_tenant.TenantId, AppliedInPart(treatment.Treatment));
         LogHeldByAnother(result.HeldByAnother.Skip(heldBefore));
         foreach (var treatment in writing.Where(w => !result.Rejected.ContainsKey(w.Index)))
             SwitchedOffRecords.CountWritten(treatment.Classification.Tables);
         return superseded;
+
+        // Recorded as applied, the document would read as an echo, and what was left out would never come in.
+        bool AppliesInPart(BatchTreatment treatment) =>
+            treatment.Classification.LeavesOut
+            || (treatment.Treatment.Id is { } id && stored.Kinds().GetValueOrDefault(id)?.Any(SwitchedOffRecords.Types.Contains) == true);
     }
 
     /// <summary>The meals of <paramref name="writing"/> that Nightscout split, in a pull (<see cref="SplitMeals"/>).</summary>
@@ -3092,7 +3101,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         List<SecondCopy> copies = [.. halves.Select(h => new SecondCopy(LegacyIdCase.Stored(h.Carbs)!, h.Meal))];
         await using var db = await _contexts.CreateAsync(CancellationToken.None);
         await db.ExecuteInTransactionAsync(
-            token => StoredCopies.MergeAsync(db, copies, new KeptCorrections(), token), detachBeforeEachAttempt: _ => true,
+            token => StoredCopies.MergeAsync(db, copies, new KeptCorrections(), SwitchedOffRecords.Types, token), detachBeforeEachAttempt: _ => true,
             ct: CancellationToken.None);
     }
 
@@ -3842,6 +3851,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (held.Overlaps(DoseModels) && (held.Overlaps(EventModels) || held.Contains(typeof(StateSpan))))
                     Mark(treatment);
                 var c = classify(treatment, classified.Count);
+                if (TreatmentTypes.Is(treatment.EventType, TreatmentTypes.BolusWizard) && c.Writes<V4Models.CarbIntake>() && !c.Writes<V4Models.Bolus>()
+                    && c.Keeps.Contains(typeof(V4Models.BolusCalculation)) && held.Contains(typeof(V4Models.BolusCalculation))
+                    && !held.Contains(typeof(V4Models.CarbIntake)))
+                    c = c with { Tables = c.Tables.Where(table => table != typeof(V4Models.CarbIntake)).ToHashSet() };
                 classified.Add(c);
                 // As Writing has it: these write nothing, so the next version still finds what was there.
                 if (treatment.Id is not { } written || c.ProducesNothing || echoes.Contains(treatment)
@@ -7017,7 +7030,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .ToList();
             if (moved.Contains(id) && rows.Exists(f => f.Model != typeof(StateSpan)))
                 rows.RemoveAll(f => f.Model == typeof(StateSpan));
-            if (!stored || UpstreamEditOf(treatment) is not null)
+            if (stored && SwitchedOffRecords.Types.Count > 0 && UpstreamEditOf(treatment) is not null
+                && _skipped.Holds(_tenant.TenantId, AppliedInPart(treatment)))
+                unchanged.Add(treatment);
+            else if (!stored || UpstreamEditOf(treatment) is not null)
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
@@ -7067,6 +7083,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Unwritten = [.. identified.Where(t => !named.Contains(t))],
         };
     }
+
+    /// <summary>
+    /// The <see cref="SkippedTreatmentMemo"/> key of an upstream edit that was applied but for the records the pull leaves
+    /// as they are (<see cref="SwitchedOffRecords"/>), so it is not applied again by each sync that reads it.
+    /// </summary>
+    private static string AppliedInPart(Treatment treatment) =>
+        $"applied in part:{treatment.Id}:{WriteBackFingerprint.Of(treatment)}:{string.Join(',', SwitchedOffRecords.Types.Select(type => type.Name).Order(StringComparer.Ordinal))}";
 
     /// <summary>Those of <paramref name="legacyIds"/> under which <paramref name="source"/> holds a span that a person moved.</summary>
     private async Task<HashSet<string>> MovedSpansAsync(string source, IEnumerable<string> legacyIds, CancellationToken ct)

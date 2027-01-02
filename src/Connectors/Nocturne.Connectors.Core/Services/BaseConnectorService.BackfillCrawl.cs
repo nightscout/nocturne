@@ -301,6 +301,13 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     }
 
     /// <summary>
+    ///     Where the gap <see cref="CrawlOwedPartsAsync{T}"/> is to crawl for <paramref name="type"/> starts, or null
+    ///     with none or in a run that crawls none.
+    /// </summary>
+    protected async Task<DateTime?> OwedPartsFromAsync(string collection, SyncDataType type, CancellationToken cancellationToken) =>
+        _boundedByCaller ? null : GapOf(await ResumeStateAsync(cancellationToken), PartKey(collection, type))?.From;
+
+    /// <summary>
     ///     Crawls what earlier runs left out of <paramref name="collection"/> for <paramref name="type"/>
     ///     (<see cref="OwePartsAsync"/>), within the run's backfill budget. A run a caller bounded crawls none.
     /// </summary>

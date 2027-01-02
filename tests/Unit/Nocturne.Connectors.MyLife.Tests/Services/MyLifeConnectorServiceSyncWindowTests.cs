@@ -705,14 +705,14 @@ public class MyLifeConnectorServiceSyncWindowTests
         var bolus = EventAt(
             MyLifeEventType.BolusNormal, new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc), info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":30}");
         bolus.Deleted = true;
-        var fixture = new Fixture(bolus);
+        SyncDataType[] all = [SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.BolusCalculations];
+        var fixture = new Fixture(bolus) { SwitchedOn = [.. all.Except([off])] };
         List<IReadOnlySet<Type>> left = [];
         fixture.Treatments.Setup(t => t.DeleteTreatmentsAsync(
                 It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
             .Callback(() => left.Add(SwitchedOffRecords.Types)).ReturnsAsync(1);
-        SyncDataType[] all = [SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.BolusCalculations];
 
-        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, To = TreatmentWatermark.AddYears(1), DataTypes = [.. all.Except([off])] });
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark });
 
         left.Should().NotBeEmpty();
         left[0].Should().Contain(record);

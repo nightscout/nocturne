@@ -29,5 +29,8 @@ internal sealed class SkippedTreatmentMemo : IDisposable
         return true;
     }
 
+    /// <summary>Whether <paramref name="key"/> of <paramref name="tenantId"/> is recorded.</summary>
+    public bool Holds(Guid tenantId, string key) => _reported.TryGetValue((tenantId, key), out _);
+
     public void Dispose() => _reported.Dispose();
 }

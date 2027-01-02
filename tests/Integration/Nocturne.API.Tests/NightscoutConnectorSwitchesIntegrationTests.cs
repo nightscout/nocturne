@@ -19,6 +19,8 @@ using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -184,6 +186,7 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
                 (nameof(BolusCalculation), SyncDataType.BolusCalculations), (nameof(Bolus), SyncDataType.Boluses),
                 (nameof(CarbIntake), SyncDataType.CarbIntake),
             ]),
+        ("wizard with carbs alone", t => (t["eventType"], t["carbs"]) = ("Bolus Wizard", 40), [(nameof(BolusCalculation), SyncDataType.BolusCalculations)]),
         ("site change with a dose", t => (t["eventType"], t["insulin"], t["carbs"]) = ("Site Change", 0.5, 5),
             [
                 (nameof(DeviceEvent), SyncDataType.DeviceEvents), (nameof(Bolus), SyncDataType.Boluses),
@@ -227,6 +230,13 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
 
         for (var i = 0; i < Served.Length; i++)
         {
+            if (Served[i].Name == "wizard with carbs alone" && own.Contains(SyncDataType.BolusCalculations) && !on.Contains(SyncDataType.BolusCalculations))
+            {
+                (await StoredAsync(ids[i])).Keys.Should().BeEquivalentTo(
+                    on.Contains(SyncDataType.CarbIntake) ? [nameof(CarbIntake)] : Array.Empty<string>(), "the carbs are not lost with their calculation");
+                continue;
+            }
+
             (await StoredAsync(ids[i])).Keys.Should().BeEquivalentTo(
                 Served[i].Parts.Where(part => part.Switch is not { } by || !own.Contains(by) || on.Contains(by)).Select(part => part.Record),
                 "{0}", Served[i].Name);
@@ -236,7 +246,8 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
             .BeEquivalentTo(on.Except([SyncDataType.Profiles]), "the figures name only what is on");
         foreach (var counted in on.Except([SyncDataType.Profiles]))
         {
-            result.ItemsSynced[counted].Should().Be(Served.SelectMany(served => served.Parts).Count(part => part.Switch == counted));
+            var wizardCarbs = counted == SyncDataType.CarbIntake && own.Contains(SyncDataType.BolusCalculations) && !on.Contains(SyncDataType.BolusCalculations) ? 1 : 0;
+            result.ItemsSynced[counted].Should().Be(Served.SelectMany(served => served.Parts).Count(part => part.Switch == counted) + wizardCarbs);
         }
     }
 
@@ -428,6 +439,78 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         _state.Resume.Keys.Should().NotContain(key => key.Contains(type.ToString()), "nothing is owed any more");
     }
 
+    /// <summary>
+    /// The source changed the treatment while the switch was off, in place or by deleting it and sending it again. Once the
+    /// switch is on, the source's dose is the only one.
+    /// </summary>
+    [Theory]
+    [InlineData("in place")]
+    [InlineData("sent again")]
+    [InlineData("deleted")]
+    [InlineData("taken out")]
+    public async Task A_dose_changed_while_its_switch_was_off_is_followed_once_it_is_on(string change)
+    {
+        var id = AddMeal(TimeSpan.FromHours(20));
+        Add(TimeSpan.FromMinutes(30), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(Switches);
+        var on = AllBut(SyncDataType.Boluses);
+        await SyncAsync(on);
+        switch (change)
+        {
+            case "in place":
+                _upstream.Edit(id, t => t["insulin"] = 4);
+                break;
+            case "taken out":
+                _upstream.Edit(id, t => t.Remove("insulin"));
+                break;
+            default:
+                _upstream.Remove(id);
+                break;
+        }
+
+        if (change == "sent again")
+            Add(TimeSpan.FromHours(20), t =>
+            {
+                Meal(t);
+                t["insulin"] = 4;
+            });
+        await SyncAsync(on);
+        // The sync that turns it on again is no hourly one.
+        _state.Resume["TreatmentsFullReconcile"] = DateTime.UtcNow;
+        await SyncAsync(Switches);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.Select(b => b.Insulin).ToListAsync()).Should().Equal(change is "deleted" or "taken out" ? [] : new[] { 4.0 });
+    }
+
+    /// <summary>As above for a treatment Nocturne sent, whose documents a pull otherwise knows as its own.</summary>
+    [Theory]
+    [InlineData(4.0)]
+    [InlineData(null)]
+    public async Task A_dose_sent_from_here_and_changed_there_is_followed_once_its_switch_is_on(double? insulin)
+    {
+        var on = AllBut(SyncDataType.Boluses);
+        var id = MongoObjectId.NewObjectId();
+        await WithWriteBackAsync(Switches, service => service.CreateTreatmentsAsync([new Treatment
+        {
+            Id = id, EventType = "Meal Bolus", Insulin = 5, Carbs = 30, CreatedAt = DateTime.UtcNow.AddHours(-2).ToString("o"),
+        }]));
+        Add(TimeSpan.FromMinutes(5), t => (t["eventType"], t["glucose"]) = ("BG Check", 100));
+        await SyncAsync(on);
+        var document = _upstream.Documents.Single(d => (string?)d.Document["eventType"] == "Meal Bolus").Document;
+        if (insulin is { } units)
+            document["insulin"] = units;
+        else
+            document.Remove("insulin");
+
+        (await SyncAsync(on)).ItemsSynced[SyncDataType.CarbIntake].Should().Be(1);
+        (await SyncAsync(on)).ItemsSynced[SyncDataType.CarbIntake].Should().Be(0, "it is written once");
+        (await StoredAsync(id)).Should().Contain(nameof(Bolus), 5);
+
+        await SyncAsync(Switches);
+        (await StoredAsync(id)).GetValueOrDefault(nameof(Bolus)).Should().Be(insulin);
+    }
+
     [Fact]
     public async Task A_temporary_target_keeps_the_end_it_has_when_a_switch_is_turned_on_again()
     {
@@ -447,19 +530,23 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         (await read.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id)).EndTimestamp.Should().Be(ended);
     }
 
-    private async Task WithWriteBackAsync(SyncDataType[] on, Func<ITreatmentService, Task> act)
+    private Task WithWriteBackAsync(SyncDataType[] on, Func<ITreatmentService, Task> act) =>
+        WithSinkAsync(on, (sink, services) => act(ActivatorUtilities.CreateInstance<TreatmentService>(
+            services, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink)));
+
+    private async Task WithSinkAsync(SyncDataType[] on, Func<NightscoutTreatmentWriteBackSink, IServiceProvider, Task> act)
     {
         await using var scope = OpenScope();
         var config = Config<NightscoutConnectorConfiguration>(on);
         (config.WriteBackEnabled, config.WriteBackBatchSize) = (true, 50);
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
-        var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(_upstream, disposeHandler: false), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System),
-            Mock.Of<ITenantAccessor>(), scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
-            NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
-        await act(ActivatorUtilities.CreateInstance<TreatmentService>(
-            scope.ServiceProvider, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink));
+        await act(
+            new NightscoutTreatmentWriteBackSink(
+                new HttpClient(_upstream, disposeHandler: false), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System),
+                Mock.Of<ITenantAccessor>(), scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
+                NullLogger<NightscoutTreatmentWriteBackSink>.Instance),
+            scope.ServiceProvider);
     }
 
     private JsonObject Document(string id) => _upstream.Documents.Single(d => d.Id == id).Document;
@@ -473,6 +560,7 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         { SyncDataType.Notes, "meal with a note", """{"carbs":40}""" },
         { SyncDataType.Boluses, "wizard", """{"carbs":40}""" },
         { SyncDataType.BolusCalculations, "wizard", """{"carbs":40}""" },
+        { SyncDataType.CarbIntake, "wizard", """{"insulin":4}""" },
         { SyncDataType.ManualBG, "bg check with a meal", """{"carbs":40}""" },
         { SyncDataType.Boluses, "bg check with a meal", """{"carbs":40}""" },
         { SyncDataType.DeviceEvents, "site change with a dose", """{"carbs":40}""" },
@@ -501,6 +589,54 @@ public class NightscoutConnectorSwitchesIntegrationTests(ApiIntegrationTestFixtu
         await WithWriteBackAsync(AllBut(off), service => service.DeleteTreatmentAsync(id));
         _upstream.Documents.Should().ContainSingle();
         Document(id).ToJsonString().Should().Be(before);
+    }
+
+    /// <summary>
+    /// The source changed the insulin while Nocturne did not read it, so the stored one is old: it must not go back with a
+    /// change of another part. Unchanged, the change goes.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 2, 40)]
+    [InlineData(true, 7, 30)]
+    public async Task A_stored_dose_whose_switch_is_off_does_not_go_back_over_a_newer_one(bool changed, double insulin, double carbs)
+    {
+        var id = AddMeal();
+        await SyncAsync(Switches);
+        var on = AllBut(SyncDataType.Boluses);
+        if (changed)
+            _upstream.Edit(id, t => t["insulin"] = 7);
+        await SyncAsync(on);
+
+        await WithWriteBackAsync(on, service => service.PatchTreatmentAsync(id, Patch("""{"carbs":40}""")));
+
+        ((double)Document(id)["insulin"]!).Should().Be(insulin);
+        ((double)Document(id)["carbs"]!).Should().Be(carbs);
+    }
+
+    /// <summary>A record entered over v4 has no legacy id, and its document is under its own id.</summary>
+    [Fact]
+    public async Task A_bolus_without_a_legacy_id_is_deleted_upstream_with_another_switch_off()
+    {
+        var on = AllBut(SyncDataType.Notes);
+        var at = DateTime.UtcNow.AddHours(-1);
+        await WithSinkAsync(on, async (sink, services) =>
+        {
+            var boluses = services.GetRequiredService<IBolusRepository>();
+            var bolus = await boluses.CreateAsync(new Bolus { Timestamp = at, Insulin = 2 }, WriteOrigin.Live);
+            bolus.LegacyId.Should().BeNull();
+            var sent = new Treatment
+            {
+                Id = bolus.Id.ToString(), RecordId = bolus.Id, EventType = "Correction Bolus", Insulin = 2, CreatedAt = at.ToString("o"),
+                Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+            };
+            await sink.OnCreatedAsync(sent);
+            _upstream.Documents.Should().ContainSingle();
+
+            await boluses.DeleteAsync(bolus.Id);
+            await sink.DeleteUpstreamAsync(sent, [new SentDocument(bolus.Id.ToString(), IsNocturnes: true)]);
+        });
+
+        _upstream.Documents.Should().BeEmpty();
     }
 
     /// <summary>The control: with every switch on, the same change goes upstream and a part a person took out goes there too.</summary>

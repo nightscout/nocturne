@@ -143,7 +143,7 @@ public class NightscoutConnectorStateTests
         var owedFrom = stored.AddMinutes(-5);
 
         var result = await Service(Source(), store).SyncDataAsync(
-            new SyncRequest { From = from, To = Now.UtcDateTime, DataTypes = [.. Types, SyncDataType.DeviceStatus, SyncDataType.Activity] },
+            new SyncRequest { From = from, To = Now.UtcDateTime, DataTypes = [.. Types.Union(NightscoutTreatmentSwitches.All), SyncDataType.DeviceStatus, SyncDataType.Activity] },
             Config(), CancellationToken.None);
 
         result.Success.Should().BeTrue();

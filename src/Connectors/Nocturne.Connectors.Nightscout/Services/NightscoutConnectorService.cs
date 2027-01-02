@@ -284,7 +284,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 {
                     foreach (var type in NightscoutTreatmentSwitches.All.Where(activeTypes.Contains))
                     {
-                        if (await CrawlOwedTreatmentsAsync(type, Floored, config, cancellationToken) is var owed && owed is not { Success: true, Count: 0 })
+                        if (await CrawlOwedTreatmentsAsync(type, recent?.Served, Floored, config, cancellationToken) is var owed && owed is not { Success: true, Count: 0 })
                             RecordPublishOutcome(result, type, owed);
                     }
                 }
@@ -385,10 +385,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     records were stored at the time, and a person can have changed them since.
     /// </summary>
     private async Task<PagedCrawlOutcome> CrawlOwedTreatmentsAsync(
-        SyncDataType type, Func<DateTime?, DateTime?> floored, TConfig config, CancellationToken cancellationToken)
+        SyncDataType type, IReadOnlyDictionary<string, DateTime>? served, Func<DateTime?, DateTime?> floored, TConfig config,
+        CancellationToken cancellationToken)
     {
         using var others = SwitchedOffRecords.Open(
             RecordsWhere(switches => !switches.Contains(type)).Append(typeof(StateSpan)).ToHashSet());
+        if (!await DeleteGoneMeanwhileAsync(type, served, cancellationToken))
+            return new PagedCrawlOutcome(0, true);
+
         var outcome = await CrawlOwedPartsAsync(
             "Treatments", type,
             (from, to) => FetchTreatmentPagesAsync(floored(from), to, null, cancellationToken),
@@ -396,6 +400,35 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             page => PublishInBatchesAsync(page, config, cancellationToken),
             config.MaxCount, cancellationToken);
         return outcome with { Count = others.WrittenOf(RecordsWhere(switches => switches.Contains(type))) ?? outcome.Count };
+    }
+
+    /// <summary>
+    ///     Deletes the records of <paramref name="type"/> that the source deleted while the type was off, as far back as
+    ///     its gap goes. An app that edits a dose deletes it and sends it again, so without this the dose would be
+    ///     stored twice once the gap is crawled.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="served">What the sync read already (<see cref="RecentRecords{T}.Served"/>).</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>False when the source did not answer, so the gap has to wait for the next sync.</returns>
+    private async Task<bool> DeleteGoneMeanwhileAsync(
+        SyncDataType type, IReadOnlyDictionary<string, DateTime>? served, CancellationToken cancellationToken)
+    {
+        if (await OwedPartsFromAsync("Treatments", type, cancellationToken) is not { } from || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        // What was stored before the type was turned off ends here; above it the gap itself is read.
+        var until = from + TreatmentsFullReconcileWindow + CatchUpOverlap;
+        var window = new RecentRecords<Treatment>(from, Full: false, TreatmentTime, TreatmentKeys);
+        await foreach (var _ in FetchTreatmentPagesAsync(from, until + ReconcileReadMargin, window, cancellationToken))
+        {
+        }
+
+        var read = new Dictionary<string, DateTime>(window.Served);
+        foreach (var (key, at) in served ?? new Dictionary<string, DateTime>())
+            read.TryAdd(key, at);
+        return await DeleteGoneUpstreamAsync(
+            TreatmentsGoneUpstream(publisher), from, read, window.Unreadable, [], new HashSet<string>(), full: false, cancellationToken, until) is not null;
     }
 
     /// <summary>
@@ -1172,7 +1205,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var source = goneUpstream(publisher);
         var stillHeld = new HashSet<string>(StringComparer.Ordinal);
         var gone = await DeleteGoneUpstreamAsync(
-            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken);
+            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken)
+            ?? new HashSet<string>();
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
@@ -1436,8 +1470,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="held">Takes the ids a lookup did not find gone, also when a later lookup fails.</param>
     /// <param name="full">Whether this is the full reconcile (<see cref="RecentRecords{T}.Full"/>).</param>
     /// <param name="cancellationToken">Cancels the lookups.</param>
-    /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
-    private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
+    /// <param name="until">The latest stored time to judge, or null for now.</param>
+    /// <returns>The ids confirmed gone, whose rows are deleted, or null when a lookup failed.</returns>
+    private async Task<IReadOnlySet<string>?> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
         DateTime windowStart,
         IReadOnlyDictionary<string, DateTime> read,
@@ -1445,7 +1480,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         IReadOnlyList<KeptDose> kept,
         ISet<string> held,
         bool full,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? until = null)
     {
         var none = new HashSet<string>();
         var now = Clock.GetUtcNow().UtcDateTime;
@@ -1453,7 +1489,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id)
             && !LookedUpRecently(id, now) && !LookedUpRecently(CutOff(id), now);
 
-        var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
+        var stored = await gone.StoredAsync(windowStart, until ?? now, cancellationToken);
         var missingKept = kept
             .Where(k => Missing(k.Id) && Missing(LegacyIdCase.Stored(k.SourceId)!)
                 && (stored.ContainsKey(k.Id) || k.DocumentAt >= windowStart))
@@ -1523,7 +1559,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 return held;
             });
 
-        if (goneIds is not { Count: > 0 })
+        if (goneIds is null)
+            return null;
+        if (goneIds.Count == 0)
             return none;
 
         var deleted = await gone.DeleteAsync(goneIds, cancellationToken);
