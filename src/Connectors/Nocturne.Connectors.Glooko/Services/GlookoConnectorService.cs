@@ -1308,7 +1308,10 @@ public class GlookoConnectorService
     ///     The carbs change whichever of the two types the run syncs, as they would otherwise be stored again when the
     ///     other type is turned on.
     /// </remarks>
-    /// <param name="window">The raw times the answer holds every bolus between, or null when it may lack some.</param>
+    /// <param name="window">
+    ///     The raw times that were asked for, which each complete dose (<see cref="GlookoDose.Complete"/>) is complete
+    ///     between, or null when the feed was not read in full.
+    /// </param>
     /// <returns>Whether the store took every change. A failure is recorded as a failed publish.</returns>
     private async Task<bool> ReplaceChangedDosesAsync(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, IReadOnlyList<GlookoDose> answer,

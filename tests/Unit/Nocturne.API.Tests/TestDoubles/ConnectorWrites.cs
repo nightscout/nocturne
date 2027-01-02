@@ -25,6 +25,7 @@ internal static class ConnectorWrites
         Withdrawing<CarbIntake>();
         Withdrawing<Note>();
         Changing<Bolus>();
+        Changing<BasalInjection>();
         Changing<CarbIntake>();
         Changing<TempBasal>();
         Changing<BolusCalculation>();

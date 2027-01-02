@@ -132,6 +132,22 @@ public class GlookoChangedPenDoseSyncTests
         ShouldHold(10, 8, 7, 6);
     }
 
+    /// <summary>A basal and a mealtime pen used together are two doses of one time.</summary>
+    [Theory]
+    [InlineData(20)]
+    [InlineData(18)]
+    public async Task A_corrected_dose_beside_one_of_another_insulin_changes_its_own_row(double other)
+    {
+        await SyncAsync([new Drawn(20, Insulin: "Tresiba"), new Drawn(10)]);
+        var ids = Boluses.ToDictionary(dose => dose.InsulinType!, dose => dose.LegacyId);
+
+        await SyncAsync([new Drawn(other, Insulin: "Tresiba"), new Drawn(8)]);
+
+        ShouldHold(other, 8);
+        Boluses.Select(dose => (dose.InsulinType, dose.Insulin, dose.LegacyId))
+            .Should().BeEquivalentTo([("Tresiba", other, ids["Tresiba"]), ("Admelog", 8d, ids["Admelog"])]);
+    }
+
     /// <summary>Glooko no longer draws the dose of 10 in any of these, and nothing proves that the one of 8 is it.</summary>
     public static TheoryData<string> NotTheSameDose => ["a second later", "a minute later", "another insulin", "beside one that cannot be read", "beside one with no amount"];
 
