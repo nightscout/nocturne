@@ -12,6 +12,12 @@ Each connector (Nightscout, Dexcom, Glooko, …) runs as a per-tenant background
 A connection carries several independent streams — glucose, treatments (boluses/carbs/manual BG), device status, activity — and each resumes from **its own** latest record, not a single shared cursor. This matters because one stream can legitimately lag another: a closed-loop user produces a glucose reading every 5 minutes but may bolus only a few times a day. Tying every stream to the glucose cursor would strand the slower streams permanently once glucose caught up.
 
 - On a normal background sync each enabled type fetches from `latest_stored_record − 5min` (a small overlap absorbs clock drift).
+- A source can receive a reading behind a newer one: a phone fills the gap after a signal loss, or a tracker uploads a night hours after it ended. The resume point has then passed it, so some connectors also re-read recent data. A late glucose reading is stored only where none is held, and never counts as the current one for an alert.
+  - Dexcom Share: the last 24 hours, once an hour.
+  - LibreLinkUp: its whole graph, on every sync.
+  - Tidepool: the last 30 days, every three hours, and its sensor glucose once a day.
+  - Google Health: the last two days. Nights, food and fluids on every sync; steps, heart rate and weight once an hour.
+- Tandem: when the pump's clock was set after the last sync, the days it was off the time zone are read again and the stored records move to their true time.
 - When a type has **no** data yet, it performs an initial backfill over a bounded window (currently 6 months) so a new connection fills in recent history.
 - Profiles and food are small and fetched in full on every sync rather than windowed.
 - Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) is unaffected, and so is the SSV2 cursor mode, except for its pump modes, which have no cursor and follow the same schedule.

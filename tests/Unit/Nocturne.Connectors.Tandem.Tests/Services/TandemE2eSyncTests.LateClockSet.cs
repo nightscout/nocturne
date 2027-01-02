@@ -45,6 +45,10 @@ public partial class TandemE2eSyncTests
         return fixture;
     }
 
+    /// <summary>The stored basals a sync gave another start, since a publish does not write over one.</summary>
+    private static List<(string? Id, DateTime Start)> MovedBasals(StoringConnectorPublisher store) =>
+        [.. store.Redated.GetValueOrDefault(nameof(TempBasal), []).Cast<TempBasal>().Select(basal => (basal.LegacyId, basal.StartTimestamp))];
+
     private static async Task<StoringConnectorPublisher> StoredBeforeTheSetAsync()
     {
         var store = new StoringConnectorPublisher { Watermark = Utc(2026, 10, 31, 12, 0, 0) };
@@ -67,8 +71,8 @@ public partial class TandemE2eSyncTests
 
         StoredAs<TempBasal>(store, "tandem_basal_1020")!.StartTimestamp.Should().Be(Utc(2026, 11, 3, 16, 0, 0));
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
-        StoredAs<TempBasal>(store, "tandem_basal_1000")!.StartTimestamp.Should().Be(Utc(2026, 11, 2, 14, 0, 0));
-        StoredAs<TempBasal>(store, "tandem_basal_900")!.StartTimestamp.Should().Be(Utc(2026, 10, 31, 16, 0, 0));
+        MovedBasals(store).Should().Contain(("tandem_basal_1000", Utc(2026, 11, 2, 14, 0, 0)))
+            .And.NotContain(moved => moved.Id == "tandem_basal_900", "the pump agreed with the zone on 31 October");
         store.Stored.Keys.Count(key => key.Type == nameof(Bolus)).Should().Be(1);
 
         var next = await NewYorkRunAsync(
@@ -106,5 +110,31 @@ public partial class TandemE2eSyncTests
             new SyncRequest { From = Utc(2026, 11, 2, 0, 0, 0), To = Utc(2026, 11, 2, 23, 0, 0) });
 
         StoredAs<Bolus>(store, "tandem_bolus_7")!.Timestamp.Should().Be(Utc(2026, 11, 2, 16, 0, 30));
+    }
+
+    /// <summary>
+    /// A pump set two months late has more wrong days than one window holds. The syncs after the set read them one piece
+    /// each, every piece with the time the clock had.
+    /// </summary>
+    [Fact]
+    public async Task A_pump_set_two_months_late_is_read_again_piece_by_piece()
+    {
+        static string Dose(uint sequence, int id, string day) =>
+            Logs.Event(20, sequence, $"{day}T12:00:30", $$"""{"completionStatus": 3, "bolusId": {{id}}, "iob": 2, "insulinDelivered": 5, "insulinRequested": 5}""");
+        string[] log =
+        [
+            Dose(1000, 1, "2026-10-30"), Dose(1010, 2, "2026-11-02"), Dose(1020, 3, "2026-12-01"), Dose(1030, 4, "2027-01-04"),
+            Logs.Basal(1040, "2027-01-05T08:00:00"),
+        ];
+        var set = Logs.Event(13, 1050, "2027-01-05T09:00:00", """{"timePrior": 32400000, "timeAfter": 28800000}""");
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 10, 30, 0, 0, 0) };
+        await NewYorkRunAsync(store, Utc(2027, 1, 5, 13, 30, 0), "2027-01-05T08:00:00", log);
+
+        for (var run = 0; run < 5; run++)
+            await NewYorkRunAsync(store, Utc(2027, 1, 5, 15 + run, 0, 0), "2027-01-05T09:30:00", [.. log, Logs.Basal(1060, "2027-01-05T09:30:00")], [set]);
+
+        new[] { 1, 2, 3, 4 }.Select(id => StoredAs<Bolus>(store, $"tandem_bolus_{id}")!.Timestamp).Should().Equal(
+            Utc(2026, 10, 30, 16, 0, 30), Utc(2026, 11, 2, 16, 0, 30), Utc(2026, 12, 1, 16, 0, 30), Utc(2027, 1, 4, 16, 0, 30));
+        store.State.Should().BeOfType<InMemoryConnectorStateStore>().Which.Vendor.Should().NotContainKey(OwedKey);
     }
 }
