@@ -66,13 +66,17 @@ public class MigrationController : ControllerBase
         [FromBody] TestMigrationConnectionRequest request,
         CancellationToken ct)
     {
-        if (request.Mode == MigrationMode.Api)
-        {
-            request = request with { NightscoutUrl = await NightscoutUrlAsync(request.NightscoutUrl) };
-            if (string.IsNullOrEmpty(request.NightscoutUrl))
-                return NightscoutUrlRequired();
-        }
+        var source = await ResolveSourceAsync(MigrationSourceFields.Of(request));
+        if (source is { Mode: MigrationMode.Api, NightscoutUrl: null })
+            return NightscoutUrlRequired();
 
+        request = request with
+        {
+            NightscoutUrl = source.NightscoutUrl,
+            NightscoutApiSecret = source.NightscoutApiSecret,
+            MongoConnectionString = source.MongoConnectionString,
+            MongoDatabaseName = source.MongoDatabaseName,
+        };
         using var reach = PrivateAddressPermit.Enter(await ChosenOriginsAsync(
             request.Mode == MigrationMode.Api
                 ? ApprovedAddresses.Origins([request.NightscoutUrl!])
@@ -98,9 +102,17 @@ public class MigrationController : ControllerBase
         if (HistoryRefusal() is { } historyRefusal)
             return historyRefusal;
 
+        var source = await ResolveSourceAsync(MigrationSourceFields.Of(request));
+        request = request with
+        {
+            NightscoutUrl = source.NightscoutUrl,
+            NightscoutApiSecret = source.NightscoutApiSecret,
+            MongoConnectionString = source.MongoConnectionString,
+            MongoDatabaseName = source.MongoDatabaseName,
+        };
+
         if (request.Mode == MigrationMode.Api)
         {
-            request = request with { NightscoutUrl = await NightscoutUrlAsync(request.NightscoutUrl) };
             if (string.IsNullOrEmpty(request.NightscoutUrl))
             {
                 return NightscoutUrlRequired();
@@ -180,13 +192,20 @@ public class MigrationController : ControllerBase
             : [];
 
     /// <summary>
-    /// The URL an API-mode request reads (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
-    /// Only a blank one turns on the caller's standing, so the instance is counted only then.
+    /// The source a request reads (<see cref="IMigrationJobService.ResolveSource"/>). Only one that
+    /// names none turns on the caller's standing, so the instance is counted only then.
     /// </summary>
-    private async Task<string?> NightscoutUrlAsync(string? requested) =>
-        string.IsNullOrWhiteSpace(requested)
-            ? _migrationService.ResolveNightscoutUrl(requested, await InstanceStanding.HeldByAsync(HttpContext))
+    private async Task<MigrationSourceFields> ResolveSourceAsync(MigrationSourceFields requested) =>
+        requested.NamesNoSource
+            ? _migrationService.ResolveSource(requested, await MayUseConfiguredSourceAsync())
             : requested;
+
+    /// <summary>
+    /// Whether the caller is told of the source the instance's settings name, may test it and may import from it. One who
+    /// may start no migration (<see cref="HistoryRefusal"/>) has no use for it.
+    /// </summary>
+    private async Task<bool> MayUseConfiguredSourceAsync() =>
+        HistoryRefusal() is null && await InstanceStanding.HeldByAsync(HttpContext);
 
     /// <summary>
     /// The refusal of a caller held to the last 24 hours, or null. A migration imports the source's access
@@ -337,7 +356,7 @@ public class MigrationController : ControllerBase
     [ProducesResponseType(typeof(PendingMigrationConfig), StatusCodes.Status200OK)]
     public async Task<ActionResult<PendingMigrationConfig>> GetPendingConfig()
     {
-        var config = _migrationService.GetPendingConfig(await InstanceStanding.HeldByAsync(HttpContext));
+        var config = _migrationService.GetPendingConfig(await MayUseConfiguredSourceAsync());
         return Ok(config);
     }
 

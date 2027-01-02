@@ -83,14 +83,14 @@ public interface IMigrationJobService
     PendingMigrationConfig GetPendingConfig(bool instanceStanding);
 
     /// <summary>
-    /// The Nightscout URL an API-mode request reads: <paramref name="requested"/>, or the configured
-    /// source's when it is blank and the caller has <paramref name="instanceStanding"/>.
-    /// <see cref="GetPendingConfig"/> gives a form only the shown form of the configured URL, so a
-    /// form that keeps it sends none.
+    /// The source a start or a test request reads: <paramref name="requested"/>, with its blank fields
+    /// filled from the configured source when the caller has <paramref name="instanceStanding"/>.
+    /// <see cref="GetPendingConfig"/> gives a form no credential, so a form that keeps the configured
+    /// source sends those fields blank.
     /// </summary>
-    /// <param name="requested">The URL the request names.</param>
+    /// <param name="requested">The source the request names.</param>
     /// <param name="instanceStanding">Whether the caller holds <see cref="Auth.InstanceStanding.HeldByAsync"/>.</param>
-    string? ResolveNightscoutUrl(string? requested, bool instanceStanding);
+    MigrationSourceFields ResolveSource(MigrationSourceFields requested, bool instanceStanding);
 
     /// <summary>Lists the calling tenant's migration sources. Source URLs frequently identify a person, so sources are never listed cross-tenant.</summary>
     Task<IReadOnlyList<MigrationSourceDto>> GetSourcesAsync(Guid tenantId, CancellationToken ct = default);
@@ -572,18 +572,16 @@ public class MigrationJobService : IMigrationJobService
                 HasPendingConfig = true,
                 Mode = source.Mode,
                 NightscoutUrl = source.NightscoutUrl is { } url ? ConnectorAddress.Shown(url) : null,
-                HasApiSecret = source.HasApiSecret,
+                HasApiSecret = source is { NightscoutUrl: not null, NightscoutApiSecret: not null },
                 HasMongoConnectionString = source.MongoConnectionString is not null,
                 MongoDatabaseName = source.MongoDatabaseName,
             }
             : new PendingMigrationConfig { HasPendingConfig = false };
 
     /// <inheritdoc />
-    public string? ResolveNightscoutUrl(string? requested, bool instanceStanding) =>
-        string.IsNullOrWhiteSpace(requested)
-        && instanceStanding
-        && ConfiguredMigrationSource.Read(_configuration)?.NightscoutUrl is { } configured
-            ? configured
+    public MigrationSourceFields ResolveSource(MigrationSourceFields requested, bool instanceStanding) =>
+        instanceStanding && ConfiguredMigrationSource.Read(_configuration) is { } configured
+            ? configured.Fill(requested)
             : requested;
 
     public async Task<IReadOnlyList<MigrationSourceDto>> GetSourcesAsync(

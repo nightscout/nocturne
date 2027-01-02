@@ -25,6 +25,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Tests.Migration;
 
@@ -196,6 +197,7 @@ internal static class MigrationJobHarness
             .AddFoodServices()
             .AddSingleton(processing ?? Mock.Of<IDocumentProcessingService>())
             .AddLogging()
+            .AddSingleton<IPrivateAddressRule, EveryPrivateAddress>()
             .BuildServiceProvider();
     }
 

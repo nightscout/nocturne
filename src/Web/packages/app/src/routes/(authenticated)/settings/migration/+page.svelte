@@ -83,7 +83,9 @@
   let nightscoutUrl = $state("");
   let changingUrl = $state(false);
   let nightscoutApiSecret = $state("");
+  let changingApiSecret = $state(false);
   let mongoConnectionString = $state("");
+  let changingMongoConnection = $state(false);
   let mongoDatabaseName = $state("");
   let dateRangeStart = $state("");
   let dateRangeEnd = $state("");
@@ -107,10 +109,42 @@
   const configuredUrl = $derived(pendingConfig?.nightscoutUrl ?? "");
   const usesConfiguredUrl = $derived(configuredUrl !== "" && !changingUrl);
 
+  /**
+   * The server's own credentials, which the page never receives. The API uses them for a blank
+   * field: the secret with the server's address only, the connection string with the server's
+   * database only.
+   */
+  const configuredSecretApplies = $derived(
+    usesConfiguredUrl && (pendingConfig?.hasApiSecret ?? false)
+  );
+  const holdsMongoConnection = $derived(pendingConfig?.hasMongoConnectionString ?? false);
+  const usesConfiguredMongo = $derived(holdsMongoConnection && mongoConnectionString.trim() === "");
+  const configuredDatabase = $derived(
+    usesConfiguredMongo ? (pendingConfig?.mongoDatabaseName ?? "") : ""
+  );
+
+  /** The database to open. The API refuses the server's connection string with any other name. */
+  const databaseName = $derived(configuredDatabase || mongoDatabaseName);
+
+  function setMongoConnection(typed: string) {
+    const usedConfigured = usesConfiguredMongo;
+    mongoConnectionString = typed;
+    // A name typed for one server's database says nothing about the other's.
+    if (usedConfigured !== usesConfiguredMongo) mongoDatabaseName = "";
+  }
+
+  function setChangingUrl(changing: boolean) {
+    changingUrl = changing;
+    nightscoutUrl = "";
+    // A secret typed for one address must not go to the other.
+    changingApiSecret = false;
+    nightscoutApiSecret = "";
+  }
+
   const sourceKey = $derived(
     mode === MigrationMode.Api
       ? `api\n${usesConfiguredUrl}\n${nightscoutUrl}\n${nightscoutApiSecret}`
-      : `mongo\n${mongoConnectionString}\n${mongoDatabaseName}`
+      : `mongo\n${usesConfiguredMongo}\n${mongoConnectionString}\n${databaseName}`
   );
   const shownTestResult = $derived(
     connectionTestResult?.source === sourceKey ? connectionTestResult : null
@@ -140,7 +174,7 @@
         if (configResult.mode !== undefined && configResult.mode !== null) {
           mode = configResult.mode;
         }
-        if (configResult.mongoDatabaseName) {
+        if (configResult.mongoDatabaseName && !configResult.hasMongoConnectionString) {
           mongoDatabaseName = configResult.mongoDatabaseName;
         }
       }
@@ -284,9 +318,17 @@
   const isFormValid = $derived(
     (mode === MigrationMode.Api
       ? usesConfiguredUrl || nightscoutUrl.trim() !== ""
-      : mongoConnectionString.trim() !== "" && mongoDatabaseName.trim() !== "") && isRangeValid
+      : (usesConfiguredMongo || mongoConnectionString.trim() !== "") &&
+        databaseName.trim() !== "") && isRangeValid
   );
 </script>
+
+{#snippet heldByServer(testId: string, text: string, change: string, onchange: () => void)}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <span class="min-w-0 text-sm" data-testid={testId}>{text}</span>
+    <Button variant="outline" size="sm" onclick={onchange}>{change}</Button>
+  </div>
+{/snippet}
 
 <svelte:head>
   <title>Move from Nightscout - Settings - Nocturne</title>
@@ -415,7 +457,7 @@
                       >
                         {configuredUrl}
                       </span>
-                      <Button variant="outline" size="sm" onclick={() => (changingUrl = true)}>
+                      <Button variant="outline" size="sm" onclick={() => setChangingUrl(true)}>
                         Change address
                       </Button>
                     </div>
@@ -428,14 +470,7 @@
                         bind:value={nightscoutUrl}
                       />
                       {#if configuredUrl}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onclick={() => {
-                            changingUrl = false;
-                            nightscoutUrl = "";
-                          }}
-                        >
+                        <Button variant="ghost" size="sm" onclick={() => setChangingUrl(false)}>
                           Keep current address
                         </Button>
                       {/if}
@@ -443,37 +478,103 @@
                   {/if}
                 </div>
                 <div class="space-y-2">
-                  <Label for="api-secret">
-                    API secret
-                    <span class="font-normal text-muted-foreground">(optional)</span>
-                  </Label>
-                  <Input
-                    id="api-secret"
-                    type="password"
-                    placeholder="Leave blank if the site needs none"
-                    bind:value={nightscoutApiSecret}
-                  />
+                  {#if configuredSecretApplies && !changingApiSecret}
+                    <Label>API secret</Label>
+                    {@render heldByServer(
+                      "configured-api-secret",
+                      "The server holds the API secret.",
+                      "Enter another secret",
+                      () => (changingApiSecret = true)
+                    )}
+                  {:else}
+                    <Label for="api-secret">
+                      API secret
+                      <span class="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Input
+                        id="api-secret"
+                        type="password"
+                        placeholder={
+                          configuredSecretApplies
+                            ? "Leave blank to use the server's secret"
+                            : "Leave blank if the site needs none"
+                        }
+                        class="min-w-0 flex-1"
+                        bind:value={nightscoutApiSecret}
+                      />
+                      {#if configuredSecretApplies}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onclick={() => {
+                            changingApiSecret = false;
+                            nightscoutApiSecret = "";
+                          }}
+                        >
+                          Keep server secret
+                        </Button>
+                      {/if}
+                    </div>
+                  {/if}
                 </div>
               </div>
             {:else}
               <!-- MongoDB Mode Fields -->
               <div class="space-y-4">
                 <div class="space-y-2">
-                  <Label for="mongo-connection">MongoDB connection string</Label>
-                  <Input
-                    id="mongo-connection"
-                    type="password"
-                    placeholder="mongodb+srv://user:pass@cluster.mongodb.net"
-                    bind:value={mongoConnectionString}
-                  />
+                  {#if holdsMongoConnection && !changingMongoConnection}
+                    <Label>MongoDB connection string</Label>
+                    {@render heldByServer(
+                      "configured-mongo-connection",
+                      "The server holds the connection string.",
+                      "Enter another connection string",
+                      () => (changingMongoConnection = true)
+                    )}
+                  {:else}
+                    <Label for="mongo-connection">MongoDB connection string</Label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Input
+                        id="mongo-connection"
+                        type="password"
+                        placeholder={
+                          holdsMongoConnection
+                            ? "Leave blank to use the server's connection string"
+                            : "mongodb+srv://user:pass@cluster.mongodb.net"
+                        }
+                        class="min-w-0 flex-1"
+                        bind:value={() => mongoConnectionString, setMongoConnection}
+                      />
+                      {#if holdsMongoConnection}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onclick={() => {
+                            changingMongoConnection = false;
+                            setMongoConnection("");
+                          }}
+                        >
+                          Keep server connection string
+                        </Button>
+                      {/if}
+                    </div>
+                  {/if}
                 </div>
                 <div class="space-y-2">
-                  <Label for="mongo-database">Database name</Label>
-                  <Input
-                    id="mongo-database"
-                    placeholder="nightscout"
-                    bind:value={mongoDatabaseName}
-                  />
+                  <Label for={configuredDatabase ? undefined : "mongo-database"}>
+                    Database name
+                  </Label>
+                  {#if configuredDatabase}
+                    <p class="break-all text-sm" data-testid="configured-mongo-database">
+                      {configuredDatabase}
+                    </p>
+                  {:else}
+                    <Input
+                      id="mongo-database"
+                      placeholder="nightscout"
+                      bind:value={mongoDatabaseName}
+                    />
+                  {/if}
                 </div>
               </div>
             {/if}
@@ -569,7 +670,7 @@
                     )}
                   />
                   <input
-                    {...testConnectionForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)}
+                    {...testConnectionForm.fields.mongoDatabaseName.as("hidden", databaseName)}
                   />
                 {/if}
                 <Button
@@ -633,7 +734,7 @@
                     )}
                   />
                   <input
-                    {...startMigrationForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)}
+                    {...startMigrationForm.fields.mongoDatabaseName.as("hidden", databaseName)}
                   />
                 {/if}
                 {#if rangeStart}
