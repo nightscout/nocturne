@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -68,7 +70,7 @@ public class RepeatedWriteRacePostgresTests(RepeatedWriteRacePostgresTests.Datab
         await first(Factory(new BeforeTheSaveOf<TEntity>(async () =>
         {
             rival = second(Factory());
-            await PostgresLockWaits.UntilBlockedAsync(database.MigratorConnectionString, rival);
+            await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, rival);
         })));
         await rival!;
     }
