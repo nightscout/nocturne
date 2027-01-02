@@ -1,56 +1,19 @@
-// The values the watch reads. Each table mirrors an enum in nocturne-pebble-core (watch/core/src),
-// and test/wire.test.js holds them to it.
+// What the phone and the watch say to each other. contract.json is the one definition: this bundle
+// reads it, and the watch's Rust, package.json, the README and Prelude are tested against it.
 
-// The AppMessage keys by name, numbered from package.json's messageKeys; core's `Key`.
-var Key = require('message_keys');
+var contract = require('./contract.json');
 
-// state.rs `Trend`.
-var Trend = Object.freeze({
-  None: 0,
-  TripleUp: 1,
-  DoubleUp: 2,
-  SingleUp: 3,
-  FortyFiveUp: 4,
-  Flat: 5,
-  FortyFiveDown: 6,
-  SingleDown: 7,
-  DoubleDown: 8,
-  TripleDown: 9
-});
-
-// state.rs `Band`.
-var Band = Object.freeze({
-  Unknown: 0,
-  UrgentLow: 1,
-  Low: 2,
-  InRange: 3,
-  High: 4,
-  UrgentHigh: 5
-});
-
-// state.rs `Source`.
-var Source = Object.freeze({
-  None: 0,
-  Nocturne: 1,
-  Prelude: 2
-});
-
-// state.rs `AlertLevel`.
-var AlertLevel = Object.freeze({
-  None: 0,
-  Info: 1,
-  Warning: 2,
-  Urgent: 3
-});
-
-// state.rs `GRAPH_SLOTS`.
-var GRAPH_SLOTS = 36;
+// The AppMessage keys by name.
+var Key = {};
+Object.keys(contract.keys).forEach(function (name) { Key[name] = contract.keys[name].id; });
 
 module.exports = {
-  Key: Key,
-  Trend: Trend,
-  Band: Band,
-  Source: Source,
-  AlertLevel: AlertLevel,
-  GRAPH_SLOTS: GRAPH_SLOTS
+  Key: Object.freeze(Key),
+  Trend: Object.freeze(contract.enums.Trend),
+  Band: Object.freeze(contract.enums.Band),
+  Source: Object.freeze(contract.enums.Source),
+  AlertLevel: Object.freeze(contract.enums.AlertLevel),
+  GRAPH_SLOTS: contract.keys.Graph.bytes,
+  SLOT_SECONDS: contract.slotSeconds,
+  DEFAULT_STALE_AFTER_SECONDS: contract.defaultStaleAfterSeconds
 };

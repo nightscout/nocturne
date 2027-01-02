@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
 const { NocturneClient, SignInResult, SignedOutError, normalizeServer, SOFTWARE_ID } = require('../src/pkjs/nocturne');
 const { GlucoseUnit } = require('../src/pkjs/models');
 const { memoryStore, scriptedServer } = require('./fakes');

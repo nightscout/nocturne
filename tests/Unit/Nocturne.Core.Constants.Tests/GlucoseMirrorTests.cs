@@ -51,7 +51,6 @@ public class GlucoseMirrorTests
     private const string TrayIcon = "desktop tray.rs";
     private const string GlucosePoll = "desktop glucose_poll.rs";
     private const string TaskbarMod = "taskbar mod.wh.cpp";
-    private const string PebblePhone = "pebble summary.js";
     private const string PebbleWatch = "pebble state.rs";
     private const string AlertEngine = "alert engine glucose.rs";
 
@@ -68,7 +67,6 @@ public class GlucoseMirrorTests
         [GlucosePoll] =
             Path.Combine("src", "Web", "packages", "desktop", "src-tauri", "src", "glucose_poll.rs"),
         [TaskbarMod] = Path.Combine("src", "Taskbar", "mod.wh.cpp"),
-        [PebblePhone] = Path.Combine("src", "Pebble", "src", "pkjs", "summary.js"),
         [PebbleWatch] = Path.Combine("src", "Pebble", "watch", "core", "src", "state.rs"),
         [AlertEngine] = Path.Combine("crates", "nocturne-alerts-core", "src", "eval", "glucose.rs"),
     };
@@ -125,7 +123,6 @@ public class GlucoseMirrorTests
     {
         { UiGlucose, @"export const STALE_AFTER_MINUTES = ([0-9]+);" },
         { TaskbarMod, @"constexpr int kStaleAfterMinutes = ([0-9]+);" },
-        { PebblePhone, @"var DEFAULT_STALE_AFTER_MILLS = ([0-9]+) \* 60 \* 1000;" },
         { PebbleWatch, @"pub const DEFAULT_STALE_AFTER: u16 = ([0-9]+) \* 60;" },
         { TrayIcon, @"const DEFAULT_STALE_AFTER_MILLS: i64 = ([0-9]+) \* 60 \* 1000;" },
         { AlertEngine, @"pub const DEFAULT_GLUCOSE_FRESHNESS: TimeDelta = TimeDelta::minutes\(([0-9]+)\);" },

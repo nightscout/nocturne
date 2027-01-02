@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-require('./setup');
+const contract = require('../src/pkjs/contract.json');
 const summary = require('../src/pkjs/summary');
 const { Key, Trend, Band, Source, GRAPH_SLOTS } = require('../src/pkjs/wire');
 const { GlucoseUnit } = require('../src/pkjs/models');
@@ -37,6 +37,14 @@ test('a reading becomes the watch message, by key', () => {
   assert.equal(message[Key.RangeLow], 70);
   assert.equal(message[Key.RangeHigh], 180);
   assert.equal(message[Key.LoopText], 'IOB 1.23U  COB 12g');
+});
+
+test('each value has the type the contract gives its key', () => {
+  const message = summary.toWatchMessage(response(), GlucoseUnit.MgDl);
+  const typeOf = (value) => (Array.isArray(value) ? 'bytes' : typeof value === 'string' ? 'text' : 'uint');
+  const sent = Object.values(contract.keys).filter((key) => key.id in message);
+  assert.deepEqual(sent.map((key) => [key.id, key.type]), sent.map((key) => [key.id, typeOf(message[key.id])]));
+  assert.equal(sent.length, Object.keys(message).length);
 });
 
 test('mmol/L shows one decimal place, and a zero delta has no minus sign', () => {
@@ -77,6 +85,14 @@ test('the graph puts each reading in its five-minute slot, newest last, halved',
   assert.equal(slots.length, GRAPH_SLOTS);
   assert.deepEqual(slots.slice(-3), [55, 56, 59]);
   assert.ok(slots.slice(0, -3).every((slot) => slot === 0));
+});
+
+// Prelude encodes the same graph, and tests against a copy of the same fixture.
+test('the graph is the one of the shared fixture', () => {
+  const fixture = require('./fixtures/graph.json');
+  const at = (reading) => ({ sgv: reading.mgdl, mills: NOW - reading.secondsBefore * 1000 });
+  const current = at(fixture.readings.find((reading) => reading.secondsBefore === 0));
+  assert.deepEqual(summary.graphSlots(response({ current, history: fixture.readings.map(at) })), fixture.slots);
 });
 
 test('graph values stay within a byte and above the no-reading mark', () => {

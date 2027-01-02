@@ -39,7 +39,7 @@ pub enum Trend {
 }
 
 impl Trend {
-    const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::None,
         Self::TripleUp,
         Self::DoubleUp,
@@ -80,7 +80,7 @@ pub enum Band {
 }
 
 impl Band {
-    const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Unknown,
         Self::UrgentLow,
         Self::Low,
@@ -132,7 +132,7 @@ pub enum Source {
 }
 
 impl Source {
-    const ALL: [Self; 3] = [Self::None, Self::Nocturne, Self::Prelude];
+    pub(crate) const ALL: [Self; 3] = [Self::None, Self::Nocturne, Self::Prelude];
 
     #[must_use]
     pub fn from_wire(value: u32) -> Self {
@@ -159,7 +159,7 @@ pub enum AlertLevel {
 }
 
 impl AlertLevel {
-    const ALL: [Self; 4] = [Self::None, Self::Info, Self::Warning, Self::Urgent];
+    pub(crate) const ALL: [Self; 4] = [Self::None, Self::Info, Self::Warning, Self::Urgent];
 
     /// A level above the highest known reads as [`AlertLevel::Urgent`]: an unknown alert from a
     /// newer phone is not quietened.

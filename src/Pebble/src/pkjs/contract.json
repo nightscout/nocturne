@@ -1,0 +1,62 @@
+{
+  "keys": {
+    "JsReady": { "id": 10000, "to": "watch", "type": "uint" },
+    "Refresh": { "id": 10001, "to": "phone", "type": "uint" },
+    "Source": { "id": 10002, "to": "watch", "type": "uint" },
+    "ReadingTime": { "id": 10003, "to": "watch", "type": "uint" },
+    "ValueText": { "id": 10004, "to": "watch", "type": "text", "bytes": 8 },
+    "DeltaText": { "id": 10005, "to": "watch", "type": "text", "bytes": 8 },
+    "Trend": { "id": 10006, "to": "watch", "type": "uint" },
+    "Status": { "id": 10007, "to": "watch", "type": "uint" },
+    "StaleAfter": { "id": 10008, "to": "watch", "type": "uint" },
+    "Graph": { "id": 10009, "to": "watch", "type": "bytes", "bytes": 36 },
+    "GraphEnd": { "id": 10010, "to": "watch", "type": "uint" },
+    "RangeLow": { "id": 10011, "to": "watch", "type": "uint" },
+    "RangeHigh": { "id": 10012, "to": "watch", "type": "uint" },
+    "LoopText": { "id": 10013, "to": "watch", "type": "text", "bytes": 28 },
+    "AlertLevel": { "id": 10014, "to": "watch", "type": "uint" },
+    "AlertText": { "id": 10015, "to": "watch", "type": "text", "bytes": 48 },
+    "AuthCode": { "id": 10016, "to": "watch", "type": "text", "bytes": 16 },
+    "AuthUrl": { "id": 10017, "to": "watch", "type": "text", "bytes": 96 },
+    "Notice": { "id": 10018, "to": "watch", "type": "text", "bytes": 64 },
+    "ServerUrl": { "id": 10019, "to": "settings", "type": "text" },
+    "Units": { "id": 10020, "to": "settings", "type": "text" },
+    "SignOut": { "id": 10021, "to": "settings", "type": "uint" },
+    "Forget": { "id": 10022, "to": "watch", "type": "uint" }
+  },
+  "enums": {
+    "Trend": {
+      "None": 0,
+      "TripleUp": 1,
+      "DoubleUp": 2,
+      "SingleUp": 3,
+      "FortyFiveUp": 4,
+      "Flat": 5,
+      "FortyFiveDown": 6,
+      "SingleDown": 7,
+      "DoubleDown": 8,
+      "TripleDown": 9
+    },
+    "Band": {
+      "Unknown": 0,
+      "UrgentLow": 1,
+      "Low": 2,
+      "InRange": 3,
+      "High": 4,
+      "UrgentHigh": 5
+    },
+    "Source": {
+      "None": 0,
+      "Nocturne": 1,
+      "Prelude": 2
+    },
+    "AlertLevel": {
+      "None": 0,
+      "Info": 1,
+      "Warning": 2,
+      "Urgent": 3
+    }
+  },
+  "slotSeconds": 300,
+  "defaultStaleAfterSeconds": 720
+}

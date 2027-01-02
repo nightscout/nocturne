@@ -1,0 +1,63 @@
+name: Pebble
+
+# Tests src/Pebble and builds the .pbw for every platform, in one job because runners are scarce. The
+# SDK image is built each time: in the Actions cache it would push out the caches of the busy jobs.
+# A draft does not run.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/Pebble/**"
+      # The C# enums that src/pkjs/models.js mirrors.
+      - "src/Core/Nocturne.Core.Models/Direction.cs"
+      - "src/Core/Nocturne.Core.Models/V4/GlucoseStatus.cs"
+      - "src/Core/Nocturne.Core.Models/V4/GlucoseUnit.cs"
+      - ".github/workflows/pebble.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pebble-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pebble:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/Pebble
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            src/Pebble
+            src/Core/Nocturne.Core.Models
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: PebbleKit JS tests
+        run: npm test
+      # rustup, which the runner has, installs the toolchain that rust-toolchain.toml names.
+      - name: Rust format, lints and tests
+        working-directory: src/Pebble/watch
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked -p nocturne-pebble-core --all-targets -- -D warnings
+          for features in color,round color round aplite ""; do
+            cargo clippy --locked -p nocturne-pebble --target thumbv7m-none-eabi --release --features "$features" -- -D warnings
+          done
+          cargo test --locked -p nocturne-pebble-core
+      - name: SDK build
+        run: |
+          docker build -t nocturne-pebble-sdk .
+          docker run --rm -v "$PWD:/app" nocturne-pebble-sdk ./build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nocturne-pebble
+          path: src/Pebble/build/*.pbw
+          if-no-files-found: error
