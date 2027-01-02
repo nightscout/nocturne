@@ -304,10 +304,11 @@ public sealed record WriteBackSentRecord(
 /// out here, unless Nocturne sent the document itself.
 /// </param>
 /// <param name="Sends">What the rows keep of the sends upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>).</param>
-public sealed record EverStored(IReadOnlySet<Type> Kinds, IReadOnlyList<string> Sends)
+/// <param name="At">When it was read.</param>
+public sealed record EverStored(IReadOnlySet<Type> Kinds, IReadOnlyList<string> Sends, DateTimeOffset At)
 {
     /// <summary>Whether <paramref name="document"/>, as upstream holds it, is one Nocturne sent.</summary>
-    public bool IsSent(Treatment document, DateTimeOffset now) =>
+    public bool IsSent(Treatment document) =>
         WriteBackFingerprint.Of(document) is var fingerprint
-        && Sends.Any(kept => WriteBackFingerprint.MayBeSent(kept, fingerprint, now));
+        && Sends.Any(kept => WriteBackFingerprint.MayBeSent(kept, fingerprint, At));
 }

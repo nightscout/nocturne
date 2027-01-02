@@ -923,7 +923,7 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
 
         var stored = await sentRecords.GetEverStoredAsync(key, rows, ct);
-        if (lost.TrueForAll(part => part.Kinds.Any(stored.Kinds.Contains)) || stored.IsSent(document, DateTimeOffset.UtcNow))
+        if (lost.TrueForAll(part => part.Kinds.Any(stored.Kinds.Contains)) || stored.IsSent(document))
             return false;
 
         logger.LogInformation("Left a treatment as it is at Nightscout: it holds a part that Nocturne does not store");

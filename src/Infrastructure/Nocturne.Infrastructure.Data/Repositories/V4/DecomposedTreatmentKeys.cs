@@ -1240,7 +1240,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 if (await db.StateSpans.IncludingDeleted().AsNoTracking()
                         .AnyAsync(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || ids.Contains(s.Id), token))
                     kinds.Add(typeof(StateSpan));
-                return new EverStored(kinds, sends);
+                return new EverStored(kinds, sends, time.GetUtcNow());
             },
             ct);
     }
