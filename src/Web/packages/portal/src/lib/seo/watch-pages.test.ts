@@ -120,7 +120,7 @@ describe("the check of the built page", () => {
 
   it("asks for a VideoObject", () => {
     expect(withHtml("VideoObject", "Article")).toEqual(["0 VideoObjects"]);
-    expect(withHtml(/<script[\s\S]*<\/script>/, "")).toEqual(["0 VideoObjects"]);
+    expect(withHtml(structuredData(SITE, page), "")).toEqual(["0 VideoObjects"]);
   });
 
   it.each([
