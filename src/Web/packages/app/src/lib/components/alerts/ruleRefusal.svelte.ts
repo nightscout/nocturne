@@ -16,7 +16,7 @@ export function ruleRefusalCodes(err: unknown): ProblemCodeMessages {
   const label = scope === undefined || scope === "*" ? undefined : labels[scope];
   return {
     [RULE_CHANGED_CODE]:
-      "This alert changed after you opened it, so your changes are not saved. Load the alert again, then make your changes.",
+      "This alert changed after you opened it. Load the alert again, then make sure that it has your changes.",
     rule_data_unreadable: label
       ? `This alert uses data that your access does not include. To save it, you need the permission “${label}”.`
       : "This alert uses data that your access does not include.",

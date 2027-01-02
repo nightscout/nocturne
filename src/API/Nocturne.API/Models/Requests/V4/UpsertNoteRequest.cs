@@ -71,7 +71,7 @@ public class UpsertNoteRequest : IBulkUpsertRequest, IRepeatableCreateRequest, I
     public Guid? CorrelationId { get; set; }
 
     /// <summary>
-    /// The names of the fields you did not change, such as <c>insulin</c>. Each keeps what is stored now, so that a
+    /// The names of the fields you did not change, such as <c>device</c>. Each keeps what is stored now, so that a
     /// correction stored after you read the record stays. Send a value for every field all the same. When omitted, the
     /// request replaces the whole record. Not read by a create.
     /// </summary>

@@ -6,11 +6,7 @@
  * in one place.
  */
 import { BolusType } from "#lib/api/index.js";
-import {
-  noteSent,
-  toUpdateRequest,
-  unchangedFields,
-} from "#lib/components/entries/entry-update-request.js";
+import { toUpdateRequest, unchangedFields } from "#lib/components/entries/entry-update-request.js";
 import { utcOffsetAt } from "#lib/utils/timezone.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
@@ -124,9 +120,7 @@ export function toCreateEntryInput(record: EntryRecord, timeZone: string) {
 /** The `{ kind, id, data }` payload for `updateEntry`, of `record` as the person left `opened`. */
 export function toUpdateEntryInput(record: EntryRecord, opened: EntryRecord) {
   const input = updateInput(record);
-  const unchanged = unchangedFields(input.data, opened);
-  noteSent(input.data, opened);
-  Object.assign(input.data, { unchanged });
+  Object.assign(input.data, { unchanged: unchangedFields(input.data, opened) });
   return input;
 }
 

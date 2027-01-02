@@ -1477,8 +1477,16 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    public async Task EditHeldFoodLogAsync(
-        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default)
+    public Task EditHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default) =>
+        RowsAsRead.WritingOverAsync(async () =>
+        {
+            await WriteHeldFoodLogAsync(id, treatment, patchData, cancellationToken);
+            return true;
+        });
+
+    private async Task WriteHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken)
     {
         if (await _store.GetHeldFoodLogAsync(id, cancellationToken) is not { } edited)
             return;

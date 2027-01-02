@@ -1,5 +1,7 @@
 import { toast } from "svelte-sonner";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import { mayHaveWorked } from "#lib/components/entries/entry-deletion.svelte.js";
+import { noteSent } from "#lib/components/entries/entry-update-request.js";
 import { reportTimeZone } from "#lib/reports/report-day.js";
 import { createEntry, updateEntry } from "./data.remote";
 import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
@@ -10,10 +12,15 @@ import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
  */
 export async function saveEntry(record: EntryRecord, opened: EntryRecord): Promise<boolean> {
   const stored = !!record.data.id;
+  let forgetSent: (() => void) | undefined;
   try {
-    if (stored) await updateEntry(toUpdateEntryInput(record, opened));
-    else await createEntry(toCreateEntryInput(record, reportTimeZone()));
+    if (stored) {
+      const input = toUpdateEntryInput(record, opened);
+      forgetSent = noteSent(input.data, opened);
+      await updateEntry(input);
+    } else await createEntry(toCreateEntryInput(record, reportTimeZone()));
   } catch (error) {
+    if (!mayHaveWorked(error)) forgetSent?.();
     console.error("Save error:", error);
     toast.error(stored ? "Failed to update record" : "Failed to create record");
     return false;

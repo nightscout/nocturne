@@ -99,6 +99,14 @@ describe("the fields a person left alone", () => {
   });
 });
 
+it("counts a field as unchanged again when the save that sent it was refused", () => {
+  const record = { kind: "bolus" as const, data: { id: "b2", mills: 0, insulin: 5 } };
+  const forget = noteSent(toUpdateRequest.bolus({ ...record.data, insulin: 600 }), record);
+  forget();
+
+  expect(unchangedFields(toUpdateRequest.bolus(record.data), record)).toContain("insulin");
+});
+
 describe("the insulin of a stored bolus", () => {
   const curve = { dia: 6, peak: 45 };
 

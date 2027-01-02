@@ -85,7 +85,7 @@ public abstract class OverlappingEditsTestBase(ApiIntegrationTestFixture fixture
     protected const string Meal = """{"eventType":"Meal Bolus","insulin":5,"carbs":40}""";
     protected const string Reading = """{"type":"sgv","sgv":120,"direction":"Flat"}""";
     protected const string Pizza = """{"type":"food","name":"Pizza","carbs":30,"portion":1,"unit":"g"}""";
-    protected const string Status = """{"uploader":{"battery":80},"pump":{"reservoir":95,"manufacturer":"Tandem","model":"X2"}}""";
+    protected const string Status = """{"uploader":{"battery":80},"pump":{"reservoir":95,"manufacturer":"Tandem","model":"X2"},"radioAdapter":{"hardware":"OrangeLink"},"sensor":"own"}""";
 
     protected const string Therapy = """
         {"defaultProfile":"Day","units":"mg/dl","store":{"Day":{"dia":5,"units":"mg/dl","timezone":"UTC",
@@ -101,6 +101,8 @@ public abstract class OverlappingEditsTestBase(ApiIntegrationTestFixture fixture
         var hook = Fixture.Services.GetRequiredService<StatementHook>();
         var expected = JsonNode.Parse(first)!.AsObject();
         foreach (var (name, value) in JsonNode.Parse(second)!.AsObject())
+            expected[name] = value!.DeepClone();
+        foreach (var (name, value) in JsonNode.Parse(document)!.AsObject().Where(field => collection != "profile" && !expected.ContainsKey(field.Key)))
             expected[name] = value!.DeepClone();
 
         var lost = new List<string>();

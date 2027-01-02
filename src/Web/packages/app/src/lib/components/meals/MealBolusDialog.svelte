@@ -19,6 +19,7 @@
   } from "#lib/components/entries/entry-update-request.js";
   import {
     deleteEntries,
+    mayHaveWorked,
     offerUndo,
     type StoredEntry,
   } from "#lib/components/entries/entry-deletion.svelte.js";
@@ -202,7 +203,6 @@
   function handleSave() {
     if (!meal || !formRef || heldReasons.length > 0) return;
     isSaving = true;
-    if (editingBolus) noteSent(updateRequest(editingBolus), { kind: "bolus", data: editingBolus });
     formRef.requestSubmit();
   }
 
@@ -246,7 +246,17 @@
     bind:this={formRef}
     class="hidden"
     {...activeForm.enhance(async ({ submit }) => {
-      const submitted = await saving.run(submit);
+      const forgetSent =
+        editingBolus &&
+        noteSent(updateRequest(editingBolus), { kind: "bolus", data: editingBolus });
+      const submitted = await saving.run(async () => {
+        try {
+          return await submit();
+        } catch (err) {
+          if (!mayHaveWorked(err)) forgetSent?.();
+          throw err;
+        }
+      });
       newBolusAttempted = true;
       if (submitted && activeForm.result) {
         realtimeStore?.noteTreatmentWrite();

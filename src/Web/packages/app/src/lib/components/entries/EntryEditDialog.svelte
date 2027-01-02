@@ -778,11 +778,12 @@
       const sent = recordOf($state.snapshot(sections), key);
       const id = newRecordIds[key];
       const opened = openedRecord(key);
-      if (opened) noteSent(updateRequests[key](), opened);
+      const forgetSent = opened && noteSent(updateRequests[key](), opened);
       const { stored, complete, lost } = await new Promise<Submitted>((resolve) => {
         finishSection = resolve;
         form.requestSubmit();
       });
+      if (!stored && !lost) forgetSent?.();
       if (stored) {
         savedRecords[key] = stored;
         delete possibleRecords[key];

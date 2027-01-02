@@ -159,6 +159,33 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
         Value(await controller.UpdateRule(id, request, CancellationToken.None)).Name.Should().Be("Renamed again");
     }
 
+    /// <summary>
+    /// The commit lands and reports a failure, and a channel is added before the answer is read back: the save is not
+    /// taken for the change of another, and its answer does not pass for the rule with that channel.
+    /// </summary>
+    [Fact]
+    public async Task A_save_answers_with_its_own_version_when_its_commit_reports_a_failure_and_a_channel_is_added_after_it()
+    {
+        var (tenant, id) = (Guid.Empty, Guid.Empty);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+            await new AlertRuleRepository(Contexts(tenant), TimeProvider.System).AddChannelAsync(
+                id, new AlertRuleChannelWrite(ChannelType.Webhook, "https://example.com/added", null, null, null), CancellationToken.None));
+        (var controller, tenant) = await CreateAsync(fault);
+        id = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        var request = Request(AlertConditionType.Threshold, Body, channels: []);
+        request.Version = (await ReadAsync(controller, id)).Version;
+        request.Name = "Renamed";
+
+        var saved = Value(await controller.UpdateRule(id, request, CancellationToken.None));
+
+        fault.Fired.Should().BeTrue();
+        saved.Name.Should().Be("Renamed");
+        request.Version = saved.Version;
+        (await controller.UpdateRule(id, request, CancellationToken.None)).Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(409);
+        (await ReadAsync(controller, id)).Channels.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_save_without_a_version_replaces_the_rule_as_it_is()
     {

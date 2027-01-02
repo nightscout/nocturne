@@ -17,6 +17,7 @@ internal static class AlertRuleVersion
         {
             rule.Name,
             record.Description,
+            record.ReviewReason,
             rule.ConditionType,
             rule.ConditionParams,
             record.IsEnabled,

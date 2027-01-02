@@ -485,7 +485,8 @@ public class AlertRulesController : ControllerBase
             GlucoseFreshnessMinutes: glucoseFreshnessMinutes,
             Supersedes: request.Supersedes,
             Renotify: renotify);
-        var refused = await unit.CommitAsync<ActionResult?>(async token =>
+        string? version = null;
+        var refused = await unit.CommitJudgedByCommitAsync<ActionResult?>(async token =>
         {
             var (saver, changed) = await LockSaverAsync(unit, token);
             if (changed is not null)
@@ -495,7 +496,7 @@ public class AlertRulesController : ControllerBase
             await rules.LockRelationsAsync(token);
             if (request.Version is { } seen)
             {
-                if (await _alerts.GetRuleAsync(id, token) is not { } stored)
+                if (await rules.ReadRowAsync(id, token) is not { } stored)
                     return NotFound();
                 if (AlertRuleVersion.Of(stored) != seen)
                     return this.ProblemWithCode(
@@ -528,15 +529,19 @@ public class AlertRulesController : ControllerBase
                 await _rearm.SaveAndPruneAsync(unit, id, token);
             else
                 await db.SaveChangesAsync(token);
+            version = AlertRuleVersion.Of((await rules.ReadRowAsync(id, token))!);
             return null;
-        }, ct: ct);
+        }, standsWithoutCheck: answer => answer is not null, ct);
         if (refused is not null)
             return refused;
         _rearm.Committed();
         if (wasEnabled && !request.IsEnabled)
             await _retirement.CloseDisabledAsync([id], tenantId, CancellationToken.None);
 
-        return Ok(await ReadBackAsync(id, ct));
+        // Of this save and not of what is read back, which can hold a change the editor does not show.
+        var saved = await ReadBackAsync(id, ct);
+        saved.Version = version;
+        return Ok(saved);
     }
 
     /// <summary>

@@ -1200,26 +1200,32 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.update", 1)).toMatchObject({ request: { insulin: 2 } });
     });
 
-    it("tells the server which fields to keep, but not one it was sent another value of", async () => {
-      handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
-      const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
-      const onClose = vi.fn();
-      await render(EntryEditDialog, { open: true, entry, onClose });
-      const unchanged = (call: number) =>
-        (received("bolus.update", call) as { request: { unchanged: string[] } }).request.unchanged;
+    it.each([
+      { answer: "was lost", status: 500, kept: false },
+      { answer: "was a refusal", status: 409, kept: true },
+    ])(
+      "lists the value put back as unchanged when the answer $answer: $kept",
+      async ({ status, kept }) => {
+        handlers["bolus.update"].mockRejectedValueOnce({ status });
+        const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
+        const onClose = vi.fn();
+        await render(EntryEditDialog, { open: true, entry, onClose });
+        const unchanged = (call: number) =>
+          (received("bolus.update", call) as { request: { unchanged: string[] } }).request
+            .unchanged;
 
-      await page.getByLabelText("Insulin (U)").fill("3");
-      await page.getByRole("button", { name: "Save changes" }).click();
-      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
-      await page.getByLabelText("Insulin (U)").fill("2");
-      await page.getByRole("button", { name: "Save changes" }).click();
-      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        await page.getByLabelText("Insulin (U)").fill("3");
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await page.getByLabelText("Insulin (U)").fill("2");
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 
-      for (const call of [0, 1]) {
-        expect(unchanged(call)).toEqual(expect.arrayContaining(["timestamp", "duration"]));
-        expect(unchanged(call)).not.toContain("insulin");
+        expect(unchanged(0)).toEqual(expect.arrayContaining(["timestamp", "duration"]));
+        expect(unchanged(0)).not.toContain("insulin");
+        expect(unchanged(1).includes("insulin")).toBe(kept);
       }
-    });
+    );
 
     it("sends a record this dialog created whole", async () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });

@@ -152,11 +152,16 @@ export function unchangedFields(request: Record<string, unknown>, opened: EntryR
     .filter((name) => !changed?.has(name));
 }
 
-/** Call this before `request` is sent for the record a dialog opened on. */
-export function noteSent(request: Record<string, unknown>, opened: EntryRecord): void {
+/**
+ * Call this before `request` is sent for the record a dialog opened on, and the function it gives
+ * back when the save was refused, so that nothing of it can be stored.
+ */
+export function noteSent(request: Record<string, unknown>, opened: EntryRecord): () => void {
+  const before = sentChanged.get(opened.data) ?? new Set<string>();
   const unchanged = unchangedFields(request, opened);
   const changed = Object.keys(request).filter((name) => !unchanged.includes(name));
-  sentChanged.set(opened.data, new Set([...(sentChanged.get(opened.data) ?? []), ...changed]));
+  sentChanged.set(opened.data, new Set([...before, ...changed]));
+  return () => sentChanged.set(opened.data, before);
 }
 
 /** The insulin a name stands for, or undefined for none, which a connector sends as "Unknown". */
