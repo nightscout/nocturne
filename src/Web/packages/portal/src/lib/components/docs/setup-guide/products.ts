@@ -752,9 +752,11 @@ export const MORE_SOURCES = [
 ] as const satisfies readonly (ConnectorId | UploaderId)[];
 
 /**
- * The accounts that send their treatments as one batch: what has no switch, such as the bolus
- * calculations of Gluroo, comes with each switch of a treatment. Beside another source of the insulin
- * or the carbs, each of these switches must be off.
+ * The accounts that send their treatments as one batch in a version before #8295: one switch of a
+ * treatment brings all of them. The hosted site and the releases do not have #8295 yet, so beside
+ * another source of the insulin or the carbs, each of these switches must be off. This ends with
+ * #8296. What has no switch, such as the bolus calculations of Gluroo, comes with each switch of a
+ * treatment after that too.
  */
 export const ONE_BATCH: readonly ProductId[] = ["nightscout", "gluroo"];
 
