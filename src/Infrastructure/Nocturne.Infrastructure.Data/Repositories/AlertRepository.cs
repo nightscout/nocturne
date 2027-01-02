@@ -862,7 +862,8 @@ public class AlertRepository : IAlertRepository
             .AsNoTracking()
             .Where(d => d.Status == "pending"
                         && (d.DispatchedAt ?? d.CreatedAt) < handedOverBefore
-                        && channelTypes.Contains(d.ChannelType))
+                        && channelTypes.Contains(d.ChannelType)
+                        && (d.FallbackForDeliveryId != null || d.AlertInstance!.AlertExcursion!.OpenedOwedAt == null))
             .OrderBy(d => d.CreatedAt)
             .Select(d => d.Id)
             .ToListAsync(ct);

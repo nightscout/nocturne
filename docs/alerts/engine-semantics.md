@@ -2875,7 +2875,9 @@ DND suppression of **delivery** (non-critical, non-`AllowThroughDnd` rules while
 channel, so a late run of that send never records it as silenced by a scope begun since. When
 one of those rows has no answer, the process may also have stopped before it sent anything, so the
 opening stays owed: each lease asks again, and it is sent once the scope ends, unless every channel has
-answered by then or one of the two cases above applies.
+answered by then or one of the two cases above applies. An acknowledgement or a condition that is no
+longer met does not stop it, as for any owed opening. While it is owed, a chat row with no report is not
+failed for that: nothing shows that the bot was given it.
 
 A send that Do Not Disturb holds back goes out once it no longer covers the rule: an opening, and the
 re-notification due when a snooze lapses, a silence ends (§6.5.6) or a long gap ends an acknowledgement

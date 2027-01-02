@@ -349,10 +349,12 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 continue;
             }
 
-            logger.LogWarning(
+            context ??= await OwedDispatchContextAsync(sweep, owed, rules, ct);
+            // One that Do Not Disturb holds back is taken up again each lease until it ends.
+            logger.Log(
+                DndSuppressionGate.SuppressingScope(rule, context.ActiveDndScopes) is null ? LogLevel.Warning : LogLevel.Debug,
                 "Dispatching excursion {ExcursionId} of rule {AlertRuleId}, which its evaluation opened without finishing its dispatch",
                 transition.ExcursionId, rule.Id);
-            context ??= await OwedDispatchContextAsync(sweep, owed, rules, ct);
             await openedHandler.HandleOpenedAsync(
                 rule, transition.ExcursionId, sweep.Now, context, sweep.TenantId, late: true, metBy: [], callerCloses: false, ct);
         }

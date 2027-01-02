@@ -623,7 +623,8 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         }
     }
 
-    private async Task<Tenant> SeedAsync(AlertRuleSeverity severity = AlertRuleSeverity.Critical, int channels = 1)
+    private async Task<Tenant> SeedAsync(
+        AlertRuleSeverity severity = AlertRuleSeverity.Critical, int channels = 1, ChannelType channelType = ChannelType.HomeAssistant)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -635,7 +636,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var rule = Guid.CreateVersion7();
         var channelSnapshots = Enumerable.Range(0, channels)
             .Select(n => new AlertRuleChannelSnapshot(
-                Guid.CreateVersion7(), rule, ChannelType.HomeAssistant, n == 0 ? HomeAssistant : $"{HomeAssistant}-{n}", null, n))
+                Guid.CreateVersion7(), rule, channelType, n == 0 ? HomeAssistant : $"{HomeAssistant}-{n}", null, n))
             .ToList();
         await using (var seed = Context(tenant))
         {
@@ -657,7 +658,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 Id = c.Id,
                 TenantId = tenant,
                 AlertRuleId = rule,
-                ChannelType = ChannelType.HomeAssistant,
+                ChannelType = c.ChannelType,
                 Destination = c.Destination,
                 SortOrder = c.SortOrder,
             }));
@@ -1515,6 +1516,93 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(2, "the send the dying process made never reached the instance, and the sweep's does");
         (await tenant.DeliveriesAsync(excursion)).Should().ContainSingle("the pending row is sent, not a second one written")
             .Which.Status.Should().Be("delivered");
+        (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A night of Do Not Disturb is longer than a bot may take to report and than the sweep looks back for a fallback. No bot
+    /// runs here, so a chat row stays pending when it is handed over.
+    /// </summary>
+    [Theory]
+    [InlineData(ChannelType.HomeAssistant)]
+    [InlineData(ChannelType.TelegramGroup)]
+    public async Task A_row_left_unsent_is_sent_after_a_night_of_Do_Not_Disturb_that_began_before_the_sweep(ChannelType channelType)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning, channelType: channelType);
+        var excursion = await tenant.OpenAsync();
+        var instance = (await tenant.Repository().EnsureInstanceAsync(excursion, Opened, whileOpen: true, metBy: [], CancellationToken.None))!;
+        await using (var db = tenant.Context())
+        {
+            db.AlertDeliveries.Add(new AlertDeliveryEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant.Id, AlertInstanceId = instance.Id, AlertRuleChannelId = tenant.Channel.Id,
+                ChannelType = channelType, Destination = tenant.Channel.Destination, Status = "pending", Payload = "{}", CreatedAt = Opened,
+            });
+            await db.SaveChangesAsync();
+        }
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        var process = tenant.Process();
+
+        foreach (var minutes in new[] { 3, 6, 9, 60, 540 })
+        {
+            await SweepAtAsync(Opened.AddMinutes(minutes));
+            tenant.Sends.Should().Be(0);
+            (await RowAsync()).Should().Be(("pending", Opened));
+            (await tenant.OwedAsync(excursion)).Opened.Should().Be(Opened.AddMinutes(minutes));
+        }
+
+        tenant.Dnd = new HashSet<DndScope>();
+        var ended = Opened.AddMinutes(543);
+        await SweepAtAsync(ended);
+
+        (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+        (await RowAsync()).Should().Be((channelType is ChannelType.HomeAssistant ? "delivered" : "pending", ended));
+        tenant.Broadcasts.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<AlertPayload>()), Times.Once);
+
+        await SweepAtAsync(ended + ChatBotProvider.ReportBound + TimeSpan.FromSeconds(1));
+        (await RowAsync()).Status.Should().Be(channelType is ChannelType.HomeAssistant ? "delivered" : "failed");
+
+        Task SweepAtAsync(DateTime at)
+        {
+            tenant.Time.SetUtcNow(at);
+            return tenant.SweepAsync(process, at);
+        }
+
+        async Task<(string Status, DateTime CreatedAt)> RowAsync() =>
+            (await tenant.DeliveriesAsync(excursion)).Where(d => d.FallbackForDeliveryId is null)
+                .Select(d => (d.Status, d.CreatedAt)).Should().ContainSingle().Subject;
+    }
+
+    /// <summary>An opening that Do Not Disturb holds owed ends as any owed opening does.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_opening_held_owed_is_settled_unsent_when_its_excursion_closes_or_its_rule_is_turned_off(bool closes)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        using var dies = new CancellationTokenSource();
+        tenant.OnSend = () =>
+        {
+            dies.Cancel();
+            throw new OperationCanceledException(dies.Token);
+        };
+        await process.GetRequiredService<IExcursionOpenedHandler>().Awaiting(h => h.HandleOpenedAsync(
+            tenant.Rule, excursion, Opened, new SensorContext { LatestValue = 52, LatestTimestamp = Opened, TrendRate = null, LastReadingAt = Opened },
+            tenant.Id, late: false, metBy: [], callerCloses: false, dies.Token)).Should().ThrowAsync<OperationCanceledException>();
+        tenant.OnSend = null;
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        await tenant.SweepAsync(process, AfterLease);
+        (await tenant.OwedAsync(excursion)).Opened.Should().Be(AfterLease.UtcDateTime);
+
+        if (closes)
+            await tenant.CloseAsync(AfterLease.UtcDateTime);
+        else
+            await tenant.EditAsync(excursion, e => e.AlertRule!.IsEnabled = false);
+        await tenant.SweepAsync(tenant.Process(), AfterLease.AddMinutes(5));
+
+        tenant.Sends.Should().Be(1, "only the run that died sent");
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
 

@@ -65,9 +65,9 @@ internal static class AlertSweepRuns
     /// opened as the scheduler opens one.
     /// </summary>
     public static async Task<JobOutcome> RunAsync(
-        this AlertSweepJob job, IServiceProvider root, Guid tenant, DateTimeOffset at, bool active = true)
+        this AlertSweepJob job, IServiceProvider root, Guid tenant, DateTimeOffset at)
     {
-        var context = new TenantContext(tenant, "slug", "Slug", active, IsDemo: false);
+        var context = new TenantContext(tenant, "slug", "Slug", IsActive: true, IsDemo: false);
         await using var scope = TenantJobScope.Open(root, context, JobScheduler.AuditEndpointOf(AlertSweepJob.JobName));
         return await job.RunAsync(new JobRun(context, null, 0, scope.ServiceProvider, at), CancellationToken.None);
     }

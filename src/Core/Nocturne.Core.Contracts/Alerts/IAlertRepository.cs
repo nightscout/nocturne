@@ -298,7 +298,8 @@ public interface IAlertRepository
 
     /// <summary>
     /// The deliveries of the given channel types still <c>pending</c> that were last handed to their channel
-    /// before <paramref name="handedOverBefore"/>, oldest first.
+    /// before <paramref name="handedOverBefore"/>, oldest first. Left out are those of an alert whose opening still owes its
+    /// send: nothing shows that their channel was given them.
     /// </summary>
     Task<IReadOnlyList<Guid>> GetUnreportedDeliveriesAsync(
         IReadOnlyCollection<ChannelType> channelTypes, DateTime handedOverBefore, CancellationToken ct);

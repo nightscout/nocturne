@@ -99,7 +99,7 @@ internal sealed class ExcursionOpenedHandler(
                 rule, context.ActiveDndScopes, instance.Id, inputs.Channels, payload, repository, deliveryService, logger, ct);
 
             if (staysOwed)
-                logger.LogInformation(
+                logger.LogDebug(
                     "Alert instance {InstanceId} for excursion {ExcursionId} has a send with no answer, which Do Not Disturb (scope {Scope}) holds back; it stays owed",
                     instance.Id, excursionId, suppressingScope);
             else

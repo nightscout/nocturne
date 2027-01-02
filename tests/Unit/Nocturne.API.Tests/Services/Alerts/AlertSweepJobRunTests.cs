@@ -38,7 +38,7 @@ public class AlertSweepJobRunTests
             .Setup(r => r.GetAutoResolveExcursionsAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("auto-resolve read failed"));
 
-        var run = () => RunAsync(active: true);
+        var run = () => RunAsync();
 
         (await run.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(first);
         _repository.Verify(r => r.GetExpiredSnoozedInstancesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -112,7 +112,7 @@ public class AlertSweepJobRunTests
     [Fact]
     public async Task A_run_that_finds_nothing_comes_due_an_interval_later_without_reading_the_tenant()
     {
-        var outcome = await RunAsync(active: true);
+        var outcome = await RunAsync();
 
         outcome.Should().Be(JobOutcome.Resume(null, Now + AlertSweepJob.Interval));
         _repository.Verify(r => r.GetTenantAlertContextAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -137,7 +137,7 @@ public class AlertSweepJobRunTests
             .Setup(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EnabledAlertRules(rules, []));
 
-        await RunAsync(active: true);
+        await RunAsync();
 
         _notice.Verify(n => n.CheckAsync(
             It.Is<EnabledAlertRules>(checkedRules => checkedRules.Rules.SequenceEqual(rules)),
@@ -171,7 +171,7 @@ public class AlertSweepJobRunTests
             .AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>()
             .AddSweepServices()
             .BuildServiceProvider();
-        await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now, active: true);
+        await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now);
 
         resolution.Verify(h => h.HandleClosedAsync(
             It.Is<ExcursionTransition>(t => t.ExcursionId == notice.ExcursionId && t.CloseReason == ExcursionCloseReason.RuleDisabled),
@@ -205,7 +205,7 @@ public class AlertSweepJobRunTests
             .Setup(n => n.CheckAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<RuleChannelStates>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<AlertRuleSnapshot> _, RuleChannelStates read, CancellationToken _) => readByChannels = read);
 
-        await RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object);
+        await RunAsync(channelRepository: channels.Object, channelNotice: channelNotice.Object);
 
         channels.Verify(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
         readByConditions.Should().NotBeNull().And.BeSameAs(readByChannels);
@@ -228,7 +228,7 @@ public class AlertSweepJobRunTests
 
         var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
 
-        var run = () => RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
+        var run = () => RunAsync(channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
 
         await run.Should().ThrowAsync<Npgsql.NpgsqlException>();
         channels.Verify(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -254,7 +254,7 @@ public class AlertSweepJobRunTests
         var channelNotice = new Mock<IAlertChannelNotice>();
         var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
 
-        var run = () => RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
+        var run = () => RunAsync(channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
 
         await run.Should().ThrowAsync<Npgsql.NpgsqlException>();
         channelNotice.Verify(n => n.CheckAsync(
@@ -267,7 +267,7 @@ public class AlertSweepJobRunTests
     private readonly Mock<IUnevaluableRuleNotice> _notice = new();
 
     private async Task<JobOutcome> RunAsync(
-        bool active, IAlertRuleRepository? channelRepository = null, IAlertChannelNotice? channelNotice = null,
+        IAlertRuleRepository? channelRepository = null, IAlertChannelNotice? channelNotice = null,
         ILogger<AlertSweepJob>? logger = null)
     {
         var collection = new ServiceCollection()
@@ -279,6 +279,6 @@ public class AlertSweepJobRunTests
         if (channelNotice is not null)
             collection.AddSingleton(channelNotice);
         await using var services = collection.AddSweepServices().BuildServiceProvider();
-        return await new AlertSweepJob(logger ?? NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now, active);
+        return await new AlertSweepJob(logger ?? NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now);
     }
 }

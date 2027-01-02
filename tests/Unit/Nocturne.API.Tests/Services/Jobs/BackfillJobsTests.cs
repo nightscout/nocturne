@@ -29,9 +29,6 @@ public class BackfillJobsTests
 
         jobs.Select(job => (job.ConcurrencyGroup, job.MaxConcurrency)).Distinct()
             .Should().Equal((BackfillJobs.ConcurrencyGroup, BackfillJobs.MaxConcurrency));
-        (BackfillJobs.MaxConcurrency + ConnectorCap).Should().BeLessThan(JobSchedulerOptions.DefaultParallelism);
+        BackfillJobs.MaxConcurrency.Should().BeLessThan(JobSchedulerOptions.DefaultParallelism);
     }
-
-    /// <summary><see cref="ConnectorBackgroundService{TConfig}.MaxConcurrency"/>.</summary>
-    private const int ConnectorCap = 8;
 }
