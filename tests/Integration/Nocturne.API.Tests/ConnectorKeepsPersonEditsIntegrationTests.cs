@@ -217,6 +217,38 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         row.Should().Be((Corrected, SourceOffset, reimport ? 40 : 50));
     }
 
+    /// <summary>
+    /// A form holds the record as it was when it was opened. Sent back with another time, its old value must neither
+    /// replace the correction nor count as one the person gave.
+    /// </summary>
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("carbs")]
+    [InlineData("finger stick")]
+    [InlineData("device event")]
+    [InlineData("note")]
+    [InlineData("basal injection")]
+    public async Task A_form_opened_before_the_source_corrected_a_record_changes_only_what_the_person_changed(string name)
+    {
+        var kind = Kinds[name];
+        var legacyId = $"stale-{Guid.NewGuid():N}";
+        await PublishAsync(p => kind.Publish(p, kind.Make(legacyId, Stored, 0, 40)));
+        var opened = await RowAsync(kind.Table, kind.Column, legacyId);
+        await PublishAsync(p => kind.Publish(p, kind.Make(legacyId, Stored, 0, 50)));
+
+        var form = kind.Body(40);
+        form["timestamp"] = Edited;
+        form["utcOffset"] = 0;
+        form["unchanged"] = new JsonArray([.. kind.Body(40).Select(field => (JsonNode)field.Key), "utcOffset", "dataSource"]);
+        using var client = await SignedInAsync();
+        using var response = await client.PutAsJsonAsync($"{kind.Route}/{opened.Id}", form);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await RowAsync(kind.Table, kind.Column, legacyId)).Should().Be((opened.Id, Edited, 0, 50));
+
+        await PublishAsync(p => kind.Publish(p, kind.Make(legacyId, Stored, 0, 60)));
+        (await RowAsync(kind.Table, kind.Column, legacyId)).Should().Be((opened.Id, Edited, 0, 60));
+    }
+
     /// <summary>The next sync has to ask the source for what it dated between the record and the time a person gave it.</summary>
     [Theory]
     [InlineData("note", SyncDataType.Notes)]

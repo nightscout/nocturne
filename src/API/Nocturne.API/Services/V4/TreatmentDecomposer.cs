@@ -6516,7 +6516,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// no one, as <see cref="DropAbsentAsync"/> settles: which suspensions a record gave their start or end does not depend
     /// on who took the record away. A span it brings into the window is marked (<see cref="ClampedWriteScope"/>).
     /// </summary>
-    private async Task<T> SettleAsNoOneAsync<T>(Func<TreatmentDecomposer, Task<T>> settle)
+    private Task<T> SettleAsNoOneAsync<T>(Func<TreatmentDecomposer, Task<T>> settle) => RowsAsRead.ApartAsync(async () =>
     {
         await using (var db = await _contexts.CreateAsync(CancellationToken.None))
         {
@@ -6528,7 +6528,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             _services, _services.GetRequiredService<ITenantAccessor>().Context, SuspensionsSettledActor);
         using var clampedWrite = ClampedWriteScope.Open();
         return await settle(ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider));
-    }
+    });
 
     /// <inheritdoc cref="SettleAsNoOneAsync{T}"/>
     private Task SettleAsNoOneAsync(Func<TreatmentDecomposer, Task> settle) =>
@@ -6665,8 +6665,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         try
         {
             await using var db = await _contexts.CreateAsync(CancellationToken.None);
-            var removed = await db.ExecuteInTransactionAsync(
-                token => RemovedPumpEvents.TakeBackAsync(db, read, "pump_events_retyped", token), ct: CancellationToken.None);
+            var removed = await RowsAsRead.ApartAsync(() => db.ExecuteInTransactionAsync(
+                token => RemovedPumpEvents.TakeBackAsync(db, read, "pump_events_retyped", token), ct: CancellationToken.None));
             await SettlePumpEventsAsync(removed, origin);
         }
         catch (Exception ex)
@@ -6685,7 +6685,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         try
         {
             await using var db = await _contexts.CreateAsync(CancellationToken.None);
-            var removed = await db.ExecuteInTransactionAsync(token => delete(db, token), ct: CancellationToken.None);
+            var removed = await RowsAsRead.ApartAsync(
+                () => db.ExecuteInTransactionAsync(token => delete(db, token), ct: CancellationToken.None));
             await SettlePumpEventsAsync(removed, WriteOrigin.Live);
         }
         catch (Exception ex)

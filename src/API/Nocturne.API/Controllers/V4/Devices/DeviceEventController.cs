@@ -264,6 +264,18 @@ public class DeviceEventController(
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
+    protected override UpsertDeviceEventRequest StoredAsRequest(DeviceEvent stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        EventType = stored.EventType,
+        Notes = stored.Notes,
+    };
+
+    /// <inheritdoc/>
     /// <remarks>
     /// One stamper pass per distinct category list rather than one for the payload: the categories a
     /// device event can be attributed to are derived from its own event type. There is no batch-level

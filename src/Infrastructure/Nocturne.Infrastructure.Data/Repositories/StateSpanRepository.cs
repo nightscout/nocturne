@@ -1145,8 +1145,8 @@ public class StateSpanRepository : IStateSpanRepository
         {
             try
             {
-                var linked = await _linker.DeduplicateBatchAsync(
-                    RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken);
+                var linked = await RowsAsRead.ApartAsync(() => _linker.DeduplicateBatchAsync(
+                    RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken));
                 if (linked is not null)
                 {
                     moves = new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);

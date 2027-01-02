@@ -8,7 +8,7 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpdateBolusRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Treatments.BolusController"/>
-public class UpdateBolusRequest : IV4RecordHeader
+public class UpdateBolusRequest : IV4RecordHeader, IStatesUnchanged
 {
     /// <summary>
     /// When the bolus was delivered.
@@ -111,4 +111,11 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// Correlation identifier for grouping related events.
     /// </summary>
     public Guid? CorrelationId { get; set; }
+
+    /// <summary>
+    /// The names of the fields you did not change, such as <c>insulin</c>. Each keeps what is stored now, so that a
+    /// correction stored after you read the record stays. Send a value for every field all the same. When omitted, the
+    /// request replaces the whole record.
+    /// </summary>
+    public IReadOnlyList<string>? Unchanged { get; set; }
 }

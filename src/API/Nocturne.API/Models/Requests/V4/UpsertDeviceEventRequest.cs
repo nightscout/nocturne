@@ -7,7 +7,7 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <seealso cref="Validators.V4.UpsertDeviceEventRequestValidator"/>
 /// <seealso cref="Nocturne.API.Controllers.V4.Devices.DeviceEventController"/>
-public class UpsertDeviceEventRequest : IBulkUpsertRequest, IRepeatableCreateRequest
+public class UpsertDeviceEventRequest : IBulkUpsertRequest, IRepeatableCreateRequest, IStatesUnchanged
 {
     /// <summary>
     /// Optional id for the new record, chosen by the sender, so that a create whose answer was lost can be sent again.
@@ -78,4 +78,11 @@ public class UpsertDeviceEventRequest : IBulkUpsertRequest, IRepeatableCreateReq
     /// record already stored gives it the site only when it has none.
     /// </summary>
     public SiteRequest? Site { get; set; }
+
+    /// <summary>
+    /// The names of the fields you did not change, such as <c>insulin</c>. Each keeps what is stored now, so that a
+    /// correction stored after you read the record stays. Send a value for every field all the same. When omitted, the
+    /// request replaces the whole record. Not read by a create.
+    /// </summary>
+    public IReadOnlyList<string>? Unchanged { get; set; }
 }

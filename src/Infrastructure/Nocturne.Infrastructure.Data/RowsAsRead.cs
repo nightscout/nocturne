@@ -51,8 +51,14 @@ public static class RowsAsRead
         return await WithAsync(null, readAndWrite);
     }
 
-    /// <summary>Runs <paramref name="write"/>, which reads afresh what it writes, apart from the edit under way.</summary>
-    public static Task ApartAsync(Func<Task> write) => WithAsync(null, async () =>
+    /// <summary>
+    /// Runs <paramref name="write"/>, which reads afresh what it writes, apart from the edit under way: what follows an
+    /// edit and only logs its failures would be left undone by a refusal.
+    /// </summary>
+    public static Task<T> ApartAsync<T>(Func<Task<T>> write) => WithAsync(null, write);
+
+    /// <inheritdoc cref="ApartAsync{T}"/>
+    public static Task ApartAsync(Func<Task> write) => ApartAsync(async () =>
     {
         await write();
         return true;

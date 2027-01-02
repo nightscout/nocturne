@@ -147,6 +147,19 @@ public class BasalInjectionController(
         }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
+    protected override UpdateBasalInjectionRequest StoredAsRequest(BasalInjection stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        PatientInsulinId = stored.InsulinContext?.PatientInsulinId,
+        Units = stored.Units,
+        Notes = stored.Notes,
+    };
+
+    /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<BasalInjection> models, IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct)
     {
