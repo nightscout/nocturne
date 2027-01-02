@@ -4,6 +4,10 @@ title: Samsung TV app
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import ComputerOnly from '#lib/components/docs/computer/ComputerOnly.svelte';
+  import ComputerPicker from '#lib/components/docs/computer/ComputerPicker.svelte';
+  import ComputerText from '#lib/components/docs/computer/ComputerText.svelte';
+  import OpenTerminal from '#lib/components/docs/computer/OpenTerminal.svelte';
   import TvPicture from '#lib/components/docs/TvPicture.svelte';
 </script>
 
@@ -38,14 +42,10 @@ decide about treatment. Talk to your care team about the alarms that you need.
 ## Supported TVs
 
 You need a Samsung smart TV from **2022 or later**. An earlier model cannot install the app.
-The app has run on one real TV, a 2022 model of The Frame. Nobody tried it on other models
-yet, so it possibly does not work on yours.
+The app runs on a 2022 The Frame. It may not work on every model.
 
-Nobody tried these things yet on a real TV:
-
-- If alerts come up over a device on an HDMI input, such as a console or a set-top box
-- If the app still runs after a whole night
-- If the app starts again by itself after a power cut
+Before you use the TV as one of your alarms, [test it](#alerts-on-the-tv): with HDMI, for a
+whole night, and after a power cut.
 
 TVs from other brands cannot use the app. To show glucose on them, open a
 [clock](/docs/sharing/clock) in the browser of the TV.
@@ -58,20 +58,36 @@ and install it from there. This is also called sideloading.
 This procedure is for a person who can enter commands on a computer. Samsung made these
 tools for developers, and the menus can be different in your version.
 
+<ComputerPicker />
+
 You need:
 
 - The TV and its remote
-- A computer with Windows 10 or later, in the same home network as the TV
+- A computer in the same home network as the TV
 - A Samsung account, which is free
 - A Nocturne site that supports TVs, and an account on it that can see alerts. If your site
   is too old, the TV tells you so when you connect.
 
-<Callout type="info" title="Mac and Linux">
+The tools on the computer need one of these systems:
 
-  The tools also exist for macOS and Linux. Nobody tried this procedure there yet. The
-  commands on this page are for PowerShell on Windows.
+<ComputerOnly on={["windows"]}>
 
-</Callout>
+Windows 11 (64-bit). On Windows 10 Home or Pro the tools may not work, because Microsoft does
+not support the .NET 11 SDK there.
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos"]}>
+
+macOS 15 or later.
+
+</ComputerOnly>
+
+<ComputerOnly on={["linux"]}>
+
+Ubuntu 22.04 or later, 64-bit.
+
+</ComputerOnly>
 
 ## Install the app
 
@@ -92,8 +108,33 @@ You need:
 Developer Mode lets one computer install apps on the TV. The TV needs the address of that
 computer.
 
-1. On the computer, open PowerShell and enter `ipconfig`. Write down the **IPv4 Address**
-   of the network that the TV uses. It looks like `192.168.1.20`.
+First, find the address in the network settings of the computer:
+
+<ComputerOnly on={["windows"]}>
+
+Open **Settings**, select **Network & internet** and then **Wi-Fi** or **Ethernet**, and open
+the properties of your network. The address is beside **IPv4 address**.
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos"]}>
+
+Open **System Settings** or **System Preferences**, and select **Network** and then **Wi-Fi**
+or **Ethernet**. If there is a **Details** button, select it. The address is beside
+**IP address**.
+
+</ComputerOnly>
+
+<ComputerOnly on={["linux"]}>
+
+On Ubuntu, open **Settings**, select **Wi-Fi** or **Network**, and then the gear beside your
+network. The address is beside **IPv4 Address**.
+
+</ComputerOnly>
+
+Use the network that the TV is in. The address looks like `192.168.1.20`. Then:
+
+1. Write down the address.
 2. On the TV, open **Apps**, and then **App Settings**.
 3. Enter **12345** with the number buttons of the remote or the number pad on the screen.
 4. Set **Developer mode** to **On**.
@@ -117,7 +158,8 @@ Samsung describes this in
 
 1. Find the address of the TV in its network settings, under **Network Status** and then
    **IP Settings**.
-2. In Visual Studio Code, press **Ctrl + Shift + P**, and enter `Tizen: Remote Devices`.
+2. In Visual Studio Code, press <ComputerText windows="Ctrl + Shift + P" macos="Cmd + Shift + P" linux="Ctrl + Shift + P" />,
+   and enter `Tizen: Remote Devices`.
 3. Select **Create Custom Connection**.
 4. Enter a name, the address of the TV, and the port `26101`. Select **Add**.
 5. Select the TV in the list, and connect it.
@@ -127,7 +169,8 @@ Samsung describes this in
 A TV installs only apps that are signed for it. The certificate is the signature. It
 contains the number of your TV (the DUID), so it works on your TV and not on others.
 
-1. In Visual Studio Code, press **Ctrl + Shift + P**, and enter `Tizen: Create Certificate`.
+1. In Visual Studio Code, press <ComputerText windows="Ctrl + Shift + P" macos="Cmd + Shift + P" linux="Ctrl + Shift + P" />,
+   and enter `Tizen: Create Certificate`.
 2. Select **Create Samsung Certificate**.
 3. Enter `nocturne-tv` as the profile name, and enter your name as the author.
 4. Make a password for the certificate. Use a minimum of 8 characters, with small letters,
@@ -137,8 +180,8 @@ contains the number of your TV (the DUID), so it works on your TV and not on oth
 7. Select the DUID of your TV in the list. If the list is empty, connect the TV first.
 8. Select **Create**, and sign in with your Samsung account.
 
-The certificate is in the folder `SamsungCertificate\nocturne-tv` in your user folder. Keep
-a copy of this folder and its password in a safe place. You need the same author certificate
+The certificate is in the folder <ComputerText code windows="SamsungCertificate\nocturne-tv" macos="SamsungCertificate/nocturne-tv" linux="SamsungCertificate/nocturne-tv" />
+in your user folder. Keep a copy of this folder and its password in a safe place. You need the same author certificate
 to update the app.
 
 Do not send these files to other people.
@@ -147,31 +190,98 @@ Do not send these files to other people.
 
 1. Download the
    [source code of Nocturne](https://github.com/nightscout/nocturne/archive/refs/heads/main.zip).
-2. Extract the file into a new folder, such as `C:\nocturne`.
-3. Open PowerShell, and go to the folder that contains `global.json`:
+2. Extract the file into a new folder, such as <ComputerText code windows="C:\nocturne" macos="~/nocturne" linux="~/nocturne" />.
 
-   ```powershell
-   cd C:\nocturne\nocturne-main
-   ```
+<ComputerOnly on={["macos", "linux"]}>
 
-4. Enter these commands. The second one waits for the password of the certificate:
+`~/nocturne` is a new folder with the name `nocturne` in your user folder.
 
-   ```powershell
-   $cert = "$HOME\SamsungCertificate\nocturne-tv"
-   $password = Read-Host "Certificate password"
-   dotnet build src\Tv\Nocturne.Tv -c Release "-p:AuthorPath=$cert\author.p12" "-p:AuthorPass=$password" "-p:DistributorPath=$cert\distributor.p12" "-p:DistributorPass=$password"
-   ```
+</ComputerOnly>
 
-The last lines say **Build succeeded**. The app is a file that ends in `.tpk`, in the folder
-`src\Tv\Nocturne.Tv\bin\Release\tizen90`.
+<ComputerOnly on={["windows"]}>
+
+<p><OpenTerminal on="windows" /> Then enter this command:</p>
+
+```powershell
+cd C:\nocturne\nocturne-main
+```
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos"]}>
+
+<p><OpenTerminal on="macos" /> Then enter this command:</p>
+
+```bash
+cd ~/nocturne/nocturne-main
+```
+
+</ComputerOnly>
+
+<ComputerOnly on={["linux"]}>
+
+<p><OpenTerminal on="linux" /> Then enter this command:</p>
+
+```bash
+cd ~/nocturne/nocturne-main
+```
+
+</ComputerOnly>
+
+This folder contains the file `global.json`. If you extracted the source code into another
+folder, change the command.
+
+Paste these commands, and press **Enter**. Wait until the window says **Certificate password**.
+Then type the password, and press **Enter**. The window does not show the password.
+
+<ComputerOnly on={["windows"]}>
+
+```powershell
+$cert = "$HOME\SamsungCertificate\nocturne-tv"
+$secret = Read-Host "Certificate password" -AsSecureString
+```
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos", "linux"]}>
+
+```bash
+cert="$HOME/SamsungCertificate/nocturne-tv"
+printf 'Certificate password: '; read -rs password; echo
+```
+
+</ComputerOnly>
+
+Then build the app in the same window:
+
+<ComputerOnly on={["windows"]}>
+
+```powershell
+$password = [Net.NetworkCredential]::new("", $secret).Password
+dotnet build src\Tv\Nocturne.Tv -c Release "-p:AuthorPath=$cert\author.p12" "-p:AuthorPass=$password" "-p:DistributorPath=$cert\distributor.p12" "-p:DistributorPass=$password"
+```
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos", "linux"]}>
+
+```bash
+dotnet build src/Tv/Nocturne.Tv -c Release "-p:AuthorPath=$cert/author.p12" "-p:AuthorPass=$password" "-p:DistributorPath=$cert/distributor.p12" "-p:DistributorPass=$password"
+```
+
+</ComputerOnly>
+
+The last lines say **Build succeeded**. The app is a file that ends in `.tpk`, in the folder <ComputerText code windows="src\Tv\Nocturne.Tv\bin\Release\tizen90" macos="src/Tv/Nocturne.Tv/bin/Release/tizen90" linux="src/Tv/Nocturne.Tv/bin/Release/tizen90" />.
 
 If the text contains "signed with Default Certificates", the app is not signed for your TV.
 Enter all the commands again in the same window.
 
 ### 6. Install it on the TV
 
-The installation can stop what the TV is playing. In the same PowerShell window, enter these
-commands. Replace `192.168.1.50` with the address of your TV:
+The installation can stop what the TV is playing. In the same window, enter these commands.
+Replace `192.168.1.50` with the address of your TV:
+
+<ComputerOnly on={["windows"]}>
 
 ```powershell
 $sdb = "$HOME\.tizen-extension-platform\server\sdktools\data\tools\sdb.exe"
@@ -179,12 +289,36 @@ $sdb = "$HOME\.tizen-extension-platform\server\sdktools\data\tools\sdb.exe"
 & $sdb install (Get-Item src\Tv\Nocturne.Tv\bin\Release\tizen90\*.tpk).FullName
 ```
 
+</ComputerOnly>
+
+<ComputerOnly on={["macos", "linux"]}>
+
+```bash
+sdb="$HOME/.tizen-extension-platform/server/sdktools/data/tools/sdb"
+"$sdb" connect 192.168.1.50
+"$sdb" install src/Tv/Nocturne.Tv/bin/Release/tizen90/*.tpk
+```
+
+</ComputerOnly>
+
 When the text says that the installation is complete, open **Nocturne** in the **Apps** of the
 TV. You can also open it from the computer:
+
+<ComputerOnly on={["windows"]}>
 
 ```powershell
 & $sdb shell 0 was_execute NocturneTv.app
 ```
+
+</ComputerOnly>
+
+<ComputerOnly on={["macos", "linux"]}>
+
+```bash
+"$sdb" shell 0 was_execute NocturneTv.app
+```
+
+</ComputerOnly>
 
 After this, you do not need the computer until the next update.
 
@@ -236,15 +370,16 @@ To see the full graph of one person, select the person and press **OK**.
 
 ## Alerts on the TV
 
-<Callout type="warning" title="Not tried yet: HDMI, a whole night, a power cut">
+<Callout type="warning" title="Test the TV before you use it as one of your alarms">
 
-  Nobody knows yet if the app works in these situations:
+  Alerts may not come up on your TV in the situations below.
+  [Send a test alert](/docs/alerts/building-rules#testing-a-rule) in each of them. The TV shows a
+  test alert only if the rule has the channel **Device** with **TV** selected, and for a maximum
+  of 90 seconds.
 
-  - A device on an HDMI input is playing.
-  - The app runs for a whole night.
-  - The power comes back after a power cut.
-
-  Do a test in each of them before you use the TV as one of your alarms.
+  - With HDMI: while a console or a set-top box is playing.
+  - For a whole night: in the morning, before you open the app again.
+  - After a power cut: when the TV has its power again.
 
 </Callout>
 
@@ -363,15 +498,15 @@ the app with it. Then:
 
 1. Do [step 4](#4-create-a-certificate-for-your-tv) again with a new profile name, such as
    `nocturne-tv-2`. The extension does not accept the same name again.
-2. Do [step 5](#5-build-the-app) again. In the first command, replace `nocturne-tv` with the
+2. Do [step 5](#5-build-the-app) again. In the command that starts with <ComputerText code windows="$cert" macos="cert" linux="cert" />, replace `nocturne-tv` with the
    new name. If you do not, the app gets the expired certificate again.
 3. Do [step 6](#6-install-it-on-the-tv) again.
 
 If the TV refuses the new version, [remove the app](#remove-the-app) and install it again. You
 must then connect your site again.
 
-Nobody knows yet if an installed app continues to run after the certificate expires. Write
-down the date, and do not depend on the TV.
+The app may stop when the certificate expires. Write down the date, and renew it in time. Do
+not depend on the TV.
 
 ## Remove the app
 
@@ -396,8 +531,8 @@ The certificate is the most frequent cause. Make sure that it has the DUID of th
 that it is not expired. If you installed the app before with a different author certificate,
 remove the app first.
 
-**PowerShell cannot find `sdb.exe`.**
-The path is different if you did not use the default folder. Look for `sdb.exe` in the folder
+**The computer cannot find <ComputerText code windows="sdb.exe" macos="sdb" linux="sdb" />.**
+The path is different if you did not use the default folder. Look for this file in the folder
 that you selected for the Tizen SDK.
 
 **The phone cannot open the page from the QR code.**
@@ -412,11 +547,13 @@ The person who approved the TV possibly cannot see them on the site. A person wh
 approve the TV. Select **Show insulin and carbs** if the app shows it.
 
 **No alerts come up after the TV lost its power.**
-Nobody tried yet if the app starts again by itself after a power cut. Open **Nocturne** one
-time, and make sure that it shows the glucose.
+After a power cut, open **Nocturne** once and make sure that it shows the glucose.
 
 **I want to test the alerts.**
-See [Testing rules](/docs/alerts/testing). Do this before you depend on a new rule.
+Open a rule that has the channel **Device** with **TV** selected, and
+[send a test alert](/docs/alerts/building-rules#testing-a-rule). Test alerts of other rules do
+not show on the TV. To see when a rule starts an alert, see [Testing rules](/docs/alerts/testing).
+Do this before you depend on a new rule.
 
 ## Privacy
 

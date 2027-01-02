@@ -1,5 +1,7 @@
 <script lang="ts">
   import More from "../More.svelte";
+  import Only from "../Only.svelte";
+  import ConnectServer from "./ConnectServer.svelte";
   import Callout from "@nocturne/cms/components/Callout.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
   import Domain from "../Domain.svelte";
@@ -30,11 +32,22 @@
     server and run the two commands.
   </p>
 {/if}
+<Only on="page">
+  <details class="mb-4">
+    <summary class={SUMMARY}>How to connect to your server</summary>
+    <div class="mt-3"><ConnectServer /></div>
+  </details>
+</Only>
+<p class="text-muted-foreground mb-4">
+  Paste the commands, and press <strong>Enter</strong>. If <code class={CODE}>sudo</code> wants a
+  password, type the password of your user on the server, and press <strong>Enter</strong>. The
+  password does not show while you type it.
+</p>
 <CodeBlock code={runCommand} class="mb-4" />
 {#if !guide.host || guide.duckDns}
   <p class="text-muted-foreground mb-4">
     {#if !guide.host}<strong class="text-foreground">A domain under duckdns.org:</strong>{/if}
-    The installer asks early on for your DuckDNS token.
+    The installer asks early on for your DuckDNS token. Wait for that before you paste the token.
     <strong>Nothing appears on screen as you paste it</strong>. The token is hidden. The installer
     tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not
     accept it, you can paste another.
