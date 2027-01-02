@@ -85,6 +85,7 @@ public sealed class ChangedDoseRedateTests : IDisposable
             GlookoV3InsulinDataPoint[] Pen(string name) => [new() { X = new DateTimeOffset(Noon).ToUnixTimeSeconds(), Value = units, Name = name }];
             var (basals, boluses) = mapper.MapV3ManualInsulin(
                 new GlookoV3GraphResponse { Series = new GlookoV3Series { GkInsulinBolus = Pen("Humalog"), GkInsulinBasal = Pen("Tresiba") } });
+            (basals[0].DataSource, boluses[0].DataSource) = (Source, Source);
             if (was is { } stored)
             {
                 (await _store.Publisher.ReplaceChangedBolusesAsync(
