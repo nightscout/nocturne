@@ -12,7 +12,8 @@ namespace Nocturne.Connectors.Tandem.Services;
 /// A range that starts above the resume point leaves out what lies between, and one with a window that was not
 /// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes
 /// anything, and a store that does not take the record fails the run there, since what the range stores moves the
-/// resume point past the stretch.
+/// resume point past the stretch. So are the days that a new set of the pump's clock shows to be stored at the wrong
+/// time (<see cref="MisreadBefore"/>).
 /// </remarks>
 public partial class TandemConnectorService
 {
@@ -22,8 +23,25 @@ public partial class TandemConnectorService
         var owed = new TandemOwedHistory(skipped.From!.Value, skipped.To)
             .Hull(await VendorStateAsync<TandemOwedHistory>(key, cancellationToken));
         await SetVendorStateAsync(key, owed, cancellationToken);
-        ReportHistoryToCome(skipped);
     }
+
+    /// <summary>
+    /// The days before <paramref name="start"/>, the first day of an open-ended run, whose stored records a set of the
+    /// pump's clock shows to have been read at the wrong time, or <c>null</c> when there are none. A pump is set by hand,
+    /// often days after its zone moved, and until then nothing says that its clock is off.
+    /// </summary>
+    /// <remarks>
+    /// A set after the newest event of the last runs (<paramref name="position"/>) is one they did not know of. A first
+    /// sync has no position, and reads every day with the sets in hand.
+    /// </remarks>
+    private static HistoryStretch? MisreadBefore(
+        DateTime start, TandemPosition? position, DateTime? first, IReadOnlyList<TandemPumpEvent> events, TandemPumpClock clock) =>
+        position is { SequenceNumber: > 0 }
+        && clock.MisreadSince(events, position.SequenceGroup, position.SequenceNumber) is { } since
+        && TimeBounds.Later(since.Date, first) is var from
+        && from < start
+            ? new HistoryStretch(from, start)
+            : null;
 
     /// <summary>
     /// The stretch covering the windows of <paramref name="gaps"/>, or <c>null</c> when there is none. The read reaches a day

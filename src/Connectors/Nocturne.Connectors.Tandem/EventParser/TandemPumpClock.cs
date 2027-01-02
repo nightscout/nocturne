@@ -176,6 +176,62 @@ public sealed class TandemPumpClock
         return new TandemPumpClock(zone, readings, logged, unlisted);
     }
 
+    /// <summary>
+    /// For each sequence group of <paramref name="events"/> whose newest event a later set of the clock follows, an event
+    /// just after the last such set, for a read of past days to build its clock with: <see cref="Of"/> uses no set that
+    /// no event follows, and would read those days in the zone although the sets say how far off the clock was. A set at
+    /// or after <paramref name="newest"/>, the newest time the pump logged, still has none, as in a read up to now.
+    /// </summary>
+    public static IEnumerable<TandemPumpEvent> AnchorsAfter(
+        IReadOnlyCollection<TandemPumpEvent> events, IEnumerable<TandemPumpEvent> clockChanges, DateTime? newest)
+    {
+        var sets = events.Where(IsClockChange).Concat(clockChanges).ToList();
+        foreach (var group in events.Where(ev => !IsClockChange(ev)).GroupBy(ev => ev.SequenceGroup))
+        {
+            var last = sets.Where(set => set.SequenceGroup == group.Key && set.HasTime && ShiftOf(set) is not null)
+                .MaxBy(set => set.SeqNum);
+            if (last is null || last.SeqNum < group.Max(ev => ev.SeqNum))
+                continue;
+
+            var after = last.RawTimestampSeconds + (long)ShiftOf(last)!.Value.TotalSeconds;
+            if (TandemTimeResolver.WallClock(after) < newest)
+                yield return new TandemPumpEvent
+                {
+                    Id = 0,
+                    Name = "",
+                    Source = 0,
+                    SequenceGroup = group.Key,
+                    SeqNum = last.SeqNum + 1,
+                    RawTimestampSeconds = after,
+                };
+        }
+    }
+
+    /// <summary>
+    /// The first set of the clock the pump logged after the event <paramref name="sequenceNumber"/> that changes how the
+    /// stretch before it is read, and since when that stretch was read wrong without it: the days back from the set, to
+    /// the set before, on which the clock was off the zone by more than <see cref="DeviceClockSkew.Tolerance"/>. Null when
+    /// there is no such set, or no event of its stretch was read.
+    /// </summary>
+    public DateTime? MisreadSince(IEnumerable<TandemPumpEvent> events, long sequenceGroup, uint sequenceNumber)
+    {
+        var index = Changes.ToList().FindIndex(set => set.SequenceGroup == sequenceGroup && set.SequenceNumber >= sequenceNumber);
+        if (index < 0
+            || events.Where(ev => !IsClockChange(ev) && ev.SequenceGroup == sequenceGroup && ev.SeqNum < Changes[index].SequenceNumber)
+                .MaxBy(ev => ev.SeqNum) is not { } before
+            || !_readings.TryGetValue((before.SequenceGroup, before.SeqNum), out var reading)
+            || reading.Offset is not { } offset)
+            return null;
+
+        var previous = Changes.Take(index).LastOrDefault(set =>
+            set.SequenceGroup == sequenceGroup && (set.Shift is not { } shift || shift.Duration() > DeviceClockSkew.Tolerance));
+        var floor = previous is { Shift: { } moved } ? previous.PumpTime + moved - offset : DateTime.MinValue.AddDays(2);
+        var since = ToUtc(before);
+        while (since > floor && (offset - _zone.OffsetAt(since)).Duration() > DeviceClockSkew.Tolerance)
+            since = since.AddDays(-1);
+        return since;
+    }
+
     /// <summary>The instant <paramref name="ev"/> was logged at, and the offset it was read with.</summary>
     public TimelineInstant Resolve(TandemPumpEvent ev) => Resolve(ev, ev.RawTimestampSeconds);
 

@@ -379,7 +379,11 @@ public partial class TandemConnectorService
                 ConnectorSource, rangeGap.From, device.AssignmentId,
                 unanswered is null ? "run the range again to read it" : "the next scheduled syncs read it");
         ReportUnanswered(result, fetched.Gaps, window);
-        var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
+        // A window of past days can end before a set of the clock that says how far off they were.
+        var clock = TandemPumpClock.Of(
+            time,
+            window is null ? allEvents : allEvents.Concat(TandemPumpClock.AnchorsAfter(allEvents, clockChanges, ParseWallClock(device.MaxDateOfEvents))),
+            clockChanges);
         var held = follows is null
             ? null
             : await ReadHeldExercisesAsync(
@@ -398,7 +402,18 @@ public partial class TandemConnectorService
             ? new HistoryStretch(resumePoint, start.Date)
             : null;
         if ((unanswered?.Hull(skipped) ?? skipped) is { } owes)
+        {
             await OweHistoryAsync(device, owes, cancellationToken);
+            ReportHistoryToCome(owes);
+        }
+
+        if (window is null && MisreadBefore(start.Date, position, first, allEvents, clock) is { } misread)
+        {
+            _logger.LogInformation(
+                "[{Source}] The clock of device {Device} was set after the last sync; the records since {From:yyyy-MM-dd} are read again with the time it had",
+                ConnectorSource, device.AssignmentId, misread.From);
+            await OweHistoryAsync(device, misread, cancellationToken);
+        }
 
         if (allEvents.Count == 0 && fetched.Untimed.Count == 0)
         {
