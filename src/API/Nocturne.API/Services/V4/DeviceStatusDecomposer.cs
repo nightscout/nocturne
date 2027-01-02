@@ -1573,7 +1573,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 return;
             }
 
-            await WriteExtrasAsync(Unheld(extrasList));
+            await WriteExtrasAsync(Unheld(extrasList), lone: []);
             return;
         }
 
@@ -1584,7 +1584,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             await BulkUpsertAsync(_uploaderRepo, uploaderList, result, origin, ct);
             if (follows)
                 await FollowSourceAsync();
-            await WriteExtrasAsync(await UnstoredAsync(Unheld(extrasList)));
+            var unheld = Unheld(extrasList);
+            await WriteExtrasAsync(unheld, LoneAmong(unheld));
         }
 
         // The stored extras and reports of the statuses their source changed, a status left with none included. The
@@ -1633,7 +1634,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         // A sensor state report is a part of its status's extras: written only with them, under the
         // correlation id its repository holds a re-send off by. That is the id the group's stored
         // snapshots kept when the history clamp hides them (KeptCorrelationIds).
-        async Task WriteExtrasAsync(List<V4Models.DeviceStatusExtras> extras)
+        async Task WriteExtrasAsync(List<V4Models.DeviceStatusExtras> extras, List<V4Models.DeviceStatusExtras> lone)
         {
             foreach (var e in extras)
                 e.CorrelationId = kept.Resolve(e.CorrelationId);
@@ -1643,31 +1644,37 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                     s.CorrelationId = kept.Resolve(id);
             }
 
-            await BulkCreateAsync(_extrasRepo, extras, result, origin, ct);
-            var groups = extras.Select(e => e.CorrelationId).ToHashSet();
+            await BulkCreateAsync(_extrasRepo, [.. extras.Except(lone)], result, origin, ct);
+            var held = await CreateLoneAsync(lone);
+            var groups = extras.Except(held).Select(e => e.CorrelationId).ToHashSet();
             await BulkCreateAsync(
                 _sensorStateRepo, [.. sensorStates.Where(s => s.CorrelationId is { } id && groups.Contains(id))], result, origin, ct);
         }
 
-        // A status sent again without its id, or stored before its row kept the id, mints a fresh correlation
-        // id; its extras are matched to the stored row by what they hold instead.
-        async Task<List<V4Models.DeviceStatusExtras>> UnstoredAsync(List<V4Models.DeviceStatusExtras> extras)
+        // Those of statuses that wrote no snapshot.
+        List<V4Models.DeviceStatusExtras> LoneAmong(List<V4Models.DeviceStatusExtras> extras)
         {
             var snapshotGroups = apsList.Select(a => a.CorrelationId)
                 .Concat(pumpList.Select(p => p.CorrelationId))
                 .Concat(uploaderList.Select(u => u.CorrelationId))
                 .ToHashSet();
-            var unkeyed = extras.Where(e => !snapshotGroups.Contains(e.CorrelationId)).ToList();
-            if (unkeyed.Count == 0)
-                return extras;
+            return [.. extras.Where(e => !snapshotGroups.Contains(e.CorrelationId))];
+        }
 
-            var stored = await _extrasRepo.FindStoredAsync(unkeyed, ct);
-            var matched = unkeyed.Zip(stored).Where(m => m.Second is not null).ToList();
+        // A status sent again without its id, or stored before its row kept the id, mints a fresh correlation
+        // id; its extras are matched to the stored row by what they hold instead. Returns those a row held.
+        async Task<List<V4Models.DeviceStatusExtras>> CreateLoneAsync(List<V4Models.DeviceStatusExtras> lone)
+        {
+            if (lone.Count == 0)
+                return [];
+
+            var write = await _extrasRepo.CreateUnlessHeldAsync(lone, origin, ct);
+            Fold(write.Created, result);
+            var matched = lone.Zip(write.Held).Where(m => m.Second is not null).ToList();
             result.UnchangedRecords.AddRange(matched.Select(m => m.Second!));
-            foreach (var (sent, held) in matched)
-                (result as GroupedDecomposition)?.RecordOwners.Add(held!, sent.CorrelationId);
-            var resent = matched.Select(m => m.First).ToHashSet();
-            return [.. extras.Where(e => !resent.Contains(e))];
+            foreach (var (sent, stored) in matched)
+                (result as GroupedDecomposition)?.RecordOwners.Add(stored!, sent.CorrelationId);
+            return [.. matched.Select(m => m.First)];
         }
 
         // Extras carry no legacy id, so nothing holds them when a group's snapshots are all withheld;

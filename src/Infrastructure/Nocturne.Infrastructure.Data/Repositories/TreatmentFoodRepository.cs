@@ -409,6 +409,7 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
         var db = lease.Context;
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
+            await db.LockFoodLinesAsync(ct);
             var count = await db.TreatmentFoods.PurgeAsync(tf => carbIntakeIds.Contains(tf.CarbIntakeId), ct);
             db.TreatmentFoods.AddRange(entries.Select(TreatmentFoodMapper.ToEntity));
             await db.SaveChangesAsync(ct);

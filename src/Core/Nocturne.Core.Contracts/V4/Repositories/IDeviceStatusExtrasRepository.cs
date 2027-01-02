@@ -55,13 +55,13 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     Task<IEnumerable<DeviceStatusExtras>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Per candidate, the live row already holding the same extras at the same timestamp, or
-    /// <c>null</c>, in one query. A re-sent status that wrote no snapshot, and that
-    /// <see cref="FindUploadedAsync"/> does not find by its id, is recognised by what it holds. A row the caller's history clamp hides is found too, so a match
-    /// may only decide what is written, never be answered.
+    /// Creates the extras of statuses that wrote no snapshot, but for each that a live row already holds: one with the same
+    /// extras at the same timestamp, or the one stored under the id it was uploaded with. Such a status has no other identity
+    /// than these, and the look and the insert are one step, so of two uploads at once one is stored. A row the caller's
+    /// history clamp hides is found too, so a match may only decide what is written, never be answered.
     /// </summary>
-    Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
-        IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default);
+    Task<LoneStatusExtrasWrite> CreateUnlessHeldAsync(
+        IReadOnlyList<DeviceStatusExtras> candidates, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// The correlation ids of the <paramref name="candidates"/> whose live row holds something else, in one query. A
@@ -90,3 +90,7 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
 /// <param name="Live">False for a row a person deleted.</param>
 /// <param name="SentUpstream">Whether write-back sent the status to a Nightscout site.</param>
 public sealed record UploadedStatusExtras(string UploadedId, Guid CorrelationId, bool Live, bool SentUpstream);
+
+/// <param name="Created">What <see cref="IDeviceStatusExtrasRepository.CreateUnlessHeldAsync"/> stored.</param>
+/// <param name="Held">Per candidate, the row that held it, or null.</param>
+public sealed record LoneStatusExtrasWrite(BulkWrite<DeviceStatusExtras> Created, IReadOnlyList<DeviceStatusExtras?> Held);

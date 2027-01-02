@@ -1041,7 +1041,7 @@ public abstract class DecomposerBase
         Fold(written, result);
     }
 
-    private static void Fold<TRecord>(BulkWrite<TRecord> written, DecompositionResult result)
+    protected static void Fold<TRecord>(BulkWrite<TRecord> written, DecompositionResult result)
         where TRecord : class
     {
         result.CreatedRecords.AddRange(written.Created);

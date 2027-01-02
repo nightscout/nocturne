@@ -61,9 +61,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             .Setup(x => x.GetMarksAsync(It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _extrasRepoMock
-            .Setup(x => x.FindStoredAsync(It.IsAny<IReadOnlyList<V4Models.DeviceStatusExtras>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<V4Models.DeviceStatusExtras> candidates, CancellationToken _) =>
-                [.. candidates.Select(_ => (V4Models.DeviceStatusExtras?)null)]);
+            .Setup(x => x.CreateUnlessHeldAsync(It.IsAny<IReadOnlyList<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<V4Models.DeviceStatusExtras> candidates, WriteOrigin _, CancellationToken _) =>
+                new LoneStatusExtrasWrite([.. candidates], [.. candidates.Select(_ => (V4Models.DeviceStatusExtras?)null)]));
         _extrasRepoMock
             .Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.DeviceStatusExtras> records, WriteOrigin origin, CancellationToken _) => [.. records]);
@@ -479,7 +479,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["uploader.FindRefusedMovesAsync"] = 1,
             ["uploader.BulkUpsertAsync"] = 1,
             ["extras.FindUploadedAsync"] = 1,
-            ["extras.FindStoredAsync"] = 1,
+            ["extras.CreateUnlessHeldAsync"] = 1,
             ["extras.BulkCreateAsync"] = 1,
             ["sensorStates.BulkCreateAsync"] = 1,
             ["devices.ResolveManyAsync"] = 1,
@@ -519,9 +519,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
                 [.. records.Select(r => { r.Id = Guid.NewGuid(); return r; })]);
         uploader.Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.UploaderSnapshot>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.UploaderSnapshot> records, WriteOrigin _, CancellationToken _) => [.. records]);
-        extras.Setup(x => x.FindStoredAsync(It.IsAny<IReadOnlyList<V4Models.DeviceStatusExtras>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<V4Models.DeviceStatusExtras> candidates, CancellationToken _) =>
-                [.. candidates.Select(_ => (V4Models.DeviceStatusExtras?)null)]);
+        extras.Setup(x => x.CreateUnlessHeldAsync(It.IsAny<IReadOnlyList<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<V4Models.DeviceStatusExtras> candidates, WriteOrigin _, CancellationToken _) =>
+                new LoneStatusExtrasWrite([.. candidates], [.. candidates.Select(_ => (V4Models.DeviceStatusExtras?)null)]));
         extras.Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.DeviceStatusExtras>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.DeviceStatusExtras> records, WriteOrigin _, CancellationToken _) => [.. records]);
         sensorStates.Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.SensorStateReport>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

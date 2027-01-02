@@ -57,6 +57,7 @@ public class SensorStateReportRepository
     {
         var seen = new HashSet<Guid>();
         var first = entities.Where(e => e.CorrelationId is not { } id || seen.Add(id)).ToList();
+        await ctx.LockStatusExtrasAsync(ct);
         HashSet<Guid> correlationIds = [.. first.Select(e => e.CorrelationId).OfType<Guid>()];
         var blocked = await ctx.WriteWithHistoryClampLiftedAsync(
             token => ctx.GetBlockingCorrelationIdsAsync<SensorStateReportEntity>(correlationIds, token), ct);

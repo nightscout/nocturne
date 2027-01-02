@@ -392,11 +392,11 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
-    public async Task A_new_treatment_without_an_id_is_stored_under_a_fresh_ObjectId()
+    public async Task A_new_treatment_without_an_id_is_named_by_the_create()
     {
         var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
 
-        _created.Single().Id.Should().MatchRegex("^[0-9a-f]{24}$");
+        _created.Single().Id.Should().BeNullOrEmpty();
         answer.Should().ContainSingle().Which.Written.Should().BeTrue();
     }
 

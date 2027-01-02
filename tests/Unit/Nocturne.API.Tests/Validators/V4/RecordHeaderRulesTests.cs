@@ -76,6 +76,9 @@ public class RecordHeaderRulesTests
         typeof(UpsertDeviceEventRequestValidator),
         typeof(UpsertNoteRequestValidator),
         typeof(BodyWeightValidator),
+        typeof(UpsertHeartRateRequestValidator),
+        typeof(UpsertStepCountRequestValidator),
+        typeof(UpsertFluidIntakeRequestValidator),
     };
 
     public static TheoryData<Type> ProvenanceLabelValidators() => new()

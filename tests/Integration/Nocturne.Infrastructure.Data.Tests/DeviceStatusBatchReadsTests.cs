@@ -152,7 +152,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
-    public async Task FindStoredAsync_MatchesTheSameExtrasAtTheSameInstant()
+    public async Task CreateUnlessHeldAsync_HoldsTheSameExtrasAtTheSameInstant()
     {
         await using var store = await OpenAsync();
         var extras = new DeviceStatusExtrasRepository(store.Factory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
@@ -160,15 +160,15 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             [Extras(At(1), new() { ["a"] = 1, ["b"] = new Dictionary<string, object?> { ["c"] = 2 } })], WriteOrigin.Live);
         store.Recorder.Clear();
 
-        var found = await extras.FindStoredAsync(
+        var write = await extras.CreateUnlessHeldAsync(
         [
             Extras(At(1), new() { ["b"] = new Dictionary<string, object?> { ["c"] = 2 }, ["a"] = 1 }),
             Extras(At(2), new() { ["a"] = 1, ["b"] = new Dictionary<string, object?> { ["c"] = 2 } }),
             Extras(At(1), new() { ["a"] = 2 }),
-        ]);
+        ], WriteOrigin.Live);
 
-        found.Select(f => f is not null).Should().Equal(true, false, false);
-        store.Recorder.Count("SELECT").Should().Be(1);
+        write.Held.Select(f => f is not null).Should().Equal(true, false, false);
+        write.Created.Created.Should().HaveCount(2);
     }
 
     /// <summary>
@@ -176,7 +176,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     /// carries both, must not become a second row.
     /// </summary>
     [Fact]
-    public async Task FindStoredAsync_MatchesARowStoredBeforeItsDeviceAndRigKeysWereKept()
+    public async Task CreateUnlessHeldAsync_HoldsByARowStoredBeforeItsDeviceAndRigKeysWereKept()
     {
         await using var store = await OpenAsync();
         var repository = new DeviceStatusExtrasRepository(store.Factory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
@@ -185,16 +185,16 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             WriteOrigin.Live);
         await repository.BulkCreateAsync([Rig(At(2), "rig-a", "A")], WriteOrigin.Live);
 
-        var found = await repository.FindStoredAsync(
+        var write = await repository.CreateUnlessHeldAsync(
         [
             Rig(At(1), "rig-a", "A"),
             Rig(At(2), "rig-a", "A"),
             Rig(At(2), "rig-b", "A"),
             Rig(At(2), "rig-a", "B"),
             Rig(At(1), "rig-a", "A", state: 7),
-        ]);
+        ], WriteOrigin.Live);
 
-        found.Select(f => f is not null).Should().Equal(true, true, false, false, false);
+        write.Held.Select(f => f is not null).Should().Equal(true, true, false, false, false);
 
         static DeviceStatusExtras Rig(DateTime at, string device, string txId, int state = 6)
         {

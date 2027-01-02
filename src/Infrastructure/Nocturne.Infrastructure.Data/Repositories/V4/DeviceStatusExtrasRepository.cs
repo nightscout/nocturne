@@ -290,20 +290,39 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     }
 
     /// <inheritdoc />
+    public async Task<LoneStatusExtrasWrite> CreateUnlessHeldAsync(
+        IReadOnlyList<DeviceStatusExtras> candidates, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (candidates.Count == 0)
+            return new([], []);
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var (held, inserted, skippedDeleted) = await ctx.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await ctx.LockStatusExtrasAsync(token);
+                var stored = await FindStoredAsync(ctx, candidates, token);
+                var (created, skipped) = await InsertUnblockedAsync(
+                    ctx, [.. candidates.Where((_, i) => stored[i] is null).Select(DeviceStatusExtrasMapper.ToEntity)], token);
+                return (Held: stored, Inserted: created, Skipped: skipped);
+            },
+            (attempt, token) => ctx.AnyLandedAsync(attempt.Inserted, token),
+            ct: ct);
+
+        return new(WrittenOf(inserted, skippedDeleted), held);
+    }
+
+    /// <summary>Per candidate, the live row that holds it (<see cref="CreateUnlessHeldAsync"/>), or null.</summary>
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
     /// the clamp hides holds its re-send off as a shown one does. A row stored before its device and the
     /// unmodelled keys of <c>xdripjs</c> and <c>radioAdapter</c> were kept has no device; it is matched by what
     /// was kept then.
     /// </remarks>
-    public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
-        IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
+    private static async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
+        NocturneDbContext ctx, IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct)
     {
-        if (candidates.Count == 0)
-            return [];
-
         var timestamps = candidates.Select(c => c.Timestamp).Distinct().ToList();
-        await using var ctx = await _contextFactory.CreateAsync(ct);
         var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
                 token => ctx.DeviceStatusExtras.AsNoTracking()
                     .Where(e => timestamps.Contains(e.Timestamp))
@@ -311,6 +330,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
                 ct))
             .ToLookup(e => e.Timestamp);
 
+        var uploaded = await StoredUnderIdsOfAsync(ctx, candidates, ct);
         return [.. candidates.Select(candidate =>
         {
             var extras = Parse(DeviceStatusExtrasMapper.ToEntity(candidate).ExtrasJson);
@@ -321,7 +341,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
                     ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
                     : e.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
-                is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
+                is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : uploaded.GetValueOrDefault(candidate);
         })];
 
         static JsonNode? Parse(string? json) => json is null ? null : JsonNode.Parse(json);
@@ -340,6 +360,29 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         }
     }
 
+    /// <summary>
+    /// The live row stored under the uploaded id of each of <paramref name="candidates"/> that kept one, where that row has
+    /// another correlation id: one that shares it is held by that.
+    /// </summary>
+    private static async Task<Dictionary<DeviceStatusExtras, DeviceStatusExtras>> StoredUnderIdsOfAsync(
+        NocturneDbContext ctx, IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct)
+    {
+        var found = new Dictionary<DeviceStatusExtras, DeviceStatusExtras>(ReferenceEqualityComparer.Instance);
+        var byId = candidates.Where(c => c.Id != Guid.Empty).ToLookup(c => MongoObjectId.FromGuid(c.Id), StringComparer.Ordinal);
+        foreach (var chunk in RangesOf([.. byId.Select(same => same.Key)]).Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            var rows = await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.DeviceStatusExtras.AsNoTracking().Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(chunk)).ToListAsync(token), ct);
+            foreach (var row in rows)
+            {
+                foreach (var candidate in byId[MongoObjectId.FromGuid(row.Id)].Where(c => c.CorrelationId != row.CorrelationId))
+                    found.TryAdd(candidate, DeviceStatusExtrasMapper.ToDomainModel(row));
+            }
+        }
+
+        return found;
+    }
+
     /// <inheritdoc />
     public async Task<BulkWrite<DeviceStatusExtras>> BulkCreateAsync(
         IEnumerable<DeviceStatusExtras> records,
@@ -351,14 +394,27 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var (inserted, skippedDeleted) = await ctx.ExecuteInTransactionAsync(
-            token => ctx.InsertUnblockedAsync(
-                entities,
-                e => e.CorrelationId,
-                (correlationIds, t) => BlockingCorrelationIdsAsync(ctx, correlationIds, t),
-                token),
+            async token =>
+            {
+                await ctx.LockStatusExtrasAsync(token);
+                return await InsertUnblockedAsync(ctx, entities, token);
+            },
             (attempt, token) => ctx.AnyLandedAsync(attempt.Inserted, token),
             ct: ct);
 
+        return WrittenOf(inserted, skippedDeleted);
+    }
+
+    private static Task<(List<DeviceStatusExtrasEntity> Inserted, int SkippedDeleted)> InsertUnblockedAsync(
+        NocturneDbContext ctx, List<DeviceStatusExtrasEntity> entities, CancellationToken ct) =>
+        ctx.InsertUnblockedAsync(
+            entities,
+            e => e.CorrelationId,
+            (correlationIds, t) => BlockingCorrelationIdsAsync(ctx, correlationIds, t),
+            ct);
+
+    private BulkWrite<DeviceStatusExtras> WrittenOf(List<DeviceStatusExtrasEntity> inserted, int skippedDeleted)
+    {
         _logger.LogSkippedDeleted(nameof(DeviceStatusExtras), skippedDeleted);
         return new BulkWrite<DeviceStatusExtras>(
             inserted.Select(DeviceStatusExtrasMapper.ToDomainModel).ToList(), skippedDeleted);

@@ -546,4 +546,85 @@ public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixtur
         await AddAsync("devicestatus", again);
         (await StoredAsync("devicestatus")).Should().BeEmpty("a person deleted it");
     }
+
+    /// <summary>
+    /// Each dose is sent four times at once, and no send sees another. Repeated so that some round meets the window: a
+    /// failure proves the race, a pass does not disprove it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADoseSentAgainWhileTheFirstSendIsOpen_IsStoredOnce(bool viaSocket)
+    {
+        const int rounds = 15;
+        await SendFourTimesEachAsync(viaSocket, Enumerable.Range(0, rounds).Select(round =>
+            Dose(_at.AddMinutes(-10 * round), clientId: round % 2 == 0 ? null : $"{1_700_000_000_000 + round}")));
+
+        (await StoredAsync("treatments")).Select(t => t!["insulin"]!.GetValue<double>()).Should().Equal(Enumerable.Repeat(5.0, rounds));
+    }
+
+    [Fact]
+    public async Task TwoDosesOfOneAmount_StayTwo_AlsoWhenEachIsSentAgainAtOnce()
+    {
+        JsonObject[] doses =
+        [
+            // Two at one instant that only the client's ids tell apart, and a third four seconds after them.
+            Dose(_at, clientId: "1700000000001"), Dose(_at, clientId: "1700000000002"), Dose(_at.AddSeconds(4), clientId: null),
+        ];
+
+        for (var round = 0; round < 5; round++)
+        {
+            await Task.WhenAll(doses.Concat(doses).Select(dose => AddAsync("treatments", dose)));
+            (await StoredAsync("treatments")).Sum(t => t!["insulin"]!.GetValue<double>()).Should().Be(15);
+        }
+    }
+
+    private static JsonObject Dose(DateTimeOffset at, string? clientId)
+    {
+        var dose = new JsonObject
+        {
+            ["eventType"] = "Correction Bolus", ["insulin"] = 5.0, ["enteredBy"] = "openaps://AndroidAPS",
+            ["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+        };
+        if (clientId is not null)
+            dose["NSCLIENT_ID"] = clientId;
+        return dose;
+    }
+
+    private async Task SendFourTimesEachAsync(bool viaSocket, IEnumerable<JsonObject> doses)
+    {
+        foreach (var dose in doses)
+        {
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+            {
+                if (viaSocket)
+                {
+                    await AddAsync("treatments", dose);
+                    return;
+                }
+                using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", dose);
+                response.EnsureSuccessStatusCode();
+            }));
+        }
+    }
+
+    [Fact]
+    public async Task AStatusWithNoSnapshotUploadedAgainWhileTheFirstUploadIsOpen_IsStoredOnce()
+    {
+        const int rounds = 10;
+        for (var round = 0; round < rounds; round++)
+        {
+            var status = new JsonObject
+            {
+                ["device"] = "d", ["custom"] = "value", ["created_at"] = _at.AddMinutes(-5 * round).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            };
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+            {
+                using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", status);
+                response.EnsureSuccessStatusCode();
+            }));
+        }
+
+        (await StoredAsync("devicestatus")).Should().HaveCount(rounds);
+    }
 }

@@ -118,6 +118,9 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     protected abstract void SetId(T record, string id);
 
+    /// <summary>Names a <paramref name="record"/> sent without an <c>_id</c> that matched no stored one.</summary>
+    protected virtual void NameNew(T record) => SetId(record, MongoObjectId.NewObjectId());
+
     /// <summary>
     /// What the collection answers a new document with when it re-sends a stored one, or null when it
     /// does not. An empty answer stores nothing.
@@ -252,7 +255,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         }
         else
         {
-            SetId(record, MongoObjectId.NewObjectId());
+            NameNew(record);
         }
 
         return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];
