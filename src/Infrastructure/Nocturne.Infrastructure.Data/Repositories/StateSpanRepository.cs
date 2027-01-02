@@ -1116,7 +1116,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (stateSpans.Count == 0)
             return [];
 
-        return await AgainAfterAnEditAsync(async () =>
+        return await OverlappingInsert.AgainAsync(() => AgainAfterAnEditAsync(async () =>
         {
             using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
             using var untold = UntoldGroups.Watch(origin);
@@ -1128,7 +1128,7 @@ public class StateSpanRepository : IStateSpanRepository
                 _held?.AddHeldByAnotherSource(held);
             await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
             return upsert.Committed;
-        });
+        }));
     }
 
     /// <summary>

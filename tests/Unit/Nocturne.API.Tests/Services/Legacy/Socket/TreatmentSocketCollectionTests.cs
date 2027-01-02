@@ -401,6 +401,14 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_new_treatment_the_create_cannot_name_is_stored_under_a_fresh_ObjectId()
+    {
+        await Add($$"""{"created_at":"{{At}}","notes":"no type"}""");
+
+        _created.Single().Id.Should().MatchRegex("^[0-9a-f]{24}$");
+    }
+
+    [Fact]
     public async Task A_treatment_the_domain_refuses_stores_nothing()
     {
         _treatments

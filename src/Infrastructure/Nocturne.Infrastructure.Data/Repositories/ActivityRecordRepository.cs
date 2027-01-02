@@ -30,7 +30,8 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
         IReadOnlyList<(int Index, HeartRate Record)> heartRates,
         IReadOnlyList<(int Index, StepCount Record)> stepCounts,
         CancellationToken ct = default) =>
-        PersonEdits.AgainAsync<HeartRateEntity, ActivitySeriesWrites>(() => WriteOnceAsync(heartRates, stepCounts, ct));
+        OverlappingInsert.AgainAsync(
+            () => PersonEdits.AgainAsync<HeartRateEntity, ActivitySeriesWrites>(() => WriteOnceAsync(heartRates, stepCounts, ct)));
 
     private async Task<ActivitySeriesWrites> WriteOnceAsync(
         IReadOnlyList<(int Index, HeartRate Record)> heartRates,

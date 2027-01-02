@@ -2,7 +2,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -11,6 +13,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -132,6 +135,50 @@ public class RepeatedWriteRacePostgresTests(RepeatedWriteRacePostgresTests.Datab
         (await db.DeviceStatusExtras.CountAsync()).Should().Be(1);
         (await db.SensorStateReports.CountAsync()).Should().Be(1);
     }
+
+    /// <summary>
+    /// The second write of a record that a unique index holds commits between the look and the save of the first, which
+    /// answers with the stored row all the same.
+    /// </summary>
+    private async Task OvertakeAsync<TEntity>(Func<SuppliedContextFactory, Task<string?>> write) where TEntity : class
+    {
+        string? overtaking = null;
+        var overtaken = await write(Factory(new BeforeTheSaveOf<TEntity>(async () => overtaking = await write(Factory()))));
+
+        overtaken.Should().NotBeNullOrEmpty().And.Be(overtaking);
+        await using var db = Context();
+        (await db.Set<TEntity>().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public Task Two_overlapping_uploads_of_a_dose_are_both_answered_with_the_one_stored() => OvertakeAsync<BolusEntity>(async f =>
+        (await Boluses(f).BulkUpsertAsync([new Bolus { LegacyId = "dose-1", Timestamp = At, Insulin = 5 }], WriteOrigin.Live)).Single().Id.ToString());
+
+    [Fact]
+    public Task Two_overlapping_creates_under_one_sync_key_are_both_answered_with_the_one_stored() => OvertakeAsync<BolusEntity>(async f =>
+        (await Boluses(f).CreateAsync(new Bolus { DataSource = "app", SyncIdentifier = "1", Timestamp = At, Insulin = 5 }, WriteOrigin.Live)).Id.ToString());
+
+    [Fact]
+    public Task Two_overlapping_uploads_of_a_time_span_are_both_answered_with_the_one_stored() => OvertakeAsync<StateSpanEntity>(async f =>
+        (await new StateSpanRepository(f, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance).BulkUpsertAsync(
+            [new StateSpan { Category = StateSpanCategory.Exercise, OriginalId = "walk-1", Source = "app", StartTimestamp = At, EndTimestamp = At.AddMinutes(30) }],
+            WriteOrigin.Live)).Single().Span.RecordId?.ToString());
+
+    [Fact]
+    public Task Two_overlapping_uploads_of_a_health_sample_are_both_answered_with_the_one_stored() => OvertakeAsync<HeartRateEntity>(async f =>
+        (await new HeartRateRepository(f, TimeProvider.System).UpsertAsync(
+            [new HeartRate { DataSource = "watch", SyncIdentifier = "1", Timestamp = At, Bpm = 60 }])).Single().Id);
+
+    [Fact]
+    public Task Two_overlapping_uploads_of_an_activity_are_both_answered_with_the_one_stored() => OvertakeAsync<HeartRateEntity>(async f =>
+    {
+        var written = (await new ActivityRecordRepository(f, TimeProvider.System).WriteHealthSeriesAsync(
+            [(0, new HeartRate { DataSource = "watch", SyncIdentifier = "1", Timestamp = At, Bpm = 60 })], [])).HeartRateWrites;
+        return written.Created.Concat(written.Updated).Concat(written.Unchanged).Single().Record.Id;
+    });
+
+    private static BolusRepository Boluses(SuppliedContextFactory factory) =>
+        new(factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<BolusRepository>.Instance);
 
     private static DeviceStatusExtrasRepository Extras(SuppliedContextFactory factory) =>
         new(factory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);

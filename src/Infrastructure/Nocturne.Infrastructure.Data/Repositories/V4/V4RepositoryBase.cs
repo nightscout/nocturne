@@ -2238,7 +2238,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     private Task<BulkWrite<TModel>> BulkWriteAgainAsync(
         List<TModel> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
         CancellationToken ct) =>
-        AgainAfterAnEditAsync(() => BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct));
+        OverlappingInsert.AgainAsync(
+            () => AgainAfterAnEditAsync(() => BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct)));
 
     /// <remarks>
     /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do

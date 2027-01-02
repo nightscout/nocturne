@@ -135,7 +135,9 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
     /// <inheritdoc />
     public Task<IReadOnlyList<TModel>> UpsertAsync(IReadOnlyCollection<TModel> records, CancellationToken ct = default) =>
-        AgainAfterAnEditAsync(() => UpsertOnceAsync(records, ct));
+        _unit is null
+            ? OverlappingInsert.AgainAsync(() => AgainAfterAnEditAsync(() => UpsertOnceAsync(records, ct)))
+            : UpsertOnceAsync(records, ct);
 
     private async Task<IReadOnlyList<TModel>> UpsertOnceAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
     {
