@@ -55,6 +55,8 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - What a pull leaves as it is when a switch of its connector is off: `src/Connectors/Nocturne.Connectors.Core/Services/SwitchedOffRecords.cs` (`SwitchedOffRecords`)
 - Giving access, minting a credential: `src/API/Nocturne.API/Extensions/HttpContextExtensions.cs` (`CallerGrantCeiling`)
 - Opening a database context: `src/Infrastructure/Nocturne.Infrastructure.Data/Services/NocturneDbContextFactory.cs` (`INocturneDbContextFactory`)
+- An edit that reads a record and writes it back: `src/Infrastructure/Nocturne.Infrastructure.Data/RowsAsRead.cs` (`RowsAsRead`)
+- A v4 record field that a form edits: `src/API/Nocturne.API/Models/Requests/V4/IStatesUnchanged.cs` (`IStatesUnchanged`)
 - Writes that must commit together: `src/Infrastructure/Nocturne.Infrastructure.Data/DbUnitOfWork.cs` (`DbUnitOfWork`)
 - Opening a DI scope, work outside a request or for other tenants: `src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantJobScope.cs` (`TenantJobScope`)
 - What a share or clamp setting means: `src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs` (`ICategoryReadContext`)

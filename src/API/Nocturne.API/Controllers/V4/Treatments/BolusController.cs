@@ -223,6 +223,29 @@ public class BolusController(
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
+    protected override UpdateBolusRequest StoredAsRequest(Bolus stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        Insulin = stored.Insulin,
+        Programmed = stored.Programmed,
+        Delivered = stored.Delivered,
+        Duration = stored.Duration,
+        InsulinType = stored.InsulinType,
+        PatientInsulinId = stored.InsulinContext?.PatientInsulinId,
+        Unabsorbed = stored.Unabsorbed,
+        BolusCalculationId = stored.BolusCalculationId,
+        ApsSnapshotId = stored.ApsSnapshotId,
+    };
+
+    /// <inheritdoc/>
+    protected override IReadOnlyList<string[]> FieldsTogether { get; } =
+        [[nameof(UpdateBolusRequest.InsulinType), nameof(UpdateBolusRequest.PatientInsulinId)]];
+
+    /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<Bolus> models, IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct)
     {

@@ -41,6 +41,7 @@ public static class SettingsMapper
     /// </summary>
     public static Settings ToDomainModel(SettingsEntity entity)
     {
+        RowsAsRead.Read(entity);
         object? value = null;
         if (!string.IsNullOrEmpty(entity.Value))
         {

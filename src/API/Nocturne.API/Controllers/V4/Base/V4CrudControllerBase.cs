@@ -87,6 +87,17 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     protected abstract TModel MapUpdateToModel(Guid id, TUpdateRequest request, TModel existing);
 
     /// <summary>
+    /// The update request that would leave <paramref name="stored"/> as it is, whose fields an
+    /// <see cref="IStatesUnchanged"/> request takes for those it did not change. A field whose absence keeps the stored
+    /// value is left out. Every controller of such a request has one.
+    /// </summary>
+    protected virtual TUpdateRequest StoredAsRequest(TModel stored) =>
+        throw new NotSupportedException($"{GetType().Name} does not read unchanged fields.");
+
+    /// <summary>The fields of an update request that are kept or changed as one (<see cref="UnchangedFields.Keep{TRequest}"/>).</summary>
+    protected virtual IReadOnlyList<string[]> FieldsTogether => [];
+
+    /// <summary>
     /// Creates a new record and returns it with a `Location` header pointing to the created resource.
     /// A request with no `Timestamp` is rejected with `400 Bad Request`. A record whose
     /// `(dataSource, syncIdentifier)` is held by a record the owner deleted is refused with
@@ -227,11 +238,18 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public virtual async Task<ActionResult<TModel>> Update(Guid id, [FromBody] TUpdateRequest request, CancellationToken ct = default)
+    public virtual Task<ActionResult<TModel>> Update(Guid id, [FromBody] TUpdateRequest request, CancellationToken ct = default) =>
+        request is IStatesUnchanged { Unchanged: not null }
+            ? RowsAsRead.WritingOverAsync(() => WriteUpdateAsync(id, request, ct))
+            : WriteUpdateAsync(id, request, ct);
+
+    private async Task<ActionResult<TModel>> WriteUpdateAsync(Guid id, TUpdateRequest request, CancellationToken ct)
     {
         var existing = await Repository.GetByIdAsync(id, ct);
         if (existing is null)
             return NotFound();
+        if (request is IStatesUnchanged { Unchanged: { } unchanged } && await KeepUnchangedAsync(request, unchanged, existing, ct) is { } refused)
+            return refused;
 
         var model = MapUpdateToModel(id, request, existing);
 
@@ -254,6 +272,20 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         {
             return NotFound();
         }
+    }
+
+    /// <summary>
+    /// Gives the unchanged fields of <paramref name="request"/> what <paramref name="stored"/> holds, and refuses a
+    /// record the two do not make together.
+    /// </summary>
+    private async Task<ObjectResult?> KeepUnchangedAsync(
+        TUpdateRequest request, IReadOnlyList<string> unchanged, TModel stored, CancellationToken ct)
+    {
+        if (UnchangedFields.UnknownIn<TUpdateRequest>(unchanged).Any())
+            return this.BadRequestProblem("unchanged names a field that this request does not have.");
+
+        UnchangedFields.Keep(request, StoredAsRequest(stored), unchanged, FieldsTogether);
+        return await this.ValidateEachAsync([request], BulkNaming.Subject, ct);
     }
 
     /// <summary>Deletes a record by ID.</summary>

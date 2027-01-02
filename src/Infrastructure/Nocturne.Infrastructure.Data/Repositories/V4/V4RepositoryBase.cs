@@ -2075,7 +2075,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
             try
             {
-                var linked = await link(_linker, recordType, LinkedRecordTypes.InputsOf(recordType, rows));
+                var linked = await RowsAsRead.ApartAsync(() => link(_linker, recordType, LinkedRecordTypes.InputsOf(recordType, rows)));
                 if (linked is null)
                     return CopyMoves.None;
                 return recordType == RecordType.SensorGlucose

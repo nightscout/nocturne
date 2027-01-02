@@ -67,6 +67,7 @@ public static class TempBasalMapper
     /// <returns>A new instance of TempBasal domain model.</returns>
     public static TempBasal ToDomainModel(TempBasalEntity entity)
     {
+        RowsAsRead.Read(entity);
         return new TempBasal
         {
             Id = entity.Id,

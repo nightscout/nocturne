@@ -359,9 +359,9 @@
     editRecord = null;
   }
 
-  async function handleEditSave(record: EntryRecord) {
+  async function handleEditSave(record: EntryRecord, opened: EntryRecord) {
     editLoading = true;
-    const saved = await saveEntry(record);
+    const saved = await saveEntry(record, opened);
     editLoading = false;
     if (!saved) return;
     editDialogOpen = false;

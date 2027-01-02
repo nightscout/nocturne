@@ -442,6 +442,8 @@ public static class AuditedBulkDeleteExtensions
             : null;
         if (recordType is { } linked && duplicates == DuplicateDelete.PromoteSurvivor)
             await DuplicateGroupPrimaries.LockGroupsOfAsync(context, linked, ids, ct);
+        if (RowsAsRead.UnderWay is { } edit)
+            await edit.HoldAsync(context, typeof(T), ids, ct);
         var groupCount = NocturneDbContext.StampGroups(ids, deletedAt).Count();
         // The ids are the caller's own selection, made under whatever filters it lifted, so stamping
         // them by id keeps only the tenant's.

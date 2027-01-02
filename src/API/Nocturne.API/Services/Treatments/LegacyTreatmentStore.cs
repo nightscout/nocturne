@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -1320,8 +1321,11 @@ internal sealed class LegacyTreatmentStore(
         }
         finally
         {
-            foreach (var records in keyed.Where(k => !applied.Contains(k.Key)))
-                await UnkeyAsync(records);
+            await RowsAsRead.ApartAsync(async () =>
+            {
+                foreach (var records in keyed.Where(k => !applied.Contains(k.Key)))
+                    await UnkeyAsync(records);
+            });
         }
     }
 

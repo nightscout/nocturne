@@ -181,6 +181,39 @@ describe("alert rule editor", () => {
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
   });
 
+  it("sends the version it holds, and offers the alert as it is now when that is an old one", async () => {
+    stored.set(RULE_ID, { ...original, version: "v1" });
+    const sent: unknown[] = [];
+    refusal.update = (input) => {
+      sent.push((input as { request: { version?: string } }).request.version);
+      return sent.length === 1
+        ? Promise.resolve({ version: "v2" })
+        : Promise.reject({ status: 409, body: { message: "changed", code: "rule_changed" } });
+    };
+    openRule(RULE_ID);
+    render(RuleEditorPage);
+    const name = page.getByLabelText("Name", { exact: true });
+    const save = page.getByRole("button", { name: "Save", exact: true }).first();
+
+    await name.fill("First");
+    await save.click();
+    await expect.poll(() => sent).toEqual(["v1"]);
+    await name.fill("Second");
+    await save.click();
+    await expect.poll(() => sent).toEqual(["v1", "v2"]);
+    await expect.element(page.getByText(/This alert changed after you opened it/)).toBeVisible();
+
+    stored.set(RULE_ID, { ...original, name: "Changed by someone else", version: "v3" });
+    await page.getByRole("button", { name: "Load alert again" }).click();
+    await expect.element(name).toHaveValue("Changed by someone else");
+    await expect
+      .element(page.getByText(/This alert changed after you opened it/))
+      .not.toBeInTheDocument();
+    await name.fill("Third");
+    await save.click();
+    await expect.poll(() => sent).toEqual(["v1", "v2", "v3"]);
+  });
+
   it("asks the user to try again when deleting the rule fails", async () => {
     openRule(RULE_ID);
 

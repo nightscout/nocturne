@@ -13,6 +13,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V3;
 
@@ -550,20 +551,23 @@ public class FoodController : BaseV3Controller<Food>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if (await _foods.GetFoodByIdAsync(id, cancellationToken) is not { } stored)
-            return await FoodMissingAsync(id, cancellationToken);
+        return await RowsAsRead.WritingOverAsync<ActionResult>(async () =>
+        {
+            if (await _foods.GetFoodByIdAsync(id, cancellationToken) is not { } stored)
+                return await FoodMissingAsync(id, cancellationToken);
 
-        if (UnwrittenUpdateAnswer(V3Collection.Food, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } unwritten)
-            return unwritten;
+            if (UnwrittenUpdateAnswer(V3Collection.Food, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } unwritten)
+                return unwritten;
 
-        JsonMergePatch.ApplyClientPatch(stored, patchData);
-        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
-        if (ProcessFoodForCreation(stored) is { } refused)
-            return refused;
+            JsonMergePatch.ApplyClientPatch(stored, patchData);
+            _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+            if (ProcessFoodForCreation(stored) is { } refused)
+                return refused;
 
-        return await _foodService.UpdateFoodAsync(id, stored, FoodWriteMode.Legacy, cancellationToken) is null
-            ? await FoodMissingAsync(id, cancellationToken)
-            : V3Patched();
+            return await _foodService.UpdateFoodAsync(id, stored, FoodWriteMode.Legacy, cancellationToken) is null
+                ? await FoodMissingAsync(id, cancellationToken)
+                : V3Patched();
+        });
     }
 
     private Task<ActionResult> FoodMissingAsync(string id, CancellationToken ct) =>

@@ -76,4 +76,21 @@ public class BGCheckController(IBGCheckRepository repo)
         CreatedAt = existing.CreatedAt,
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
+
+    /// <inheritdoc/>
+    protected override UpsertBGCheckRequest StoredAsRequest(BGCheck stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        Glucose = stored.Glucose,
+        Units = stored.Units,
+        GlucoseType = stored.GlucoseType,
+    };
+
+    /// <inheritdoc/>
+    protected override IReadOnlyList<string[]> FieldsTogether { get; } =
+        [[nameof(UpsertBGCheckRequest.Glucose), nameof(UpsertBGCheckRequest.Units)]];
 }

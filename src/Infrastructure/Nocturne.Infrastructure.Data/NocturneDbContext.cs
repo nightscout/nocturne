@@ -1110,11 +1110,11 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             return sites is not null && await SitePlacementSettlement.IsNeededAsync(this, sites, cancellationToken)
                 ? await this.ExecuteInTransactionAsync(async token =>
                 {
-                    var saved = await SaveStampedAsync(token);
+                    var saved = await SaveAsReadAsync(token);
                     await SitePlacementSettlement.SettleAsync(this, sites, token);
                     return saved;
                 }, ct: cancellationToken)
-                : await SaveStampedAsync(cancellationToken);
+                : await SaveAsReadAsync(cancellationToken);
         }
         catch
         {
@@ -1127,6 +1127,34 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             if (opened)
                 await Database.CloseConnectionAsync();
         }
+    }
+
+    /// <summary><see cref="SaveStampedAsync"/>, which an edit under way makes at the versions it read (<see cref="RowsAsRead"/>).</summary>
+    private async Task<int> SaveAsReadAsync(CancellationToken ct)
+    {
+        if (RowsAsRead.UnderWay is not { } edit)
+            return await SaveStampedAsync(ct);
+
+        List<EntityEntry> rows = [.. ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                && e.Entity is IIdentified && RowsAsRead.VersionProperty(e.Metadata.ClrType) is not null)];
+        List<EntityEntry> stored = [.. rows.Where(e => e.State != EntityState.Added)];
+        foreach (var entry in stored)
+            edit.Check(
+                entry.Metadata.ClrType, ((IIdentified)entry.Entity).Id,
+                (DateTime)entry.Property(RowsAsRead.VersionProperty(entry.Metadata.ClrType)!).OriginalValue!);
+
+        var saved = stored.Count == 0
+            ? await SaveStampedAsync(ct)
+            : await this.ExecuteInTransactionAsync(async token =>
+            {
+                foreach (var ofType in stored.GroupBy(e => e.Metadata.ClrType, e => ((IIdentified)e.Entity).Id))
+                    await edit.HoldAsync(this, ofType.Key, [.. ofType], token);
+                return await SaveStampedAsync(token);
+            }, ct: ct);
+        foreach (var entry in rows)
+            edit.Wrote((IIdentified)entry.Entity);
+        return saved;
     }
 
     private Task<int> SaveStampedAsync(CancellationToken ct) => HistoryClamped && InsertsOnly()

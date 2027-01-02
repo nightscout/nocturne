@@ -19,7 +19,7 @@
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { ruleRefusalCodes } from "#lib/components/alerts/ruleRefusal.svelte.js";
+  import { isRuleChanged, ruleRefusalCodes } from "#lib/components/alerts/ruleRefusal.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     conditionIssuesMessage,
@@ -127,6 +127,7 @@
   let testSent = $state(false);
   let testNotSent = $state<string[]>([]);
   let error = $state<string | null>(null);
+  let changedElsewhere = $state(false);
   let confirmingDisable = $state(false);
   let confirmingDelete = $state(false);
 
@@ -134,6 +135,8 @@
   let seededId = $state<string | null>(null);
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
+  /** The version the editor holds, which a save sends so that it undoes no change made since. */
+  let savedVersion: string | undefined;
   let savedEnabled = $state(true);
   const isDirty = $derived(
     savedBody === null ||
@@ -224,6 +227,7 @@
     untrack(() => {
       editor = parseRule(rule ?? null);
       savedBody = JSON.stringify(buildBody(editor));
+      savedVersion = rule?.version;
       toChange = partsToChange(rule ?? undefined);
       loadedValues = partValues(editor);
       setAgain.clear();
@@ -231,8 +235,19 @@
       seededId = ruleId;
       refusedInterval = null;
       error = null;
+      changedElsewhere = false;
     });
   });
+
+  /** Fills the editor with the alert as it is stored now. */
+  async function loadAgain(): Promise<void> {
+    try {
+      await ruleQuery.refresh();
+      seededId = null;
+    } catch (e) {
+      error = describeSubmitError(e, "Failed to load the alert. Try again.");
+    }
+  }
 
   // ---- Save ------------------------------------------------------------
 
@@ -257,13 +272,16 @@
     }
     saving = true;
     error = null;
+    changedElsewhere = false;
     refusedInterval = null;
     const id = ruleId;
     // The person can go on editing, or open another alert, until the answer comes.
     const sent = $state.snapshot(editor);
     try {
-      const stored = await updateRule({ id, request: buildBody(sent) });
+      const request = { ...buildBody(sent), version: savedVersion };
+      const stored = await updateRule({ id, request });
       if (seededId === id) {
+        savedVersion = stored?.version;
         markSaved(editor, sent);
         markSaved(sent, sent);
         markChannelsSaved(editor, sent, stored?.channels);
@@ -282,6 +300,7 @@
         return;
       }
       error = refusal;
+      changedElsewhere = isRuleChanged(e);
       const sentence = renotifyIntervalRefusal(e, settingOptionsQuery.current);
       refusedInterval =
         sentence === null ? null : { minutes: sent.renotify?.intervalMinutes, sentence };
@@ -467,6 +486,11 @@
       role="alert"
     >
       {error}
+      {#if changedElsewhere}
+        <Button variant="outline" size="sm" class="mt-2 block" onclick={loadAgain}>
+          Load alert again
+        </Button>
+      {/if}
     </div>
   {/if}
 

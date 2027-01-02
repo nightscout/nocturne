@@ -29,6 +29,7 @@ internal static class V4RecordHeaderMapper
     public static TModel WithHeaderFrom<TModel>(this TModel model, V4TimeSeriesEntityBase entity)
         where TModel : V4RecordBase
     {
+        RowsAsRead.Read(entity);
         model.Id = entity.Id;
         model.Timestamp = entity.Timestamp;
         model.UtcOffset = entity.UtcOffset;

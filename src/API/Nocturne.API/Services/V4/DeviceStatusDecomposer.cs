@@ -129,9 +129,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 await DeletePumpsAsync([pump], () => _pumpRepo.DeleteAsync(pump.Id, origin, ct), origin);
             if (group.Uploader is { } uploader && !HasUploader(ds))
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
-            if (!StaysAlone(group, ds))
-                await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
-            await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
             withdrawn = await RetractOverrideAsync(group, origin, ct);
         }
 
@@ -1569,12 +1566,24 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
                     result.UpdatedRecords.Add(updated);
+                await DropReplacedAsync(extras: false);
                 await BulkCreateAsync(_sensorStateRepo, sensorStates, result, origin, ct);
                 return;
             }
 
+            await DropReplacedAsync(extras: true);
             await WriteExtrasAsync(Unheld(extrasList));
             return;
+        }
+
+        // Only once the snapshots are written: a write refused there makes the edit start again from what is stored
+        // (RowsAsRead), and that must still hold the extras.
+        async Task DropReplacedAsync(bool extras)
+        {
+            using var system = SystemAttributedBatchWrites(_auditContext);
+            await _sensorStateRepo.DeleteByCorrelationIdAsync(group!.CorrelationId, origin, ct);
+            if (extras)
+                await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
         }
 
         using (SystemAttributedBatchWrites(_auditContext))

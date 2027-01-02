@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import RecordZone from "#lib/test-stubs/RecordZone.test-stub.svelte";
 import { BodySite, BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
-import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryCategoryId, EntryRecord } from "#lib/constants/entry-categories.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -1200,6 +1200,49 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.update", 1)).toMatchObject({ request: { insulin: 2 } });
     });
 
+    it.each([
+      { answer: "was lost", status: 500, kept: false },
+      { answer: "was a refusal", status: 409, kept: true },
+    ])(
+      "lists the value put back as unchanged when the answer $answer: $kept",
+      async ({ status, kept }) => {
+        handlers["bolus.update"].mockRejectedValueOnce({ status });
+        const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
+        const onClose = vi.fn();
+        await render(EntryEditDialog, { open: true, entry, onClose });
+        const unchanged = (call: number) =>
+          (received("bolus.update", call) as { request: { unchanged: string[] } }).request
+            .unchanged;
+
+        await page.getByLabelText("Insulin (U)").fill("3");
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await page.getByLabelText("Insulin (U)").fill("2");
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+
+        expect(unchanged(0)).toEqual(expect.arrayContaining(["timestamp", "duration"]));
+        expect(unchanged(0)).not.toContain("insulin");
+        expect(unchanged(1).includes("insulin")).toBe(kept);
+      }
+    );
+
+    it("sends a record this dialog created whole", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText("Insulin (U)").fill("5");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update")).not.toHaveProperty("request.unchanged");
+    });
+
     it("names each section that failed", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
@@ -1435,6 +1478,17 @@ describe("EntryEditDialog saves", () => {
           notes: "Left leg",
           dataSource: "manual",
           patientInsulinId: id(7),
+          unchanged: [
+            "timestamp",
+            "utcOffset",
+            "device",
+            "app",
+            "dataSource",
+            "patientInsulinId",
+            "units",
+            "notes",
+            "correlationId",
+          ],
         },
       };
 
@@ -1485,7 +1539,11 @@ describe("EntryEditDialog saves", () => {
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
         expect(received("basalInjection.update")).toEqual({
           ...stored,
-          request: { ...stored.request, units: 20 },
+          request: {
+            ...stored.request,
+            units: 20,
+            unchanged: stored.request.unchanged.filter((field) => field !== "units"),
+          },
         });
         expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 4 } });
         expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 45 } });
@@ -2316,7 +2374,9 @@ describe("EntryEditDialog saves", () => {
   describe("an edit of a stored record", () => {
     async function save(entry: EntryRecord, change: () => Promise<void> = async () => {}) {
       const onClose = vi.fn();
-      await render(EntryEditDialog, { open: true, entry, onClose });
+      // A copy, as the dialog keeps what it sent for the record it opened on.
+      const opened = structuredClone(entry);
+      await render(EntryEditDialog, { open: true, entry: opened, onClose });
       await change();
       await page.getByRole("button", { name: "Save changes" }).click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -2324,21 +2384,33 @@ describe("EntryEditDialog saves", () => {
       return request;
     }
 
+    /** The list of every field of a request but those the person changed. */
+    const allBut = (kind: EntryCategoryId, ...changed: string[]): unknown =>
+      expect.toSatisfy((unchanged: string[]) =>
+        Object.keys(storedValues(kind)).every(
+          (field) => unchanged.includes(field) !== changed.includes(field)
+        )
+      );
+
     it.each(ENTRY_KINDS)("posts every field of a %s that its request takes", async (kind) => {
       const { record, schema } = STORED_ENTRIES[kind];
       const request = await save(record);
 
       const kept: readonly string[] = NOT_SENT[kind];
       const taken = Object.keys(schema.shape).filter((field) => !kept.includes(field));
-      expect(Object.keys(request).sort()).toEqual(taken.sort());
-      expect(request).toEqual(storedValues(kind));
+      expect(Object.keys(request).sort()).toEqual([...taken, "unchanged"].sort());
+      expect(request).toEqual({ ...storedValues(kind), unchanged: allBut(kind) });
     });
 
     it("changes only the amount the person typed", async () => {
       const request = await save(STORED_ENTRIES.carbs.record, () =>
         page.getByLabelText("Carbs (g)").fill("45")
       );
-      expect(request).toEqual({ ...storedValues("carbs"), carbs: 45 });
+      expect(request).toEqual({
+        ...storedValues("carbs"),
+        carbs: 45,
+        unchanged: allBut("carbs", "carbs"),
+      });
     });
 
     it("clears a field the person emptied, and only that one", async () => {
@@ -2347,7 +2419,7 @@ describe("EntryEditDialog saves", () => {
         await page.getByLabelText("Unabsorbed (U)").fill("");
       });
       const { unabsorbed: _cleared, ...rest } = storedValues("bolus");
-      expect(request).toEqual(rest);
+      expect(request).toEqual({ ...rest, unchanged: allBut("bolus", "unabsorbed") });
     });
 
     const goes = page.getByText("insulin on board uses the action time in the profile");
@@ -2360,7 +2432,11 @@ describe("EntryEditDialog saves", () => {
         await expect.element(goes).toBeVisible();
       });
       const { patientInsulinId: _dropped, ...rest } = storedValues("bolus");
-      expect(request).toEqual({ ...rest, insulinType: "Humalog" });
+      expect(request).toEqual({
+        ...rest,
+        insulinType: "Humalog",
+        unchanged: allBut("bolus", "insulinType", "patientInsulinId"),
+      });
     });
 
     it("keeps the stored insulin when its name is spelled another way", async () => {
@@ -2369,7 +2445,11 @@ describe("EntryEditDialog saves", () => {
         await page.getByLabelText("Insulin type").fill("fiasp ");
         await expect.element(goes).not.toBeInTheDocument();
       });
-      expect(request).toEqual({ ...storedValues("bolus"), insulinType: "fiasp " });
+      expect(request).toEqual({
+        ...storedValues("bolus"),
+        insulinType: "fiasp ",
+        unchanged: allBut("bolus", "insulinType"),
+      });
     });
 
     it("sends the insulin a first save stored with the second one", async () => {
