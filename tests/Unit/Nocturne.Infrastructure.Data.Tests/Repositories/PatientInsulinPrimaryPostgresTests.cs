@@ -29,12 +29,12 @@ public class PatientInsulinPrimaryPostgresTests(PatientInsulinPrimaryPostgresTes
         return tenant;
     }
 
-    private static PatientInsulin Insulin(string name, Guid id = default) => new()
+    private static PatientInsulin Insulin(string name, Guid id = default, bool primary = true) => new()
     {
         Id = id,
         Name = name,
         Role = InsulinRole.Bolus,
-        IsPrimary = true,
+        IsPrimary = primary,
         IsCurrent = true,
         InsulinCategory = InsulinCategory.RapidActing,
         Dia = 4.0,
@@ -60,24 +60,23 @@ public class PatientInsulinPrimaryPostgresTests(PatientInsulinPrimaryPostgresTes
         }
     }
 
-    /// <summary>The sync reads that an own insulin is primary, and the person moves the mark to the copy meanwhile.</summary>
+    /// <summary>The other instance makes its insulin primary while the person does so with one added here.</summary>
     [Fact]
-    public async Task A_copy_made_primary_during_a_sync_stays_primary()
+    public async Task An_insulin_made_primary_during_a_sync_is_the_only_primary()
     {
         for (var round = 0; round < Rounds; round++)
         {
             var insulins = Insulins(await TenantAsync());
-            var sent = Insulin("Humalog", Guid.NewGuid());
-            var copy = (await insulins.MirrorAsync([sent], [])).Rows.HeldCopyOf(sent.Id)!.Value;
-            var own = await insulins.CreateAsync(Insulin("Fiasp"), WriteOrigin.Live);
-            await insulins.SetPrimaryAsync(own.Id);
+            var remote = Guid.NewGuid();
+            await insulins.MirrorAsync([Insulin("Humalog", remote, primary: false)], []);
+            var own = await insulins.CreateAsync(Insulin("Fiasp", primary: false), WriteOrigin.Live);
 
             await Task.WhenAll(
-                Task.Run(() => insulins.MirrorAsync([sent], [sent.Id])),
-                Task.Run(() => insulins.SetPrimaryAsync(copy)));
+                Task.Run(() => insulins.MirrorAsync([Insulin("Humalog", remote)], [remote])),
+                Task.Run(() => insulins.SetPrimaryAsync(own.Id)));
 
             (await insulins.GetAllAsync()).Should().ContainSingle(i => i.IsPrimary, "round {0}", round)
-                .Which.Id.Should().Be(copy);
+                .Which.Id.Should().Be(own.Id);
         }
     }
 }

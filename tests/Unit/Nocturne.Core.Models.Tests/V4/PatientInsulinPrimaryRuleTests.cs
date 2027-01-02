@@ -55,6 +55,33 @@ public class PatientInsulinPrimaryRuleTests
         Insulin(InsulinRole.Bolus).TakesPrimaryAmong([Insulin(InsulinRole.Bolus, dia: 0)]).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(InsulinRole.Bolus, InsulinRole.Bolus, true)]
+    [InlineData(InsulinRole.Bolus, InsulinRole.Both, true)]
+    [InlineData(InsulinRole.Bolus, InsulinRole.Basal, false)]
+    [InlineData(InsulinRole.Basal, InsulinRole.Basal, true)]
+    [InlineData(InsulinRole.Basal, InsulinRole.Both, false)]
+    [InlineData(InsulinRole.Basal, InsulinRole.Bolus, false)]
+    [InlineData(InsulinRole.Both, InsulinRole.Both, true)]
+    [InlineData(InsulinRole.Both, InsulinRole.Bolus, true)]
+    [InlineData(InsulinRole.Both, InsulinRole.Basal, true)]
+    public void AChosenInsulinTakesThePrimaryOfItsRoles_ButABasalOneNotOfOneForBoth(
+        InsulinRole chosen, InsulinRole other, bool takes)
+    {
+        Insulin(chosen).TakesPrimaryFrom(Insulin(other, primary: true)).Should().Be(takes);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void AnInsulinNotInUseTakesThePrimaryOfNoneInUse(bool chosenCurrent, bool otherCurrent, bool takes)
+    {
+        Insulin(InsulinRole.Bolus, current: chosenCurrent)
+            .TakesPrimaryFrom(Insulin(InsulinRole.Bolus, primary: true, current: otherCurrent)).Should().Be(takes);
+    }
+
     private static PatientInsulin Insulin(InsulinRole role, double dia = 4.0, bool primary = false, bool current = true) =>
         new() { Role = role, Dia = dia, IsPrimary = primary, IsCurrent = current };
 }

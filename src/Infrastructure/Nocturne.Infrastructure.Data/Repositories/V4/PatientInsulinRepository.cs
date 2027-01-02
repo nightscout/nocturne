@@ -165,7 +165,7 @@ public class PatientInsulinRepository : IPatientInsulinRepository
         var entity = await ctx.PatientInsulins
             .AsNoTracking()
             .Where(e => e.IsCurrent && e.IsPrimary && (e.Role == "Bolus" || e.Role == "Both"))
-            // Two hold the mark until SetPrimaryAsync follows the write that stored the second, or after a restore.
+            // Two can hold the mark until SetPrimaryAsync follows the write that stored the second, the one chosen last.
             .OrderByDescending(e => e.SysUpdatedAt)
             .ThenBy(e => e.Id)
             .FirstOrDefaultAsync(ct);
@@ -183,22 +183,9 @@ public class PatientInsulinRepository : IPatientInsulinRepository
             var target = await ctx.PatientInsulins.SingleOrDefaultAsync(e => e.Id == insulinId, token)
                 ?? throw new KeyNotFoundException($"PatientInsulin {insulinId} not found");
 
-            string[] rolesToClear = target.Role switch
-            {
-                "Bolus" => ["Bolus", "Both"],
-                // One for both stays the primary bolus insulin, which gives insulin on board its action time.
-                "Basal" => ["Basal"],
-                "Both" => ["Bolus", "Basal", "Both"],
-                _ => [target.Role],
-            };
-
-            var conflicting = await ctx.PatientInsulins
-                .Where(e => e.Id != insulinId && e.IsPrimary && rolesToClear.Contains(e.Role))
-                // One that is not in use serves nothing, so it takes the mark from none that is.
-                .Where(e => target.IsCurrent || !e.IsCurrent)
-                .ToListAsync(token);
-
-            foreach (var entity in conflicting)
+            var chosen = PatientInsulinMapper.ToDomainModel(target);
+            var primaries = await ctx.PatientInsulins.Where(e => e.Id != insulinId && e.IsPrimary).ToListAsync(token);
+            foreach (var entity in primaries.Where(e => chosen.TakesPrimaryFrom(PatientInsulinMapper.ToDomainModel(e))))
             {
                 entity.IsPrimary = false;
                 entity.SysUpdatedAt = _time.GetUtcNow().UtcDateTime;
@@ -237,10 +224,10 @@ public class PatientInsulinRepository : IPatientInsulinRepository
                     continue;
 
                 PatientInsulinMapper.UpdateEntity(copy, insulin);
-                copy.IsPrimary = insulin.IsPrimary && !insulin.LeavesPrimaryTo(own);
+                copy.IsPrimary = insulin.IsPrimary && !own.Any(i => i.IsCurrent && i.IsPrimary && i.TakesPrimaryFrom(insulin));
                 if (!copy.IsPrimary)
                     continue;
-                foreach (var gone in mirrored.Withdrawn.Where(gone => insulin.SharesRoleWith(PatientInsulinMapper.ToDomainModel(gone))))
+                foreach (var gone in mirrored.Withdrawn.Where(gone => insulin.TakesPrimaryFrom(PatientInsulinMapper.ToDomainModel(gone))))
                     gone.IsPrimary = false;
             }
 

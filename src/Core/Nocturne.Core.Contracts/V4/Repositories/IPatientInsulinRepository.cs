@@ -29,13 +29,17 @@ public interface IPatientInsulinRepository
     /// <summary>Returns the insulin designated as the primary bolus insulin, or null if none is set.</summary>
     Task<PatientInsulin?> GetPrimaryBolusInsulinAsync(CancellationToken ct = default);
 
-    /// <summary>Designates an insulin as the primary for its category (basal or bolus), clearing the previous primary.</summary>
+    /// <summary>
+    /// Makes an insulin primary for its role, and no longer primary each one it takes that from
+    /// (<see cref="PatientInsulin.TakesPrimaryFrom"/>).
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No insulin has the id.</exception>
     Task SetPrimaryAsync(Guid insulinId, CancellationToken ct = default);
 
     /// <summary>
     /// Copies <paramref name="insulins"/>, the insulins of an instance this tenant mirrors, by the rule of
     /// <see cref="MirroredRows"/>, in one write. A copy is not primary while a current insulin added here, by the person or
-    /// by the publish of a dose that named it, is primary for its role, and the copy of an insulin that is gone there
+    /// by the publish of a dose that named it, is primary and takes that from it (<see cref="PatientInsulin.TakesPrimaryFrom"/>), and the copy of an insulin that is gone there
     /// gives the place to the one that has it now.
     /// </summary>
     /// <param name="insulins">Every insulin of the other instance, each with the id it has there.</param>

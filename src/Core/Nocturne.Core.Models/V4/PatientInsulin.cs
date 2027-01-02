@@ -134,11 +134,18 @@ public class PatientInsulin
     /// role. The primary bolus insulin gives insulin on board its DIA, so one with none never takes it.
     /// </summary>
     public bool TakesPrimaryAmong(IEnumerable<PatientInsulin> recorded) =>
-        IsCurrent && Dia > 0 && !LeavesPrimaryTo(recorded);
+        IsCurrent && Dia > 0 && !recorded.Any(i =>
+            i.IsCurrent && i.IsPrimary
+            && (Role == i.Role || Role == InsulinRole.Both || i.Role == InsulinRole.Both));
 
-    /// <summary>Whether a current insulin of <paramref name="others"/> is primary for a role this one has.</summary>
-    public bool LeavesPrimaryTo(IEnumerable<PatientInsulin> others) =>
-        others.Any(i => i.IsCurrent && i.IsPrimary && SharesRoleWith(i));
+    /// <summary>
+    /// Whether this insulin, made primary, ends that <paramref name="other"/> is. A basal one leaves one used for
+    /// both, which stays the primary bolus insulin that gives insulin on board its action time. One that is not
+    /// current leaves each that is.
+    /// </summary>
+    public bool TakesPrimaryFrom(PatientInsulin other) =>
+        (IsCurrent || !other.IsCurrent)
+        && (Role == other.Role || Role == InsulinRole.Both || (Role == InsulinRole.Bolus && other.Role == InsulinRole.Both));
 
     /// <summary>
     /// Whether this insulin, linked to no formulation, holds one of the action times an earlier
@@ -158,7 +165,4 @@ public class PatientInsulin
     /// (<see cref="HoldsAnInventedGlookoCurve"/>). Only such a curve is copied onto a record.
     /// </summary>
     public bool HoldsACurveThePersonSet() => Dia > 0 && !HoldsAnInventedGlookoCurve();
-
-    public bool SharesRoleWith(PatientInsulin other) =>
-        Role == other.Role || Role == InsulinRole.Both || other.Role == InsulinRole.Both;
 }
