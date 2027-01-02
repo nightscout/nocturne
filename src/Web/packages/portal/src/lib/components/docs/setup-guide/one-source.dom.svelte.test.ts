@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { DataKind } from "@nocturne/app/constants/setup-sources";
 import { guide } from "./guide.svelte.js";
 import { copyFragment, readCopy } from "./plan-copy.js";
-import { NIGHTSCOUT_OFF, type PlanStep } from "./plan.js";
+import { NIGHTSCOUT_OFF, connectsNightscout, type PlanStep } from "./plan.js";
 import { product, type ProductId } from "./products.js";
 import { keepsOn, syncSwitches } from "./steps.svelte.js";
 import type { StillOn } from "./still-on.js";
@@ -23,6 +23,8 @@ import type { Answers, QuestionId } from "./types.js";
 const START: Readonly<Record<string, Answers>> = {
   new: { start: ["new"] },
   nightscout: { start: ["nightscout"] },
+  both: { start: ["both"] },
+  ownSite: { start: ["nocturne"] },
 };
 const INSULIN: Readonly<Record<string, Answers>> = {
   pen: { insulin: ["pen"] },
@@ -33,10 +35,16 @@ const INSULIN: Readonly<Record<string, Answers>> = {
     runner: ["Control-IQ"],
     hosting: ["self-hosted"],
   },
+  loop: { insulin: ["pump"], pump: ["omnipod-dash"], runner: ["loop"] },
   m780: { insulin: ["pump"], pump: ["minimed-780g"], runner: ["SmartGuard"] },
 };
 // The first-run setup connects CareLink for both, with all its switches on.
 const ONLY_TOGETHER = ["m780", "guardian4"];
+/**
+ * All combinations take too long, so a setup has one of these at most. Left out is thus each pair
+ * of them, such as "I have both" with Loop.
+ */
+const RARE = ["both", "ownSite", "onePlus", "loop", "m780", "remote"];
 const GLUCOSE: Readonly<Record<string, Answers>> = {
   g7: { glucose: ["dexcom-g7"] },
   onePlus: { glucose: ["dexcom-one-plus"] },
@@ -46,6 +54,7 @@ const MORE: Readonly<Record<string, Answers>> = {
   nothing: { more: ["nothing"] },
   gluroo: { more: ["gluroo"] },
   tidepool: { more: ["tidepool"] },
+  remote: { more: ["nocturneremote"] },
 };
 const ALWAYS: Answers = {
   who: ["self"],
@@ -72,8 +81,9 @@ const SETUPS: readonly Setup[] = Object.entries(START)
     )
   )
   .filter(({ name }) => {
-    const count = name.split(", ").filter((part) => ONLY_TOGETHER.includes(part)).length;
-    return count !== 1;
+    const parts = name.split(", ");
+    const count = (of: readonly string[]) => parts.filter((part) => of.includes(part)).length;
+    return count(ONLY_TOGETHER) !== 1 && count(RARE) < 2;
   });
 
 /** What each account sends to Nocturne. The guide does not see it: it knows only what it asked. */
@@ -102,10 +112,7 @@ class Person {
   do(step: PlanStep): void {
     const { product: id, kind } = step;
     if (id && kind === "enter-account") {
-      // The step has a sentence for a person whose Nightscout connection is off already.
-      const isOff = guide.done.includes(NIGHTSCOUT_OFF);
-      const leavesOff = step.leavesOff?.filter((each) => !(isOff && each.untilNightscoutIsOff));
-      const on = keepsOn({ ...step, leavesOff }, guide.stepReader.keepsGlucose);
+      const on = keepsOn(step, guide.stepReader.keepsGlucose);
       const isListed = step.leavesOff !== undefined;
       this.set(
         id,
@@ -169,7 +176,11 @@ class Person {
       const all = this.sources(data);
       // The cards take away all but the one that the plan wants.
       const left = all.filter((id) => !named.includes(id));
-      const isMove = left.length === 2 && left.includes("nightscout") && guide.moves;
+      const isMove =
+        left.length === 2 &&
+        left.includes("nightscout") &&
+        guide.moves &&
+        !guide.done.includes(NIGHTSCOUT_OFF);
       if (isMove && left.includes(guide.plan.sources.insulin!)) return [];
       const wants = guide.plan.dosesBy;
       const isRight = left.length < 2 && !(wants && all.includes(wants) && !left.includes(wants));
@@ -193,7 +204,9 @@ class Person {
 }
 
 const answer = (answers: Answers) => {
-  for (const [id, options] of Object.entries(answers)) guide.answer(id as QuestionId, options);
+  for (const [id, options] of Object.entries(answers) as [QuestionId, string[]][]) {
+    if (guide.answers[id]?.join() !== options.join()) guide.answer(id, options);
+  }
   guide.reachMap();
 };
 
@@ -221,7 +234,11 @@ function follow(person: Person, turnsNightscoutOff: boolean): string[] {
       guide.aside = [...guide.aside, chapter.id];
       continue;
     }
+    const comesBack = connectsNightscout(step) && guide.done.includes(NIGHTSCOUT_OFF);
     person.do(step);
+    // Here the card must come before the step, and not only after it.
+    const beside = person.sources("insulin").filter((id) => id !== guide.plan.sources.insulin);
+    if (comesBack && beside.length > 1) wrong.push(`${beside.join(" and ")}, after ${step.id}`);
     wrong.push(...person.doubles().map((double) => `${double}, after ${step.id}`));
   }
   wrong.push(...person.missing());
@@ -237,7 +254,7 @@ describe("a person who follows the guide, changes the answers, and follows it ag
   afterEach(() => guide.clear());
 
   const from = SETUPS.flatMap((setup) =>
-    (setup.name.startsWith("nightscout") ? [true, false] : [true]).map(
+    (/^(?:nightscout|both)/.test(setup.name) ? [true, false] : [true]).map(
       (turnsNightscoutOff) => [setup.name, turnsNightscoutOff, setup] as const
     )
   );

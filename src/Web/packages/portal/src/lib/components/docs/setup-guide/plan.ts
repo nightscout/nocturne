@@ -291,6 +291,10 @@ const stepsOf = (id: ProductId): PlanStep[] =>
 /** The step after which Nightscout sends nothing more to Nocturne. */
 export const NIGHTSCOUT_OFF = "nightscout/turn-off-nightscout-connector";
 
+/** It turns the connection of Nightscout on, also after the person turned it off. */
+export const connectsNightscout = ({ kind }: PlanStep) =>
+  kind === "connect-nightscout" || kind === "connect-nightscout-in-setup";
+
 const isTreatment = (kind: DataKind) => kind !== "glucose";
 
 const sendsMore = (id: ProductId): number =>
