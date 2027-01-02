@@ -192,9 +192,9 @@
 
   let editSaving = $state(false);
 
-  async function handleEditSave(record: EntryRecord) {
+  async function handleEditSave(record: EntryRecord, opened: EntryRecord) {
     editSaving = true;
-    const saved = await saveEntry(record);
+    const saved = await saveEntry(record, opened);
     editSaving = false;
     if (!saved) return;
     editDialogOpen = false;

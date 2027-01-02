@@ -262,6 +262,33 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             () => service.SetUrgentLowRecipientAsync(Caller, member, true, CancellationToken.None), "The starter rules are not saved yet.");
     }
 
+    /// <summary>The rule editor replaces the channels it checked under this lock, and would remove one added in between.</summary>
+    [Fact]
+    public async Task AddingSomeoneToUrgentLows_WaitsForASaveOfTheRuleEditor()
+    {
+        var (service, tenant) = await CreateAsync();
+        await using var db = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Owner");
+        var partner = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Partner");
+        await service.SaveAsync(new(caller, null, ReadAsMember: false), Request(null), CancellationToken.None);
+
+        Task adding;
+        await using (var unit = await DbUnitOfWork.OpenAsync(new SuppliedContextFactory(() => Context(tenant)), CancellationToken.None))
+        {
+            adding = (await unit.CommitAsync(async token =>
+            {
+                await new AlertRuleRepository(unit, TimeProvider.System).LockRelationsAsync(token);
+                var waiting = service.SetUrgentLowRecipientAsync(caller, partner, true, CancellationToken.None);
+                await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500), token));
+                waiting.IsCompleted.Should().BeFalse();
+                return new { waiting };
+            })).waiting;
+        }
+
+        await adding;
+        (await db.AlertRuleChannels.CountAsync(c => c.Destination == partner.ToString())).Should().Be(1);
+    }
+
     [Fact]
     public async Task ATestThatReachedNothing_CannotBeConfirmed()
     {

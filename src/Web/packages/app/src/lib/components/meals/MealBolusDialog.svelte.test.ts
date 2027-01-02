@@ -379,6 +379,24 @@ describe("MealBolusDialog", () => {
     expect(updateBolus.mock.calls[0][0]).toMatchObject({ id: "b1", request: { insulin: 4 } });
   });
 
+  it("tells the server which fields to keep, but not one it was sent another value of", async () => {
+    updateBolus.mockRejectedValueOnce({ status: 500 });
+    mount({ boluses: [STORED_ENTRIES.bolus.record.data] });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+    await page.getByLabelText("Insulin (U)").fill("2.6");
+    await page.getByRole("button", { name: "Save" }).click();
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
+    await page.getByLabelText("Insulin (U)").fill("2.5");
+    await page.getByRole("button", { name: "Save" }).click();
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledTimes(2));
+
+    for (const [{ request }] of updateBolus.mock.calls) {
+      expect(request.unchanged).toEqual(expect.arrayContaining(["timestamp", "programmed"]));
+      expect(request.unchanged).not.toContain("insulin");
+    }
+  });
+
   it("keeps the optional fields an edited bolus already holds", async () => {
     const patientInsulinId = "0192f0e4-0000-7000-8000-000000000002";
     await mount({
@@ -425,7 +443,11 @@ describe("MealBolusDialog", () => {
     await page.getByRole("button", { name: "Save" }).click();
 
     await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
-    expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
+    const stored = storedValues("bolus");
+    expect(updateBolus.mock.calls[0][0].request).toEqual({
+      ...stored,
+      unchanged: expect.arrayContaining(Object.keys(stored)),
+    });
   });
 
   it.each([

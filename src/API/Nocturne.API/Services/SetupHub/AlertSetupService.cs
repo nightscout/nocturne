@@ -564,26 +564,45 @@ public class AlertSetupService(
         if (!(await MembersAsync(db, callerId, null, ct)).Any(m => m.SubjectId == memberId))
             throw new KeyNotFoundException();
 
-        var starters = await rules.GetStarterRulesAsync(ct);
-        var urgentLow = starters.GetValueOrDefault(StarterAlertKind.UrgentLow)
+        Func<ChannelType, bool>? relayed = alerted ? null : (await relay.HealthAsync(ct)).IsRelayed;
+        await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
+        {
+            await unit.CommitAsync(async token =>
+            {
+                // The lock the rule editor holds from its check of the channels to their replacement.
+                var writer = new AlertRuleRepository(unit, time);
+                await writer.LockRelationsAsync(token);
+                await SetRecipientAsync(writer, memberId, relayed, token);
+                await unit.Context.SaveChangesAsync(token);
+            }, ct);
+        }
+
+        return await GetAsync(callerId, ct);
+    }
+
+    /// <param name="writer">Writes in the unit that holds the relation lock.</param>
+    /// <param name="memberId">The member to add or take off.</param>
+    /// <param name="relayed">The channel types Nocturne Relay carries, to take the member off; null to add them.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task SetRecipientAsync(
+        AlertRuleRepository writer, Guid memberId, Func<ChannelType, bool>? relayed, CancellationToken ct)
+    {
+        var urgentLow = (await writer.GetStarterRulesAsync(ct)).GetValueOrDefault(StarterAlertKind.UrgentLow)
             ?? throw new ConflictRefusedException("The starter rules are not saved yet.");
 
         var destination = memberId.ToString();
         var existing = urgentLow.Channels.FirstOrDefault(c => c.ChannelType == ChannelType.InApp && c.Destination == destination);
-        if (alerted && existing is null)
-            await rules.AddChannelAsync(urgentLow.Rule.Id, new AlertRuleChannelWrite(ChannelType.InApp, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null), ct);
-        else if (!alerted && existing is not null)
+        if (relayed is null && existing is null)
+            await writer.AddChannelAsync(urgentLow.Rule.Id, new AlertRuleChannelWrite(ChannelType.InApp, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null), ct);
+        else if (relayed is not null && existing is not null)
         {
             var left = urgentLow.Channels.Where(c => c.Id != existing.Id).Select(c => (c.ChannelType, c.Destination, c.FromLevel)).ToList();
-            var health = await relay.HealthAsync(ct);
             if (urgentLow.IsEnabled
                 && RelayChannelRequirements.Refuses(
-                    RelayChannelRequirements.Of(urgentLow.Rule.Severity, scopeClassifier.AlertsOnLow(urgentLow.Rule)), left, health.IsRelayed))
+                    RelayChannelRequirements.Of(urgentLow.Rule.Severity, scopeClassifier.AlertsOnLow(urgentLow.Rule)), left, relayed))
                 throw new ConflictRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
-            await rules.RemoveChannelAsync(urgentLow.Rule.Id, existing.Id, ct);
+            await writer.RemoveChannelAsync(urgentLow.Rule.Id, existing.Id, ct);
         }
-
-        return await GetAsync(callerId, ct);
     }
 
     /// <summary>

@@ -171,6 +171,21 @@ public class CarbIntakeController(
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
 
+    /// <inheritdoc/>
+    protected override UpdateCarbIntakeRequest StoredAsRequest(CarbIntake stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        Carbs = stored.Carbs,
+        CarbTime = stored.CarbTime,
+        AbsorptionTime = stored.AbsorptionTime,
+        FatGrams = stored.FatGrams,
+        ProteinGrams = stored.ProteinGrams,
+    };
+
     /// <summary>
     /// Delete a carb intake by its external sync identifier (dataSource + syncIdentifier pair).
     /// </summary>

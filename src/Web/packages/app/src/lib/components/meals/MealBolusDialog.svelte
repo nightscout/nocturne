@@ -12,9 +12,14 @@
   import BolusFormFields from "#lib/components/treatments/edit-dialog/BolusFormFields.svelte";
   import { missingBolusParts } from "#lib/components/entries/extended-bolus-parts.svelte.js";
   import RequestFields from "#lib/components/entries/RequestFields.svelte";
-  import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+  import {
+    noteSent,
+    toUpdateRequest,
+    unchangedFields,
+  } from "#lib/components/entries/entry-update-request.js";
   import {
     deleteEntries,
+    mayHaveWorked,
     offerUndo,
     type StoredEntry,
   } from "#lib/components/entries/entry-deletion.svelte.js";
@@ -182,6 +187,19 @@
     )
   );
 
+  const updateRequest = (bolus: Bolus) =>
+    toUpdateRequest.bolus({
+      ...bolus,
+      insulin: editForm.insulin ?? undefined,
+      programmed: editForm.programmed,
+      delivered: editForm.delivered,
+      duration: editForm.duration,
+      immediateInsulin: editForm.immediateInsulin,
+      automatic: editForm.automatic,
+      insulinType: editForm.insulinType,
+      insulinContext: { patientInsulinId: editForm.patientInsulinId },
+    });
+
   function handleSave() {
     if (!meal || !formRef || heldReasons.length > 0) return;
     isSaving = true;
@@ -228,7 +246,17 @@
     bind:this={formRef}
     class="hidden"
     {...activeForm.enhance(async ({ submit }) => {
-      const submitted = await saving.run(submit);
+      const forgetSent =
+        editingBolus &&
+        noteSent(updateRequest(editingBolus), { kind: "bolus", data: editingBolus });
+      const submitted = await saving.run(async () => {
+        try {
+          return await submit();
+        } catch (err) {
+          if (!mayHaveWorked(err)) forgetSent?.();
+          throw err;
+        }
+      });
       newBolusAttempted = true;
       if (submitted && activeForm.result) {
         realtimeStore?.noteTreatmentWrite();
@@ -245,17 +273,13 @@
       <input {...updateBolusForm.fields.id.as("hidden", editingBolus.id)} />
       <RequestFields
         fields={updateBolusForm.fields.request}
-        request={toUpdateRequest.bolus({
-          ...editingBolus,
-          insulin: editForm.insulin ?? undefined,
-          programmed: editForm.programmed,
-          delivered: editForm.delivered,
-          duration: editForm.duration,
-          immediateInsulin: editForm.immediateInsulin,
-          automatic: editForm.automatic,
-          insulinType: editForm.insulinType,
-          insulinContext: { patientInsulinId: editForm.patientInsulinId },
-        })}
+        request={{
+          ...updateRequest(editingBolus),
+          unchanged: unchangedFields(updateRequest(editingBolus), {
+            kind: "bolus",
+            data: editingBolus,
+          }),
+        }}
       />
     {:else}
       {@const newBolusMills = meal.carbIntakes?.[0]?.mills ?? Date.now()}

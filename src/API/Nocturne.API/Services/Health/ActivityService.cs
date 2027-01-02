@@ -524,7 +524,7 @@ internal class ActivityService : IActivityService
             _logger.LogDebug("Refused update of activity {Id}: the user deleted it", id);
             throw;
         }
-        catch (InputRefusedException)
+        catch (Exception ex) when (ex is InputRefusedException or RowChangedSinceReadException)
         {
             throw;
         }

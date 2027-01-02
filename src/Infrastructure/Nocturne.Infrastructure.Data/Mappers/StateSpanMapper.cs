@@ -76,6 +76,7 @@ public static class StateSpanMapper
     /// </summary>
     public static StateSpan ToDomainModel(StateSpanEntity entity)
     {
+        RowsAsRead.Read(entity);
         return new StateSpan
         {
             Id = entity.LegacyId ?? entity.Id.ToString(),

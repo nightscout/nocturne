@@ -367,6 +367,15 @@ public class AlertRuleRepository : IAlertRuleRepository
             .ToListAsync(ct);
     }
 
+    /// <summary>The rule as its row holds it in the unit's transaction, not as the context tracks it.</summary>
+    public async Task<AlertRuleRecord?> ReadRowAsync(Guid ruleId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.AlertRules.AsNoTracking().Include(r => r.Channels).FirstOrDefaultAsync(r => r.Id == ruleId, ct) is { } rule
+            ? AlertRuleMapper.ToRecord(rule)
+            : null;
+    }
+
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyDictionary<StarterAlertKind, AlertRuleRecord>> GetStarterRulesAsync(
         CancellationToken ct)

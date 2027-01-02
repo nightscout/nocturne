@@ -12,6 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Entries;
 
@@ -460,19 +461,22 @@ internal class EntryService : IEntryService
         JsonElement patchData,
         CancellationToken cancellationToken = default)
     {
-        if (await _store.GetForEditAsync(id, cancellationToken) is not { } edited)
-            return null;
+        return await RowsAsRead.WritingOverAsync<Entry?>(async () =>
+        {
+            if (await _store.GetForEditAsync(id, cancellationToken) is not { } edited)
+                return null;
 
-        var existing = edited.Entry;
-        var storedMills = existing.Mills;
-        ApplyJsonPatch(existing, patchData, _processing);
-        existing.Id = id;
-        await RefuseEditAsync(existing, storedMills);
+            var existing = edited.Entry;
+            var storedMills = existing.Mills;
+            ApplyJsonPatch(existing, patchData, _processing);
+            existing.Id = id;
+            await RefuseEditAsync(existing, storedMills);
 
-        await _decomposer.EditAsync(existing, edited.StoredFor(existing.Type), WriteOrigin.Live, cancellationToken);
+            await _decomposer.EditAsync(existing, edited.StoredFor(existing.Type), WriteOrigin.Live, cancellationToken);
 
-        existing.Id = id;
-        return existing;
+            existing.Id = id;
+            return existing;
+        });
     }
 
     /// <summary>

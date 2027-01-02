@@ -61,7 +61,7 @@
   import { randomUUID } from "#lib/utils/index.js";
   import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
-  import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
+  import { keepsInsulin, noteSent, toUpdateRequest, unchangedFields } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
   import RequestFields from "./RequestFields.svelte";
   import { numberFields as readNumberFields, type NumberFields } from "./number-fields";
@@ -643,6 +643,63 @@
     return storedRecord(kind)?.correlationId ? undefined : groupId;
   }
 
+  /** The request that saves each section to its stored record. */
+  const updateRequests = {
+    bolus: () => ({
+      ...toUpdateRequest.bolus({
+        ...sections.bolus,
+        mills: millsOf("bolus"),
+        utcOffset: utcOffsetOf("bolus"),
+        duration: bolusDuration,
+        insulinContext: bolusInsulinContext,
+      }),
+      correlationId: correlationIdToSend("bolus"),
+    }),
+    carbs: () => ({
+      ...toUpdateRequest.carbs({
+        ...sections.carbs,
+        mills: millsOf("carbs"),
+        utcOffset: utcOffsetOf("carbs"),
+      }),
+      correlationId: correlationIdToSend("carbs"),
+    }),
+    bgCheck: () =>
+      toUpdateRequest.bgCheck({
+        ...sections.bgCheck,
+        mills: millsOf("bgCheck"),
+        utcOffset: utcOffsetOf("bgCheck"),
+      }),
+    note: () => ({
+      ...toUpdateRequest.note({
+        ...sections.note,
+        mills: millsOf("note"),
+        utcOffset: utcOffsetOf("note"),
+      }),
+      correlationId: correlationIdToSend("note"),
+    }),
+    deviceEvent: () =>
+      toUpdateRequest.deviceEvent({
+        ...sections.deviceEvent,
+        mills: millsOf("deviceEvent"),
+        utcOffset: utcOffsetOf("deviceEvent"),
+      }),
+    basalInjection: () => ({
+      ...toUpdateRequest.basalInjection({
+        ...sections.basalInjection,
+        mills: millsOf("basalInjection"),
+        utcOffset: utcOffsetOf("basalInjection"),
+        units: sections.basalInjection?.units ?? 0,
+      }),
+      correlationId: correlationIdToSend("basalInjection"),
+    }),
+  };
+
+  /** A record this dialog created is sent whole: it has shown no other value of it. */
+  function unchangedOf(kind: EntryCategoryId): string[] {
+    const opened = openedRecord(kind);
+    return opened ? unchangedFields(updateRequests[kind](), opened) : [];
+  }
+
   const formRefs = $derived<Record<EntryCategoryId, HTMLFormElement | null>>({
     bolus: bolusFormRef,
     carbs: carbsFormRef,
@@ -720,10 +777,13 @@
       const creates = !storedRecord(key)?.id;
       const sent = recordOf($state.snapshot(sections), key);
       const id = newRecordIds[key];
+      const opened = openedRecord(key);
+      const forgetSent = opened && noteSent(updateRequests[key](), opened);
       const { stored, complete, lost } = await new Promise<Submitted>((resolve) => {
         finishSection = resolve;
         form.requestSubmit();
       });
+      if (!stored && !lost) forgetSent?.();
       if (stored) {
         savedRecords[key] = stored;
         delete possibleRecords[key];
@@ -893,16 +953,7 @@
       <input {...updateBolusForm.fields.id.as("hidden", existingBolus.id)} />
       <RequestFields
         fields={updateBolusForm.fields.request}
-        request={{
-          ...toUpdateRequest.bolus({
-            ...sections.bolus,
-            mills: millsOf("bolus"),
-            utcOffset: utcOffsetOf("bolus"),
-            duration: bolusDuration,
-            insulinContext: bolusInsulinContext,
-          }),
-          correlationId,
-        }}
+        request={{ ...updateRequests.bolus(), unchanged: unchangedOf("bolus") }}
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
@@ -975,14 +1026,7 @@
       <input {...updateCarbIntakeForm.fields.id.as("hidden", existingCarbs.id)} />
       <RequestFields
         fields={updateCarbIntakeForm.fields.request}
-        request={{
-          ...toUpdateRequest.carbs({
-            ...sections.carbs,
-            mills: millsOf("carbs"),
-            utcOffset: utcOffsetOf("carbs"),
-          }),
-          correlationId,
-        }}
+        request={{ ...updateRequests.carbs(), unchanged: unchangedOf("carbs") }}
       />
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
@@ -1031,11 +1075,7 @@
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
       <RequestFields
         fields={updateBGCheckForm.fields.request}
-        request={toUpdateRequest.bgCheck({
-          ...sections.bgCheck,
-          mills: millsOf("bgCheck"),
-          utcOffset: utcOffsetOf("bgCheck"),
-        })}
+        request={{ ...updateRequests.bgCheck(), unchanged: unchangedOf("bgCheck") }}
       />
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
@@ -1078,14 +1118,7 @@
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
       <RequestFields
         fields={updateNoteForm.fields.request}
-        request={{
-          ...toUpdateRequest.note({
-            ...sections.note,
-            mills: millsOf("note"),
-            utcOffset: utcOffsetOf("note"),
-          }),
-          correlationId,
-        }}
+        request={{ ...updateRequests.note(), unchanged: unchangedOf("note") }}
       />
     {:else}
       {#if correlationId}
@@ -1129,11 +1162,7 @@
       <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEvent.id)} />
       <RequestFields
         fields={updateDeviceEventForm.fields.request}
-        request={toUpdateRequest.deviceEvent({
-          ...sections.deviceEvent,
-          mills: millsOf("deviceEvent"),
-          utcOffset: utcOffsetOf("deviceEvent"),
-        })}
+        request={{ ...updateRequests.deviceEvent(), unchanged: unchangedOf("deviceEvent") }}
       />
       {@const site = siteOf("deviceEvent")}
       {#if site?.zone}
@@ -1193,15 +1222,7 @@
       <input {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjection.id)} />
       <RequestFields
         fields={updateBasalInjectionForm.fields.request}
-        request={{
-          ...toUpdateRequest.basalInjection({
-            ...sections.basalInjection,
-            mills: millsOf("basalInjection"),
-            utcOffset: utcOffsetOf("basalInjection"),
-            units: sections.basalInjection?.units ?? 0,
-          }),
-          correlationId,
-        }}
+        request={{ ...updateRequests.basalInjection(), unchanged: unchangedOf("basalInjection") }}
       />
     {:else}
       <input

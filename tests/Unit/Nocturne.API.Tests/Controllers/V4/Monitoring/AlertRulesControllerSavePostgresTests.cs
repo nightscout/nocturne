@@ -99,6 +99,112 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             Channels = channels,
         };
 
+    public static TheoryData<string> ChangesElsewhere => ["a channel added", "a channel removed", "turned off", "another threshold"];
+
+    /// <summary>An editor opened before the change holds the rule as it was, and would write all of it back.</summary>
+    [Theory]
+    [MemberData(nameof(ChangesElsewhere))]
+    public async Task A_save_from_an_editor_opened_before_a_change_is_refused_and_the_change_stays(string change)
+    {
+        var (controller, tenant) = await CreateAsync();
+        var channel = new AlertRuleChannelWrite(ChannelType.Webhook, "https://example.com/one", null, null, null);
+        var id = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, channels: channel);
+        var opened = await ReadAsync(controller, id);
+        var rules = new AlertRuleRepository(Contexts(tenant), TimeProvider.System);
+        switch (change)
+        {
+            case "a channel added":
+                await rules.AddChannelAsync(id, channel with { Destination = "https://example.com/two" }, CancellationToken.None);
+                break;
+            case "a channel removed":
+                await rules.RemoveChannelAsync(id, opened.Channels.Single().Id, CancellationToken.None);
+                break;
+            case "turned off":
+                await rules.SetEnabledAsync(id, false, CancellationToken.None);
+                break;
+            default:
+                await rules.SetManagedFieldsAsync(
+                    id, new AlertRuleManagedFields(ConditionParams: """{"schema_version":2,"operator":"<","value":80}"""), CancellationToken.None);
+                break;
+        }
+
+        var changed = await ReadAsync(controller, id);
+        var stale = Request(AlertConditionType.Threshold, Body, channels: Sent(opened));
+        stale.Version = opened.Version;
+        var refused = (await controller.UpdateRule(id, stale, CancellationToken.None)).Result;
+
+        refused.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Should().Match<ProblemDetails>(p => p.Status == 409 && (string)p.Extensions["code"]! == "rule_changed");
+        JsonSerializer.Serialize(await ReadAsync(controller, id)).Should().Be(JsonSerializer.Serialize(changed));
+
+        stale.Version = changed.Version;
+        (await controller.UpdateRule(id, stale, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+    }
+
+    /// <summary>The editor stays open after a save, so the answer has the version the next save starts from.</summary>
+    [Fact]
+    public async Task A_second_save_starts_from_the_version_the_first_one_answered_with()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var id = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        var request = Request(AlertConditionType.Threshold, Body, channels: []);
+        request.Version = (await ReadAsync(controller, id)).Version;
+        request.Name = "Renamed";
+
+        var saved = Value(await controller.UpdateRule(id, request, CancellationToken.None));
+
+        saved.Version.Should().NotBe(request.Version);
+        request.Version = saved.Version;
+        request.Name = "Renamed again";
+        Value(await controller.UpdateRule(id, request, CancellationToken.None)).Name.Should().Be("Renamed again");
+    }
+
+    /// <summary>
+    /// The commit lands and reports a failure, and a channel is added before the answer is read back: the save is not
+    /// taken for the change of another, and its answer does not pass for the rule with that channel.
+    /// </summary>
+    [Fact]
+    public async Task A_save_answers_with_its_own_version_when_its_commit_reports_a_failure_and_a_channel_is_added_after_it()
+    {
+        var (tenant, id) = (Guid.Empty, Guid.Empty);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+            await new AlertRuleRepository(Contexts(tenant), TimeProvider.System).AddChannelAsync(
+                id, new AlertRuleChannelWrite(ChannelType.Webhook, "https://example.com/added", null, null, null), CancellationToken.None));
+        (var controller, tenant) = await CreateAsync(fault);
+        id = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        var request = Request(AlertConditionType.Threshold, Body, channels: []);
+        request.Version = (await ReadAsync(controller, id)).Version;
+        request.Name = "Renamed";
+
+        var saved = Value(await controller.UpdateRule(id, request, CancellationToken.None));
+
+        fault.Fired.Should().BeTrue();
+        saved.Name.Should().Be("Renamed");
+        request.Version = saved.Version;
+        (await controller.UpdateRule(id, request, CancellationToken.None)).Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(409);
+        (await ReadAsync(controller, id)).Channels.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_save_without_a_version_replaces_the_rule_as_it_is()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var id = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        await new AlertRuleRepository(Contexts(tenant), TimeProvider.System).SetEnabledAsync(id, false, CancellationToken.None);
+
+        Value(await controller.UpdateRule(id, Request(AlertConditionType.Threshold, Body), CancellationToken.None)).IsEnabled.Should().BeTrue();
+    }
+
+    private static AlertRuleResponse Value(ActionResult<AlertRuleResponse> answer) =>
+        answer.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+
+    private static async Task<AlertRuleResponse> ReadAsync(AlertRulesController controller, Guid id) =>
+        Value(await controller.GetRule(id, CancellationToken.None));
+
+    private static List<CreateAlertRuleChannelRequest> Sent(AlertRuleResponse rule) =>
+        [.. rule.Channels.Select(c => new CreateAlertRuleChannelRequest { ChannelType = c.ChannelType, Destination = c.Destination })];
+
     [Fact]
     public async Task Prelude_reads_a_rule_that_waits_for_a_delivery_as_firing_and_its_save_keeps_the_delivery()
     {

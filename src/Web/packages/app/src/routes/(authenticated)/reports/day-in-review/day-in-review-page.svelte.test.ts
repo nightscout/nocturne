@@ -125,16 +125,17 @@ it("stores a change made in the dialog, and keeps the dialog open when that fail
   await render(DayInReview, {});
   await page.getByRole("button", { name: "Edit treatment" }).click();
   await expect.poll(() => dialog.props?.open).toBe(true);
-  const save = dialog.props?.onSave as (record: unknown) => Promise<void>;
+  const save = dialog.props?.onSave as (record: unknown, opened: unknown) => Promise<void>;
+  const opened = { kind: "bolus", data: { id: "b1", mills: 0, insulin: 1 } };
   const changed = { kind: "bolus", data: { id: "b1", mills: 0, insulin: 2 } };
 
   updateEntry.mockRejectedValueOnce(new Error("down"));
-  await save(changed);
+  await save(changed, opened);
   expect(toasts.error).toHaveBeenCalledExactlyOnceWith("Failed to update record");
   expect(dialog.props?.open).toBe(true);
   expect(refreshAll).not.toHaveBeenCalled();
 
-  await save(changed);
+  await save(changed, opened);
   expect(updateEntry).toHaveBeenLastCalledWith(
     expect.objectContaining({
       kind: "bolus",

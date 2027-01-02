@@ -80,6 +80,19 @@ public class NoteController(INoteRepository repo, INoteAuthors authors)
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
 
+    /// <inheritdoc/>
+    protected override UpsertNoteRequest StoredAsRequest(Note stored) => new()
+    {
+        Timestamp = stored.Timestamp,
+        UtcOffset = stored.UtcOffset,
+        Device = stored.Device,
+        App = stored.App,
+        DataSource = stored.DataSource,
+        Text = stored.Text,
+        EventType = stored.EventType,
+        IsAnnouncement = stored.IsAnnouncement,
+    };
+
     /// <summary>
     /// Lists the notes that have a text, newest first, from the whole history. With `query`, only those whose text
     /// holds each word of it, in any case and order.

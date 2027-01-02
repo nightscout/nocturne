@@ -14,12 +14,12 @@ const injection = (units?: number): EntryRecord => ({
 describe("a long-acting injection", () => {
   it("is sent with its units", () => {
     expect(toCreateEntryInput(injection(18), ZONE).data).toMatchObject({ units: 18 });
-    expect(toUpdateEntryInput(injection(18)).data).toMatchObject({ units: 18 });
+    expect(toUpdateEntryInput(injection(18), injection(18)).data).toMatchObject({ units: 18 });
   });
 
   it("is not sent without units", () => {
     expect(() => toCreateEntryInput(injection(), ZONE)).toThrow();
-    expect(() => toUpdateEntryInput(injection())).toThrow();
+    expect(() => toUpdateEntryInput(injection(), injection())).toThrow();
   });
 });
 
@@ -92,14 +92,14 @@ describe("the whole request of a new record", () => {
     const record: EntryRecord = { kind: "note", data: { ...stored, utcOffset: 0, text: "Walk" } };
 
     expect(toCreateEntryInput(record, patientZone).data).toMatchObject({ utcOffset: 0 });
-    expect(toUpdateEntryInput(record).data).toMatchObject({ utcOffset: 0 });
+    expect(toUpdateEntryInput(record, record).data).toMatchObject({ utcOffset: 0 });
   });
 });
 
 it("keeps the app that stored a record on an edit, and names itself on a new one", () => {
   const { record } = STORED_ENTRIES.carbs;
 
-  expect(toUpdateEntryInput(record)).toMatchObject({
+  expect(toUpdateEntryInput(record, record)).toMatchObject({
     kind: "carbs",
     id: record.data.id,
     data: { app: "Loop", device: "pump-1", fatGrams: 12, proteinGrams: 20 },

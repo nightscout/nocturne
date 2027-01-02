@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V3;
 
@@ -484,23 +485,26 @@ public class ProfileController : BaseV3Controller<Profile>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if ((await _projectionService.GetProfileByIdAsync(id, cancellationToken) ?? await ProjectedAsync(id, cancellationToken)) is not { } served)
-            return await ProfileMissingAsync(id, cancellationToken);
-
-        if (UnwrittenUpdateAnswer(V3Collection.Profile, patchData, ToV3Document(served, served.Id), id, replace: false) is { } refused)
-            return refused;
-
-        // The document as stored, since the write takes it whole.
-        var profile = await _projectionService.GetStoredProfileByIdAsync(id, cancellationToken) ?? served;
-        JsonMergePatch.ApplyClientPatch(profile, patchData);
-        _documentProcessingService.SanitizeNamed(profile, JsonMergePatch.NamesOf(patchData));
-
-        return await _writeService.UpdateProfileAsync(id, profile, cancellationToken) switch
+        return await RowsAsRead.WritingOverAsync<ActionResult>(async () =>
         {
-            null => await ProfileMissingAsync(id, cancellationToken),
-            { NothingToWrite: true } => NothingToWrite(),
-            _ => V3Patched(),
-        };
+            if ((await _projectionService.GetProfileByIdAsync(id, cancellationToken) ?? await ProjectedAsync(id, cancellationToken)) is not { } served)
+                return await ProfileMissingAsync(id, cancellationToken);
+
+            if (UnwrittenUpdateAnswer(V3Collection.Profile, patchData, ToV3Document(served, served.Id), id, replace: false) is { } refused)
+                return refused;
+
+            // The document as stored, since the write takes it whole.
+            var profile = await _projectionService.GetStoredProfileByIdAsync(id, cancellationToken) ?? served;
+            JsonMergePatch.ApplyClientPatch(profile, patchData);
+            _documentProcessingService.SanitizeNamed(profile, JsonMergePatch.NamesOf(patchData));
+
+            return await _writeService.UpdateProfileAsync(id, profile, cancellationToken) switch
+            {
+                null => await ProfileMissingAsync(id, cancellationToken),
+                { NothingToWrite: true } => NothingToWrite(),
+                _ => V3Patched(),
+            };
+        });
     }
 
     /// <summary>

@@ -81,6 +81,9 @@ describe("a row of the treatment log", () => {
     expect(updateEntry.mock.calls[0]).toMatchObject([
       { kind: "carbs", id: "c1", data: { carbs: 50 } },
     ]);
+    const { unchanged } = (updateEntry.mock.calls[0][0] as { data: { unchanged: string[] } }).data;
+    expect(unchanged).toEqual(expect.arrayContaining(["timestamp", "absorptionTime"]));
+    expect(unchanged).not.toContain("carbs");
     expect(createEntry).not.toHaveBeenCalled();
   });
 });

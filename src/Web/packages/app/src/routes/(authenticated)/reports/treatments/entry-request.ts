@@ -6,7 +6,7 @@
  * in one place.
  */
 import { BolusType } from "#lib/api/index.js";
-import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
+import { toUpdateRequest, unchangedFields } from "#lib/components/entries/entry-update-request.js";
 import { utcOffsetAt } from "#lib/utils/timezone.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
@@ -117,8 +117,14 @@ export function toCreateEntryInput(record: EntryRecord, timeZone: string) {
   }
 }
 
-/** Build the `{ kind, id, data }` payload for `updateEntry`. */
-export function toUpdateEntryInput(record: EntryRecord) {
+/** The `{ kind, id, data }` payload for `updateEntry`, of `record` as the person left `opened`. */
+export function toUpdateEntryInput(record: EntryRecord, opened: EntryRecord) {
+  const input = updateInput(record);
+  Object.assign(input.data, { unchanged: unchangedFields(input.data, opened) });
+  return input;
+}
+
+function updateInput(record: EntryRecord) {
   const id = record.data.id ?? "";
   switch (record.kind) {
     case "bolus":

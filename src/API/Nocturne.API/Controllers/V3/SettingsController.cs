@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V3;
 
@@ -457,32 +458,35 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
-        if (settings == null)
+        return await RowsAsRead.WritingOverAsync<ActionResult>(async () =>
         {
-            return await SettingsMissingAsync(id, cancellationToken);
-        }
+            var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
+            if (settings == null)
+            {
+                return await SettingsMissingAsync(id, cancellationToken);
+            }
 
-        if (UnwrittenUpdateAnswer(V3Collection.Settings, patchData, ToServedDocument(settings), id, replace: false) is { } refused)
-        {
-            return refused;
-        }
+            if (UnwrittenUpdateAnswer(V3Collection.Settings, patchData, ToServedDocument(settings), id, replace: false) is { } refused)
+            {
+                return refused;
+            }
 
-        JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));
+            JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));
 
-        if (UnstorableRefusal(settings) is { } unstorable)
-            return unstorable;
+            if (UnstorableRefusal(settings) is { } unstorable)
+                return unstorable;
 
-        settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        settings.IsValid = null;
+            settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            settings.IsValid = null;
 
-        if (await _settings.UpdateSettingsAsync(id, settings, cancellationToken) == null)
-        {
-            return await SettingsMissingAsync(id, cancellationToken);
-        }
+            if (await _settings.UpdateSettingsAsync(id, settings, cancellationToken) == null)
+            {
+                return await SettingsMissingAsync(id, cancellationToken);
+            }
 
-        _logger.LogDebug("Patched settings with ID {Id}", id);
-        return V3Patched();
+            _logger.LogDebug("Patched settings with ID {Id}", id);
+            return V3Patched();
+        });
     }
 
     /// <summary>

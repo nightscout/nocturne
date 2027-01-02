@@ -35,6 +35,7 @@ public static class HeartRateMapper
     /// </summary>
     public static HeartRate ToDomainModel(HeartRateEntity entity)
     {
+        RowsAsRead.Read(entity);
         return new HeartRate
         {
             Id = entity.OriginalId ?? entity.Id.ToString(),
