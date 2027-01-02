@@ -197,7 +197,7 @@ public class DemoServiceHealthMonitor : BackgroundService
 
             _logger.LogInformation("Cleaning up demo data...");
 
-            var result = await dataSourceService.DeleteDemoDataAsync(cancellationToken);
+            var result = await dataSourceService.DeleteDemoDataAsync();
 
             _logger.LogInformation(
                 "Demo data cleanup complete: {DeletedCounts}",

@@ -13,27 +13,26 @@ namespace Nocturne.API.Services.V4;
 /// still unknown), and of extended boluses given beside the basal, in the span a schedule, profile or activation change governs. Uploaded rates are
 /// never touched.
 /// </summary>
+/// <remarks>
+/// Takes no cancellation token: the write it follows has committed, and nothing would bring the rest of the rates up to
+/// date after a request that ends part way.
+/// </remarks>
 public interface ITempBasalRateReresolver
 {
     /// <param name="versions">
     /// The basal schedule versions written, moved or deleted, by profile name and start (a moved
     /// version once at each start).
     /// </param>
-    /// <param name="ct">Cancels the operation.</param>
-    Task AfterSchedulesWrittenAsync(
-        IReadOnlyCollection<(string ProfileName, DateTime Start)> versions, CancellationToken ct);
+    Task AfterSchedulesWrittenAsync(IReadOnlyCollection<(string ProfileName, DateTime Start)> versions);
 
     /// <param name="spans">The activations written or removed, with the end they ran to, if any.</param>
-    /// <param name="ct">Cancels the operation.</param>
-    Task AfterActivationsChangedAsync(
-        IReadOnlyCollection<(DateTime Start, DateTime? End)> spans, CancellationToken ct);
+    Task AfterActivationsChangedAsync(IReadOnlyCollection<(DateTime Start, DateTime? End)> spans);
 
     /// <summary>
     /// For a change whose span is not worth working out (the default store, a store's timezone, the
     /// patient's timezone, a source's activations removed): every schedule-derived rate, at any time.
     /// </summary>
-    /// <param name="ct">Cancels the operation.</param>
-    Task AfterProfilesChangedAsync(CancellationToken ct);
+    Task AfterProfilesChangedAsync();
 }
 
 /// <summary>
@@ -71,24 +70,20 @@ internal sealed class TempBasalRateReresolver(
 
     private sealed record Window(DateTime? From, DateTime? To);
 
-    public Task AfterSchedulesWrittenAsync(
-        IReadOnlyCollection<(string ProfileName, DateTime Start)> versions, CancellationToken ct) =>
+    public Task AfterSchedulesWrittenAsync(IReadOnlyCollection<(string ProfileName, DateTime Start)> versions) =>
         versions.Count == 0
             ? Task.CompletedTask
-            : RunAsync((sp, token) => VersionWindowsAsync(sp, versions, token), ct);
+            : RunAsync(sp => VersionWindowsAsync(sp, versions));
 
-    public Task AfterActivationsChangedAsync(
-        IReadOnlyCollection<(DateTime Start, DateTime? End)> spans, CancellationToken ct) =>
+    public Task AfterActivationsChangedAsync(IReadOnlyCollection<(DateTime Start, DateTime? End)> spans) =>
         spans.Count == 0
             ? Task.CompletedTask
-            : RunAsync((_, _) => Task.FromResult(spans.Select(s => new Window(s.Start, s.End)).ToList()), ct);
+            : RunAsync(_ => Task.FromResult(spans.Select(s => new Window(s.Start, s.End)).ToList()));
 
-    public Task AfterProfilesChangedAsync(CancellationToken ct) =>
-        RunAsync((_, _) => Task.FromResult(new List<Window> { new(null, null) }), ct);
+    public Task AfterProfilesChangedAsync() =>
+        RunAsync(_ => Task.FromResult(new List<Window> { new(null, null) }));
 
-    private async Task RunAsync(
-        Func<IServiceProvider, CancellationToken, Task<List<Window>>> windowsOf,
-        CancellationToken ct)
+    private async Task RunAsync(Func<IServiceProvider, Task<List<Window>>> windowsOf)
     {
         if (scope.GetRequiredService<ITenantAccessor>() is not { IsResolved: true, Context: { } tenant })
             return;
@@ -99,14 +94,14 @@ internal sealed class TempBasalRateReresolver(
             var services = job.ServiceProvider;
 
             var tempBasals = services.GetRequiredService<ITempBasalRepository>();
-            if (!await tempBasals.HasScheduleDerivedAsync(ct))
+            if (!await tempBasals.HasScheduleDerivedAsync(CancellationToken.None))
                 return;
 
             services.GetRequiredService<ProfileVersionCache>().ReadUncached();
             var rates = services.GetRequiredService<RelativeTempBasalRates>();
             var changed = 0;
-            foreach (var window in Merge(await windowsOf(services, ct)))
-                changed += await ReresolveAsync(window, rates, tempBasals, ct);
+            foreach (var window in Merge(await windowsOf(services)))
+                changed += await ReresolveAsync(window, rates, tempBasals);
 
             if (changed > 0)
             {
@@ -115,27 +110,27 @@ internal sealed class TempBasalRateReresolver(
                     await cache.RemoveFamilyAsync(family, CancellationToken.None);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not re-resolve the percent temp basal rates a schedule change governs");
         }
     }
 
     private static async Task<int> ReresolveAsync(
-        Window window, RelativeTempBasalRates rates, ITempBasalRepository tempBasals, CancellationToken ct)
+        Window window, RelativeTempBasalRates rates, ITempBasalRepository tempBasals)
     {
         var changed = 0;
         (DateTime, Guid)? after = null;
         while (true)
         {
-            var page = await tempBasals.GetScheduleDerivedAsync(window.From, window.To, after, PageSize, ct);
-            foreach (var (tempBasal, (rate, scheduled)) in page.Zip(await rates.RatesAtAsync(page, ct)))
+            var page = await tempBasals.GetScheduleDerivedAsync(window.From, window.To, after, PageSize, CancellationToken.None);
+            foreach (var (tempBasal, (rate, scheduled)) in page.Zip(await rates.RatesAtAsync(page, CancellationToken.None)))
             {
                 if (rate == tempBasal.Rate && scheduled == tempBasal.ScheduledRate)
                     continue;
 
                 if (await tempBasals.SetScheduleDerivedRateAsync(
-                        tempBasal.Id, tempBasal.Percent, tempBasal.Rate, rate, scheduled, ct))
+                        tempBasal.Id, tempBasal.Percent, tempBasal.Rate, rate, scheduled, CancellationToken.None))
                     changed++;
             }
 
@@ -147,14 +142,13 @@ internal sealed class TempBasalRateReresolver(
 
     private static async Task<List<Window>> VersionWindowsAsync(
         IServiceProvider services,
-        IReadOnlyCollection<(string ProfileName, DateTime Start)> written,
-        CancellationToken ct)
+        IReadOnlyCollection<(string ProfileName, DateTime Start)> written)
     {
         var basalSchedules = services.GetRequiredService<IBasalScheduleRepository>();
         var windows = new List<Window>();
         foreach (var group in written.GroupBy(v => v.ProfileName, StringComparer.Ordinal))
         {
-            var starts = (await basalSchedules.GetByProfileNameAsync(group.Key, ct))
+            var starts = (await basalSchedules.GetByProfileNameAsync(group.Key, CancellationToken.None))
                 .Select(v => v.Timestamp)
                 .Order()
                 .ToList();

@@ -135,7 +135,7 @@ public sealed class UploadedProfileSwitches
             return UploadedProfileSwitchOutcome.OwnedByAnother;
 
         await _activations.DeleteAsync(stored.Id, WriteOrigin.Live, ct);
-        await _writer.ResettleAfterRemovalAsync([stored.Id], ct);
+        await _writer.ResettleAfterRemovalAsync([stored.Id]);
         return UploadedProfileSwitchOutcome.Deleted;
     }
 

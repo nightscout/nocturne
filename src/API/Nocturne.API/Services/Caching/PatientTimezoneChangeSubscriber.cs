@@ -23,6 +23,6 @@ internal sealed class PatientTimezoneChangeSubscriber(ITempBasalRateReresolver t
         if (!batch.Changes.Any(change => change.RecordType == typeof(PatientRecord)))
             return;
 
-        await tempBasalRates.AfterProfilesChangedAsync(ct);
+        await tempBasalRates.AfterProfilesChangedAsync();
     }
 }

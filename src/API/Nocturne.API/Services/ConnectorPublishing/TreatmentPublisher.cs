@@ -1106,7 +1106,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);
         if (created.IsPrimary)
-            await _patientInsulinRepository.SetPrimaryAsync(created.Id, ct);
+            await _patientInsulinRepository.SetPrimaryAsync(created.Id, CancellationToken.None);
         cache.Add(created);
 
         Logger.LogInformation(

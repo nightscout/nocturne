@@ -939,7 +939,7 @@ public class DataSourceService : IDataSourceService
             // Disable the connector before purging so a scheduled or in-flight sync cannot
             // re-import the data we are about to delete.
             await _connectorConfiguration.SetActiveAsync(
-                configurationName, isActive: false, _auditContext.SubjectName, cancellationToken);
+                configurationName, isActive: false, _auditContext.SubjectName, CancellationToken.None);
 
             try
             {
@@ -998,9 +998,7 @@ public class DataSourceService : IDataSourceService
     /// (<see cref="ConnectorRegistrationAttribute.KeptOutPurgeClears"/>). A purge that allows re-import forgets last how the
     /// connector reads its source (<see cref="ConnectorVendorStateKeys.ReadMode"/>), since records of that way may be left
     /// until then; one of a part clears what it names.
-    /// <para>
-    /// It takes no cancellation token, so that a request that ends does not leave the data half deleted.
-    /// </para>
+    /// <para>It takes no cancellation token, as <see cref="DeleteAllAsync"/> takes none.</para>
     /// </remarks>
     private async Task<Dictionary<string, long>> DeleteConnectorSourceDataAsync(
         ConnectorMetadataService.ConnectorDisplayInfo metadata,
@@ -1019,7 +1017,7 @@ public class DataSourceService : IDataSourceService
             await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, CancellationToken.None);
 
         var deletedCounts = await DeleteAllAsync(
-            RecordSelector.ForSource(metadata.DataSourceId, part?.Part), allowReimport, CancellationToken.None, part?.Releasing);
+            RecordSelector.ForSource(metadata.DataSourceId, part?.Part), allowReimport, part?.Releasing);
         foreach (var purge in PurgesOf(metadata).Where(_ => part?.Part.Kinds.ContainsKey(typeof(ConnectorFoodEntry)) ?? true))
         {
             foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, part?.Part.From, CancellationToken.None))
@@ -1055,17 +1053,19 @@ public class DataSourceService : IDataSourceService
     /// <remarks>
     /// With <paramref name="allowReimport"/>, every user tombstone the selector names is released after
     /// the delete, including those of earlier deletes, so their sender can send the records again.
+    /// <para>
+    /// It takes no cancellation token, so that a request that ends does not leave the data half deleted.
+    /// </para>
     /// </remarks>
     private async Task<Dictionary<string, long>> DeleteAllAsync(
         RecordSelector selector,
         bool allowReimport,
-        CancellationToken cancellationToken,
         Func<Task>? releasing = null
     )
     {
-        var sensorGlucoseDeleted = await _sensorGlucose.DeleteAsync(selector, WriteOrigin.Live, cancellationToken);
-        var meterGlucoseDeleted = await _meterGlucose.DeleteAsync(selector, WriteOrigin.Live, cancellationToken);
-        var calibrationsDeleted = await _calibrations.DeleteAsync(selector, WriteOrigin.Live, cancellationToken);
+        var sensorGlucoseDeleted = await _sensorGlucose.DeleteAsync(selector, WriteOrigin.Live, CancellationToken.None);
+        var meterGlucoseDeleted = await _meterGlucose.DeleteAsync(selector, WriteOrigin.Live, CancellationToken.None);
+        var calibrationsDeleted = await _calibrations.DeleteAsync(selector, WriteOrigin.Live, CancellationToken.None);
 
         var deletedCounts = new Dictionary<string, long>();
         void Add(string type, long deleted)
@@ -1078,20 +1078,20 @@ public class DataSourceService : IDataSourceService
         Add(nameof(SyncDataType.Calibrations), calibrationsDeleted);
         var purged = await _treatments.AnnouncingPurgeAsync(
             _time.GetUtcNow().UtcDateTime,
-            (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, cancellationToken),
-            () => _sourcePurge.SoftDeleteAsync(selector, cancellationToken),
+            (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, CancellationToken.None),
+            () => _sourcePurge.SoftDeleteAsync(selector, CancellationToken.None),
             result => _sourceData.TreatmentDataTypes.Append(SourceDataTypes.StateSpans).Sum(type => result.DeletedCounts.GetValueOrDefault(type)),
-            cancellationToken);
+            CancellationToken.None);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
         if (selector is not RecordSelector.BySource { Part: not null })
-            await _remoteControl.PurgeAsync(selector, cancellationToken);
-        await _profileActivationWriter.AfterBulkRemovalAsync(cancellationToken);
+            await _remoteControl.PurgeAsync(selector, CancellationToken.None);
+        await _profileActivationWriter.AfterBulkRemovalAsync();
 
         if (releasing is not null)
             await releasing();
         if (allowReimport)
-            await _sourcePurge.AllowReimportAsync(selector, cancellationToken);
+            await _sourcePurge.AllowReimportAsync(selector, CancellationToken.None);
 
         return deletedCounts;
     }
@@ -1162,7 +1162,7 @@ public class DataSourceService : IDataSourceService
             if (connector is not null)
                 return await PurgeConnectorDataAsync(connector, connector.ConnectorName, allowReimport, cancellationToken);
 
-            var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(deviceId), allowReimport, cancellationToken);
+            var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(deviceId), allowReimport);
 
             _logger.LogInformation(
                 "Deleted data for {DeviceId}: {DeletedCounts}",
@@ -1194,12 +1194,11 @@ public class DataSourceService : IDataSourceService
     /// <inheritdoc />
     public async Task<DataSourceDeleteResult> DeleteWrittenDataAsync(
         IReadOnlyCollection<Guid> grantIds,
-        bool allowReimport = false,
-        CancellationToken cancellationToken = default
+        bool allowReimport = false
     )
     {
         var selector = RecordSelector.ForWriters(grantIds);
-        var deletedCounts = await DeleteAllAsync(selector, allowReimport, cancellationToken);
+        var deletedCounts = await DeleteAllAsync(selector, allowReimport);
 
         _logger.LogInformation(
             "Deleted data for {Scope}: {DeletedCounts}",
@@ -1216,15 +1215,13 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public async Task<DataSourceDeleteResult> DeleteDemoDataAsync(
-        CancellationToken cancellationToken = default
-    )
+    public async Task<DataSourceDeleteResult> DeleteDemoDataAsync()
     {
         _logger.LogInformation("Deleting all demo data");
 
         try
         {
-            var (glucoseDeleted, treatmentsDeleted, deviceStatusDeleted) = await _demoPurge.PurgeAsync(cancellationToken);
+            var (glucoseDeleted, treatmentsDeleted, deviceStatusDeleted) = await _demoPurge.PurgeAsync(CancellationToken.None);
 
             var deletedCounts = new Dictionary<string, long>();
             if (glucoseDeleted > 0) deletedCounts[nameof(SyncDataType.Glucose)] = glucoseDeleted;

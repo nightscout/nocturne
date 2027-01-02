@@ -189,9 +189,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         ds.CreatedAt ??= IsoTimestamp.Format(_time.GetUtcNow());
     }
 
-    private Task StampLoopAsync(V4Models.DecompositionResult result, CancellationToken ct) =>
-        _closedLoop.AfterSnapshotsWrittenAsync(
-            result.StoredRecords.OfType<V4Models.ApsSnapshot>(), ct);
+    private Task StampLoopAsync(V4Models.DecompositionResult result) =>
+        _closedLoop.AfterSnapshotsWrittenAsync(result.StoredRecords.OfType<V4Models.ApsSnapshot>());
 
     /// <summary>
     /// The pump-device identity key. Only the CareLink connector supplies a real pump serial today;
@@ -1086,7 +1085,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var insertedAps = (await _apsRepo.BulkCreateAsync(apsModels, WriteOrigin.Backfill, ct)).ToList();
         var insertedPumps = (await _pumpRepo.BulkCreateAsync(pumpModels, WriteOrigin.Backfill, ct)).ToList();
         var insertedUploaders = (await _uploaderRepo.BulkCreateAsync(uploaderModels, WriteOrigin.Backfill, ct)).ToList();
-        await _closedLoop.AfterSnapshotsWrittenAsync(insertedAps, ct);
+        await _closedLoop.AfterSnapshotsWrittenAsync(insertedAps);
 
         var groups = insertedAps.Select(a => a.CorrelationId)
             .Concat(insertedPumps.Select(p => p.CorrelationId))
@@ -1267,7 +1266,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await SettlingPumpsAsync(
             earlier, (was, now) => now is not null && SaysSuspended(now) != SaysSuspended(was),
             () => WriteSnapshotsAsync(models, group, source, result, origin, ct), origin);
-        await StampLoopAsync(result, ct);
+        await StampLoopAsync(result);
         var spans = await PreloadSpansAsync(batch, result, ct);
 
         await FoldOverridesAsync(batch, spans, result, result.SpanOwners, ct);

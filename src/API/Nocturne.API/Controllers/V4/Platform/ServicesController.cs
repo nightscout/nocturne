@@ -368,7 +368,7 @@ public class ServicesController : ControllerBase
     {
         _logger.LogInformation("Deleting demo data via API");
 
-        var result = await _dataSourceService.DeleteDemoDataAsync(cancellationToken);
+        var result = await _dataSourceService.DeleteDemoDataAsync();
         if (!result.Success)
         {
             return StatusCode(500, result);

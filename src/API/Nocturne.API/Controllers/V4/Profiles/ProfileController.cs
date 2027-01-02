@@ -283,7 +283,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         await _handEntered.CheckMayBecomeDefaultAsync(target.ProfileName, ct);
         if (!await _therapyRepo.SetDefaultAsync(target.Id, ct))
             return NotFound();
-        await _tempBasalRates.AfterProfilesChangedAsync(ct);
+        await _tempBasalRates.AfterProfilesChangedAsync();
 
         return NoContent();
     }
@@ -650,9 +650,9 @@ public class ProfileController : ControllerBase, IWriteScopedController
         model.IsDefault = false;
         var created = await _therapyRepo.CreateAsync(model, WriteOrigin.Live, ct);
         if (makeDefault)
-            created.IsDefault = await _therapyRepo.SetDefaultAsync(created.Id, ct);
-        await _tempBasalRates.AfterProfilesChangedAsync(ct);
-        await _closedLoop.AfterLoopSettingsWrittenAsync([created.Timestamp], ct);
+            created.IsDefault = await _therapyRepo.SetDefaultAsync(created.Id, CancellationToken.None);
+        await _tempBasalRates.AfterProfilesChangedAsync();
+        await _closedLoop.AfterLoopSettingsWrittenAsync([created.Timestamp]);
         return CreatedAtAction(nameof(GetTherapySettingsById), new { id = created.Id }, created);
     }
 
@@ -692,13 +692,13 @@ public class ProfileController : ControllerBase, IWriteScopedController
         {
             return NotFound();
         }
-        var gone = model.IsDefault && !await _therapyRepo.SetDefaultAsync(id, ct);
+        var gone = model.IsDefault && !await _therapyRepo.SetDefaultAsync(id, CancellationToken.None);
         updated.IsDefault |= model.IsDefault && !gone;
         if (move is not null)
-            await _moves.AfterWriteAsync(move, updated, ct);
-        await _tempBasalRates.AfterProfilesChangedAsync(ct);
+            await _moves.AfterWriteAsync(move, updated);
+        await _tempBasalRates.AfterProfilesChangedAsync();
         await _closedLoop.AfterLoopSettingsWrittenAsync(
-            stored is null ? [updated.Timestamp] : [stored.Timestamp, updated.Timestamp], ct);
+            stored is null ? [updated.Timestamp] : [stored.Timestamp, updated.Timestamp]);
         return gone ? NotFound() : Ok(updated);
     }
 
@@ -723,8 +723,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
             return NotFound();
         }
 
-        await _tempBasalRates.AfterProfilesChangedAsync(ct);
-        await _closedLoop.AfterLoopSettingsWrittenAsync(stored is null ? [] : [stored.Timestamp], ct);
+        await _tempBasalRates.AfterProfilesChangedAsync();
+        await _closedLoop.AfterLoopSettingsWrittenAsync(stored is null ? [] : [stored.Timestamp]);
         return NoContent();
     }
 
@@ -778,7 +778,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     {
         RefusePersonsEdit(model, null);
         var created = await _basalRepo.CreateAsync(model, WriteOrigin.Live, ct);
-        await _tempBasalRates.AfterSchedulesWrittenAsync([(created.ProfileName, created.Timestamp)], ct);
+        await _tempBasalRates.AfterSchedulesWrittenAsync([(created.ProfileName, created.Timestamp)]);
         return CreatedAtAction(nameof(GetBasalScheduleById), new { id = created.Id }, created);
     }
 
@@ -812,8 +812,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         await _tempBasalRates.AfterSchedulesWrittenAsync(
             stored is null
                 ? [(updated.ProfileName, updated.Timestamp)]
-                : [(stored.ProfileName, stored.Timestamp), (updated.ProfileName, updated.Timestamp)],
-            ct);
+                : [(stored.ProfileName, stored.Timestamp), (updated.ProfileName, updated.Timestamp)]);
         return Ok(updated);
     }
 
@@ -839,7 +838,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         }
 
         if (stored is not null)
-            await _tempBasalRates.AfterSchedulesWrittenAsync([(stored.ProfileName, stored.Timestamp)], ct);
+            await _tempBasalRates.AfterSchedulesWrittenAsync([(stored.ProfileName, stored.Timestamp)]);
         return NoContent();
     }
 

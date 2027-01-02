@@ -83,7 +83,7 @@ public class ApsSnapshotController(
         models.ForEach(ApsSnapshotCurves.Normalize);
         var persisted = (await StoreRefusal.LeaveOutClampRefusalsAsync(
             models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct))).ToArray();
-        await closedLoop.AfterSnapshotsWrittenAsync(persisted, ct);
+        await closedLoop.AfterSnapshotsWrittenAsync(persisted);
         return StatusCode(201, persisted);
     }
 

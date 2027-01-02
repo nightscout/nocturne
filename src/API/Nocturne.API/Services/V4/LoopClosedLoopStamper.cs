@@ -11,16 +11,16 @@ namespace Nocturne.API.Services.V4;
 /// Keeps <see cref="Core.Models.V4.ApsSnapshot.ClosedLoop"/> on the Loop snapshots a write governs
 /// (<see cref="IApsSnapshotRepository.StampLoopClosedLoopAsync"/>).
 /// </summary>
+/// <remarks>Takes no cancellation token, for the reason <see cref="ITempBasalRateReresolver"/> gives.</remarks>
 public interface ILoopClosedLoopStamper
 {
     /// <summary>Stamps the Loop snapshots among those written.</summary>
-    Task AfterSnapshotsWrittenAsync(IEnumerable<ApsSnapshot> written, CancellationToken ct);
+    Task AfterSnapshotsWrittenAsync(IEnumerable<ApsSnapshot> written);
 
     /// <param name="starts">
     /// The starts of the Loop settings versions written, and of any settings versions moved or deleted.
     /// </param>
-    /// <param name="ct">Cancels the operation.</param>
-    Task AfterLoopSettingsWrittenAsync(IReadOnlyCollection<DateTime> starts, CancellationToken ct);
+    Task AfterLoopSettingsWrittenAsync(IReadOnlyCollection<DateTime> starts);
 }
 
 /// <summary>
@@ -38,24 +38,24 @@ internal sealed class LoopClosedLoopStamper(
 {
     public const string AuditEndpoint = "loop-closed-loop";
 
-    public Task AfterSnapshotsWrittenAsync(IEnumerable<ApsSnapshot> written, CancellationToken ct)
+    public Task AfterSnapshotsWrittenAsync(IEnumerable<ApsSnapshot> written)
     {
         var loop = written.Where(a => a.AidAlgorithm == AidAlgorithm.Loop).Select(a => a.Timestamp).ToList();
         return loop.Count == 0
             ? Task.CompletedTask
-            : RunAsync(repo => repo.StampLoopClosedLoopAsync(loop.Min(), loop.Max(), ct), ct);
+            : RunAsync(repo => repo.StampLoopClosedLoopAsync(loop.Min(), loop.Max(), CancellationToken.None));
     }
 
-    public Task AfterLoopSettingsWrittenAsync(IReadOnlyCollection<DateTime> starts, CancellationToken ct) =>
+    public Task AfterLoopSettingsWrittenAsync(IReadOnlyCollection<DateTime> starts) =>
         starts.Count == 0
             ? Task.CompletedTask
             : RunAsync(async repo =>
             {
                 foreach (var start in starts.Distinct().Order())
-                    await repo.StampLoopClosedLoopAsync(start, null, ct);
-            }, ct);
+                    await repo.StampLoopClosedLoopAsync(start, null, CancellationToken.None);
+            });
 
-    private async Task RunAsync(Func<IApsSnapshotRepository, Task> stamp, CancellationToken ct)
+    private async Task RunAsync(Func<IApsSnapshotRepository, Task> stamp)
     {
         if (scope.GetRequiredService<ITenantAccessor>() is not { IsResolved: true, Context: { } tenant })
             return;

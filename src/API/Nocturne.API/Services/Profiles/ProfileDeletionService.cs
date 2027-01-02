@@ -149,7 +149,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
             [typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
              typeof(SensitivitySchedule), typeof(TargetRangeSchedule)]);
 
-        await _closedLoop.AfterLoopSettingsWrittenAsync(deletedStarts, ct);
+        await _closedLoop.AfterLoopSettingsWrittenAsync(deletedStarts);
 
         _logger.LogInformation(
             "Deleted therapy profile {ProfileName}: {Count} records across five tables",

@@ -168,7 +168,7 @@ public class ConnectionService(
         if (!AllOwnedBy(connection, viewerSubjectId))
             return NotOwn(grantIds);
 
-        return await dataSources.DeleteWrittenDataAsync([.. connection.Select(g => g.Id)], allowReimport, ct);
+        return await dataSources.DeleteWrittenDataAsync([.. connection.Select(g => g.Id)], allowReimport);
     }
 
     private static DataSourceDeleteResult NotOwn(IReadOnlyCollection<Guid> grantIds) =>

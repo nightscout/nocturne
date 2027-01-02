@@ -203,7 +203,7 @@ public class DeviceSetupService(
         insulin.IsPrimary = insulin.TakesPrimaryAmong(current);
         var created = await insulins.CreateAsync(insulin, WriteOrigin.Live, ct);
         if (created.IsPrimary)
-            await insulins.SetPrimaryAsync(created.Id, ct);
+            await insulins.SetPrimaryAsync(created.Id, CancellationToken.None);
 
         await RecordAdditionAsync(SetupHubRecordKind.Insulin, created.Id, ct);
         await SetTakesNoInsulinFlagAsync(false, ct);

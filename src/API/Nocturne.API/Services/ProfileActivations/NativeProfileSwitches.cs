@@ -141,7 +141,7 @@ public sealed class NativeProfileSwitches
             return refusal;
 
         await _activations.DeleteAsync(id, WriteOrigin.Live, ct);
-        await _writer.ResettleAfterRemovalAsync([id], ct);
+        await _writer.ResettleAfterRemovalAsync([id]);
         return NativeProfileSwitchOutcome.Written;
     }
 

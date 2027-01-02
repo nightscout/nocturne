@@ -140,18 +140,19 @@ public sealed class ProfileActivationWriter
             Plan(family, accepted);
         }
 
-        await family.SaveAsync(_repository, ct);
+        // The write has committed, so what follows from it is not cancelled.
+        await family.SaveAsync(_repository);
         List<(DateTime Start, DateTime? End)> governed =
             [.. written.OfType<ProfileActivation>().Select(Span), .. accepted.Select(w => w.Stored).OfType<ProfileActivation>().Select(Span)];
 
         // The neighbourhood was read under the clamp, so an activation it hides still ends where the moved one was. Its end
-        // decides the rates too. The write has committed, so neither is cancelled.
+        // decides the rates too.
         if (_reader.IsHistoryClamped
             && accepted.Where(w => w.Stored is { } stored && LeavesNeighbours(stored, w.Activation)).Select(w => w.Stored!).ToList()
                 is { Count: > 0 } left)
-            await SettleAsNoOneAsync(settling => settling.ResettleAsync(left, governed, CancellationToken.None));
+            await SettleAsNoOneAsync(settling => settling.ResettleAsync(left, governed));
         else
-            await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
+            await _tempBasalRates.AfterActivationsChangedAsync(governed);
         return written;
     }
 
@@ -190,26 +191,27 @@ public sealed class ProfileActivationWriter
         var written = await WriteAsync(activation, activation, store, ct);
         if (written is not null)
         {
-            await SettleAsNoOneAsync(settling => settling.ResettleNeighboursOfAsync([written], ct));
+            await SettleAsNoOneAsync(settling => settling.ResettleNeighboursOfAsync([written]));
         }
         return written;
     }
 
     /// <summary>Settles again the live neighbours of the removed activations, then re-resolves the rates they govern.</summary>
-    public Task ResettleAfterRemovalAsync(IReadOnlyCollection<Guid> removedIds, CancellationToken ct) =>
+    /// <remarks>Takes no cancellation token, for the reason <see cref="ITempBasalRateReresolver"/> gives.</remarks>
+    public Task ResettleAfterRemovalAsync(IReadOnlyCollection<Guid> removedIds) =>
         SettleAsNoOneAsync(async settling =>
         {
             IReadOnlyList<ProfileActivation> removed =
-                removedIds.Count > 0 ? await settling._repository.GetIncludingDeletedAsync(removedIds, ct) : [];
-            await settling.ResettleAsync(removed, [.. removed.Select(Span)], ct);
+                removedIds.Count > 0 ? await settling._repository.GetIncludingDeletedAsync(removedIds, CancellationToken.None) : [];
+            await settling.ResettleAsync(removed, [.. removed.Select(Span)]);
         });
 
     /// <summary>Settles the neighbours of <paramref name="removed"/> again, then re-resolves the rates in <paramref name="governed"/>.</summary>
     private async Task ResettleAsync(
-        IReadOnlyList<ProfileActivation> removed, IReadOnlyCollection<(DateTime Start, DateTime? End)> governed, CancellationToken ct)
+        IReadOnlyList<ProfileActivation> removed, IReadOnlyCollection<(DateTime Start, DateTime? End)> governed)
     {
-        await ResettleNeighboursOfAsync(removed, ct);
-        await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
+        await ResettleNeighboursOfAsync(removed);
+        await _tempBasalRates.AfterActivationsChangedAsync(governed);
     }
 
     /// <summary>The audit actor of the settle after a history-clamped writer's change of an activation.</summary>
@@ -241,26 +243,26 @@ public sealed class ProfileActivationWriter
     /// Re-resolves every schedule-derived temp basal rate, after activations were removed in bulk
     /// without being read.
     /// </summary>
-    public Task AfterBulkRemovalAsync(CancellationToken ct) =>
-        _tempBasalRates.AfterProfilesChangedAsync(ct);
+    public Task AfterBulkRemovalAsync() =>
+        _tempBasalRates.AfterProfilesChangedAsync();
 
     /// <summary>
     /// Each live activation of the families of <paramref name="removed"/> that one of them ended or
     /// confirmed, settled oldest first as if written again with only the end it brings with it.
     /// </summary>
-    private async Task ResettleNeighboursOfAsync(IReadOnlyList<ProfileActivation> removed, CancellationToken ct)
+    private async Task ResettleNeighboursOfAsync(IReadOnlyList<ProfileActivation> removed)
     {
         if (removed.Count == 0)
             return;
 
         var settledBy = await _repository.GetSettledByAsync(
-            removed.Select(r => r.StartTimestamp).Distinct().ToList(), removed.Select(r => r.Id).ToHashSet(), ct);
+            removed.Select(r => r.StartTimestamp).Distinct().ToList(), removed.Select(r => r.Id).ToHashSet(), CancellationToken.None);
         if (settledBy.Count == 0)
             return;
 
-        var family = await LoadAsync(settledBy.Select(a => a.StartTimestamp), ct);
+        var family = await LoadAsync(settledBy.Select(a => a.StartTimestamp), CancellationToken.None);
         family.Resettle(removed, [.. settledBy.Select(family.Track)]);
-        await family.SaveAsync(_repository, ct);
+        await family.SaveAsync(_repository);
     }
 
     /// <summary>
@@ -400,7 +402,7 @@ public sealed class ProfileActivationWriter
         /// stored it. A stored row whose replacement was refused is a member as read after
         /// <see cref="Reset"/>, so it is saved with what the plan of the accepted writes settled it to.
         /// </summary>
-        public Task SaveAsync(IProfileActivationRepository repository, CancellationToken ct)
+        public Task SaveAsync(IProfileActivationRepository repository)
         {
             var changed = _loaded.Where(l => !_written.ContainsKey(l.Key))
                 .Concat(_written)
@@ -410,7 +412,7 @@ public sealed class ProfileActivationWriter
                 .ToDictionary(c => c.Member.Id, c => c.Member.EndTimestamp);
             var confirms = changed.Where(c => c.Member.RequestedActivationId != c.Held.Requested)
                 .ToDictionary(c => c.Member.Id, c => c.Member.RequestedActivationId);
-            return ends.Count == 0 && confirms.Count == 0 ? Task.CompletedTask : repository.SettleAsync(ends, confirms, ct);
+            return ends.Count == 0 && confirms.Count == 0 ? Task.CompletedTask : repository.SettleAsync(ends, confirms, CancellationToken.None);
         }
     }
 

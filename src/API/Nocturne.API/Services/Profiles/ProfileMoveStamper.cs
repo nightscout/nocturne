@@ -20,7 +20,8 @@ public interface IProfileMoveStamper
     Task<ProfileMove> BeforeWriteAsync(TherapySettings stored, DateTime to, CancellationToken ct);
 
     /// <summary>Raises the stamp of the rows <paramref name="move"/> read, when <paramref name="written"/> moved.</summary>
-    Task AfterWriteAsync(ProfileMove move, TherapySettings written, CancellationToken ct);
+    /// <remarks>Takes no cancellation token, for the reason <see cref="V4.ITempBasalRateReresolver"/> gives.</remarks>
+    Task AfterWriteAsync(ProfileMove move, TherapySettings written);
 }
 
 /// <summary>What <see cref="IProfileMoveStamper.BeforeWriteAsync"/> read, for <see cref="IProfileMoveStamper.AfterWriteAsync"/>.</summary>
@@ -75,10 +76,10 @@ internal sealed class ProfileMoveStamper(
         return new ProfileMove(stored.Timestamp, dependents);
     }
 
-    public Task AfterWriteAsync(ProfileMove move, TherapySettings written, CancellationToken ct) =>
+    public Task AfterWriteAsync(ProfileMove move, TherapySettings written) =>
         move.Dependents.Count == 0 || written.Timestamp == move.From
             ? Task.CompletedTask
-            : RunAsync(repo => repo.RaiseModifiedAtAsync(move.Dependents, ct),
+            : RunAsync(repo => repo.RaiseModifiedAtAsync(move.Dependents, CancellationToken.None),
                 "stamp the rows that depended on a moved therapy settings row");
 
     private async Task RunAsync(Func<ITherapySettingsRepository, Task> work, string what)

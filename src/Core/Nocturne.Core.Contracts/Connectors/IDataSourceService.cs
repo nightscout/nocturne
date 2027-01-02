@@ -72,7 +72,7 @@ public interface IDataSourceService
     /// Leave the source free to send its records again, including those of earlier deletes. Otherwise
     /// a resync skips every deleted record.
     /// </param>
-    /// <param name="cancellationToken">Stops the delete.</param>
+    /// <param name="cancellationToken">Cancels what comes before the delete, which then runs to its end.</param>
     /// <returns>Result containing number of entries and treatments deleted</returns>
     Task<DataSourceDeleteResult> DeleteDataSourceDataAsync(
         string dataSourceId,
@@ -89,8 +89,7 @@ public interface IDataSourceService
     /// </summary>
     Task<DataSourceDeleteResult> DeleteWrittenDataAsync(
         IReadOnlyCollection<Guid> grantIds,
-        bool allowReimport = false,
-        CancellationToken cancellationToken = default
+        bool allowReimport = false
     );
 
     /// <summary>
@@ -98,7 +97,7 @@ public interface IDataSourceService
     /// This is safe to call as demo data can be easily regenerated.
     /// </summary>
     /// <returns>Result containing number of entries and treatments deleted</returns>
-    Task<DataSourceDeleteResult> DeleteDemoDataAsync(CancellationToken cancellationToken = default);
+    Task<DataSourceDeleteResult> DeleteDemoDataAsync();
 
     /// <summary>
     /// Whether <see cref="DeleteDemoDataAsync"/> has something to delete (<see cref="IDemoDataPurge.HoldsDataAsync"/>).

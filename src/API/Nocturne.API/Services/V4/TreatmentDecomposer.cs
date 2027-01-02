@@ -928,7 +928,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         removed.Activations.UnionWith(kept.GetValueOrDefault(typeof(V4Models.ProfileActivation)) ?? []);
-        await SettleAfterDeleteAsync(removed, AnnounceRemovedAsync, origin, CancellationToken.None);
+        await SettleAfterDeleteAsync(removed, AnnounceRemovedAsync, origin);
         await AnnounceMergedAsync(kept, origin);
         if (removed.Count > 0)
             Logger.LogInformation("Deleted {Count} records of {Treatments} treatments that were stored a second time", removed.Count, ids.Length);
@@ -2186,7 +2186,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <paramref name="announce"/>.
     /// </summary>
     private async Task<HashSet<string>> DropAsync(
-        Drop drop, IAuditContext writer, Func<Removals, WriteOrigin, CancellationToken, Task> announce, WriteOrigin origin,
+        Drop drop, IAuditContext writer, Func<Removals, WriteOrigin, Task> announce, WriteOrigin origin,
         CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
@@ -2200,7 +2200,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             removed = await db.ExecuteInTransactionJudgedByCommitAsync(
                 token => DropRowsAsync(db, drop, spanDrops, writer, token), standsWithoutCheck: _ => false, ct: ct);
 
-        await SettleAfterDeleteAsync(removed, announce, origin, ct);
+        await SettleAfterDeleteAsync(removed, announce, origin);
         return [.. drop.Tables.Values.SelectMany(ids => ids).Concat(spanDrops)
             .Concat(drop.MealCarbs.Keys).Concat(drop.UnkeyedMealCarbs.Keys)];
     }
@@ -6277,7 +6277,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 _auditContext, scope, DuplicateDelete.EveryCopy, ct));
         }
 
-        await AnnounceRemovedAsync(removed, WriteOrigin.Live, ct);
+        await AnnounceRemovedAsync(removed, WriteOrigin.Live);
         return removed.Count;
     }
 
@@ -6390,7 +6390,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Logger.LogDebug(
                 "Soft-deleted {Count} v4 records for {Treatments} legacy treatment(s)", deleted, delete.LegacyIds.Length);
 
-        await SettleAfterDeleteAsync(removed, AnnounceRemovedAsync, origin, ct);
+        await SettleAfterDeleteAsync(removed, AnnounceRemovedAsync, origin);
         return deleted;
     }
 
@@ -6699,16 +6699,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// went to <paramref name="announce"/>, settles the profile activations around those removed, and, for a live
     /// delete, runs the device-event reaction.
     /// </summary>
+    /// <remarks>Takes no cancellation token, for the reason <see cref="ITempBasalRateReresolver"/> gives.</remarks>
     private async Task SettleAfterDeleteAsync(
-        Removals removed, Func<Removals, WriteOrigin, CancellationToken, Task> announce, WriteOrigin origin, CancellationToken ct)
+        Removals removed, Func<Removals, WriteOrigin, Task> announce, WriteOrigin origin)
     {
         await SettlePumpEventsAsync(removed.PumpEvents, origin);
-        await announce(removed, origin, ct);
-        await _profileActivationWriter.ResettleAfterRemovalAsync([.. removed.Activations], ct);
+        await announce(removed, origin);
+        await _profileActivationWriter.ResettleAfterRemovalAsync([.. removed.Activations]);
         if (origin == WriteOrigin.Live)
         {
             await _repositories.DeviceEvents.ReactToDeleteAsync(
-                removed.DeletedOf(typeof(V4Models.DeviceEvent)), removed.PromotedOf(typeof(V4Models.DeviceEvent)), ct);
+                removed.DeletedOf(typeof(V4Models.DeviceEvent)), removed.PromotedOf(typeof(V4Models.DeviceEvent)), CancellationToken.None);
         }
     }
 
@@ -6739,7 +6740,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// the state spans it opened again, both as this decomposer's context reads them, so a history-clamped writer
     /// announces none its clamp hides.
     /// </summary>
-    private async Task AnnounceRemovedAsync(Removals removed, WriteOrigin origin, CancellationToken ct)
+    private async Task AnnounceRemovedAsync(Removals removed, WriteOrigin origin)
     {
         await AnnounceTakenAsync(removed, origin);
         if (origin == WriteOrigin.Live)
@@ -7396,8 +7397,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }, ct: ct);
 
         await SettlePumpEventsAsync(removed.PumpEvents, origin);
-        await AnnounceRemovedAsync(removed, origin, ct);
-        await _profileActivationWriter.ResettleAfterRemovalAsync(activationIds, ct);
+        await AnnounceRemovedAsync(removed, origin);
+        await _profileActivationWriter.ResettleAfterRemovalAsync(activationIds);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }

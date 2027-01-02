@@ -199,10 +199,35 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         public List<DateTime> LoopSettings { get; } = [];
     }
 
-    private async Task FollowAsync(ScheduleChanges changes, CancellationToken ct)
+    /// <summary>
+    /// Runs <paramref name="write"/>, then follows <paramref name="changes"/> and ends <paramref name="moves"/>, also
+    /// after a write that stopped between two tables: sent again, it finds the tables it wrote unchanged and would
+    /// follow nothing for them.
+    /// </summary>
+    private async Task FollowingAsync(
+        IReadOnlyList<(string DocumentId, ProfileMove Move)> moves, ScheduleChanges changes, Func<Task> write)
     {
-        await _tempBasalRates.AfterSchedulesWrittenAsync(changes.Versions, ct);
-        await _closedLoop.AfterLoopSettingsWrittenAsync(changes.LoopSettings, ct);
+        try
+        {
+            await write();
+        }
+        finally
+        {
+            try
+            {
+                await FollowAsync(changes);
+            }
+            finally
+            {
+                await EndMovesAsync(moves);
+            }
+        }
+    }
+
+    private async Task FollowAsync(ScheduleChanges changes)
+    {
+        await _tempBasalRates.AfterSchedulesWrittenAsync(changes.Versions);
+        await _closedLoop.AfterLoopSettingsWrittenAsync(changes.LoopSettings);
     }
 
     /// <summary>
@@ -230,19 +255,16 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, V4Models.InvalidatingDecomposition<Profile> result,
         ScheduleChanges? into, StoredRows stored, CancellationToken ct)
     {
-        var changes = into ?? new ScheduleChanges();
-        var moves = into is null ? await BeginMovesAsync(profiles, stored, ct) : [];
-        try
+        if (into is not null)
         {
-            await WriteStoresAsync(profiles, origin, stamp, result, changes, stored, ct);
-            if (into is null)
-                await FollowAsync(changes, ct);
+            await WriteStoresAsync(profiles, origin, stamp, result, into, stored, ct);
+            return;
         }
-        finally
-        {
-            if (into is null)
-                await EndMovesAsync(moves);
-        }
+
+        var changes = new ScheduleChanges();
+        await FollowingAsync(
+            await BeginMovesAsync(profiles, stored, ct), changes,
+            () => WriteStoresAsync(profiles, origin, stamp, result, changes, stored, ct));
     }
 
     /// <summary>
@@ -278,8 +300,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// Raises the stamp of what depended on each document <paramref name="moves"/> read, from the
-    /// <c>finally</c> of a write, so a write that committed some tables before it threw still stamps.
+    /// Raises the stamp of what depended on each document <paramref name="moves"/> read.
     /// A failed read-back is logged, as the stamper logs its own failures, and never hides the write's outcome.
     /// </summary>
     private async Task EndMovesAsync(IReadOnlyList<(string DocumentId, ProfileMove Move)> moves)
@@ -295,7 +316,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             foreach (var (documentId, move) in read)
             {
                 if (written.TryGetValue(documentId, out var rows) && rows.MaxBy(row => row.Timestamp) is { } newest)
-                    await _moves.AfterWriteAsync(move, newest, CancellationToken.None);
+                    await _moves.AfterWriteAsync(move, newest);
             }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -425,6 +446,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             groups.Select(g => MapToBasalSchedule(g.Entry.Profile, g.Entry.Data, g.Entry.StoreName, g.Entry.LegacyId, g.CorrelationId)).ToList(),
             origin, ct: ct);
         Record(result, basal);
+        changes.Versions.AddRange(Changed(basal).Select(VersionKey));
         Record(result, await _carbRatioScheduleRepo.BulkUpsertByLegacyIdAsync(
             groups.Select(g => MapToCarbRatioSchedule(g.Entry.Profile, g.Entry.Data, g.Entry.StoreName, g.Entry.LegacyId, g.CorrelationId)).ToList(),
             origin, ct: ct));
@@ -434,8 +456,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         Record(result, await _targetRangeScheduleRepo.BulkUpsertByLegacyIdAsync(
             groups.Select(g => MapToTargetRangeSchedule(g.Entry.Profile, g.Entry.Data, g.Entry.StoreName, g.Entry.LegacyId, g.CorrelationId, Logger)).ToList(),
             origin, ct: ct));
-
-        changes.Versions.AddRange(Changed(basal).Select(VersionKey));
     }
 
     /// <summary>
@@ -1067,10 +1087,9 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var stored = (read ?? await ReadStoredAsync(replacing, ct))
             .Where(document => carried.ContainsKey(document.Key))
             .ToDictionary(document => document.Key, document => document.Value);
-        var moves = await BeginMovesAsync(replacing, stored, ct);
-        try
+        var changes = new ScheduleChanges();
+        await FollowingAsync(await BeginMovesAsync(replacing, stored, ct), changes, async () =>
         {
-            var changes = new ScheduleChanges();
             foreach (var (documentId, rows) in stored)
             {
                 await KeyUnderDocumentAsync([.. rows.Where(row => !IsKeyedUnder(row, documentId))], documentId, origin, ct);
@@ -1104,39 +1123,37 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                 {
                     foreach (var dropped in rows.Where(row => !carried[documentId].Contains(row.LegacyId!)))
                     {
+                        changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
+                        changes.LoopSettings.Add(dropped.Timestamp);
                         await _therapySettingsRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                         await _basalScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                         await _carbRatioScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                         await _sensitivityScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
                         await _targetRangeScheduleRepo.DeleteByLegacyIdAsync(dropped.LegacyId!, origin, ct);
-                        changes.Versions.Add((dropped.ProfileName, dropped.Timestamp));
-                        changes.LoopSettings.Add(dropped.Timestamp);
                     }
                 }
             }
-
-            await FollowAsync(changes, ct);
-        }
-        finally
-        {
-            await EndMovesAsync(moves);
-        }
+        });
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Once its rows are read the delete runs to its end: a repeat would not find the versions a request that ended
+    /// part way had deleted, and would follow nothing for them.
+    /// </remarks>
     public async Task<int> DeleteDocumentAsync(string documentId, WriteOrigin origin, CancellationToken ct = default)
     {
         var rows = await _therapySettingsRepo.GetDocumentRowsAsync(documentId, ct);
         var unkeyed = rows.Where(row => !IsKeyedUnder(row, documentId)).ToList();
 
-        var deleted = await DeleteByLegacyIdAsync(documentId, origin, ct);
-        deleted += await DeleteSiblingsAsync(_basalScheduleRepo, unkeyed, origin, ct);
-        deleted += await DeleteSiblingsAsync(_carbRatioScheduleRepo, unkeyed, origin, ct);
-        deleted += await DeleteSiblingsAsync(_sensitivityScheduleRepo, unkeyed, origin, ct);
-        deleted += await DeleteSiblingsAsync(_targetRangeScheduleRepo, unkeyed, origin, ct);
+        var deleted = await DeleteByLegacyIdAsync(documentId, origin, CancellationToken.None);
+        deleted += await DeleteSiblingsAsync(_basalScheduleRepo, unkeyed, origin, CancellationToken.None);
+        deleted += await DeleteSiblingsAsync(_carbRatioScheduleRepo, unkeyed, origin, CancellationToken.None);
+        deleted += await DeleteSiblingsAsync(_sensitivityScheduleRepo, unkeyed, origin, CancellationToken.None);
+        deleted += await DeleteSiblingsAsync(_targetRangeScheduleRepo, unkeyed, origin, CancellationToken.None);
         foreach (var row in unkeyed)
         {
-            await _therapySettingsRepo.DeleteAsync(row.Id, origin, ct);
+            await _therapySettingsRepo.DeleteAsync(row.Id, origin, CancellationToken.None);
             deleted++;
         }
 
@@ -1145,7 +1162,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             var changes = new ScheduleChanges();
             changes.Versions.AddRange(rows.Select(r => (r.ProfileName, r.Timestamp)));
             changes.LoopSettings.AddRange(rows.Select(r => r.Timestamp));
-            await FollowAsync(changes, ct);
+            await FollowAsync(changes);
         }
         return deleted;
     }

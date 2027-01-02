@@ -239,7 +239,7 @@ internal sealed class HandEnteredProfiles(
                 Created(written.Settings), Created(written.Basal), Created(written.CarbRatio),
                 Created(written.Sensitivity), Created(written.TargetRange),
             ]), CancellationToken.None);
-        await tempBasalRates.AfterProfilesChangedAsync(CancellationToken.None);
+        await tempBasalRates.AfterProfilesChangedAsync();
         return written.Settings;
     }
 

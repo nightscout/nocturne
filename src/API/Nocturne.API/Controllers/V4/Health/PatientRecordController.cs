@@ -381,7 +381,7 @@ public class PatientRecordController : ControllerBase
             || model.TakesPrimaryAmong(await _insulinRepo.GetCurrentAsync(cancellationToken));
         var created = await _insulinRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
         if (created.IsPrimary)
-            await _insulinRepo.SetPrimaryAsync(created.Id, cancellationToken);
+            await _insulinRepo.SetPrimaryAsync(created.Id, CancellationToken.None);
         return CreatedAtAction(nameof(GetInsulins), created);
     }
 
@@ -399,7 +399,7 @@ public class PatientRecordController : ControllerBase
     {
         var updated = await _insulinRepo.UpdateAsync(id, model, WriteOrigin.Live, cancellationToken);
         if (updated.IsPrimary)
-            await _insulinRepo.SetPrimaryAsync(updated.Id, cancellationToken);
+            await _insulinRepo.SetPrimaryAsync(updated.Id, CancellationToken.None);
         return Ok(updated);
     }
 
