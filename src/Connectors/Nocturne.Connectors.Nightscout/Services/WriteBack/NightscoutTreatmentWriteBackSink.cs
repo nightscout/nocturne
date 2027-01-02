@@ -899,9 +899,8 @@ public class NightscoutTreatmentWriteBackSink(
     /// </summary>
     private static readonly (Func<Treatment, bool> IsIn, Type[] Kinds)[] DocumentParts =
     [
-        (t => t.Insulin is > 0, [typeof(Bolus), typeof(TempBasal)]),
+        (t => t.Insulin is > 0 || ExtendedBolusPart.Of(t) is not null, [typeof(Bolus), typeof(TempBasal)]),
         (t => t.Carbs is > 0 || t.Fat is > 0 || t.Protein is > 0, [typeof(CarbIntake), typeof(BolusCalculation)]),
-        (t => ExtendedBolusPart.Of(t) is not null, [typeof(TempBasal)]),
         (t => !string.IsNullOrWhiteSpace(t.Notes), [typeof(Note), typeof(DeviceEvent), typeof(ProfileActivation), typeof(StateSpan)]),
         (t => TreatmentTypes.IsTempBasal(t.EventType), [typeof(TempBasal)]),
         (t => TreatmentTypes.Is(t.EventType, TreatmentTypes.BgCheck), [typeof(BGCheck)]),
@@ -913,7 +912,8 @@ public class NightscoutTreatmentWriteBackSink(
     /// Whether <paramref name="document"/> holds a part that none of <paramref name="written"/> has and that Nocturne
     /// never stored, so nobody took it out here: the switch of its kind is or was off, or the source added it since the
     /// last pull. To write over such a document, or to delete it, would take a dose away at the source that Nocturne does
-    /// not know. The change then stays here alone, as one that upstream refused does.
+    /// not know. The change then stays here alone, as one that upstream refused does. A document that Nocturne sent and the
+    /// source has not changed since holds only what Nocturne put there, also of a record that is stored under another id.
     /// </summary>
     private async Task<bool> HoldsUnstoredAsync(
         Treatment document, IReadOnlyCollection<Treatment> written, string? key, IReadOnlyCollection<Guid> rows, CancellationToken ct)
@@ -922,8 +922,8 @@ public class NightscoutTreatmentWriteBackSink(
         if (lost.Count == 0)
             return false;
 
-        var stored = await sentRecords.GetKindsEverStoredAsync(key, rows, ct);
-        if (lost.TrueForAll(part => part.Kinds.Any(stored.Contains)))
+        var stored = await sentRecords.GetEverStoredAsync(key, rows, ct);
+        if (lost.TrueForAll(part => part.Kinds.Any(stored.Kinds.Contains)) || stored.IsSent(document, DateTimeOffset.UtcNow))
             return false;
 
         logger.LogInformation("Left a treatment as it is at Nightscout: it holds a part that Nocturne does not store");

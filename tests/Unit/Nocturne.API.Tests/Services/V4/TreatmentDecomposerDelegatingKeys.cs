@@ -72,6 +72,10 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
         => keys.GetLiveRowsUnderAsync(key, ct);
 
+    public virtual Task<EverStored> GetEverStoredAsync(
+        string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetEverStoredAsync(key, rowIds, ct);
+
     public virtual Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
         => keys.IsWrittenOntoAsync(key, ct);
 

@@ -3073,7 +3073,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private async Task<SplitMeals> ReadSplitMealsAsync(
         IReadOnlyList<BatchTreatment> writing, StoredRows stored, CancellationToken ct)
     {
-        if (!ReadFromNightscout || RemovesNothing)
+        if (!ReadFromNightscout || RemovesNothing || SwitchedOffRecords.Types.Contains(typeof(V4Models.CarbIntake)))
             return SplitMeals.None;
 
         var kinds = stored.Kinds();

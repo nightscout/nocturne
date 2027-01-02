@@ -1209,23 +1209,25 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>Read past the history clamp of the writer, who is told nothing of it.</remarks>
-    public async Task<IReadOnlySet<Type>> GetKindsEverStoredAsync(
+    public async Task<EverStored> GetEverStoredAsync(
         string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] forms = key is null ? [] : [.. LegacyIdCase.LookupForms([key])];
         Guid[] ids = [.. rowIds.Distinct()];
-        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Type>>(
+        return await db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
+                var sends = new List<string>();
                 var kinds = new HashSet<Type>();
                 var groups = new HashSet<Guid>();
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
-                    var rows = await table.GroupsEverUnderAsync(db, forms, ids, token);
+                    var rows = await table.EverUnderAsync(db, forms, ids, token);
                     if (rows.Count > 0)
                         kinds.Add(table.Model);
-                    groups.UnionWith(rows.OfType<Guid>());
+                    groups.UnionWith(rows.Select(row => row.Group).OfType<Guid>());
+                    sends.AddRange(rows.Select(row => row.Sends).OfType<string>().Where(WriteBackFingerprint.SendAccepted));
                 }
 
                 Guid[] shared = [.. groups];
@@ -1238,7 +1240,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 if (await db.StateSpans.IncludingDeleted().AsNoTracking()
                         .AnyAsync(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || ids.Contains(s.Id), token))
                     kinds.Add(typeof(StateSpan));
-                return kinds;
+                return new EverStored(kinds, sends);
             },
             ct);
     }

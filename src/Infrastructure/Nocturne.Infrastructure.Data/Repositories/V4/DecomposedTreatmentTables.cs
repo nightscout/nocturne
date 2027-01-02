@@ -277,8 +277,11 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<KeyValuePair<Guid, string?>>> IdsUnderAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, bool deleted, CancellationToken ct);
 
-    /// <summary>The group of each row, deleted ones included, that has one of the legacy ids or row ids: null for one in none.</summary>
-    internal abstract Task<List<Guid?>> GroupsEverUnderAsync(
+    /// <summary>
+    /// The group of each row, deleted ones included, that has one of the legacy ids or row ids, null for one in none, and
+    /// what it keeps of its sends.
+    /// </summary>
+    internal abstract Task<List<(Guid? Group, string? Sends)>> EverUnderAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct);
 
     /// <summary>Whether a row of the table, a deleted one included, is in one of <paramref name="groups"/>.</summary>
@@ -609,11 +612,12 @@ internal sealed class DecomposedTreatmentTable<T>(
             ct);
     }
 
-    internal override Task<List<Guid?>> GroupsEverUnderAsync(
+    internal override async Task<List<(Guid? Group, string? Sends)>> EverUnderAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, CancellationToken ct) =>
-        rowsOf(db).IncludingDeleted().AsNoTracking()
+        (await rowsOf(db).IncludingDeleted().AsNoTracking()
             .Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
-            .Select(e => e.CorrelationId == Guid.Empty ? null : e.CorrelationId).ToListAsync(ct);
+            .Select(e => new { e.CorrelationId, e.WriteBackSentFingerprint }).ToListAsync(ct))
+        .ConvertAll(e => (e.CorrelationId == Guid.Empty ? null : e.CorrelationId, e.WriteBackSentFingerprint));
 
     internal override Task<bool> HasEverInGroupAsync(NocturneDbContext db, Guid[] groups, CancellationToken ct) =>
         rowsOf(db).IncludingDeleted().AsNoTracking()

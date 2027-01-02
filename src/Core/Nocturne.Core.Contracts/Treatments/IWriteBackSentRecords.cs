@@ -207,12 +207,10 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default);
 
     /// <summary>
-    /// The kinds of record Nocturne has held of one treatment, deleted ones included: those of <paramref name="rowIds"/>,
-    /// of the rows with <paramref name="key"/> as their legacy id, and of the rows in the group of either. A part of its
-    /// document that is of no such kind was never stored, so nobody took it out here.
+    /// What Nocturne has held of one treatment, deleted rows included: those of <paramref name="rowIds"/>, those with
+    /// <paramref name="key"/> as their legacy id, and those in the group of either.
     /// </summary>
-    Task<IReadOnlySet<Type>> GetKindsEverStoredAsync(
-        string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+    Task<EverStored> GetEverStoredAsync(string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// Whether a live record under <paramref name="key"/>, its legacy id or else its uuid, says that a send of Nocturne's under
@@ -299,4 +297,17 @@ public sealed record WriteBackSentRecord(
         LegacyId is { Length: > 0 } key
             ? LegacyIdCase.Stored(key) == LegacyIdCase.Stored(legacyId)
             : RecordId == rowId || string.IsNullOrEmpty(legacyId);
+}
+
+/// <param name="Kinds">
+/// The kinds of the rows. A part of the treatment's document that is of no such kind was never stored, so nobody took it
+/// out here, unless Nocturne sent the document itself.
+/// </param>
+/// <param name="Sends">What the rows keep of the sends upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>).</param>
+public sealed record EverStored(IReadOnlySet<Type> Kinds, IReadOnlyList<string> Sends)
+{
+    /// <summary>Whether <paramref name="document"/>, as upstream holds it, is one Nocturne sent.</summary>
+    public bool IsSent(Treatment document, DateTimeOffset now) =>
+        WriteBackFingerprint.Of(document) is var fingerprint
+        && Sends.Any(kept => WriteBackFingerprint.MayBeSent(kept, fingerprint, now));
 }

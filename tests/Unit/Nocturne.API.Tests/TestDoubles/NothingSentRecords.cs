@@ -64,5 +64,8 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyDictionary<Guid, Type>>(new Dictionary<Guid, Type>());
 
+    public Task<EverStored> GetEverStoredAsync(string? key, IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        Task.FromResult(new EverStored(new HashSet<Type>(), []));
+
     public Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
 }
