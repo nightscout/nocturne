@@ -2,6 +2,7 @@ import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix, type PumpId, type SensorApp } from "./matrix.js";
 import {
   NIGHTSCOUT_OFF,
+  connectsNightscout,
   planFor,
   systemOptions,
   type Plan,
@@ -36,6 +37,7 @@ import {
   type PlaceId,
   systemApp,
 } from "./questions.svelte.js";
+import { afterNightscout } from "./still-on.js";
 import { QUESTION_IDS, type Answers, type Option, type QuestionId } from "./types.js";
 
 /** What the answers mean now: the questions that apply, and what the plan is made from. */
@@ -295,8 +297,13 @@ export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[]
  * on each other site that exists.
  */
 export function planOf({ selections }: Reading, done: readonly string[]): Plan {
-  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF)) {
-    return planWithSite(selections, done);
+  const before = planWithSite(selections, done);
+  // With a step that connects Nightscout again, the others must leave its data off before that step.
+  const connectsAgain = before.chapters.some(({ steps }) =>
+    steps.some((step) => connectsNightscout(step) && !done.includes(step.id))
+  );
+  if (selections.start !== "nightscout" || !done.includes(NIGHTSCOUT_OFF) || connectsAgain) {
+    return before;
   }
   const plan = planWithSite({ ...selections, nightscoutIsOff: true }, done);
   const { dosesAfterNightscout: after, leftOut } = plan;
@@ -307,6 +314,7 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
       ...chapter,
       steps: chapter.steps.map(({ leavesOff, ...step }) => ({
         ...step,
+        id: afterNightscout(step.id),
         ...(leavesOff && {
           leavesOff: leavesOff.flatMap((each) => {
             const by = now(each.by);

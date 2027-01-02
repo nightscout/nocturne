@@ -59,18 +59,15 @@ export function brings(account: ProductId, data: DataKind, done: readonly string
     product(account).carries.includes(data) &&
     isOn(account, done) &&
     !off.includes(data) &&
-    (!off.includes(`${data}-nightscout`) || done.includes(NIGHTSCOUT_OFF))
+    !off.includes(`${data}-nightscout`)
   );
 }
 
 const isTreatment = (kind: DataKind) => kind !== "glucose";
 
 /** Who brings the doses in the place of the account of this step, when the step leaves them off. */
-const dosesOfOther = ({ leavesOff = [] }: PlanStep, done: readonly string[]) =>
-  leavesOff.find(
-    ({ kind, untilNightscoutIsOff }) =>
-      isTreatment(kind) && !(untilNightscoutIsOff && done.includes(NIGHTSCOUT_OFF))
-  )?.by;
+const dosesOfOther = ({ leavesOff = [] }: PlanStep) =>
+  leavesOff.find(({ kind }) => isTreatment(kind))?.by;
 
 /** Each account that has doses. Nightscout goes first when the plan does not say who stays on. */
 const ACCOUNTS: readonly ProductId[] = [
@@ -111,7 +108,7 @@ export function stillOn(
     const entered = own.find(({ kind }) => kind === "enter-account");
     const isOpen = entered !== undefined && !done.includes(entered.id);
     if (!out && own.length > 0) {
-      const doses = isOpen ? dosesOfOther(entered, done) : undefined;
+      const doses = isOpen ? dosesOfOther(entered) : undefined;
       if (doses && hasDoses) {
         return [{ what, form: "step", ...withDoses(doses), glucose, step: entered!.id }];
       }
@@ -166,9 +163,23 @@ export const withOnlyGlucose = (account: ProductId, done: readonly string[]): st
 export const withAllSwitches = (account: ProductId, done: readonly string[]): string[] =>
   done.filter((id) => !isEntered(account, id));
 
+const WAITS = "-nightscout";
+
+/** The same step when what waited for the end of Nightscout is on, except for these kinds. */
+export function afterNightscout(id: string, staysOff: (kind: string) => boolean = () => false) {
+  const [owner, kind, off = ""] = id.split("/");
+  if (!off.includes(WAITS)) return id;
+  const left = off.split("+").flatMap((each) => {
+    const data = each.replace(WAITS, "");
+    return data === each || staysOff(data) ? [data] : [];
+  });
+  return [owner, kind, ...(left.length > 0 ? [left.join("+")] : [])].join("/");
+}
+
 /**
- * What is done after the step that turns Nightscout off. An account waited for it with its switches
- * off, and when the plan has that account no more, the step did not turn them on.
+ * What is done after the step that turns Nightscout off: each account has what is on now, so that
+ * it is still right when the person connects Nightscout again. When the plan has an account no
+ * more, the step did not turn its switches on.
  */
 export const afterNightscoutOff = (
   { turnsOn: turnedOn = [] }: PlanStep,
@@ -177,9 +188,7 @@ export const afterNightscoutOff = (
   done.map((id) => {
     if (kindOf(id) !== "enter-account") return id;
     const kinds = turnedOn.find(({ product: account }) => isStepOf(account, id))?.kinds ?? [];
-    return id.replace(/(\w+)-nightscout/g, (flagged, kind) =>
-      kinds.some((on) => on === kind) ? flagged : kind
-    );
+    return afterNightscout(id, (kind) => !kinds.some((on) => on === kind));
   });
 
 /** The person left the doses of the account off for an earlier plan. */
