@@ -4,7 +4,7 @@
   import CirclePause from "@lucide/svelte/icons/circle-pause";
   import Printer from "@lucide/svelte/icons/printer";
   import Smartphone from "@lucide/svelte/icons/smartphone";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
   import { fly } from "svelte/transition";
@@ -20,6 +20,7 @@
   import PartNeeds from "./PartNeeds.svelte";
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
+  import type { StillOn } from "./still-on.js";
   import PhoneNote from "./PhoneNote.svelte";
   import { misfitNotes, runnerNote } from "./phone-notes.js";
   import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
@@ -30,6 +31,10 @@
     chapterLimits,
     chapterNeeds,
     chapterResult,
+    chapterWait,
+    connectorAction,
+    leftOutText,
+    stillOnText,
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
@@ -64,6 +69,29 @@
   const covered = $derived(
     plan.covered.some(({ what }) => what === "pump") ? [] : plan.chapters.filter(isCovered)
   );
+  const leftAccounts = $derived(
+    plan.leftOut.filter((account) => !guide.stillOn.some(({ what }) => what === account.what))
+  );
+  const cards = $derived(guide.cards);
+  const allCards = $derived([...cards.now, ...cards.soon]);
+  const forLater = $derived(guide.stillOn.filter(({ form }) => form === "later"));
+  /** The card is gone after that, so the focus goes to what is next. */
+  async function confirm({ what, form }: StillOn) {
+    if (form === "glucose") guide.leftGlucoseOn(what);
+    else if (form === "switches") guide.turnedSwitchesOn(what);
+    else guide.turnedOff(what);
+    await tick();
+    const place = ['[data-still-on="now"] h2', "#map-next", "#guide-heading"]
+      .map((selector) => document.querySelector<HTMLElement>(selector))
+      .find((element) => element !== null);
+    place?.focus();
+  }
+  const connectLater = $derived(
+    leftAccounts.filter(({ later, lacksGlucose }) => later || lacksGlucose)
+  );
+  const coveredAccounts = $derived(
+    leftAccounts.filter((account) => !connectLater.includes(account))
+  );
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
@@ -78,7 +106,8 @@
   const openQuestions = $derived(
     guide.questions.filter((id) => !guide.answered(id) && guide.misfitsOf(id).length === 0)
   );
-  const misfits = $derived(misfitNotes(guide.misfits, asker.helps));
+  const misfits = $derived(misfitNotes(guide.blockers, asker.helps));
+  const leftOut = $derived(misfitNotes(guide.misfitsOf("more"), asker.helps));
   const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
@@ -100,7 +129,7 @@
     const isLeft = (kind: StepKind) =>
       plan.chapters.some(
         (chapter) =>
-          !isExtra(chapter) &&
+          !isExtra(chapter, guide.done) &&
           chapter.steps.some((step) => step.kind === kind && !guide.isDone(step))
       );
     const asksViewers = isLeft("check-nobody-uses-nightscout");
@@ -147,10 +176,10 @@
   {:else if guide.aside.includes(chapter.id)}
     You left this part for later.
   {:else if chapter.status !== "to-do"}
-    {waitText(chapter)}
+    {chapterWait(chapter)}
   {:else if count > 0}
     {count} of {chapter.steps.length} steps done
-  {:else if isExtra(chapter)}
+  {:else if isExtra(chapter, guide.done)}
     Optional. Nightscout can stay on.
   {:else}
     {deviceOf(chapter)}
@@ -201,6 +230,47 @@
   </p>
 {/snippet}
 
+{#snippet card(account: StillOn, when: "now" | "soon")}
+  {@const text = stillOnText(account, guide.stepReader)}
+  <section
+    class="mt-6 rounded-xl border border-border bg-card p-6"
+    aria-labelledby="map-still-on-{account.what}"
+    data-still-on={when}
+  >
+    <p class="text-sm text-muted-foreground">{text.lead}</p>
+    <h2
+      id="map-still-on-{account.what}"
+      class="mt-1 text-xl font-semibold outline-none"
+      tabindex="-1"
+    >
+      {text.title}
+    </h2>
+    {#each text.lines as line (line)}<p class="mt-3">{line}</p>{/each}
+    {#if account.step}
+      {@const id = account.step}
+      <Button
+        size="cta"
+        variant={when === "soon" ? "outline" : "default"}
+        class="mt-5"
+        onclick={() => open({ kind: "step", id, stuck: false })}
+      >
+        Open this step
+      </Button>
+    {:else if text.done}
+      <div class="mt-5">
+        <SiteButton
+          {...connectorAction(product(account.what))}
+          variant={when === "soon" ? "outline" : "default"}
+          field={account === allCards.find(({ step }) => !step)}
+        />
+      </div>
+      <Button variant="outline" size="cta" class="mt-3" onclick={() => confirm(account)}>
+        {text.done}
+      </Button>
+    {/if}
+  </section>
+{/snippet}
+
 <div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
     <GuideHeading>
@@ -235,10 +305,12 @@
           class="mt-2 min-h-11"
           onclick={() => open({ kind: "question", id: "app" })}
         >
-          Select another app
+          Select another sensor app
         </Button>
       {/if}
     {/if}
+
+    {#each cards.now as account (account.what)}{@render card(account, "now")}{/each}
 
     {#if misfits.length > 0}
       <section
@@ -248,19 +320,19 @@
       >
         <p class="text-sm text-muted-foreground">Next</p>
         <h2 id="map-misfit" class="mt-1 text-xl font-semibold">
-          {misfitTitle(guide.misfits.length > 1)}
+          {misfitTitle(guide.blockers.length > 1)}
         </h2>
         {#each misfits as { reason, text } (reason.about)}
           <div class="mt-3"><PhoneNote {reason} {text} oneOfTwo={misfits.length > 1} /></div>
         {/each}
-        {#if runnerNote(guide.misfits)}<p class="mt-3">{runnerNote(guide.misfits)}</p>{/if}
+        {#if runnerNote(guide.blockers)}<p class="mt-3">{runnerNote(guide.blockers)}</p>{/if}
         {#if guide.done.length > 0}
           <p class="mt-3 text-sm text-muted-foreground">Your finished steps stay.</p>
         {/if}
         <Button
           size="cta"
           class="mt-5"
-          onclick={() => open({ kind: "question", id: guide.misfits[0].question })}
+          onclick={() => open({ kind: "question", id: guide.blockers[0].question })}
         >
           Check your answers
         </Button>
@@ -272,7 +344,9 @@
         in:fly|global={settle(0)}
       >
         <p class="text-sm text-muted-foreground">Next</p>
-        <h2 id="map-next" class="mt-1 text-xl font-semibold">{title(next)}</h2>
+        <h2 id="map-next" class="mt-1 text-xl font-semibold outline-none" tabindex="-1">
+          {title(next)}
+        </h2>
         {#if next.asks.length > 0}
           <p class="mt-1 text-muted-foreground">
             The guide cannot say how, because you left a question open.
@@ -317,13 +391,18 @@
             <p class="mt-4 text-sm">{limit}</p>
           {/each}
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button size="cta" onclick={() => go(next)}>
+            <Button
+              size="cta"
+              variant={cards.now.length > 0 ? "outline" : "default"}
+              onclick={() => go(next)}
+            >
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
             </Button>
             <span class="text-sm text-muted-foreground">{deviceOf(next)}</span>
           </div>
         {/if}
       </section>
+      {#each cards.soon as account (account.what)}{@render card(account, "soon")}{/each}
     {:else if guide.complete}
       <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
         {#each ending.lines as line (line)}<p>{line}</p>{/each}
@@ -378,7 +457,7 @@
       </details>
     {/if}
 
-    {#if plan.covered.length + covered.length > 0}
+    {#if plan.covered.length + coveredAccounts.length + covered.length > 0}
       <section class="mt-10" aria-labelledby="map-covered">
         <h2 id="map-covered" class="text-lg font-semibold">Already covered</h2>
         <dl class="mt-3 space-y-3">
@@ -388,6 +467,14 @@
             <div>
               <dt class="font-medium">{name}</dt>
               <dd class="text-sm text-muted-foreground">{coveredText(name, product(by).name)}</dd>
+            </div>
+          {/each}
+          {#each coveredAccounts as account (account.what)}
+            <div data-left-off>
+              <dt class="font-medium">{product(account.what).name}</dt>
+              {#each leftOutText(account) as line (line)}
+                <dd class="text-sm text-muted-foreground">{line}</dd>
+              {/each}
             </div>
           {/each}
           {#each covered as chapter (chapter.id)}
@@ -401,6 +488,53 @@
             {/if}
           {/each}
         </dl>
+      </section>
+    {/if}
+
+    {#each forLater as account (account.what)}
+      {@const text = stillOnText(account, guide.stepReader)}
+      <section class="mt-10" aria-labelledby="map-later-{account.what}" data-for-later>
+        <h2 id="map-later-{account.what}" class="text-lg font-semibold">{text.title}</h2>
+        {#each text.lines as line (line)}
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">{line}</p>
+        {/each}
+      </section>
+    {/each}
+
+    {#if connectLater.length > 0}
+      <section class="mt-10" aria-labelledby="map-connect-later">
+        <h2 id="map-connect-later" class="text-lg font-semibold">
+          {connectLater.some(({ later }) => later) ? "Connect later" : "Only for the glucose"}
+        </h2>
+        <dl class="mt-3 space-y-3">
+          {#each connectLater as account (account.what)}
+            <div data-left-off>
+              <dt class="font-medium">{product(account.what).name}</dt>
+              {#each leftOutText(account) as line (line)}
+                <dd class="text-sm text-muted-foreground">{line}</dd>
+              {/each}
+            </div>
+          {/each}
+        </dl>
+      </section>
+    {/if}
+
+    {#if leftOut.length > 0}
+      <section class="mt-10" aria-labelledby="map-left-out" data-left-out>
+        <h2 id="map-left-out" class="text-lg font-semibold">Not in this plan</h2>
+        {#each leftOut as { reason, text } (reason.about)}
+          <div class="mt-3 max-w-prose text-sm text-muted-foreground">
+            <PhoneNote {reason} text="{text} The plan is complete without it." />
+          </div>
+        {/each}
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-2 min-h-11"
+          onclick={() => open({ kind: "question", id: "more" })}
+        >
+          Select other apps
+        </Button>
       </section>
     {/if}
 
@@ -489,6 +623,7 @@
           {/if}
           <SiteButton
             label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
+            field={allCards.every(({ step }) => step)}
             path="/setup"
             setup="start"
             variant="outline"

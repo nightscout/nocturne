@@ -15,6 +15,7 @@ const HOME: Answers = {
   insulin: ["none"],
   places: ["phone", "home"],
   people: ["nobody"],
+  more: ["nothing"],
   hosting: ["hosted"],
 };
 

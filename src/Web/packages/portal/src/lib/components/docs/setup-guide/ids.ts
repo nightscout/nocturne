@@ -41,6 +41,7 @@ export const STEP_KINDS = [
   "turn-on-connector",
   "turn-on-cgm-backfill",
   "copy-mylife-history",
+  "request-export",
   "import-file",
   "connect-google",
   "add-home-assistant-repository",

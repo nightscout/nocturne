@@ -44,6 +44,7 @@ function answered() {
     ["places", ["bed"]],
     ["displays", ["clock"]],
     ["people", ["nobody"]],
+    ["more", ["nothing"]],
     ["hosting", ["hosted"]],
   ];
   for (const [id, options] of answers) guide.answer(id, options);
@@ -85,11 +86,11 @@ describe("the way through the questions", () => {
     expect(guide.firstUnanswered()).toBe("glucose");
   });
 
-  it("counts seven parts, and six for a person who has a site", () => {
+  it("counts eight parts, and seven for a person who has a site", () => {
     const guide = started();
-    expect(guide.topics).toHaveLength(7);
+    expect(guide.topics).toHaveLength(8);
     guide.answer("start", ["nocturne"]);
-    expect(guide.topics).toHaveLength(6);
+    expect(guide.topics).toHaveLength(7);
   });
 
   it("goes back to the plan after one changed answer, or asks only what is new", () => {

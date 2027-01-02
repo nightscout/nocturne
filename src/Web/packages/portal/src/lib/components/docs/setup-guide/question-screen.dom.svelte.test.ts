@@ -128,8 +128,8 @@ describe("a question", () => {
 
   it("leads from the last one to the plan", async () => {
     guide.answer("start", ["nocturne"]);
-    show("people");
-    await press("Nobody else");
+    show("more");
+    await press("Nothing else");
     await press("Continue");
     expect(opened()).toEqual(["map"]);
     expect(guide.mapped).toBe(true);

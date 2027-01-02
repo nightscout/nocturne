@@ -264,7 +264,7 @@ describe("the picture", () => {
     // Before the answer, nobody knows the app, and nobody checked each sensor.
     expect(way({})).toBe("Dexcom G7, then Nocturne.");
     expect(way({ glucose: ["dexcom-one-plus"], app: [MAKER_APP] })).toBe(
-      "Dexcom ONE+: No way to Nocturne yet."
+      "Dexcom ONE+: Nobody checked this yet."
     );
   });
 
@@ -333,21 +333,34 @@ describe("the picture", () => {
 
   it("does not say that data gets to Nocturne when no way is known", () => {
     expect(way({ ...run("medtrum-nano", "TouchCare") })).toContain(
-      "Medtrum Nano: No way to Nocturne yet."
+      "Medtrum Nano: Nobody checked this yet."
     );
-    expect(way({ ...run("equil", "by-hand") })).toContain("Equil: No way to Nocturne yet.");
+    expect(way({ ...run("equil", "by-hand") })).toContain("Equil: Nobody checked this yet.");
     // Nightscout can have it.
     const moving = way({ glucose: ["dexcom-one-plus"], start: ["nightscout"] });
     expect(moving).toBe("Dexcom ONE+: Only through Nightscout. Nightscout, then Nocturne.");
-    // A question that is open says nothing about a way.
-    expect(way({ insulin: ["pump"], pump: ["equil"] })).toContain("Equil, then Nocturne.");
   });
 
-  it("knows that a pump reads its sensor before a person says what runs the pump", () => {
+  it("has no way of a pump before a person says what runs it", () => {
     const open = { glucose: ["guardian-4"], app: [MAKER_APP], insulin: ["pump"] };
-    expect(way({ ...open, pump: ["minimed-780g"] })).toBe(
+    const pump = { ...open, pump: ["minimed-780g"] };
+    expect(way(pump)).toBe(
+      "Guardian 4, then App from Medtronic, then Nocturne. MiniMed 780G: Needs an answer first."
+    );
+    expect(way({ ...pump, runner: ["SmartGuard"] })).toBe(
       "Guardian 4, then MiniMed 780G, then Nocturne."
     );
+    // An app for another phone is not the way, and neither is the account of the pump.
+    const loop = { ...run("omnipod-dash", "loop"), app: [MAKER_APP] };
+    expect(way({ ...loop, phone: ["iphone"] })).toContain(
+      "Omnipod DASH, then Loop, then Nocturne."
+    );
+    for (const phone of ["android", "none"]) {
+      // Loop also gets the glucose, so that waits too.
+      expect(way({ ...loop, phone: [phone] })).toBe(
+        "Dexcom G7: Needs an answer first. Omnipod DASH: Needs an answer first."
+      );
+    }
   });
 
   it("keeps the app when Nightscout still has to stay", () => {

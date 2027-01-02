@@ -35,6 +35,7 @@ const NEW: Answers = {
   places: ["bed"],
   displays: ["clock"],
   people: ["nobody"],
+  more: ["nothing"],
   hosting: ["hosted"],
 };
 const MOVING: Answers = {
@@ -159,7 +160,7 @@ describe("the map", () => {
   it("leads from a sensor that Nocturne cannot read to the other apps", async () => {
     plan({ ...NEW, glucose: ["dexcom-one-plus"], app: ["maker-app"] });
     show(PlanMap, {});
-    await press("Select another app");
+    await press("Select another sensor app");
     expect(opened().at(-1)).toBe("app");
     guide.answer("app", ["zukka"]);
     expect(guide.unreadable).toBeUndefined();

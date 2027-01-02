@@ -31,6 +31,7 @@ const PLAN: Answers = {
   places: ["phone", "home", "bed"],
   displays: ["sugarmate", "homeassistant", "phone-browser", "clock"],
   people: ["family"],
+  more: ["nothing"],
   hosting: ["self-hosted"],
   server: ["linux"],
   chat: ["discord", "telegram"],
